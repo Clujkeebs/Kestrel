@@ -218,6 +218,47 @@ impl Vault {
         self.store.delete(SYNC_ACCOUNT)
     }
 
+    /// Environment secrets for MCP servers, one keychain entry per variable.
+    pub fn set_mcp_env(&self, server: &str, key: &str, value: &str) -> Result<(), VaultError> {
+        if !crate::mcp::valid_server_name(server)
+            || !crate::mcp::valid_env_key(key)
+            || value.len() > 8192
+        {
+            return Err(VaultError::Invalid(
+                "Invalid MCP server or variable name.".into(),
+            ));
+        }
+        self.store.set(&format!("mcp.{server}.{key}"), value)
+    }
+
+    pub fn mcp_env(
+        &self,
+        server: &str,
+        keys: &[String],
+    ) -> Result<std::collections::BTreeMap<String, String>, VaultError> {
+        let mut out = std::collections::BTreeMap::new();
+        for k in keys {
+            if let Some(v) = self.store.get(&format!("mcp.{server}.{k}"))? {
+                out.insert(k.clone(), v);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Which of these variables already have a stored value (values never leave Rust).
+    pub fn mcp_env_present(&self, server: &str, keys: &[String]) -> Vec<String> {
+        keys.iter()
+            .filter(|k| matches!(self.store.get(&format!("mcp.{server}.{k}")), Ok(Some(_))))
+            .cloned()
+            .collect()
+    }
+
+    pub fn clear_mcp_env(&self, server: &str, keys: &[String]) {
+        for k in keys {
+            let _ = self.store.delete(&format!("mcp.{server}.{k}"));
+        }
+    }
+
     pub fn status(&self) -> Vec<ProviderStatus> {
         Provider::ALL
             .into_iter()

@@ -183,6 +183,15 @@ function buildResults(query: string): Result[] {
       run: () => openApp("vault", { section: "about" }),
     },
     {
+      id: "act-mcp",
+      group: "Actions",
+      title: "Connect an MCP server",
+      sub: "Give your agent new tools — GitHub, databases, calendars…",
+      icon: Layers,
+      keywords: "mcp server tools connect plugin integration github",
+      run: () => openApp("vault", { section: "connections" }),
+    },
+    {
       id: "act-sync",
       group: "Actions",
       title: "Sync devices",

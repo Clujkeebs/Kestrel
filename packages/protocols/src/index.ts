@@ -59,6 +59,11 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** MCP host: local Model Context Protocol servers whose tools agents may use. */
+  mcpList: "mcp_list",
+  mcpSave: "mcp_save",
+  mcpRemove: "mcp_remove",
+  mcpReconnect: "mcp_reconnect",
   /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
   routineList: "routine_list",
   routineSave: "routine_save",
@@ -490,4 +495,34 @@ export interface RoutineRun {
   realmId: string;
   status: RoutineStatus;
   output: string;
+}
+
+export interface McpServerConfig {
+  /** lowercase-with-dashes */
+  name: string;
+  command: string;
+  args: string[];
+  /** Names only — values live in the OS keychain. */
+  envKeys: string[];
+  /** "ask" = High risk (default) · "read" = trusted read-only. */
+  trust: "ask" | "read";
+  enabled: boolean;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  readOnlyHint: boolean;
+}
+
+export interface McpServerStatus {
+  config: McpServerConfig;
+  state: "off" | "connecting" | "ready" | "error";
+  error: string | null;
+  serverName: string | null;
+  tools: McpToolInfo[];
+}
+
+export interface McpEntry extends McpServerStatus {
+  envPresent: string[];
 }

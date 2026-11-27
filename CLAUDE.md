@@ -6,7 +6,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 ## Current state
 
 - **Shipped:** desktop shell + window manager · Rust keychain vault · streaming gateway (Anthropic, OpenAI, Google,
-  xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
+  xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell + **MCP servers** via `kestrel-core::mcp`)
   behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5 + opt-in semantic recall: embeddings fused by RRF) ·
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert, history with diffs + undo any change) ·
   **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·

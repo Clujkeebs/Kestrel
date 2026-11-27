@@ -19,6 +19,7 @@ pub mod files;
 pub mod forge;
 pub mod gateway;
 pub mod ghost;
+pub mod mcp;
 pub mod memory;
 pub mod mutator;
 pub mod persona;

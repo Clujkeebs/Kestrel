@@ -391,6 +391,27 @@ function installFakeTauri() {
         emit("kestrel:routine", { id: r.id, name: r.name, realmId: r.realmId, status: r.lastStatus, output: r.lastOutput });
       }, 80);
     },
+    // MCP host — mirrors kestrel-core::mcp (env values only ever reported as present/missing).
+    mcp_list: () => (db.mcp ?? []).map((m) => ({ ...m, envPresent: m.config.envKeys.filter((k) => (db.mcpEnv ?? {})[m.config.name + "." + k]) })),
+    mcp_save: ({ config, env }) => {
+      if (!/^[a-z][a-z0-9-]{0,23}$/.test(config.name)) throw "Server names are lowercase letters, digits and dashes (e.g. github).";
+      if (!config.command) throw "Give the command that starts the server (e.g. npx).";
+      db.mcpEnv ||= {};
+      for (const [k, v] of Object.entries(env)) if (v) db.mcpEnv[config.name + "." + k] = true;
+      const ok = config.command !== "missing-binary";
+      const st = ok
+        ? { config, state: "ready", error: null, serverName: "fake-" + config.name, tools: [{ name: "search_issues", description: "Search issues", readOnlyHint: true }, { name: "create_issue", description: "Open an issue", readOnlyHint: false }] }
+        : { config, state: "error", error: "couldn't start `missing-binary`: No such file or directory (os error 2)", serverName: null, tools: [] };
+      db.mcp = (db.mcp ?? []).filter((m) => m.config.name !== config.name).concat(st);
+      save();
+      return st;
+    },
+    mcp_remove: ({ name }) => {
+      db.mcp = (db.mcp ?? []).filter((m) => m.config.name !== name);
+      save();
+      return true;
+    },
+    mcp_reconnect: ({ name }) => (db.mcp ?? []).find((m) => m.config.name === name),
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

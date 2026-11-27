@@ -219,6 +219,7 @@ async fn main() {
         }),
         files: Files::home().ok().map(Arc::new),
         cancel: cancel.clone(),
+        mcp: None,
     };
     log(format!(
         "kestrel-runner {} · device {} · sync {} · browser: {}",

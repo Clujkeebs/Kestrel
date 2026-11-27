@@ -13,6 +13,7 @@ use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::forge::ForgedApp;
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe, Step};
+use kestrel_core::mcp::{McpHub, McpServerConfig, McpServerStatus};
 use kestrel_core::memory::MemoryItem;
 use kestrel_core::mutator::{Mutation, MutationDetail, Widget};
 use kestrel_core::pty::PtyManager;
@@ -41,6 +42,7 @@ struct AppState {
     approvals: Arc<ApprovalRegistry>,
     ghost: Arc<GhostManager>,
     updater: Arc<Updater>,
+    mcp: Arc<McpHub>,
     /// Cancelled (and replaced) by the Kill Switch: stops every running routine.
     routine_cancel: Arc<std::sync::Mutex<kestrel_core::routines::CancellationToken>>,
     /// The last release Rust itself fetched — downloads only ever use this, never a UI-supplied URL.
@@ -304,6 +306,109 @@ async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutc
     Ok(out)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpEntry {
+    #[serde(flatten)]
+    status: McpServerStatus,
+    /// Which env variables have a value in the keychain (values never cross IPC).
+    env_present: Vec<String>,
+}
+
+async fn connect_mcp(state: &AppState, cfg: McpServerConfig) -> McpServerStatus {
+    let v = state.vault.clone();
+    let (name, keys) = (cfg.name.clone(), cfg.env_keys.clone());
+    let env = blocking(move || v.mcp_env(&name, &keys).unwrap_or_default())
+        .await
+        .unwrap_or_default();
+    state.mcp.connect(cfg, env).await
+}
+
+#[tauri::command]
+async fn mcp_list(state: State<'_, AppState>) -> Result<Vec<McpEntry>, String> {
+    let r = state.realms.clone();
+    let configs = blocking(move || r.mcp_servers())
+        .await?
+        .map_err(|e| e.to_string())?;
+    let live = state.mcp.statuses();
+    Ok(configs
+        .into_iter()
+        .map(|c| {
+            let env_present = state.vault.mcp_env_present(&c.name, &c.env_keys);
+            let status = live
+                .iter()
+                .find(|s| s.config.name == c.name)
+                .cloned()
+                .unwrap_or(McpServerStatus {
+                    config: c,
+                    state: "off".into(),
+                    error: None,
+                    server_name: None,
+                    tools: vec![],
+                });
+            McpEntry {
+                status,
+                env_present,
+            }
+        })
+        .collect())
+}
+
+/// Save a server and (re)connect it. `env` values go straight to the keychain;
+/// an empty value keeps what's stored.
+#[tauri::command]
+async fn mcp_save(
+    state: State<'_, AppState>,
+    config: McpServerConfig,
+    env: std::collections::BTreeMap<String, String>,
+) -> Result<McpServerStatus, String> {
+    let (r, v, c) = (state.realms.clone(), state.vault.clone(), config.clone());
+    blocking(move || -> Result<(), String> {
+        r.save_mcp_server(&c).map_err(|e| e.to_string())?;
+        for (k, val) in env {
+            let val = zeroize::Zeroizing::new(val);
+            if !val.is_empty() && c.env_keys.contains(&k) {
+                v.set_mcp_env(&c.name, &k, &val)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })
+    .await??;
+    Ok(connect_mcp(&state, config).await)
+}
+
+#[tauri::command]
+async fn mcp_remove(state: State<'_, AppState>, name: String) -> Result<bool, String> {
+    state.mcp.disconnect(&name);
+    let (r, v) = (state.realms.clone(), state.vault.clone());
+    blocking(move || {
+        if let Ok(list) = r.mcp_servers() {
+            if let Some(c) = list.iter().find(|c| c.name == name) {
+                v.clear_mcp_env(&c.name, &c.env_keys);
+            }
+        }
+        r.delete_mcp_server(&name)
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn mcp_reconnect(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<McpServerStatus, String> {
+    let r = state.realms.clone();
+    let cfg = blocking(move || r.mcp_servers())
+        .await?
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|c| c.name == name)
+        .ok_or("That server isn't configured.")?;
+    Ok(connect_mcp(&state, cfg).await)
+}
+
 fn routine_host(state: &AppState) -> RoutineHost {
     RoutineHost {
         store: state.realms.clone(),
@@ -311,6 +416,7 @@ fn routine_host(state: &AppState) -> RoutineHost {
         gateway: state.gateway.clone(),
         ghost: Some(state.ghost.clone()),
         files: state.files.clone(),
+        mcp: Some(state.mcp.clone()),
         cancel: state
             .routine_cancel
             .lock()
@@ -594,6 +700,7 @@ async fn chat_stream_start(
     let approvals = state.approvals.clone();
     let files = state.files.clone();
     let ghost = state.ghost.clone();
+    let mcp = state.mcp.clone();
     let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
 
     tauri::async_runtime::spawn(async move {
@@ -613,6 +720,7 @@ async fn chat_stream_start(
                 autonomy,
                 unattended: false,
                 model: Some((provider_id.clone(), model.clone())),
+                mcp: Some(mcp.clone()),
             };
             let r = agent::run(
                 &gateway,
@@ -1391,6 +1499,7 @@ pub fn run() {
                 files: Files::home().ok().map(Arc::new),
                 approvals: Arc::new(ApprovalRegistry::default()),
                 updater: Arc::new(Updater::new()),
+                mcp: Arc::new(McpHub::new()),
                 routine_cancel: Arc::new(std::sync::Mutex::new(
                     kestrel_core::routines::CancellationToken::new(),
                 )),
@@ -1418,6 +1527,15 @@ pub fn run() {
                     if info.newer {
                         let _ = handle_up.emit("kestrel:update", &info);
                     }
+                }
+            });
+            // Connect configured MCP servers in the background.
+            let handle_mcp = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle_mcp.state::<AppState>();
+                let configs = state.realms.mcp_servers().unwrap_or_default();
+                for cfg in configs.into_iter().filter(|c| c.enabled) {
+                    connect_mcp(&state, cfg).await;
                 }
             });
             // Routines scheduler: this computer's routines, checked every 30 seconds.
@@ -1519,7 +1637,11 @@ pub fn run() {
             routine_list,
             routine_save,
             routine_delete,
-            routine_run_now
+            routine_run_now,
+            mcp_list,
+            mcp_save,
+            mcp_remove,
+            mcp_reconnect
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

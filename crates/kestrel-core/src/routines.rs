@@ -391,6 +391,8 @@ pub struct RoutineHost {
     pub files: Option<Arc<Files>>,
     /// Kill Switch: cancelling this stops every running routine.
     pub cancel: CancellationToken,
+    /// MCP servers routines may use (desktop only; Metal has none yet).
+    pub mcp: Option<Arc<crate::mcp::McpHub>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -496,6 +498,7 @@ impl RoutineHost {
                     autonomy: Autonomy::parse(&realm.autonomy).unwrap_or_default(),
                     unattended: true,
                     model: Some((r.provider.clone(), r.model.clone())),
+                    mcp: self.mcp.clone(),
                 };
                 let mut ev = Collect {
                     text: String::new(),
@@ -692,6 +695,7 @@ mod tests {
             ghost: None,
             files: None,
             cancel: CancellationToken::new(),
+            mcp: None,
         };
         s.run_routine_soon(&r.id).unwrap();
         let runs = host.tick("desktop").await;

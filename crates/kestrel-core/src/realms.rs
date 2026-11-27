@@ -300,6 +300,8 @@ const MIGRATIONS: &[&str] = &[
      CREATE TRIGGER tomb_routine AFTER DELETE ON routines BEGIN
        INSERT OR REPLACE INTO sync_tombstones VALUES ('routine', old.id, CAST(unixepoch('subsec') * 1000 AS INTEGER));
      END;",
+    // v11: MCP servers (per install; secret env values live in the OS keychain, never here).
+    "CREATE TABLE mcp_servers (name TEXT PRIMARY KEY, config_json TEXT NOT NULL, updated_at INTEGER NOT NULL);",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

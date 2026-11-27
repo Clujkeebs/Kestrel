@@ -24,6 +24,9 @@ import {
   type Mutation,
   type MutationDetail,
   type MemoryItem,
+  type McpEntry,
+  type McpServerConfig,
+  type McpServerStatus,
   type MemoryKind,
   type EmbedProvider,
   type SemanticStatus,
@@ -282,6 +285,14 @@ export async function onApps(handler: (e: { open: boolean }) => void): Promise<U
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
 }
+
+/** MCP servers. Env values go to the keychain in Rust; the UI only learns which are set. */
+export const mcp = {
+  list: (): Promise<McpEntry[]> => (inTauri() ? call(Commands.mcpList) : Promise.resolve([])),
+  save: (config: McpServerConfig, env: Record<string, string>): Promise<McpServerStatus> => call(Commands.mcpSave, { config, env }),
+  remove: (name: string): Promise<boolean> => call(Commands.mcpRemove, { name }),
+  reconnect: (name: string): Promise<McpServerStatus> => call(Commands.mcpReconnect, { name }),
+};
 
 /** Routines. Scheduling, claiming and running all happen in kestrel-core. */
 export const routines = {

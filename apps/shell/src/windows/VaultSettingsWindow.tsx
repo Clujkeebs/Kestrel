@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Brain, Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck, Sprout, Shapes, RefreshCw } from "lucide-react";
+import { Brain, Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck, Sprout, Shapes, RefreshCw, Plug } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
@@ -15,13 +15,15 @@ import { useVault } from "../stores/vaultStore";
 import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
 import { SyncPane } from "./SyncPane";
+import { ConnectionsPane } from "./ConnectionsPane";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 
-type Section = "providers" | "realms" | "memory" | "widgets" | "sync" | "seeds" | "appearance" | "about";
+type Section = "providers" | "connections" | "realms" | "memory" | "widgets" | "sync" | "seeds" | "appearance" | "about";
 
 const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "providers", label: "Providers", icon: KeyRound },
+  { id: "connections", label: "Connections", icon: Plug },
   { id: "realms", label: "Realms", icon: Layers },
   { id: "memory", label: "Memory", icon: Brain },
   { id: "widgets", label: "Widgets", icon: Shapes },
@@ -555,6 +557,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
       <div key={section} className="min-h-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7">
         <div className="mx-auto max-w-[640px]">
           {section === "providers" && <Providers />}
+          {section === "connections" && <ConnectionsPane />}
           {section === "realms" && <Realms />}
           {section === "memory" && <MemoryPane />}
           {section === "widgets" && <WidgetHistoryPane />}
