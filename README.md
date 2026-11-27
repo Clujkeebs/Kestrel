@@ -10,6 +10,20 @@ Plug in any model and reshape any part of the OS on the fly.
 > Grok or a free local Ollama model. You choose how much it may do on its own per realm (the autonomy dial);
 > catastrophic actions are blocked by a deterministic Rust risk engine. Keys live in your OS keychain, never in the UI.
 
+What's in it today:
+
+- **Agents with tools** — files, shell, memory, web — behind a per-realm autonomy dial and a Rust risk engine.
+- **Context Realms** — separate worlds (rules, chat, memory, browser logins) that never leak into each other.
+- **Memory** — FTS5 recall, plus opt-in semantic recall (local Ollama embeddings, or OpenAI/Google).
+- **Live Mutation Engine** — `/mutate` a widget onto your desktop; sandboxed, with diffs and one-click undo.
+- **App Forge** — describe a tool, get a real windowed app with saved data, in the same locked sandbox.
+- **Ghost-Tabs** — background browser tabs per realm: read pages, record a routine once, replay it.
+- **Routines** — schedule recipes or agent tasks; unattended runs never auto-approve anything risky.
+- **Sync + Metal** — end-to-end encrypted sync through any folder; [`kestrel-runner`](docs/METAL.md) keeps
+  routines running 24/7 on a home server or VPS while your laptop sleeps.
+- **`.seed` files** — share your whole setup (minus chats, memory, keys) as one scrubbed file.
+- **Verified updates** — every installer is checked against the release's `SHA256SUMS` in Rust.
+
 ![Kestrel OS desktop](docs/screenshots/sprint-0-tauri.png)
 
 ## Install
@@ -47,7 +61,7 @@ Connect a model: open **Vault & Settings → Providers**, paste a key (or point 
 | `⌘W` · `⌘M` · `⌘,`         | Close · minimize · settings                   |
 | Drag to an edge or the top | Snap left/right · maximize                    |
 | Right-click desktop        | Desktop menu                                  |
-| Hold ◉ in the menu bar     | Kill Switch (cancels every stream in Rust)    |
+| Hold ◉ in the menu bar     | Kill Switch (stops every stream, agent, Ghost-Tab and routine in Rust) |
 
 ## Layout
 
@@ -56,7 +70,9 @@ apps/shell            Tauri v2 + React 19 + Tailwind 4 desktop shell
 apps/shell/src-tauri  Tauri host (IPC wiring only)
 apps/web              kestrel.sh homepage + installers
 apps/android          Android launcher + Car Mode (CarPlay/Android Auto AI boxes)
-crates/kestrel-core   Deterministic Rust core: vault, gateway, agent + risk engine, realms DB, PTY, files
+crates/kestrel-core   Deterministic Rust core: vault, gateway, agent + risk engine, realms DB, PTY, files,
+                      mutator, App Forge, Ghost-Tabs (CDP), routines, encrypted sync, seeds, updates
+crates/kestrel-runner Metal: headless routine runner fed by encrypted sync (docs/METAL.md)
 packages/protocols    IPC contract shared by Rust and TS
 docs/IDEAS.md         150 ideas, prioritized, with the open-source projects to build on
 ```

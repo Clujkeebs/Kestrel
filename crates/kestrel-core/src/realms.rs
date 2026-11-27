@@ -71,6 +71,25 @@ pub struct Reply<'a> {
     pub usage: Option<Usage>,
 }
 
+/// Random lowercase hex (`bytes` × 2 chars) for ids: OS randomness, with a hashed fallback.
+pub fn random_hex(bytes: usize) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    use std::io::Read;
+    let mut buf = vec![0u8; bytes];
+    let os = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf));
+    if os.is_err() {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        for chunk in buf.chunks_mut(8) {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_i64(now_ms());
+            h.write_u64(COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let v = h.finish().to_le_bytes();
+            chunk.copy_from_slice(&v[..chunk.len()]);
+        }
+    }
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -258,6 +277,28 @@ const MIGRATIONS: &[&str] = &[
      END;
      CREATE TRIGGER tomb_app_data AFTER DELETE ON forged_app_data BEGIN
        INSERT OR REPLACE INTO sync_tombstones VALUES ('appdata', old.app || char(31) || old.key, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;",
+    // v10: routines — scheduled recipes/prompts per realm, run on this computer or on Metal.
+    "CREATE TABLE routines (
+        id TEXT PRIMARY KEY,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('recipe','prompt')),
+        target TEXT NOT NULL,
+        inputs_json TEXT NOT NULL DEFAULT '{}',
+        schedule TEXT NOT NULL,
+        runner TEXT NOT NULL CHECK (runner IN ('desktop','metal')),
+        enabled INTEGER NOT NULL DEFAULT 1,
+        provider TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        last_run_at INTEGER,
+        next_run_at INTEGER,
+        last_status TEXT NOT NULL DEFAULT '',
+        last_output TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL
+     );
+     CREATE TRIGGER tomb_routine AFTER DELETE ON routines BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('routine', old.id, CAST(unixepoch('subsec') * 1000 AS INTEGER));
      END;",
 ];
 

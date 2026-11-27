@@ -1,0 +1,18 @@
+[package]
+name = "kestrel-runner"
+description = "Kestrel Metal: a headless runner that keeps your routines going on any always-on Linux box, fed by encrypted folder sync."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "kestrel-runner"
+path = "src/main.rs"
+
+[dependencies]
+kestrel-core.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+tokio-util = "0.7"
+dirs = "7"
+zeroize = "1"

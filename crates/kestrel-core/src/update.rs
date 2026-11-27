@@ -154,6 +154,28 @@ pub fn parse_release(
     })
 }
 
+/// From a releases list (or a single release), the newest one that isn't a draft.
+pub fn newest_published(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Array(list) => list
+            .iter()
+            .filter(|r| {
+                r.get("draft").and_then(Value::as_bool) != Some(true) && r.get("tag_name").is_some()
+            })
+            .max_by(|a, b| {
+                let tag = |r: &Value| {
+                    r.get("tag_name")
+                        .and_then(Value::as_str)
+                        .and_then(parse_version)
+                        .map(|(x, y, z, pre)| (x, y, z, !pre))
+                };
+                tag(a).cmp(&tag(b))
+            }),
+        Value::Object(_) if v.get("draft").and_then(Value::as_bool) != Some(true) => Some(v),
+        _ => None,
+    }
+}
+
 /// Expected hash for `name` from a SHA256SUMS file (`<hex>  <name>` or `<hex> *<name>`).
 pub fn expected_sum(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
@@ -181,8 +203,9 @@ pub struct Updater {
 
 impl Updater {
     pub fn new() -> Self {
+        // The list, not /latest: developer previews ship as pre-releases, which /latest skips.
         Self::with_api(
-            &format!("https://api.github.com/repos/{REPO}/releases/latest"),
+            &format!("https://api.github.com/repos/{REPO}/releases?per_page=10"),
             &release_prefix(REPO),
         )
     }
@@ -223,8 +246,11 @@ impl Updater {
             .json()
             .await
             .map_err(|e| UpdateError::Network(e.to_string()))?;
+        let Some(release) = newest_published(&v) else {
+            return Ok(None);
+        };
         Ok(parse_release(
-            &v,
+            release,
             current,
             std::env::consts::OS,
             std::env::consts::ARCH,
@@ -562,11 +588,19 @@ mod tests {
             "tag_name": "v0.3.0", "body": "Faster sync", "html_url": "https://github.com/o/r/releases/tag/v0.3.0", "published_at": "2026-11-20T00:00:00Z",
             "assets": [{ "name": "SHA256SUMS", "browser_download_url": format!("{prefix}v0.3.0/SHA256SUMS"), "size": 100 }]
         });
-        let base = serve(vec![("/api", body.to_string().into_bytes())]).await;
+        let list = json!([
+            { "tag_name": "v0.4.0", "draft": true, "assets": [] },
+            body,
+            { "tag_name": "v0.2.0", "draft": false, "prerelease": true, "assets": [] }
+        ]);
+        let base = serve(vec![("/api", list.to_string().into_bytes())]).await;
         let up = Updater::with_api(&format!("{base}/api"), &prefix);
         let info = up.check("0.0.1").await.unwrap().unwrap();
         assert!(info.newer);
-        assert_eq!(info.latest, "v0.3.0");
+        assert_eq!(
+            info.latest, "v0.3.0",
+            "newest non-draft wins; drafts are invisible"
+        );
         assert_eq!(info.notes, "Faster sync");
         let none = Updater::with_api(&format!("{base}/missing"), &prefix)
             .check("0.0.1")

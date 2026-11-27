@@ -60,8 +60,34 @@ jobs:
           prerelease: true
           args: ${{ matrix.args }}
 
-  checksums:
+  # Kestrel Metal: the headless routine runner for always-on Linux boxes.
+  runner:
     needs: desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p kestrel-runner
+      - name: Attach kestrel-runner to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp target/release/kestrel-runner "kestrel-runner_${TAG#v}_${{ matrix.arch }}-linux"
+          gh release upload "$TAG" "kestrel-runner_${TAG#v}_${{ matrix.arch }}-linux" --repo "$GITHUB_REPOSITORY" --clobber
+
+  checksums:
+    needs: [desktop, runner]
     runs-on: ubuntu-24.04
     steps:
       - name: Generate SHA256SUMS for every release asset

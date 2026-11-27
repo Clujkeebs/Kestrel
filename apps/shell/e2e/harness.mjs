@@ -355,6 +355,42 @@ function installFakeTauri() {
       if (!db.updateChecked) throw "Check for updates first.";
       return "/home/you/Downloads/" + db.updateChecked.assetName;
     },
+    // Routines — mirrors kestrel-core::routines (schedule validation, claim-once, unattended runs).
+    routine_list: ({ realmId }) => (db.routines ?? []).filter((r) => !realmId || r.realmId === realmId),
+    routine_save: ({ draft }) => {
+      if (!/^(every:\d+|daily:\d\d:\d\d)$/.test(draft.schedule)) throw "Schedules are \"every:<minutes>\" (15 or more) or \"daily:HH:MM\".";
+      if (/^every:/.test(draft.schedule) && Number(draft.schedule.slice(6)) < 15) throw "Routines run at most every 15 minutes.";
+      if (draft.kind === "recipe" && !(db.recipes ?? []).some((x) => x.realmId === draft.realmId && x.name === draft.target)) throw "There's no Ghost-Tab recipe called " + draft.target + " in this realm.";
+      if (draft.kind === "prompt" && !draft.model) throw "Pick the model this routine should use.";
+      db.routines ||= [];
+      const prev = db.routines.find((x) => x.id === draft.id);
+      const r = { lastRunAt: null, lastStatus: "", lastOutput: "", ...prev, ...draft, id: draft.id ?? "rt_" + ++db.seq, inputs: draft.inputs ?? {}, enabled: draft.enabled ?? true, provider: draft.provider ?? "", model: draft.model ?? "", nextRunAt: Date.now() + 3600000, updatedAt: Date.now() };
+      db.routines = db.routines.filter((x) => x.id !== r.id).concat(r);
+      save();
+      return r;
+    },
+    routine_delete: ({ id }) => {
+      db.routines = (db.routines ?? []).filter((x) => x.id !== id);
+      save();
+      return true;
+    },
+    routine_run_now: ({ id }) => {
+      const r = (db.routines ?? []).find((x) => x.id === id);
+      if (!r) throw "That routine is gone.";
+      setTimeout(() => {
+        r.lastRunAt = Date.now();
+        if (r.kind === "recipe") {
+          const recipe = (db.recipes ?? []).find((x) => x.name === r.target);
+          r.lastStatus = recipe?.risk === "high" ? "needs_you" : "ok";
+          r.lastOutput = recipe?.risk === "high" ? r.target + " clicks or types on the page, so it only runs unattended when the realm is on Autopilot." : JSON.stringify({ prices: ["$45.00", "$52.00"], query: r.inputs.query ?? "" }, null, 2);
+        } else {
+          r.lastStatus = "ok";
+          r.lastOutput = "Checked. Nothing needs you.";
+        }
+        save();
+        emit("kestrel:routine", { id: r.id, name: r.name, realmId: r.realmId, status: r.lastStatus, output: r.lastOutput });
+      }, 80);
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

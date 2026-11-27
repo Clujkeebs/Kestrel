@@ -88,15 +88,18 @@ pub struct AgentCtx {
     pub ghost: Option<Arc<crate::ghost::GhostManager>>,
     pub approvals: Arc<ApprovalRegistry>,
     pub autonomy: Autonomy,
+    /// Scheduled routine with nobody watching: anything that would ask is declined instead.
+    pub unattended: bool,
+    /// (provider id, model) of this turn — prompt routines scheduled from chat reuse it.
+    pub model: Option<(String, String)>,
 }
 
 fn risk_of(name: &str) -> Risk {
     match name {
         "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" => Risk::Read,
         "save_ghost_tab" => Risk::Create,
-        "create_folder" | "write_file" | "remember" | "create_widget" | "create_app" => {
-            Risk::Create
-        }
+        "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
+        | "schedule_routine" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -183,6 +186,21 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "schedule_routine",
+            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more) or \"daily:HH:MM\" (24h, local). runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on the operator's kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. The operator can pause or delete it in the Routines app — just set it up.",
+            schema: obj(
+                json!({
+                    "name": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["recipe", "prompt"] },
+                    "target": { "type": "string", "description": "Recipe name, or the instruction for the agent" },
+                    "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "schedule": { "type": "string" },
+                    "runner": { "type": "string", "enum": ["desktop", "metal"] }
+                }),
+                &["name", "kind", "target", "schedule"],
+            ),
+        },
+        ToolSpec {
             name: "remove_widget",
             description: "Remove a generated desktop widget by name (the operator can undo it with one click).",
             schema: obj(json!({ "name": { "type": "string" } }), &["name"]),
@@ -266,6 +284,11 @@ fn summary(c: &ToolCall) -> String {
         "recall" => format!("Search memory for “{}”", s(i, "query")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
         "create_app" => format!("Forge app {}", s(i, "title")),
+        "schedule_routine" => format!(
+            "Schedule routine {} ({})",
+            s(i, "name"),
+            crate::routines::describe_schedule(s(i, "schedule"))
+        ),
         "browse" => format!("Open {}", s(i, "url").chars().take(100).collect::<String>()),
         "save_ghost_tab" => format!("Save Ghost-Tab {}", s(i, "name")),
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
@@ -492,6 +515,52 @@ async fn execute(
                     .map_err(|e| e.to_string())
             }
         }
+        "schedule_routine" => {
+            let (store, realm) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Routines aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err("Routines can't schedule more routines.".into());
+            }
+            let (provider, model) = ctx.model.clone().unwrap_or_default();
+            let inputs = i
+                .get("inputs")
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let runner = match s(i, "runner") {
+                "" => "desktop",
+                r => r,
+            };
+            store
+                .save_routine(&crate::routines::RoutineDraft {
+                    id: None,
+                    realm_id: realm,
+                    name: s(i, "name").into(),
+                    kind: s(i, "kind").into(),
+                    target: s(i, "target").into(),
+                    inputs,
+                    schedule: s(i, "schedule").into(),
+                    runner: runner.into(),
+                    enabled: true,
+                    provider,
+                    model,
+                })
+                .map(|r| {
+                    format!(
+                        "Scheduled \"{}\" ({}, on {}). It's in the Routines app, where the operator can run it now, pause or delete it.",
+                        r.name,
+                        crate::routines::describe_schedule(&r.schedule),
+                        if r.runner == "metal" { "Metal" } else { "this computer" }
+                    )
+                })
+                .map_err(|e| e.to_string())
+        }
         "create_app" => {
             let (store, _) = ctx
                 .memory
@@ -562,6 +631,13 @@ async fn handle_call(
         Decision::Deny(reason) => {
             events.tool(ev("denied", Some(reason.clone())));
             return (reason, true);
+        }
+        Decision::Ask if ctx.unattended => {
+            let msg = format!(
+                "Not done: \"{summary}\" needs the operator's approval and this routine is running unattended. Don't retry — list it under \"Needs you\" in your report."
+            );
+            events.tool(ev("denied", Some("Needs you (unattended routine)".into())));
+            return (msg, true);
         }
         Decision::Ask => {
             let approval_id = format!("ap_{}", call.id);
@@ -703,6 +779,8 @@ mod tests {
                 ghost: None,
                 approvals: Arc::new(ApprovalRegistry::default()),
                 autonomy,
+                unattended: false,
+                model: None,
             },
             dir,
         )
@@ -835,6 +913,92 @@ mod tests {
         .await;
         assert!(!err, "{out}");
         assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn unattended_routines_decline_instead_of_waiting() {
+        let (mut c, dir) = ctx(Autonomy::AskAlways);
+        c.unattended = true;
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (out, err) = handle_call(
+            &call("write_file", json!({ "path": "r.txt", "content": "x" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err);
+        assert!(out.contains("needs the operator"), "{out}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "never blocks on a human"
+        );
+        assert!(
+            !ev.0.iter().any(|e| e.starts_with("approval:")),
+            "no approval prompt is raised"
+        );
+        assert!(!dir.join("r.txt").exists());
+        // On "ask for risky", reads still run unattended.
+        c.autonomy = Autonomy::AskRisky;
+        let (out, err) = handle_call(
+            &call("list_files", json!({ "path": "" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn agents_schedule_routines_with_their_own_model() {
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        c.model = Some(("anthropic".into(), "claude-haiku-5-5".into()));
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let (out, err) = handle_call(
+            &call("schedule_routine", json!({ "name": "Inbox digest", "kind": "prompt", "target": "Summarize new eBay messages", "schedule": "daily:07:00" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert!(out.contains("daily at 07:00"), "{out}");
+        let store = c.memory.as_ref().unwrap().0.clone();
+        let r = store.routines(Some("realm_ebay")).unwrap();
+        assert_eq!(
+            (r[0].model.as_str(), r[0].runner.as_str()),
+            ("claude-haiku-5-5", "desktop")
+        );
+        // Bad schedules are explained, and unattended runs can't spawn more routines.
+        let (out, err) = handle_call(
+            &call(
+                "schedule_routine",
+                json!({ "name": "x", "kind": "prompt", "target": "y", "schedule": "every:1" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("15 minutes"), "{out}");
+        c.unattended = true;
+        let (_, err) = handle_call(
+            &call(
+                "schedule_routine",
+                json!({ "name": "x", "kind": "prompt", "target": "y", "schedule": "every:60" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err);
         let _ = std::fs::remove_dir_all(dir);
     }
 

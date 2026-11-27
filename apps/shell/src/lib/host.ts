@@ -35,6 +35,9 @@ import {
   type PtyOutputEvent,
   type Realm,
   type RealmPatch,
+  type Routine,
+  type RoutineDraft,
+  type RoutineRun,
   type SeedExportResult,
   type SeedPlan,
   type SyncInfo,
@@ -278,6 +281,20 @@ export const forge = {
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
+}
+
+/** Routines. Scheduling, claiming and running all happen in kestrel-core. */
+export const routines = {
+  list: (realmId?: string): Promise<Routine[]> =>
+    inTauri() ? call(Commands.routineList, { realmId: realmId ?? null }) : Promise.resolve([]),
+  save: (draft: RoutineDraft): Promise<Routine> => call(Commands.routineSave, { draft }),
+  remove: (id: string): Promise<boolean> => call(Commands.routineDelete, { id }),
+  runNow: (id: string): Promise<void> => call(Commands.routineRunNow, { id }),
+};
+
+export async function onRoutine(handler: (r: RoutineRun) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<RoutineRun>(Events.routine, (e) => handler(e.payload));
 }
 
 /** Software updates. URLs never come from the UI: Rust installs only what it fetched itself. */

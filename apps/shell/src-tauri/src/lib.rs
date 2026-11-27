@@ -18,6 +18,7 @@ use kestrel_core::mutator::{Mutation, MutationDetail, Widget};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
+use kestrel_core::routines::{Routine, RoutineDraft, RoutineHost};
 use kestrel_core::seed::{parse_seed, ScrubReport, SeedPlan};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::sync::{SyncOutcome, SyncStatus};
@@ -40,6 +41,8 @@ struct AppState {
     approvals: Arc<ApprovalRegistry>,
     ghost: Arc<GhostManager>,
     updater: Arc<Updater>,
+    /// Cancelled (and replaced) by the Kill Switch: stops every running routine.
+    routine_cancel: Arc<std::sync::Mutex<kestrel_core::routines::CancellationToken>>,
     /// The last release Rust itself fetched — downloads only ever use this, never a UI-supplied URL.
     update: Arc<std::sync::Mutex<Option<UpdateInfo>>>,
 }
@@ -301,6 +304,86 @@ async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutc
     Ok(out)
 }
 
+fn routine_host(state: &AppState) -> RoutineHost {
+    RoutineHost {
+        store: state.realms.clone(),
+        vault: state.vault.clone(),
+        gateway: state.gateway.clone(),
+        ghost: Some(state.ghost.clone()),
+        files: state.files.clone(),
+        cancel: state
+            .routine_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone(),
+    }
+}
+
+/// Run this computer's due routines and report each finished run.
+async fn run_desktop_routines(app: &AppHandle) {
+    let host = routine_host(&app.state::<AppState>());
+    for run in host.tick("desktop").await {
+        let _ = app.emit("kestrel:routine", &run);
+    }
+}
+
+#[tauri::command]
+async fn routine_list(
+    state: State<'_, AppState>,
+    realm_id: Option<String>,
+) -> Result<Vec<Routine>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.routines(realm_id.as_deref()))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn routine_save(state: State<'_, AppState>, draft: RoutineDraft) -> Result<Routine, String> {
+    let r = state.realms.clone();
+    blocking(move || r.save_routine(&draft))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn routine_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_routine(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// Desktop routines start right away; Metal ones are flagged due and synced to the runner.
+#[tauri::command]
+async fn routine_run_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    let rid = id.clone();
+    let routine = blocking(move || -> Result<Routine, String> {
+        r.run_routine_soon(&rid).map_err(|e| e.to_string())?;
+        r.routine(&rid)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "That routine is gone.".to_string())
+    })
+    .await??;
+    if routine.runner == "desktop" {
+        tauri::async_runtime::spawn(async move { run_desktop_routines(&app).await });
+    } else {
+        let (r, v) = (state.realms.clone(), state.vault.clone());
+        let synced = blocking(move || run_sync(&r, &v)).await?;
+        if let Err(e) = synced {
+            return Err(format!(
+                "Queued for Metal, but couldn't sync to the runner yet: {e}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Ask GitHub Releases for the newest Kestrel. `None` = nothing published yet.
 #[tauri::command]
 async fn update_check(state: State<'_, AppState>) -> Result<Option<UpdateInfo>, String> {
@@ -528,6 +611,8 @@ async fn chat_stream_start(
                 ghost: Some(ghost.clone()),
                 approvals,
                 autonomy,
+                unattended: false,
+                model: Some((provider_id.clone(), model.clone())),
             };
             let r = agent::run(
                 &gateway,
@@ -1248,6 +1333,14 @@ fn pty_kill(state: State<'_, AppState>, id: u32) -> bool {
 async fn kill_switch_trigger(state: State<'_, AppState>) -> Result<KillResult, String> {
     state.approvals.deny_all();
     let streams = state.streams.cancel_all();
+    {
+        let mut tok = state
+            .routine_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        tok.cancel();
+        *tok = kestrel_core::routines::CancellationToken::new();
+    }
     let ghosts = state.ghost.stop_all().await;
     Ok(KillResult {
         streams_cancelled: streams + ghosts,
@@ -1298,6 +1391,9 @@ pub fn run() {
                 files: Files::home().ok().map(Arc::new),
                 approvals: Arc::new(ApprovalRegistry::default()),
                 updater: Arc::new(Updater::new()),
+                routine_cancel: Arc::new(std::sync::Mutex::new(
+                    kestrel_core::routines::CancellationToken::new(),
+                )),
                 update: Arc::new(std::sync::Mutex::new(None)),
                 ghost: {
                     let handle = app.handle().clone();
@@ -1322,6 +1418,17 @@ pub fn run() {
                     if info.newer {
                         let _ = handle_up.emit("kestrel:update", &info);
                     }
+                }
+            });
+            // Routines scheduler: this computer's routines, checked every 30 seconds.
+            let handle_rt = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let _ = tauri::async_runtime::spawn_blocking(|| {
+                        std::thread::sleep(Duration::from_secs(30))
+                    })
+                    .await;
+                    run_desktop_routines(&handle_rt).await;
                 }
             });
             // Background sync every 5 minutes once a folder and passphrase are set.
@@ -1408,7 +1515,11 @@ pub fn run() {
             sync_forget_passphrase,
             sync_now,
             update_check,
-            update_install
+            update_install,
+            routine_list,
+            routine_save,
+            routine_delete,
+            routine_run_now
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

@@ -1,4 +1,4 @@
-import { FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
+import { AlarmClock, FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
 import type { AppDef, AppId } from "./types";
 import { TerminalWindow } from "../windows/TerminalWindow";
 import { DocsWindow } from "../windows/DocsWindow";
@@ -8,6 +8,7 @@ import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
 import { PendingInstallWindow } from "../windows/PendingInstallWindow";
 import { AppForgeWindow } from "../windows/AppForgeWindow";
 import { ForgedAppWindow } from "../windows/ForgedAppWindow";
+import { RoutinesWindow } from "../windows/RoutinesWindow";
 import { useShell } from "../stores/shellStore";
 
 /**
@@ -70,6 +71,17 @@ export const APPS: Record<AppId, AppDef> = {
     singleton: true,
     keywords: ["automation", "browser", "scrape", "recipe", "web", "mcp"],
   },
+  routines: {
+    id: "routines",
+    name: "Routines",
+    blurb: "Scheduled recipes and agent tasks — here, or on Metal 24/7",
+    icon: AlarmClock,
+    component: RoutinesWindow,
+    size: { w: 820, h: 560 },
+    minSize: { w: 520, h: 360 },
+    singleton: true,
+    keywords: ["schedule", "cron", "automation", "daily", "metal", "runner", "background"],
+  },
   "app-forge": {
     id: "app-forge",
     name: "App Forge",
@@ -117,5 +129,5 @@ export const APPS: Record<AppId, AppDef> = {
   },
 };
 
-export const DOCK_ORDER: AppId[] = ["terminal", "files", "docs", "mission-control", "ghost-tab", "app-forge", "browser"];
+export const DOCK_ORDER: AppId[] = ["terminal", "files", "docs", "mission-control", "ghost-tab", "routines", "app-forge", "browser"];
 export const DOCK_SYSTEM: AppId[] = ["vault"];

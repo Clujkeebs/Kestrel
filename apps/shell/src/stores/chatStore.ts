@@ -46,7 +46,7 @@ function patch(s: ChatState, realm: string, id: string, fn: (m: ChatMessage) => 
   return { byRealm: { ...s.byRealm, [realm]: (s.byRealm[realm] ?? []).map((m) => (m.id === id ? fn(m) : m)) } };
 }
 
-/** Per-realm transcript (in memory; Sprint 2 persists to the realm's SQLite DB). */
+/** Per-realm transcript on screen; the desktop app loads and persists it in kestrel-core's realm DB. */
 export const useChat = create<ChatState>()((set, get) => ({
   byRealm: {},
   streams: {},

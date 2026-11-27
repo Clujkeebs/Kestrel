@@ -5,9 +5,8 @@ import type { Realm } from "@kestrel/protocols";
 import { inTauri, realmCreate, realmDelete, realmList, realmUpdate } from "../lib/host";
 
 /**
- * Sprint 0: realms are a client-side registry so the HUD can switch context.
- * Sprint 2 moves them into hard-walled SQLite DBs owned by kestrel-core
- * (`realm_create` / `realm_list` / `realm_switch`).
+ * UI mirror of kestrel-core's realms table (the source of truth in the desktop
+ * app). The defaults below only render the browser preview and first paint.
  */
 export const DEFAULT_REALMS: Realm[] = [
   {

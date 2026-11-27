@@ -13,23 +13,27 @@ export interface Doc {
 
 const WELCOME = `# Welcome to Kestrel OS
 
-This is **Sprint 0** — the desktop itself. Everything you see is a real window manager running on Tauri v2, with a deterministic Rust core underneath.
+An AI-native desktop: real windows, real files, real terminals — and agents that work for you inside hard, deterministic limits.
 
 ## Fly it
 
 - <kbd>${MOD}K</kbd> Spotlight — launch apps, switch realms, run actions
-- <kbd>${MOD}J</kbd> AI Drawer — slides over the right edge, never cramps the desktop
+- <kbd>${MOD}J</kbd> AI Drawer — chat with your agent; it can use files, the shell, the web and your memory
 - <kbd>F3</kbd> Mission Control — every window at once
-- <kbd>${MOD}1</kbd> <kbd>${MOD}2</kbd> <kbd>${MOD}3</kbd> switch Realms
+- <kbd>${MOD}1</kbd> <kbd>${MOD}2</kbd> <kbd>${MOD}3</kbd> switch Realms — separate worlds with their own rules, memory and logins
 - Drag a window to the **left or right edge** to snap it, or the **top** to maximize
-- Double-click a title bar to maximize · right-click the desktop for more
 
-## What's next
+## First five minutes
 
-- [x] Sprint 0 — obsidian desktop, window manager, dock, Spotlight
-- [ ] Sprint 1 — Rust vault + multi-model streaming gateway
-- [ ] Sprint 2 — Context Realms + 10x Context Engine v0
-- [ ] Sprint 3 — Live Mutation Engine with 1-click git rollback
+1. **Vault & Settings → Providers** — add a key (or point at Ollama for free, local models). Keys go straight to your OS keychain.
+2. Ask the drawer something real: *"what's in my Downloads folder?"*
+3. **/mutate** a widget onto your desktop, or describe a tool in **App Forge**.
+4. Teach a web routine once in **Ghost-Tab Studio → Record**, then put it on a schedule in **Routines**.
+5. **Settings → Sync** keeps your other machines (and kestrel-runner on Metal) in step, end-to-end encrypted.
+
+## The safety dial
+
+Each realm has an autonomy setting: *ask always*, *ask for risky* (default) or *autopilot*. Reading and creating just happen; deleting, sending and anything irreversible asks first. The **Kill Switch** in the menu bar stops every agent, stream and routine at once.
 
 > Stop renting apps. Mutate your OS.
 `;
@@ -41,8 +45,8 @@ Write anything here. Docs are saved locally as you type.
 Markdown works: **bold**, *italic*, \`code\`, [links](https://kestrel.sh), lists, quotes and fenced code.
 
 \`\`\`rust
-// Sprint 1 preview — keys never leave Rust.
-vault.set_key(Provider::Anthropic, key)?;
+// Keys never leave Rust.
+vault.set(Provider::Anthropic, key)?;
 \`\`\`
 `;
 
@@ -69,7 +73,7 @@ const seed: Doc[] = [
   { id: "doc_notes", title: titleOf(NOTES), body: NOTES, updatedAt: Date.now() - 1000 * 60 * 42 },
 ];
 
-/** Sprint 0: localStorage. Sprint 2: per-realm SQLite in kestrel-core. */
+/** Docs are saved locally as you type. */
 export const useDocs = create<DocsState>()(
   persist(
     (set, get) => ({

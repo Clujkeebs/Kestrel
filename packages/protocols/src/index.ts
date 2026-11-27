@@ -59,6 +59,11 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
+  routineList: "routine_list",
+  routineSave: "routine_save",
+  routineDelete: "routine_delete",
+  routineRunNow: "routine_run_now",
   /** Updates: check GitHub Releases; download + SHA256SUMS-verify in Rust. */
   updateCheck: "update_check",
   updateInstall: "update_install",
@@ -96,6 +101,8 @@ export const Events = {
   widgetsChanged: "kestrel:widgets",
   /** Forged apps changed. `open: true` = the agent just forged one; open it. */
   apps: "kestrel:apps",
+  /** A routine finished on this computer. */
+  routine: "kestrel:routine",
   /** A newer release was found by the launch-time check. */
   update: "kestrel:update",
   /** A sync round finished (manual or the 5-minute background timer). */
@@ -436,4 +443,51 @@ export interface UpdateInfo {
   assetSize: number | null;
   /** null = the release can't be verified yet, so Kestrel won't download it. */
   sumsUrl: string | null;
+}
+
+export type RoutineKind = "recipe" | "prompt";
+export type RoutineRunner = "desktop" | "metal";
+export type RoutineStatus = "" | "ok" | "error" | "needs_you";
+
+export interface Routine {
+  id: string;
+  realmId: string;
+  name: string;
+  kind: RoutineKind;
+  /** Recipe name, or the prompt. */
+  target: string;
+  inputs: Record<string, string>;
+  /** "every:<minutes>" (15+) | "daily:HH:MM" */
+  schedule: string;
+  runner: RoutineRunner;
+  enabled: boolean;
+  provider: string;
+  model: string;
+  lastRunAt: number | null;
+  nextRunAt: number | null;
+  lastStatus: RoutineStatus;
+  lastOutput: string;
+  updatedAt: number;
+}
+
+export interface RoutineDraft {
+  id?: string;
+  realmId: string;
+  name: string;
+  kind: RoutineKind;
+  target: string;
+  inputs?: Record<string, string>;
+  schedule: string;
+  runner: RoutineRunner;
+  enabled?: boolean;
+  provider?: string;
+  model?: string;
+}
+
+export interface RoutineRun {
+  id: string;
+  name: string;
+  realmId: string;
+  status: RoutineStatus;
+  output: string;
 }

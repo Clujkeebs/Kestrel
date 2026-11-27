@@ -133,6 +133,8 @@ pub struct Snapshot {
     pub apps: Vec<SApp>,
     #[serde(default)]
     pub app_data: Vec<SAppData>,
+    #[serde(default)]
+    pub routines: Vec<crate::routines::Routine>,
 }
 
 /// What a merge changed locally.
@@ -146,6 +148,8 @@ pub struct MergeReport {
     pub recipes: usize,
     #[serde(default)]
     pub apps: usize,
+    #[serde(default)]
+    pub routines: usize,
     pub deleted: usize,
     pub rejected: Vec<String>,
 }
@@ -158,6 +162,7 @@ impl MergeReport {
         self.widgets += o.widgets;
         self.recipes += o.recipes;
         self.apps += o.apps;
+        self.routines += o.routines;
         self.deleted += o.deleted;
         self.rejected.extend(o.rejected);
     }
@@ -346,6 +351,7 @@ impl RealmStore {
     /// Everything this device knows, ready to encrypt.
     pub fn snapshot(&self) -> Result<Snapshot, RealmError> {
         let device_id = self.device_id()?;
+        let routines = self.routines(None)?; // before taking the connection lock below
         let db = self.db();
         let realms = db
             .prepare("SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,autonomy,sort,created_at,updated_at FROM realms ORDER BY sort")?
@@ -473,6 +479,7 @@ impl RealmStore {
             tombstones,
             apps,
             app_data,
+            routines,
         })
     }
 
@@ -540,6 +547,7 @@ impl RealmStore {
                     )?,
                     None => 0,
                 },
+                "routine" => tx.execute("DELETE FROM routines WHERE id=?1 AND updated_at<=?2", params![t.key, t.deleted_at])?,
                 "recipe" => match split2(&t.key) {
                     Some((realm, name)) => tx.execute(
                         "DELETE FROM ghost_tab_recipes WHERE realm_id=?1 AND name=?2 AND updated_at<=?3",
@@ -835,6 +843,61 @@ impl RealmStore {
             )?;
             clear_tomb(&tx, "appdata", &key)?;
         }
+        // 8. Routines (LWW; re-validated). Run results travel with them.
+        for r in &s.routines {
+            let valid = realm_exists(&tx, &r.realm_id)?
+                && matches!(r.kind.as_str(), "recipe" | "prompt")
+                && matches!(r.runner.as_str(), "desktop" | "metal")
+                && crate::routines::parse_schedule(&r.schedule).is_ok()
+                && (r.kind == "recipe" || crate::gateway::valid_model(&r.model))
+                && r.target.chars().count() <= 4000;
+            if !valid {
+                rep.rejected.push(format!("routine {}", r.name));
+                continue;
+            }
+            let local: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM routines WHERE id=?1",
+                    [&r.id],
+                    |x| x.get(0),
+                )
+                .optional()?;
+            match local {
+                Some(at) if at >= r.updated_at => continue,
+                None if tomb_at(&tx, "routine", &r.id)?.is_some_and(|d| d >= r.updated_at) => {
+                    continue
+                }
+                _ => {}
+            }
+            tx.execute(
+                "INSERT INTO routines (id, realm_id, name, kind, target, inputs_json, schedule, runner, enabled, provider, model, last_run_at, next_run_at, last_status, last_output, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, target=excluded.target, inputs_json=excluded.inputs_json,
+                   schedule=excluded.schedule, runner=excluded.runner, enabled=excluded.enabled, provider=excluded.provider, model=excluded.model,
+                   last_run_at=excluded.last_run_at, next_run_at=excluded.next_run_at, last_status=excluded.last_status,
+                   last_output=excluded.last_output, updated_at=excluded.updated_at",
+                params![
+                    r.id,
+                    r.realm_id,
+                    r.name.chars().take(60).collect::<String>(),
+                    r.kind,
+                    r.target,
+                    serde_json::to_string(&r.inputs).unwrap_or_else(|_| "{}".into()),
+                    r.schedule,
+                    r.runner,
+                    r.enabled,
+                    r.provider,
+                    r.model,
+                    r.last_run_at,
+                    r.next_run_at,
+                    r.last_status,
+                    r.last_output.chars().take(8000).collect::<String>(),
+                    r.updated_at
+                ],
+            )?;
+            clear_tomb(&tx, "routine", &r.id)?;
+            rep.routines += 1;
+        }
         tx.commit()?;
         Ok(rep)
     }
@@ -1095,6 +1158,48 @@ mod tests {
         b.merge_snapshot(&a.snapshot().unwrap()).unwrap();
         assert!(b.app("Tally").unwrap().is_none(), "app removal propagates");
         assert!(b.app_data("Tally").unwrap().is_empty());
+    }
+
+    #[test]
+    fn routines_and_their_results_sync() {
+        use crate::routines::RoutineDraft;
+        let desk = RealmStore::in_memory().unwrap();
+        let metal = RealmStore::in_memory().unwrap();
+        let r = desk
+            .save_routine(&RoutineDraft {
+                realm_id: "realm_ebay".into(),
+                name: "Inbox digest".into(),
+                kind: "prompt".into(),
+                target: "Summarize new messages".into(),
+                schedule: "daily:07:00".into(),
+                runner: "metal".into(),
+                enabled: true,
+                provider: "anthropic".into(),
+                model: "claude-haiku-5-5".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            metal
+                .merge_snapshot(&desk.snapshot().unwrap())
+                .unwrap()
+                .routines,
+            1
+        );
+        bump();
+        metal
+            .finish_routine(&r.id, "ok", "3 new messages, none urgent")
+            .unwrap();
+        desk.merge_snapshot(&metal.snapshot().unwrap()).unwrap();
+        let back = desk.routine(&r.id).unwrap().unwrap();
+        assert_eq!(
+            back.last_output, "3 new messages, none urgent",
+            "Metal's results show up on the desktop"
+        );
+        bump();
+        desk.delete_routine(&r.id).unwrap();
+        metal.merge_snapshot(&desk.snapshot().unwrap()).unwrap();
+        assert!(metal.routine(&r.id).unwrap().is_none());
     }
 
     #[test]

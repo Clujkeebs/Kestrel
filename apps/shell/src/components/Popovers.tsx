@@ -93,8 +93,8 @@ function RoiCard() {
       </div>
       <p className="mt-3 text-[11.5px] leading-relaxed text-mute">
         {roi.live
-          ? "Live from kestrel:roi_update."
-          : "The 10x Context Engine comes online in Sprint 2 — prefix caching, distilled memory and model cascading. This meter goes live then."}
+          ? "Measured from real usage on every reply this month."
+          : "Starts counting with your first model reply — every request's real usage, including prompt-cache hits, feeds this meter."}
       </p>
     </div>
   );

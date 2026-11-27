@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kestrel-core", "apps/shell/src-tauri"]
+members = ["crates/kestrel-core", "crates/kestrel-runner", "apps/shell/src-tauri"]
 
 [workspace.package]
 version = "0.0.1"

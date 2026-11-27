@@ -2790,6 +2790,7 @@ name = "kestrel-core"
 version = "0.0.1"
 dependencies = [
  "age",
+ "chrono",
  "dirs",
  "futures-util",
  "keyring",
@@ -2805,6 +2806,17 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "trash",
+ "zeroize",
+]
+
+[[package]]
+name = "kestrel-runner"
+version = "0.0.1"
+dependencies = [
+ "dirs",
+ "kestrel-core",
+ "tokio",
+ "tokio-util",
  "zeroize",
 ]
 

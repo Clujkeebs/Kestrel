@@ -10,9 +10,10 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5 + opt-in semantic recall: embeddings fused by RRF) ·
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert, history with diffs + undo any change) ·
   **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·
-  real terminal (PTY) · Files app · **encrypted folder sync** (`kestrel-core::sync`: age-encrypted per-device snapshots, LWW + tombstone merge) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
+  real terminal (PTY) · Files app · **encrypted folder sync** (`kestrel-core::sync`: age-encrypted per-device snapshots, LWW + tombstone merge) ·
+  **Routines** (scheduled recipes/prompts; unattended runs decline anything that asks) + **Metal** (`crates/kestrel-runner`, `docs/METAL.md`) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
   crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.
-- **Next:** Sprint 5b (Sync to Metal: P2P via iroh + cloud runner), signed in-place updates (needs a signing key from
+- **Next:** Sync transport without a shared folder (P2P via iroh), signed in-place updates (needs a signing key from
   the owner; verified-download updates already ship). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
@@ -23,6 +24,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 | `apps/shell`           | Desktop HUD: windows, dock, menu bar, Spotlight, drawer, apps        | React 19 + TS + Tailwind 4 |
 | `apps/shell/src-tauri` | Tauri v2 host. **Wiring only** — IPC commands/events → kestrel-core | Rust                      |
 | `crates/kestrel-core`  | Vault, gateway, realms, context engine, mutator, risk engine        | Rust (deterministic)      |
+| `crates/kestrel-runner`| Metal: headless routine runner fed by encrypted sync (no UI)        | Rust                      |
 | `services/ghost-tab`   | Reserved. Ghost-Tabs shipped in Rust instead (`kestrel-core::{cdp,ghost}`) — no Node needed | — |
 | `apps/web`             | kestrel.sh homepage + `install.sh`/`install.ps1` (static, prerendered) | React 19 + Tailwind 4   |
 | `apps/android`         | Tier-1 launcher + Car Mode for CarPlay/Android Auto AI boxes        | Kotlin + Compose          |

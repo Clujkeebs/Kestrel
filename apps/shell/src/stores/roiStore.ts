@@ -6,7 +6,6 @@ import { cacheSavingsUsd } from "../lib/pricing";
 
 /**
  * Live Token ROI. Fed by real `usage` blocks from every finished stream.
- * Sprint 2 moves the ledger into kestrel-core (`kestrel:roi_update`).
  */
 interface RoiState extends RoiUpdateEvent {
   live: boolean;

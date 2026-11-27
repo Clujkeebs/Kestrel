@@ -26,6 +26,7 @@ pub mod provider;
 pub mod pty;
 pub mod realms;
 pub mod risk;
+pub mod routines;
 pub mod seed;
 pub mod sse;
 pub mod streams;

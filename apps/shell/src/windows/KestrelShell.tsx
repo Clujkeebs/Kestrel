@@ -56,7 +56,7 @@ async function neofetch(): Promise<ReactNode> {
   const wins = Object.values(useWindows.getState().windows).filter((w) => !w.closing).length;
   const accent = useSettings.getState().accent;
   const rows: [string, string][] = [
-    ["OS", "Kestrel OS 0.0.1 · Sprint 0"],
+    ["OS", "Kestrel OS 0.0.1 · developer preview"],
     ["Host", info.host === "tauri" ? `Tauri v2 · ${info.os} ${info.arch}` : `Browser preview · ${info.os}`],
     ["Core", info.host === "tauri" ? `kestrel-core ${info.coreVersion}` : "kestrel-core (offline in browser)"],
     ["Uptime", formatUptime(info.uptimeMs)],
