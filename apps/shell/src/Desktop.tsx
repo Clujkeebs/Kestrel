@@ -11,7 +11,9 @@ import { WidgetLayer } from "./components/WidgetLayer";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo } from "./lib/host";
+import { fetchBootInfo, onToken } from "./lib/host";
+import { useChat } from "./stores/chatStore";
+import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
 import { useActiveRealm } from "./stores/realmStore";
 import { useSettings } from "./stores/settingsStore";
@@ -54,6 +56,36 @@ function BootVeil() {
 export function Desktop() {
   useThemeVars();
   useShortcuts();
+
+  // Background failures surface as a toast instead of silently breaking things.
+  useEffect(() => {
+    let last = 0;
+    const report = (msg: string) => {
+      if (Date.now() - last < 3000) return; // never spam
+      last = Date.now();
+      useShell.getState().toast({ tone: "danger", title: "Something went wrong in the background", body: msg.slice(0, 160) });
+    };
+    const onErr = (e: ErrorEvent) => report(e.message || "Unknown error");
+    const onRej = (e: PromiseRejectionEvent) => report(e.reason instanceof Error ? e.reason.message : String(e.reason));
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
+    return () => {
+      window.removeEventListener("error", onErr);
+      window.removeEventListener("unhandledrejection", onRej);
+    };
+  }, []);
+
+  // One global subscription routes every streamed token to its chat bubble.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let dead = false;
+    void onToken((e) => useChat.getState().handleToken(e)).then((u) => (dead ? u() : (off = u)));
+    void useVault.getState().refresh();
+    return () => {
+      dead = true;
+      off?.();
+    };
+  }, []);
 
   useEffect(() => {
     void fetchBootInfo().then((b) => useShell.getState().setBootInfo(b));

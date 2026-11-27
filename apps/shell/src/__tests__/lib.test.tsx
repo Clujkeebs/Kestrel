@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { fuzzyScore } from "../lib/fuzzy";
+import { Markdown } from "../lib/markdown";
+import { inkFor, normalizeHex } from "../lib/color";
+import { clampRect, maximizedRect, snapRect, MENU_H } from "../lib/layout";
+import { safeMerge } from "../lib/persistSafe";
+import { cacheSavingsUsd } from "../lib/pricing";
+
+describe("fuzzyScore", () => {
+  it("ranks prefix > substring > subsequence and rejects misses", () => {
+    const pre = fuzzyScore("term", "Terminal");
+    const sub = fuzzyScore("min", "Terminal");
+    const seq = fuzzyScore("tml", "Terminal");
+    expect(pre).toBeGreaterThan(sub);
+    expect(sub).toBeGreaterThan(seq);
+    expect(seq).toBeGreaterThan(0);
+    expect(fuzzyScore("zzz", "Terminal")).toBe(-1);
+  });
+});
+
+describe("Markdown", () => {
+  it("renders nested inline formatting without hanging (regression: shared /g regex)", () => {
+    const html = renderToStaticMarkup(<Markdown source={"This is **bold with `code` inside** and *em*."} />);
+    expect(html).toContain("<strong");
+    expect(html).toContain("<code");
+    expect(html).toContain("<em>");
+  });
+
+  it("never passes raw HTML or javascript: links through", () => {
+    const html = renderToStaticMarkup(<Markdown source={"<img src=x onerror=alert(1)> [x](javascript:alert(1))"} />);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain('href="javascript');
+  });
+
+  it("renders lists, task items, quotes and fenced code", () => {
+    const html = renderToStaticMarkup(<Markdown source={"- [x] done\n- [ ] todo\n\n> quote\n\n```ts\nconst a = 1;\n```"} />);
+    expect(html).toContain("line-through");
+    expect(html).toContain("<blockquote");
+    expect(html).toContain("const a = 1;");
+  });
+});
+
+describe("color", () => {
+  it("normalizes hex and picks legible ink", () => {
+    expect(normalizeHex("#f50")).toBe("#FF5500");
+    expect(normalizeHex("ccff00")).toBe("#CCFF00");
+    expect(normalizeHex("nope")).toBeNull();
+    expect(inkFor("#CCFF00")).toBe("#0A0A0C");
+    expect(inkFor("#101010")).toBe("#FAFAFA");
+  });
+});
+
+describe("layout", () => {
+  it("keeps windows below the menu bar and grabbable", () => {
+    const r = clampRect({ x: -5000, y: -50, w: 400, h: 300 });
+    expect(r.y).toBe(MENU_H);
+    expect(r.x + r.w).toBeGreaterThanOrEqual(120);
+  });
+  it("snaps halves that tile the maximized area", () => {
+    const m = maximizedRect();
+    const l = snapRect("left");
+    const rr = snapRect("right");
+    expect(l.x).toBe(m.x);
+    expect(rr.x + rr.w).toBe(m.x + m.w);
+    expect(l.w + rr.w).toBeLessThanOrEqual(m.w);
+  });
+});
+
+describe("safeMerge", () => {
+  it("keeps only values whose shape matches the defaults", () => {
+    const current = { a: 1, b: "x", c: [1], d: { k: 1 }, fn: () => 1 };
+    const merged = safeMerge({ a: "bad", b: "ok", c: { not: "array" }, d: { k: 2 }, fn: 5, extra: 1 }, current);
+    expect(merged.a).toBe(1);
+    expect(merged.b).toBe("ok");
+    expect(merged.c).toEqual([1]);
+    expect(merged.d).toEqual({ k: 2 });
+    expect(typeof merged.fn).toBe("function");
+    expect("extra" in merged).toBe(false);
+  });
+  it("survives garbage", () => {
+    const current = { a: 1 };
+    for (const junk of [null, 42, "str", [1, 2], undefined]) expect(safeMerge(junk, current)).toEqual(current);
+  });
+});
+
+describe("pricing", () => {
+  it("prices cache savings only for known models", () => {
+    expect(cacheSavingsUsd("claude-opus-5-5", 1_000_000)).toBeCloseTo(3.6);
+    expect(cacheSavingsUsd("some-unknown-model", 1_000_000)).toBe(0);
+  });
+});

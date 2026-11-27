@@ -6,6 +6,7 @@ import { clampRect, maximizedRect, MENU_H, snapRect, type Rect } from "../lib/la
 import { useShell } from "../stores/shellStore";
 import { useWindows, type WinMode } from "../stores/windowStore";
 import { useSnapPreview } from "./snapPreview";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 type Dir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 type Phase = "shown" | "hiding" | "hidden" | "showing";
@@ -275,7 +276,13 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
 
         {/* Body */}
         <div className={`relative min-h-0 flex-1 ${exposeRect ? "pointer-events-none" : ""}`}>
-          {AppBody ? <AppBody windowId={id} props={win.props} /> : null}
+          {AppBody ? (
+            <ErrorBoundary
+              fallback={(error, reset) => <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => close(id)} />}
+            >
+              <AppBody windowId={id} props={win.props} />
+            </ErrorBoundary>
+          ) : null}
         </div>
 
         {/* 1px inner stroke above content */}
@@ -340,3 +347,24 @@ function WinDot({
 }
 
 export const OSWindow = memo(OSWindowImpl);
+
+function AppCrash({ name, error, onRestart, onClose }: { name: string; error: Error; onRestart: () => void; onClose: () => void }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#0c0c0f]/80 px-8 text-center">
+      <div className="grid size-10 place-items-center rounded-full bg-danger/15 text-danger">!</div>
+      <div className="text-[14px] font-semibold text-ink">{name} hit a snag</div>
+      <p className="max-w-[360px] text-[12px] leading-relaxed text-mute">
+        The crash was contained to this window — the rest of Kestrel is fine. Restart the app to pick up where you left off.
+      </p>
+      <code className="max-w-[420px] truncate rounded-[6px] bg-black/40 px-2 py-1 font-mono text-[11px] text-faint">{error.message}</code>
+      <div className="mt-1 flex gap-2">
+        <button className="k-btn k-btn-accent" onClick={onRestart}>
+          Restart {name}
+        </button>
+        <button className="k-btn" onClick={onClose}>
+          Close window
+        </button>
+      </div>
+    </div>
+  );
+}

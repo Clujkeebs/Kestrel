@@ -12,6 +12,8 @@ export const Commands = {
   /** Sprint 1 — vault + gateway (declared now, wired later). */
   vaultSetKey: "vault_set_key",
   vaultStatus: "vault_status",
+  vaultDeleteKey: "vault_delete_key",
+  gatewayListModels: "gateway_list_models",
   chatStreamStart: "chat_stream_start",
   chatStreamCancel: "chat_stream_cancel",
   /** Sprint 2 — realms. */
@@ -46,7 +48,34 @@ export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "ollama";
 export interface VaultProviderStatus {
   provider: ProviderId;
   hasKey: boolean;
-  masked?: string;
+  masked: string | null;
+  /** Ollama only: endpoint URL (not a secret). */
+  endpoint: string | null;
+  /** Set when the OS keychain could not be read. */
+  error: string | null;
+}
+
+export interface VaultSetKeyResult {
+  ok: boolean;
+  masked: string;
+}
+
+export interface ChatMessageParam {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatStartArgs {
+  requestId: string;
+  provider: ProviderId;
+  model: string;
+  realmName?: string;
+  realmRules?: string;
+  messages: ChatMessageParam[];
+}
+
+export interface KillSwitchResult {
+  streamsCancelled: number;
 }
 
 export interface TokenUsage {
@@ -60,6 +89,8 @@ export interface TokenEvent {
   delta: string;
   done: boolean;
   usage?: TokenUsage;
+  /** Present on the final event when the stream failed or was stopped. */
+  error?: string;
 }
 
 export interface RoiUpdateEvent {

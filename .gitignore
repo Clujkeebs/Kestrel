@@ -8,3 +8,4 @@ apps/shell/src-tauri/gen/
 *.tsbuildinfo
 .env
 .env.*
+.claude/worktrees/

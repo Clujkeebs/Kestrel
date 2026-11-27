@@ -9,8 +9,10 @@
     "build": "pnpm --filter @kestrel/shell build",
     "tauri": "pnpm --filter @kestrel/shell tauri",
     "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && pnpm build && cargo check --workspace",
-    "format": "prettier --write \"apps/shell/src/**/*.{ts,tsx,css}\" \"packages/*/src/**/*.ts\""
+    "check": "tsc --noEmit && pnpm build && cargo check --workspace && pnpm test",
+    "format": "prettier --write \"apps/shell/src/**/*.{ts,tsx,css}\" \"packages/*/src/**/*.ts\"",
+    "test": "pnpm --filter @kestrel/shell test && cargo test --workspace",
+    "e2e": "pnpm --filter @kestrel/shell e2e"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

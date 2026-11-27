@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { safeMerge } from "../lib/persistSafe";
+import { normalizeHex } from "../lib/color";
+import type { ProviderId } from "@kestrel/protocols";
 
 /**
  * Cosmetic, per-device preferences only. Anything security-relevant
@@ -14,8 +17,12 @@ interface SettingsState {
   clock24: boolean;
   showSeconds: boolean;
   widgetPositions: Record<string, { x: number; y: number }>;
+  /** Drawer model routing (not secret). */
+  aiProvider: ProviderId;
+  aiModels: Partial<Record<ProviderId, string>>;
+  setAiModel: (provider: ProviderId, model: string) => void;
   setAccent: (hex: string) => void;
-  set: (patch: Partial<Omit<SettingsState, "set" | "setAccent" | "setWidgetPosition">>) => void;
+  set: (patch: Partial<Omit<SettingsState, "set" | "setAccent" | "setWidgetPosition" | "setAiModel">>) => void;
   setWidgetPosition: (id: string, pos: { x: number; y: number }) => void;
 }
 
@@ -30,10 +37,20 @@ export const useSettings = create<SettingsState>()(
       clock24: false,
       showSeconds: false,
       widgetPositions: {},
+      aiProvider: "anthropic",
+      aiModels: { anthropic: "claude-opus-5-5" },
+      setAiModel: (provider, model) => set((s) => ({ aiProvider: provider, aiModels: { ...s.aiModels, [provider]: model } })),
       setAccent: (accent) => set({ accent }),
       set: (patch) => set(patch),
       setWidgetPosition: (id, pos) => set((s) => ({ widgetPositions: { ...s.widgetPositions, [id]: pos } })),
     }),
-    { name: "kestrel.settings", version: 1 },
+    {
+      name: "kestrel.settings",
+      version: 1,
+      merge: (persisted, current) => {
+        const m = safeMerge(persisted, current);
+        return { ...m, accent: normalizeHex(m.accent) ?? current.accent, glow: Math.min(1, Math.max(0, Number(m.glow) || 0)) };
+      },
+    },
   ),
 );

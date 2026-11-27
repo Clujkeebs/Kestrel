@@ -4,18 +4,23 @@
 //! the network, sandbox permissions or money lives here — never in the
 //! TypeScript shell and never inside an LLM prompt.
 //!
-//! Module roadmap (one per sprint, strictly sequential):
-//!
-//! | Sprint | Module              | Responsibility                                   |
-//! |--------|---------------------|--------------------------------------------------|
-//! | 0      | [`system`]          | Boot + host introspection for the shell          |
-//! | 1      | `vault`, `gateway`  | OS keychain vault, streaming multi-model gateway |
-//! | 2      | `realms`, `context_engine` | Hard-walled Realm DBs, prefix caching, ROI |
-//! | 3      | `mutator`           | Path-confined widget writes + git2 rollback      |
-//! | 4+     | `risk_engine`       | Spend caps, drawdown breakers, Kill Switch       |
+//! | Sprint | Module                       | Responsibility                                   |
+//! |--------|------------------------------|--------------------------------------------------|
+//! | 0      | [`system`]                   | Boot + host introspection for the shell          |
+//! | 1      | [`vault`], [`gateway`], [`streams`] | OS keychain vault, streaming multi-model gateway, cancellation |
+//! | 2      | `realms`, `context_engine`   | Hard-walled Realm DBs, prefix caching, ROI       |
+//! | 3      | `mutator`                    | Path-confined widget writes + git2 rollback      |
+//! | 4+     | `risk_engine`                | Spend caps, drawdown breakers, autonomy policy   |
 
+pub mod gateway;
+pub mod persona;
+pub mod provider;
+pub mod sse;
+pub mod streams;
 pub mod system;
+pub mod vault;
 
+pub use provider::Provider;
 pub use system::{boot_info, BootInfo};
 
 /// Semantic version of the core crate, surfaced in the shell's About pane.

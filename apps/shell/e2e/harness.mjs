@@ -1,0 +1,143 @@
+// Shared e2e harness: serves the production build and launches Chromium.
+import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const shellDir = fileURLToPath(new URL("..", import.meta.url));
+const PORT = 4319;
+export const URL_ROOT = `http://localhost:${PORT}`;
+
+export async function startServer() {
+  // Own process group so stop() takes down vite and anything it spawned.
+  const child = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--port", String(PORT), "--strictPort"], {
+    cwd: shellDir,
+    stdio: "ignore",
+    detached: true,
+  });
+  const proc = {
+    kill() {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        /* already gone */
+      }
+    },
+  };
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(URL_ROOT);
+      if (r.ok) return proc;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(250);
+  }
+  proc.kill();
+  throw new Error("vite preview did not start");
+}
+
+/**
+ * Opens a fresh page. `fakeTauri` installs a faithful stand-in for Tauri's IPC
+ * bridge (invoke + event plugin) so the real UI code paths run end to end.
+ */
+export async function openPage(browser, { fakeTauri = false, storage = null } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  if (storage) {
+    await page.addInitScript((entries) => {
+      for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+    }, storage);
+  }
+  if (fakeTauri) await page.addInitScript(installFakeTauri);
+  await page.goto(URL_ROOT);
+  await page.waitForTimeout(1100); // boot veil
+  return { page, context, errors };
+}
+
+export const launch = () => chromium.launch();
+
+/** Runs in the page. Mirrors the IPC contract in packages/protocols. */
+function installFakeTauri() {
+  const callbacks = new Map();
+  const listeners = new Map(); // event -> Set(callbackId)
+  let nextId = 1;
+  const keys = { anthropic: "sk-a…9a2f" };
+  const streams = new Map(); // requestId -> timer
+  const log = [];
+  const emit = (event, payload) => {
+    for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
+  };
+  const status = () =>
+    ["anthropic", "openai", "google", "xai", "ollama"].map((p) => ({
+      provider: p,
+      hasKey: p === "ollama" || !!keys[p],
+      masked: keys[p] ?? null,
+      endpoint: p === "ollama" ? "http://localhost:11434" : null,
+      error: null,
+    }));
+  const finish = (requestId, extra) => {
+    clearInterval(streams.get(requestId));
+    streams.delete(requestId);
+    emit("kestrel:token", { requestId, delta: "", done: true, ...extra });
+  };
+  const handlers = {
+    kestrel_boot_info: () => ({ coreVersion: "0.0.1", os: "linux", arch: "x86_64", family: "unix", bootedAtMs: Date.now(), uptimeMs: 1000 }),
+    vault_status: status,
+    vault_set_key: ({ providerId, apiKey }) => {
+      if (!apiKey || apiKey.length < 8) throw "That doesn't look like a key (unexpected length).";
+      keys[providerId] = apiKey.slice(0, 4) + "…" + apiKey.slice(-4);
+      return { ok: true, masked: keys[providerId] };
+    },
+    vault_delete_key: ({ providerId }) => void delete keys[providerId],
+    gateway_list_models: ({ providerId }) => (providerId === "anthropic" ? ["claude-opus-5-5", "claude-haiku-5-5"] : ["model-a"]),
+    chat_stream_start: ({ args }) => {
+      log.push(args);
+      const words = ["Hello", " from", " **Kestrel**", "."];
+      let i = 0;
+      const t = setInterval(() => {
+        if (i < words.length) emit("kestrel:token", { requestId: args.requestId, delta: words[i++], done: false });
+        else finish(args.requestId, { usage: { inputTokens: 40, cachedTokens: 2000, outputTokens: 6 } });
+      }, window.__fakeSlow ? 400 : 40);
+      streams.set(args.requestId, t);
+    },
+    chat_stream_cancel: ({ requestId }) => {
+      if (!streams.has(requestId)) return false;
+      finish(requestId, { error: "Stopped." });
+      return true;
+    },
+    kill_switch_trigger: () => {
+      const n = streams.size;
+      for (const id of [...streams.keys()]) finish(id, { error: "Stopped." });
+      return { streamsCancelled: n };
+    },
+    "plugin:event|listen": ({ event, handler }) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(handler);
+      return handler;
+    },
+    "plugin:event|unlisten": ({ event, eventId }) => void listeners.get(event)?.delete(eventId),
+  };
+  window.isTauri = true;
+  window.__fake = { log, streams, keys };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event, id) => listeners.get(event)?.delete(id) };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+    transformCallback: (cb) => {
+      const id = nextId++;
+      callbacks.set(id, cb);
+      return id;
+    },
+    unregisterCallback: (id) => callbacks.delete(id),
+    invoke: async (cmd, args) => {
+      const h = handlers[cmd];
+      if (!h) throw `unknown command ${cmd}`;
+      return h(args ?? {});
+    },
+  };
+}

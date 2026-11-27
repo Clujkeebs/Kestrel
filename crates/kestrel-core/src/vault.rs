@@ -1,0 +1,301 @@
+//! Zero-plaintext credential vault.
+//!
+//! Keys live in the OS keychain (macOS Keychain, Windows Credential Manager,
+//! Linux Secret Service). The shell only ever receives `{ hasKey, masked }`.
+//! Raw secrets are handed to the gateway inside `Zeroizing` buffers that are
+//! wiped from memory on drop.
+
+use crate::provider::Provider;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use thiserror::Error;
+use zeroize::Zeroizing;
+
+pub const DEFAULT_OLLAMA_ENDPOINT: &str = "http://localhost:11434";
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum VaultError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("The OS keychain is unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// Pluggable secret backend so the vault is testable without a real keychain.
+pub trait SecretStore: Send + Sync {
+    fn get(&self, account: &str) -> Result<Option<String>, VaultError>;
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError>;
+    fn delete(&self, account: &str) -> Result<(), VaultError>;
+}
+
+/// Production backend: the platform keychain via the `keyring` crate.
+pub struct KeyringStore {
+    service: String,
+}
+
+impl KeyringStore {
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+    fn entry(&self, account: &str) -> Result<keyring::Entry, VaultError> {
+        keyring::Entry::new(&self.service, account).map_err(map_keyring)
+    }
+}
+
+fn map_keyring(e: keyring::Error) -> VaultError {
+    VaultError::Unavailable(e.to_string())
+}
+
+impl SecretStore for KeyringStore {
+    fn get(&self, account: &str) -> Result<Option<String>, VaultError> {
+        match self.entry(account)?.get_password() {
+            Ok(s) => Ok(Some(s)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(map_keyring(e)),
+        }
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError> {
+        self.entry(account)?
+            .set_password(secret)
+            .map_err(map_keyring)
+    }
+    fn delete(&self, account: &str) -> Result<(), VaultError> {
+        match self.entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(map_keyring(e)),
+        }
+    }
+}
+
+/// In-memory backend for tests and for hosts with no keychain at all.
+#[derive(Default)]
+pub struct MemoryStore(Mutex<HashMap<String, String>>);
+
+impl SecretStore for MemoryStore {
+    fn get(&self, account: &str) -> Result<Option<String>, VaultError> {
+        Ok(self.lock().get(account).cloned())
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError> {
+        self.lock().insert(account.to_string(), secret.to_string());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> Result<(), VaultError> {
+        self.lock().remove(account);
+        Ok(())
+    }
+}
+
+impl MemoryStore {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        // A poisoned lock only means another thread panicked mid-insert; the map is still usable.
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// What the UI is allowed to know about a provider. Never contains a secret.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderStatus {
+    pub provider: Provider,
+    pub has_key: bool,
+    pub masked: Option<String>,
+    /// Ollama only: the configured endpoint (not a secret).
+    pub endpoint: Option<String>,
+    /// Set when the keychain could not be read.
+    pub error: Option<String>,
+}
+
+/// Credential handed to the gateway. Wiped from memory on drop.
+pub enum Credential {
+    ApiKey(Zeroizing<String>),
+    Endpoint(String),
+}
+
+pub struct Vault {
+    store: Box<dyn SecretStore>,
+}
+
+fn account(p: Provider) -> String {
+    if p.uses_endpoint() {
+        format!("{}.endpoint", p.id())
+    } else {
+        format!("{}.api_key", p.id())
+    }
+}
+
+/// `sk-ant-api03-abcd…9a2f` → `sk-a…9a2f`. Short values are fully hidden.
+pub fn mask(secret: &str) -> String {
+    let chars: Vec<char> = secret.chars().collect();
+    if chars.len() < 12 {
+        return "••••".to_string();
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 4..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+pub fn validate_key(provider: Provider, raw: &str) -> Result<String, VaultError> {
+    let key = raw.trim();
+    if key.is_empty() {
+        return Err(VaultError::Invalid("The key is empty.".into()));
+    }
+    if key.len() < 8 || key.len() > 512 {
+        return Err(VaultError::Invalid(format!(
+            "That doesn't look like a {provider} key (unexpected length)."
+        )));
+    }
+    if !key.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(VaultError::Invalid(
+            "Keys can't contain spaces or special characters — check for a stray paste.".into(),
+        ));
+    }
+    Ok(key.to_string())
+}
+
+pub fn validate_endpoint(raw: &str) -> Result<String, VaultError> {
+    let s = raw.trim().trim_end_matches('/');
+    let url = reqwest::Url::parse(s)
+        .map_err(|_| VaultError::Invalid("Enter a full URL like http://localhost:11434".into()))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(VaultError::Invalid(
+            "The endpoint must be an http(s) URL with a host.".into(),
+        ));
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err(VaultError::Invalid(
+            "Put credentials in the vault, not in the URL.".into(),
+        ));
+    }
+    Ok(s.to_string())
+}
+
+impl Vault {
+    pub fn new(store: Box<dyn SecretStore>) -> Self {
+        Self { store }
+    }
+
+    pub fn keychain() -> Self {
+        Self::new(Box::new(KeyringStore::new("sh.kestrel.os")))
+    }
+
+    /// Store a key (or Ollama endpoint). Returns the masked preview.
+    pub fn set(&self, provider: Provider, raw: &str) -> Result<String, VaultError> {
+        if provider.uses_endpoint() {
+            let ep = validate_endpoint(raw)?;
+            self.store.set(&account(provider), &ep)?;
+            return Ok(ep);
+        }
+        let key = Zeroizing::new(validate_key(provider, raw)?);
+        self.store.set(&account(provider), &key)?;
+        Ok(mask(&key))
+    }
+
+    pub fn delete(&self, provider: Provider) -> Result<(), VaultError> {
+        self.store.delete(&account(provider))
+    }
+
+    pub fn status(&self) -> Vec<ProviderStatus> {
+        Provider::ALL
+            .into_iter()
+            .map(|p| match self.store.get(&account(p)) {
+                Ok(v) if p.uses_endpoint() => ProviderStatus {
+                    provider: p,
+                    has_key: true,
+                    masked: None,
+                    endpoint: Some(v.unwrap_or_else(|| DEFAULT_OLLAMA_ENDPOINT.to_string())),
+                    error: None,
+                },
+                Ok(v) => ProviderStatus {
+                    provider: p,
+                    has_key: v.is_some(),
+                    masked: v.as_deref().map(mask),
+                    endpoint: None,
+                    error: None,
+                },
+                Err(e) => ProviderStatus {
+                    provider: p,
+                    has_key: false,
+                    masked: None,
+                    endpoint: None,
+                    error: Some(e.to_string()),
+                },
+            })
+            .collect()
+    }
+
+    /// The raw credential, for the gateway only. Never cross IPC with this.
+    pub fn credential(&self, provider: Provider) -> Result<Option<Credential>, VaultError> {
+        let v = self.store.get(&account(provider))?;
+        Ok(if provider.uses_endpoint() {
+            Some(Credential::Endpoint(
+                v.unwrap_or_else(|| DEFAULT_OLLAMA_ENDPOINT.to_string()),
+            ))
+        } else {
+            v.map(|s| Credential::ApiKey(Zeroizing::new(s)))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vault() -> Vault {
+        Vault::new(Box::<MemoryStore>::default())
+    }
+
+    #[test]
+    fn masks_and_never_returns_raw_key_in_status() {
+        let v = vault();
+        let key = "sk-ant-api03-SECRETSECRETSECRET-9a2f";
+        let masked = v.set(Provider::Anthropic, &format!("  {key}\n")).unwrap();
+        assert_eq!(masked, "sk-a…9a2f");
+        let status = serde_json::to_string(&v.status()).unwrap();
+        assert!(
+            !status.contains("SECRET"),
+            "status leaked the key: {status}"
+        );
+        assert!(status.contains("\"hasKey\":true"));
+    }
+
+    #[test]
+    fn rejects_bad_keys() {
+        let v = vault();
+        assert!(v.set(Provider::Openai, "").is_err());
+        assert!(v.set(Provider::Openai, "short").is_err());
+        assert!(v.set(Provider::Openai, "sk-has a space-1234567").is_err());
+    }
+
+    #[test]
+    fn ollama_endpoint_defaults_and_validates() {
+        let v = vault();
+        let st = v
+            .status()
+            .into_iter()
+            .find(|s| s.provider == Provider::Ollama)
+            .unwrap();
+        assert_eq!(st.endpoint.as_deref(), Some(DEFAULT_OLLAMA_ENDPOINT));
+        assert!(v.set(Provider::Ollama, "ftp://x").is_err());
+        assert!(v.set(Provider::Ollama, "http://user:pw@host:1").is_err());
+        assert_eq!(
+            v.set(Provider::Ollama, "http://10.0.0.5:11434/").unwrap(),
+            "http://10.0.0.5:11434"
+        );
+    }
+
+    #[test]
+    fn delete_removes_key() {
+        let v = vault();
+        v.set(Provider::Xai, "xai-0123456789abcdef").unwrap();
+        v.delete(Provider::Xai).unwrap();
+        assert!(v.credential(Provider::Xai).unwrap().is_none());
+    }
+
+    #[test]
+    fn short_secrets_fully_masked() {
+        assert_eq!(mask("abcdefgh"), "••••");
+    }
+}

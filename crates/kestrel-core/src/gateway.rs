@@ -1,0 +1,955 @@
+//! Universal streaming model gateway.
+//!
+//! One request shape in, token deltas out — for Anthropic, OpenAI, Google
+//! Gemini, xAI Grok and local Ollama. All provider HTTP lives here in Rust so
+//! the WebView never sees a key and never hits CORS.
+
+use crate::provider::Provider;
+use crate::sse::{LineBuffer, SseParser};
+use crate::vault::Credential;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::time::Duration;
+use thiserror::Error;
+use tokio_util::sync::CancellationToken;
+
+/// Anthropic API version header value.
+pub const ANTHROPIC_VERSION: &str = "2026-10-21";
+const ANTHROPIC_MAX_TOKENS: u32 = 64_000;
+/// Models that support the server-side refusal fallback (`fallbacks: "default"`).
+const ANTHROPIC_FALLBACK_MODELS: &[&str] = &[
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: Role,
+    pub content: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatRequest {
+    pub provider: Provider,
+    pub model: String,
+    pub system: String,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub cached_tokens: u64,
+    pub output_tokens: u64,
+}
+
+#[derive(Debug, Error)]
+pub enum GatewayError {
+    #[error("No {0} key yet. Add one in Vault & Settings → Providers and you're live.")]
+    MissingKey(Provider),
+    #[error("{0}")]
+    BadRequest(String),
+    #[error("{provider} rejected the key ({status}). Update it in Vault & Settings → Providers.")]
+    Auth { provider: Provider, status: u16 },
+    #[error("{provider} is rate-limiting this key right now ({status}). Give it a moment and retry.{detail}")]
+    RateLimited {
+        provider: Provider,
+        status: u16,
+        detail: String,
+    },
+    #[error("{provider} returned {status}: {message}")]
+    Http {
+        provider: Provider,
+        status: u16,
+        message: String,
+    },
+    #[error("Couldn't reach {provider}: {source}. Check your connection{}.", if *.provider == Provider::Ollama { " and that Ollama is running (ollama serve)" } else { "" })]
+    Network {
+        provider: Provider,
+        #[source]
+        source: reqwest::Error,
+    },
+    #[error("{provider} declined this request{detail}.")]
+    Refused { provider: Provider, detail: String },
+    #[error("{provider} sent something unexpected: {message}")]
+    Protocol { provider: Provider, message: String },
+    #[error("Stopped.")]
+    Cancelled,
+}
+
+impl GatewayError {
+    fn retryable(&self) -> bool {
+        match self {
+            GatewayError::RateLimited { .. } => true,
+            GatewayError::Http { status, .. } => matches!(status, 500 | 502 | 503 | 504 | 529),
+            GatewayError::Network { source, .. } => source.is_connect() || source.is_timeout(),
+            _ => false,
+        }
+    }
+}
+
+/// Base URLs, overridable for tests.
+#[derive(Debug, Clone)]
+pub struct Endpoints {
+    pub anthropic: String,
+    pub openai: String,
+    pub google: String,
+    pub xai: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Self {
+            anthropic: "https://api.anthropic.com".into(),
+            openai: "https://api.openai.com".into(),
+            google: "https://generativelanguage.googleapis.com".into(),
+            xai: "https://api.x.ai".into(),
+        }
+    }
+}
+
+pub struct Gateway {
+    http: reqwest::Client,
+    endpoints: Endpoints,
+}
+
+/// Model ids are interpolated into URLs (Gemini), so keep them boring.
+fn valid_model(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 128
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:/@".contains(c))
+        && !m.contains("..")
+}
+
+/// Strip any occurrence of the secret from text that might be shown to the user.
+fn redact(text: &str, cred: &Credential) -> String {
+    let mut s: String = text.chars().take(400).collect();
+    if let Credential::ApiKey(k) = cred {
+        if k.len() >= 8 {
+            s = s.replace(k.as_str(), "[redacted]");
+        }
+    }
+    s
+}
+
+fn provider_message(body: &str) -> String {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.pointer("/error/message")
+                .or_else(|| v.pointer("/message"))
+                .or_else(|| v.get("error"))
+                .and_then(|m| m.as_str().map(str::to_string))
+        })
+        .unwrap_or_else(|| body.trim().to_string())
+}
+
+impl Gateway {
+    pub fn new() -> Self {
+        Self::with_endpoints(Endpoints::default())
+    }
+
+    pub fn with_endpoints(endpoints: Endpoints) -> Self {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            // Per-read idle timeout: a stream that goes silent this long is dead.
+            .read_timeout(Duration::from_secs(180))
+            .user_agent(concat!("KestrelOS/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("reqwest client builds with static config");
+        Self { http, endpoints }
+    }
+
+    /// Stream a chat completion. `on_delta` receives text as it arrives.
+    /// Retries transient failures (429/5xx/connect) before the first token.
+    pub async fn stream(
+        &self,
+        req: &ChatRequest,
+        cred: &Credential,
+        cancel: &CancellationToken,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Usage, GatewayError> {
+        if !valid_model(&req.model) {
+            return Err(GatewayError::BadRequest(format!(
+                "'{}' isn't a valid model id.",
+                req.model
+            )));
+        }
+        if req.messages.is_empty() {
+            return Err(GatewayError::BadRequest("Nothing to send.".into()));
+        }
+        let mut attempt = 0u32;
+        loop {
+            let mut emitted = false;
+            let mut sink = |d: &str| {
+                emitted = true;
+                on_delta(d);
+            };
+            let res = tokio::select! {
+                _ = cancel.cancelled() => Err(GatewayError::Cancelled),
+                r = self.stream_once(req, cred, &mut sink) => r,
+            };
+            match res {
+                Err(e) if !emitted && e.retryable() && attempt < 2 => {
+                    attempt += 1;
+                    let wait = Duration::from_millis(600 * 3u64.pow(attempt - 1));
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                        _ = tokio::time::sleep(wait) => {}
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn send(
+        &self,
+        provider: Provider,
+        rb: reqwest::RequestBuilder,
+        cred: &Credential,
+    ) -> Result<reqwest::Response, GatewayError> {
+        let resp = rb
+            .send()
+            .await
+            .map_err(|source| GatewayError::Network { provider, source })?;
+        let status = resp.status().as_u16();
+        if resp.status().is_success() {
+            return Ok(resp);
+        }
+        let body = resp.text().await.unwrap_or_default();
+        let message = redact(&provider_message(&body), cred);
+        Err(match status {
+            401 | 403 => GatewayError::Auth { provider, status },
+            429 => GatewayError::RateLimited {
+                provider,
+                status,
+                detail: if message.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({message})")
+                },
+            },
+            _ => GatewayError::Http {
+                provider,
+                status,
+                message,
+            },
+        })
+    }
+
+    fn key(provider: Provider, cred: &Credential) -> Result<&str, GatewayError> {
+        match cred {
+            Credential::ApiKey(k) => Ok(k.as_str()),
+            Credential::Endpoint(_) => Err(GatewayError::MissingKey(provider)),
+        }
+    }
+
+    fn openai_base(&self, p: Provider) -> &str {
+        if p == Provider::Xai {
+            &self.endpoints.xai
+        } else {
+            &self.endpoints.openai
+        }
+    }
+
+    async fn stream_once(
+        &self,
+        req: &ChatRequest,
+        cred: &Credential,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Usage, GatewayError> {
+        let p = req.provider;
+        let rb = match p {
+            Provider::Anthropic => {
+                let fallbacks = ANTHROPIC_FALLBACK_MODELS.contains(&req.model.as_str());
+                let mut body = json!({
+                    "model": req.model,
+                    "max_tokens": ANTHROPIC_MAX_TOKENS,
+                    "stream": true,
+                    // Frozen persona + realm rules first, marked cacheable.
+                    "system": [{ "type": "text", "text": req.system, "cache_control": { "type": "ephemeral" } }],
+                    "messages": req.messages,
+                });
+                let mut rb = self
+                    .http
+                    .post(format!("{}/v1/messages", self.endpoints.anthropic))
+                    .header("x-api-key", Self::key(p, cred)?)
+                    .header("anthropic-version", ANTHROPIC_VERSION);
+                if fallbacks {
+                    body["fallbacks"] = json!("default");
+                    rb = rb.header("anthropic-beta", "server-side-fallback-2026-07-01");
+                }
+                rb.json(&body)
+            }
+            Provider::Openai | Provider::Xai => {
+                let mut msgs = vec![json!({ "role": "system", "content": req.system })];
+                msgs.extend(
+                    req.messages
+                        .iter()
+                        .map(|m| json!({ "role": m.role, "content": m.content })),
+                );
+                self.http
+                    .post(format!("{}/v1/chat/completions", self.openai_base(p)))
+                    .bearer_auth(Self::key(p, cred)?)
+                    .json(&json!({ "model": req.model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs }))
+            }
+            Provider::Google => {
+                let model = req.model.trim_start_matches("models/");
+                let contents: Vec<Value> = req
+                    .messages
+                    .iter()
+                    .map(|m| json!({ "role": if m.role == Role::User { "user" } else { "model" }, "parts": [{ "text": m.content }] }))
+                    .collect();
+                self.http
+                    .post(format!("{}/v1beta/models/{model}:streamGenerateContent?alt=sse", self.endpoints.google))
+                    .header("x-goog-api-key", Self::key(p, cred)?)
+                    .json(&json!({ "contents": contents, "systemInstruction": { "parts": [{ "text": req.system }] } }))
+            }
+            Provider::Ollama => {
+                let Credential::Endpoint(ep) = cred else {
+                    return Err(GatewayError::MissingKey(p));
+                };
+                let mut msgs = vec![json!({ "role": "system", "content": req.system })];
+                msgs.extend(
+                    req.messages
+                        .iter()
+                        .map(|m| json!({ "role": m.role, "content": m.content })),
+                );
+                self.http
+                    .post(format!("{ep}/api/chat"))
+                    .json(&json!({ "model": req.model, "stream": true, "messages": msgs }))
+            }
+        };
+
+        let resp = self.send(p, rb, cred).await?;
+        let mut usage = Usage::default();
+        let mut body = resp.bytes_stream();
+
+        if p == Provider::Ollama {
+            let mut lines = LineBuffer::default();
+            let mut handle = |line: &str, usage: &mut Usage| -> Result<bool, GatewayError> {
+                if line.trim().is_empty() {
+                    return Ok(false);
+                }
+                let v: Value = serde_json::from_str(line).map_err(|e| GatewayError::Protocol {
+                    provider: p,
+                    message: e.to_string(),
+                })?;
+                if let Some(err) = v.get("error").and_then(Value::as_str) {
+                    return Err(GatewayError::Http {
+                        provider: p,
+                        status: 200,
+                        message: err.to_string(),
+                    });
+                }
+                if let Some(t) = v.pointer("/message/content").and_then(Value::as_str) {
+                    if !t.is_empty() {
+                        on_delta(t);
+                    }
+                }
+                if v.get("done").and_then(Value::as_bool) == Some(true) {
+                    usage.input_tokens = v
+                        .get("prompt_eval_count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    usage.output_tokens = v.get("eval_count").and_then(Value::as_u64).unwrap_or(0);
+                    return Ok(true);
+                }
+                Ok(false)
+            };
+            while let Some(chunk) = body.next().await {
+                let chunk = chunk.map_err(|source| GatewayError::Network {
+                    provider: p,
+                    source,
+                })?;
+                for line in lines.push(&chunk).map_err(|m| GatewayError::Protocol {
+                    provider: p,
+                    message: m,
+                })? {
+                    if handle(&line, &mut usage)? {
+                        return Ok(usage);
+                    }
+                }
+            }
+            if let Some(line) = lines.finish() {
+                handle(&line, &mut usage)?;
+            }
+            return Ok(usage);
+        }
+
+        let mut sse = SseParser::default();
+        let mut done = false;
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|source| GatewayError::Network {
+                provider: p,
+                source,
+            })?;
+            let events = sse.push(&chunk).map_err(|m| GatewayError::Protocol {
+                provider: p,
+                message: m,
+            })?;
+            for ev in events {
+                if self.handle_event(p, &ev.data, &mut usage, on_delta)? {
+                    done = true;
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        if !done {
+            for ev in sse.finish() {
+                self.handle_event(p, &ev.data, &mut usage, on_delta)?;
+            }
+        }
+        Ok(usage)
+    }
+
+    /// Returns Ok(true) when the provider signalled end-of-stream.
+    fn handle_event(
+        &self,
+        p: Provider,
+        data: &str,
+        usage: &mut Usage,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<bool, GatewayError> {
+        if data == "[DONE]" {
+            return Ok(true);
+        }
+        let v: Value = match serde_json::from_str(data) {
+            Ok(v) => v,
+            Err(_) => return Ok(false), // ignore keep-alives / non-JSON noise
+        };
+        let num = |ptr: &str| v.pointer(ptr).and_then(Value::as_u64).unwrap_or(0);
+        match p {
+            Provider::Anthropic => match v.get("type").and_then(Value::as_str).unwrap_or("") {
+                "message_start" => {
+                    usage.input_tokens = num("/message/usage/input_tokens")
+                        + num("/message/usage/cache_creation_input_tokens");
+                    usage.cached_tokens = num("/message/usage/cache_read_input_tokens");
+                }
+                "content_block_delta" => {
+                    if v.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") {
+                        if let Some(t) = v.pointer("/delta/text").and_then(Value::as_str) {
+                            on_delta(t);
+                        }
+                    }
+                }
+                "message_delta" => {
+                    usage.output_tokens = num("/usage/output_tokens").max(usage.output_tokens);
+                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("refusal") {
+                        let cat = v
+                            .pointer("/delta/stop_details/category")
+                            .and_then(Value::as_str);
+                        return Err(GatewayError::Refused {
+                            provider: p,
+                            detail: cat.map(|c| format!(" (category: {c})")).unwrap_or_default(),
+                        });
+                    }
+                }
+                "message_stop" => return Ok(true),
+                "error" => {
+                    let msg = v
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("stream error");
+                    let kind = v
+                        .pointer("/error/type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let status = if kind == "overloaded_error" { 529 } else { 500 };
+                    return Err(GatewayError::Http {
+                        provider: p,
+                        status,
+                        message: msg.to_string(),
+                    });
+                }
+                _ => {}
+            },
+            Provider::Openai | Provider::Xai => {
+                if let Some(msg) = v.pointer("/error/message").and_then(Value::as_str) {
+                    return Err(GatewayError::Http {
+                        provider: p,
+                        status: 200,
+                        message: msg.to_string(),
+                    });
+                }
+                if let Some(t) = v
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+                {
+                    on_delta(t);
+                }
+                if v.get("usage").is_some_and(|u| !u.is_null()) {
+                    usage.cached_tokens = num("/usage/prompt_tokens_details/cached_tokens");
+                    usage.input_tokens =
+                        num("/usage/prompt_tokens").saturating_sub(usage.cached_tokens);
+                    usage.output_tokens = num("/usage/completion_tokens");
+                }
+            }
+            Provider::Google => {
+                if let Some(msg) = v.pointer("/error/message").and_then(Value::as_str) {
+                    return Err(GatewayError::Http {
+                        provider: p,
+                        status: 200,
+                        message: msg.to_string(),
+                    });
+                }
+                if let Some(parts) = v
+                    .pointer("/candidates/0/content/parts")
+                    .and_then(Value::as_array)
+                {
+                    for part in parts {
+                        // Skip model "thought" parts; only surface answer text.
+                        if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                            continue;
+                        }
+                        if let Some(t) = part.get("text").and_then(Value::as_str) {
+                            on_delta(t);
+                        }
+                    }
+                }
+                if v.pointer("/candidates/0/finishReason")
+                    .and_then(Value::as_str)
+                    == Some("SAFETY")
+                {
+                    return Err(GatewayError::Refused {
+                        provider: p,
+                        detail: " (safety filter)".into(),
+                    });
+                }
+                if v.get("usageMetadata").is_some() {
+                    usage.cached_tokens = num("/usageMetadata/cachedContentTokenCount");
+                    usage.input_tokens =
+                        num("/usageMetadata/promptTokenCount").saturating_sub(usage.cached_tokens);
+                    usage.output_tokens = num("/usageMetadata/candidatesTokenCount");
+                }
+            }
+            Provider::Ollama => {}
+        }
+        Ok(false)
+    }
+
+    /// Ask the provider which models this key can use. No guessing model ids.
+    pub async fn list_models(
+        &self,
+        provider: Provider,
+        cred: &Credential,
+    ) -> Result<Vec<String>, GatewayError> {
+        let rb = match provider {
+            Provider::Anthropic => self
+                .http
+                .get(format!("{}/v1/models?limit=100", self.endpoints.anthropic))
+                .header("x-api-key", Self::key(provider, cred)?)
+                .header("anthropic-version", ANTHROPIC_VERSION),
+            Provider::Openai | Provider::Xai => self
+                .http
+                .get(format!("{}/v1/models", self.openai_base(provider)))
+                .bearer_auth(Self::key(provider, cred)?),
+            Provider::Google => self
+                .http
+                .get(format!(
+                    "{}/v1beta/models?pageSize=200",
+                    self.endpoints.google
+                ))
+                .header("x-goog-api-key", Self::key(provider, cred)?),
+            Provider::Ollama => {
+                let Credential::Endpoint(ep) = cred else {
+                    return Err(GatewayError::MissingKey(provider));
+                };
+                self.http.get(format!("{ep}/api/tags"))
+            }
+        }
+        .timeout(Duration::from_secs(20));
+
+        let resp = self.send(provider, rb, cred).await?;
+        let v: Value = resp
+            .json()
+            .await
+            .map_err(|source| GatewayError::Network { provider, source })?;
+        let ids = |arr: Option<&Vec<Value>>, field: &str| -> Vec<String> {
+            arr.map(|a| {
+                a.iter()
+                    .filter_map(|m| m.get(field).and_then(Value::as_str).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+        };
+        let mut models = match provider {
+            Provider::Anthropic => ids(v.get("data").and_then(Value::as_array), "id"),
+            Provider::Openai | Provider::Xai => ids(v.get("data").and_then(Value::as_array), "id")
+                .into_iter()
+                .filter(|id| {
+                    ![
+                        "embedding",
+                        "whisper",
+                        "tts",
+                        "dall-e",
+                        "moderation",
+                        "transcribe",
+                        "image",
+                        "audio",
+                        "realtime",
+                        "search",
+                    ]
+                    .iter()
+                    .any(|bad| id.contains(bad))
+                })
+                .collect(),
+            Provider::Google => v
+                .get("models")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter(|m| {
+                            m.get("supportedGenerationMethods")
+                                .and_then(Value::as_array)
+                                .is_some_and(|g| {
+                                    g.iter().any(|x| x.as_str() == Some("generateContent"))
+                                })
+                        })
+                        .filter_map(|m| {
+                            m.get("name")
+                                .and_then(Value::as_str)
+                                .map(|n| n.trim_start_matches("models/").to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            Provider::Ollama => ids(v.get("models").and_then(Value::as_array), "name"),
+        };
+        if provider != Provider::Anthropic {
+            models.sort();
+        }
+        models.dedup();
+        Ok(models)
+    }
+}
+
+impl Default for Gateway {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use zeroize::Zeroizing;
+
+    /// Minimal one-shot HTTP server: returns `status` + `body` (chunked into tiny pieces)
+    /// and hands back the raw request it received.
+    async fn serve(
+        status: u16,
+        ctype: &'static str,
+        body: String,
+    ) -> (String, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut req = Vec::new();
+            loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                req.extend_from_slice(&buf[..n]);
+                let s = String::from_utf8_lossy(&req);
+                if let Some(h) = s.find("\r\n\r\n") {
+                    let len = s[..h]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length: ")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if req.len() >= h + 4 + len {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let head = format!("HTTP/1.1 {status} X\r\ncontent-type: {ctype}\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n");
+            sock.write_all(head.as_bytes()).await.unwrap();
+            for piece in body.as_bytes().chunks(7) {
+                sock.write_all(format!("{:x}\r\n", piece.len()).as_bytes())
+                    .await
+                    .unwrap();
+                sock.write_all(piece).await.unwrap();
+                sock.write_all(b"\r\n").await.unwrap();
+            }
+            sock.write_all(b"0\r\n\r\n").await.unwrap();
+            String::from_utf8_lossy(&req).into_owned()
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    fn gw(base: &str) -> Gateway {
+        Gateway::with_endpoints(Endpoints {
+            anthropic: base.into(),
+            openai: base.into(),
+            google: base.into(),
+            xai: base.into(),
+        })
+    }
+
+    fn req(p: Provider, model: &str) -> ChatRequest {
+        ChatRequest {
+            provider: p,
+            model: model.into(),
+            system: "sys".into(),
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "hi".into(),
+            }],
+        }
+    }
+
+    fn key() -> Credential {
+        Credential::ApiKey(Zeroizing::new("sk-test-SECRETKEY-1234".into()))
+    }
+
+    async fn collect(
+        g: &Gateway,
+        r: &ChatRequest,
+        c: &Credential,
+    ) -> (Result<Usage, GatewayError>, String) {
+        let mut out = String::new();
+        let cancel = CancellationToken::new();
+        let res = g
+            .stream(r, c, &cancel, &mut |d: &str| out.push_str(d))
+            .await;
+        (res, out)
+    }
+
+    #[tokio::test]
+    async fn anthropic_stream_text_usage_cache_and_headers() {
+        let body = concat!(
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":900}}}\n\n",
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hidden\"}}\n\n",
+            "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\", world 🦅\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+        );
+        let (base, srv) = serve(200, "text/event-stream", body.into()).await;
+        let (res, text) = collect(
+            &gw(&base),
+            &req(Provider::Anthropic, "claude-opus-5-5"),
+            &key(),
+        )
+        .await;
+        let usage = res.unwrap();
+        assert_eq!(text, "Hello, world 🦅");
+        assert_eq!(
+            usage,
+            Usage {
+                input_tokens: 12,
+                cached_tokens: 900,
+                output_tokens: 7
+            }
+        );
+        let raw = srv.await.unwrap().to_ascii_lowercase();
+        assert!(raw.contains("x-api-key: sk-test-secretkey-1234"));
+        assert!(raw.contains(&format!("anthropic-version: {ANTHROPIC_VERSION}")));
+        assert!(raw.contains("anthropic-beta: server-side-fallback-2026-07-01"));
+        assert!(raw.contains("\"cache_control\":{\"type\":\"ephemeral\"}"));
+        assert!(raw.contains("\"fallbacks\":\"default\""));
+    }
+
+    #[tokio::test]
+    async fn anthropic_refusal_is_an_error() {
+        let body = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"category\":\"cyber\"}},\"usage\":{\"output_tokens\":1}}\n\n";
+        let (base, _srv) = serve(200, "text/event-stream", body.into()).await;
+        let (res, _) = collect(
+            &gw(&base),
+            &req(Provider::Anthropic, "claude-haiku-5-5"),
+            &key(),
+        )
+        .await;
+        assert!(matches!(res, Err(GatewayError::Refused { .. })));
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_stream_and_usage() {
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\" there\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":40}}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let (base, srv) = serve(200, "text/event-stream", body.into()).await;
+        let (res, text) = collect(&gw(&base), &req(Provider::Xai, "grok-x"), &key()).await;
+        assert_eq!(text, "Hi there");
+        assert_eq!(
+            res.unwrap(),
+            Usage {
+                input_tokens: 10,
+                cached_tokens: 40,
+                output_tokens: 3
+            }
+        );
+        assert!(srv
+            .await
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("authorization: bearer sk-test-secretkey-1234"));
+    }
+
+    #[tokio::test]
+    async fn gemini_stream_skips_thoughts() {
+        let body = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"plan\",\"thought\":true},{\"text\":\"Answer\"}]}}]}\n\n",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":9,\"candidatesTokenCount\":2}}\n\n"
+        );
+        let (base, srv) = serve(200, "text/event-stream", body.into()).await;
+        let (res, text) = collect(
+            &gw(&base),
+            &req(Provider::Google, "models/gemini-test"),
+            &key(),
+        )
+        .await;
+        assert_eq!(text, "Answer!");
+        assert_eq!(res.unwrap().output_tokens, 2);
+        assert!(srv
+            .await
+            .unwrap()
+            .contains("/v1beta/models/gemini-test:streamGenerateContent?alt=sse"));
+    }
+
+    #[tokio::test]
+    async fn ollama_ndjson_stream() {
+        let body = concat!(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Lo\"},\"done\":false}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"cal\"},\"done\":false}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"prompt_eval_count\":5,\"eval_count\":2}\n"
+        );
+        let (base, _srv) = serve(200, "application/x-ndjson", body.into()).await;
+        let cred = Credential::Endpoint(base.clone());
+        let (res, text) = collect(
+            &gw("http://unused"),
+            &req(Provider::Ollama, "llama3.2:latest"),
+            &cred,
+        )
+        .await;
+        assert_eq!(text, "Local");
+        assert_eq!(
+            res.unwrap(),
+            Usage {
+                input_tokens: 5,
+                cached_tokens: 0,
+                output_tokens: 2
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn auth_errors_are_friendly_and_never_echo_the_key() {
+        let body =
+            "{\"error\":{\"message\":\"invalid x-api-key sk-test-SECRETKEY-1234\"}}".to_string();
+        let (base, _srv) = serve(401, "application/json", body).await;
+        let (res, _) = collect(
+            &gw(&base),
+            &req(Provider::Anthropic, "claude-opus-5-5"),
+            &key(),
+        )
+        .await;
+        let msg = res.unwrap_err().to_string();
+        assert!(msg.contains("rejected the key"), "{msg}");
+        assert!(!msg.contains("SECRETKEY"));
+    }
+
+    #[tokio::test]
+    async fn http_error_body_is_redacted() {
+        let body =
+            "{\"error\":{\"message\":\"bad model for key sk-test-SECRETKEY-1234\"}}".to_string();
+        let (base, _srv) = serve(404, "application/json", body).await;
+        let (res, _) = collect(&gw(&base), &req(Provider::Openai, "nope"), &key()).await;
+        let msg = res.unwrap_err().to_string();
+        assert!(
+            msg.contains("[redacted]") && !msg.contains("SECRETKEY"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_hostile_model_ids_before_any_request() {
+        let g = gw("http://127.0.0.1:9");
+        for bad in ["", "../../etc", "a b", "x?y=1"] {
+            let (res, _) = collect(&g, &req(Provider::Google, bad), &key()).await;
+            assert!(matches!(res, Err(GatewayError::BadRequest(_))), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_stops_the_stream() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (_sock, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(30)).await; // never answers
+        });
+        let g = gw(&base);
+        let cancel = CancellationToken::new();
+        let c2 = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c2.cancel();
+        });
+        let r = req(Provider::Openai, "m");
+        let res = tokio::time::timeout(
+            Duration::from_secs(5),
+            g.stream(&r, &key(), &cancel, &mut |_: &str| {}),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(res, Err(GatewayError::Cancelled)));
+    }
+
+    #[tokio::test]
+    async fn missing_key_for_cloud_provider() {
+        let g = gw("http://127.0.0.1:9");
+        let (res, _) = collect(
+            &g,
+            &req(Provider::Openai, "m"),
+            &Credential::Endpoint("x".into()),
+        )
+        .await;
+        assert!(matches!(
+            res,
+            Err(GatewayError::MissingKey(Provider::Openai))
+        ));
+    }
+
+    #[tokio::test]
+    async fn lists_models() {
+        let body =
+            "{\"data\":[{\"id\":\"claude-opus-5-5\"},{\"id\":\"claude-haiku-5-5\"}]}".to_string();
+        let (base, _srv) = serve(200, "application/json", body).await;
+        let models = gw(&base)
+            .list_models(Provider::Anthropic, &key())
+            .await
+            .unwrap();
+        assert_eq!(models, vec!["claude-opus-5-5", "claude-haiku-5-5"]);
+    }
+}

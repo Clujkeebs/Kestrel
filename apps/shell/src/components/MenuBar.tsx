@@ -8,6 +8,7 @@ import { useRoi } from "../stores/roiStore";
 import { useGhostTabs } from "../stores/ghostTabStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
+import { useVault } from "../stores/vaultStore";
 import { selectFocusedId, useWindows } from "../stores/windowStore";
 import { KestrelGlyph } from "./KestrelGlyph";
 
@@ -156,12 +157,14 @@ export function MenuBar() {
   });
   const realm = useActiveRealm();
   const roi = useRoi();
+  const keys = useVault((s) => s.status?.filter((p) => p.hasKey && p.provider !== "ollama").length ?? 0);
   const { openMenu, menu, toggleDrawer, drawerOpen } = useShell();
   const toggle = (kind: NonNullable<typeof menu>["kind"], pos: { x: number; y: number }) =>
     menu?.kind === kind ? useShell.getState().closeMenu() : openMenu({ kind, ...pos });
 
   return (
     <header
+      aria-label="Menu bar"
       data-tauri-drag-region
       className="absolute inset-x-0 top-0 z-[9000] flex h-[30px] items-center justify-between border-b border-white/[0.07] bg-[#0A0A0C]/70 px-2 text-[12.5px] backdrop-blur-2xl backdrop-saturate-150"
       style={{ animation: "k-slide-down 520ms var(--ease-out-quint) 380ms both" }}
@@ -215,12 +218,14 @@ export function MenuBar() {
         </button>
         <button
           aria-label="Vault"
-          title="Vault — no providers connected"
+          title={keys ? `Vault — ${keys} provider${keys === 1 ? "" : "s"} connected` : "Vault — no providers connected"}
           onClick={() => openApp("vault", { section: "providers" })}
           className="relative grid h-[22px] w-[26px] place-items-center rounded-[6px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
         >
           <KeyRound className="size-[14px]" strokeWidth={1.75} />
-          <span className="absolute right-[5px] bottom-[4px] size-[4px] rounded-full bg-ghost ring-[1.5px] ring-[#0A0A0C]" />
+          <span
+            className={`absolute right-[5px] bottom-[4px] size-[4px] rounded-full ring-[1.5px] ring-[#0A0A0C] ${keys ? "bg-ok" : "bg-ghost"}`}
+          />
         </button>
         <button
           aria-label={`AI Drawer (${MOD}J)`}

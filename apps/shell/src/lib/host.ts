@@ -1,13 +1,24 @@
 /**
  * Host bridge. The shell runs in two hosts:
  *   - Tauri v2 (production): IPC to kestrel-core over `invoke`.
- *   - Browser preview (`pnpm dev`): no Rust; we degrade honestly.
+ *   - Browser preview (`pnpm dev`, kestrel.sh demo): no Rust; we degrade honestly.
  *
  * Every IPC call goes through here so the protocol contract in
  * @kestrel/protocols stays the only vocabulary the UI speaks.
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Commands, type BootInfo } from "@kestrel/protocols";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  Commands,
+  Events,
+  type BootInfo,
+  type ChatStartArgs,
+  type KillSwitchResult,
+  type ProviderId,
+  type TokenEvent,
+  type VaultProviderStatus,
+  type VaultSetKeyResult,
+} from "@kestrel/protocols";
 
 export const inTauri = (): boolean => {
   try {
@@ -17,11 +28,29 @@ export const inTauri = (): boolean => {
   }
 };
 
+/** Thrown when a feature needs the native app (keychain, network proxy). */
+export class NeedsDesktopError extends Error {
+  constructor(what: string) {
+    super(
+      `${what} runs in the Kestrel desktop app — a browser tab can't reach your OS keychain. Download the app or run \`pnpm tauri dev\`.`,
+    );
+  }
+}
+
+/** IPC errors arrive as plain strings from Rust; normalize to Error. */
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : "Unexpected error from kestrel-core");
+  }
+}
+
 const pageBootedAt = Date.now();
 
 export async function fetchBootInfo(): Promise<BootInfo & { host: "tauri" | "browser" }> {
   if (inTauri()) {
-    const info = await invoke<BootInfo>(Commands.bootInfo);
+    const info = await call<BootInfo>(Commands.bootInfo);
     return { ...info, host: "tauri" };
   }
   const ua = navigator.userAgent;
@@ -35,6 +64,46 @@ export async function fetchBootInfo(): Promise<BootInfo & { host: "tauri" | "bro
     bootedAtMs: pageBootedAt,
     uptimeMs: Date.now() - pageBootedAt,
   };
+}
+
+export async function vaultStatus(): Promise<VaultProviderStatus[]> {
+  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  return call(Commands.vaultStatus);
+}
+
+export async function vaultSetKey(provider: ProviderId, apiKey: string): Promise<VaultSetKeyResult> {
+  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  return call(Commands.vaultSetKey, { providerId: provider, apiKey });
+}
+
+export async function vaultDeleteKey(provider: ProviderId): Promise<void> {
+  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  return call(Commands.vaultDeleteKey, { providerId: provider });
+}
+
+export async function listModels(provider: ProviderId): Promise<string[]> {
+  if (!inTauri()) throw new NeedsDesktopError("Model discovery");
+  return call(Commands.gatewayListModels, { providerId: provider });
+}
+
+export async function chatStart(args: ChatStartArgs): Promise<void> {
+  if (!inTauri()) throw new NeedsDesktopError("Live model streaming");
+  return call(Commands.chatStreamStart, { args });
+}
+
+export async function chatCancel(requestId: string): Promise<boolean> {
+  if (!inTauri()) return false;
+  return call(Commands.chatStreamCancel, { requestId });
+}
+
+export async function killSwitch(): Promise<KillSwitchResult> {
+  if (!inTauri()) return { streamsCancelled: 0 };
+  return call(Commands.killSwitchTrigger);
+}
+
+export async function onToken(handler: (e: TokenEvent) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<TokenEvent>(Events.token, (e) => handler(e.payload));
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

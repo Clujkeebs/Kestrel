@@ -1,0 +1,107 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { launch, openPage, startServer } from "./harness.mjs";
+
+let server;
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+const win = (page, name) => page.locator(`[role=dialog][aria-label*="${name}"]`);
+
+test("boots clean with first-run windows, menu bar and dock", async () => {
+  const { page, context, errors } = await openPage(browser);
+  assert.equal(await win(page, "Terminal").count(), 1);
+  assert.equal(await win(page, "Docs").count(), 1);
+  assert.ok(await page.locator("nav[aria-label=Dock]").isVisible());
+  assert.ok(await page.getByRole("button", { name: /Kill Switch/ }).isVisible());
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("window manager: drag, resize, snap, maximize/restore, minimize/restore", async () => {
+  const { page, context, errors } = await openPage(browser);
+  const t = win(page, "Terminal");
+  let b = await t.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 - 150, b.y + 80, { steps: 6 });
+  await page.mouse.up();
+  const moved = await t.boundingBox();
+  assert.ok(Math.abs(moved.x - (b.x - 150)) < 3, "dragged horizontally");
+
+  await page.mouse.move(moved.x + moved.width - 2, moved.y + moved.height - 2);
+  await page.mouse.down();
+  await page.mouse.move(moved.x + moved.width + 60, moved.y + moved.height + 30, { steps: 5 });
+  await page.mouse.up();
+  const resized = await t.boundingBox();
+  assert.ok(resized.width > moved.width + 50, "corner resize works");
+
+  await page.mouse.move(resized.x + resized.width / 2, resized.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(2, 400, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const snapped = await t.boundingBox();
+  assert.ok(snapped.x < 20 && snapped.width < 820, "snapped to left half");
+
+  await page.mouse.dblclick(snapped.x + snapped.width / 2, snapped.y + 18);
+  await page.waitForTimeout(400);
+  assert.ok((await t.boundingBox()).width > 1500, "maximized");
+
+  await t.locator("button[aria-label=Minimize]").click();
+  await page.waitForTimeout(600);
+  assert.equal(await t.isVisible(), false, "minimized");
+  await page.locator('nav[aria-label=Dock] button[aria-label="Terminal"]').last().click();
+  await page.waitForTimeout(500);
+  assert.equal(await t.isVisible(), true, "restored from dock");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("spotlight launches apps and switches realms", async () => {
+  const { page, context, errors } = await openPage(browser);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("vault");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(await win(page, "Vault").count(), 1);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("saas");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /SaaS Dev/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("corrupted saved state self-heals instead of crashing", async () => {
+  const { page, context, errors } = await openPage(browser, {
+    storage: {
+      "kestrel.windows": JSON.stringify({ state: { windows: { x: { id: "x", appId: "evil", x: "NaN" }, y: 5 }, zTop: "high", seeded: true }, version: 1 }),
+      "kestrel.settings": "{not json",
+      "kestrel.realms": JSON.stringify({ state: { realms: "nope", activeSlug: 3 }, version: 1 }),
+    },
+  });
+  assert.ok(await page.locator("nav[aria-label=Dock]").isVisible(), "desktop rendered");
+  assert.equal(await page.locator("[role=dialog]").count(), 0, "malformed windows dropped");
+  assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /eBay Resell/, "realms fell back to defaults");
+  const real = errors.filter((e) => !/kestrel\.settings|JSON/.test(e));
+  assert.deepEqual(real, []);
+  await context.close();
+});
+
+test("browser preview is honest: vault and streaming say they need the desktop app", async () => {
+  const { page, context } = await openPage(browser);
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Providers" }).click();
+  await page.waitForTimeout(200);
+  assert.match(await win(page, "Vault").innerText(), /browser preview/i);
+  await context.close();
+});

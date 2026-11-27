@@ -50,18 +50,17 @@ export function switchRealmByIndex(i: number) {
 }
 
 /**
- * Kill Switch. Today it halts every client-side stream and worker; Sprint 1
- * also routes it through `kill_switch_trigger` so kestrel-core revokes
- * in-memory tokens out-of-band.
+ * Kill Switch. Routes through `kill_switch_trigger` so kestrel-core cancels
+ * every in-flight model stream deterministically, then closes local state.
  */
-export function triggerKillSwitch() {
-  const streams = useChat.getState().cancelAll();
-  const tabs = useGhostTabs.getState().terminateAll();
+export async function triggerKillSwitch() {
   useShell.getState().registerHalt();
+  const tabs = useGhostTabs.getState().terminateAll();
+  const streams = await useChat.getState().cancelAll();
   useShell.getState().toast({
     tone: "danger",
     title: "Kill Switch engaged",
-    body: `${streams} stream${streams === 1 ? "" : "s"} cancelled · ${tabs} Ghost-Tab${tabs === 1 ? "" : "s"} terminated · tokens revoked`,
+    body: `${streams} stream${streams === 1 ? "" : "s"} cancelled · ${tabs} Ghost-Tab${tabs === 1 ? "" : "s"} terminated`,
   });
 }
 

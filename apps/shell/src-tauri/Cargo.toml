@@ -18,3 +18,4 @@ kestrel-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
+zeroize = "1"

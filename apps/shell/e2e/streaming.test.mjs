@@ -1,0 +1,83 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { launch, openPage, startServer } from "./harness.mjs";
+
+let server;
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+const drawer = (page) => page.locator("aside[aria-label='AI Drawer']");
+
+test("AI drawer streams a reply token-by-token through the IPC contract", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+j");
+  await page.waitForTimeout(450);
+  await drawer(page).getByLabel("Message").fill("hi there");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(800);
+  const text = await drawer(page).innerText();
+  assert.match(text, /Hello from Kestrel\./);
+  assert.match(text, /2\.0k cached/);
+
+  const sent = await page.evaluate(() => window.__fake.log[0]);
+  assert.equal(sent.provider, "anthropic");
+  assert.equal(sent.model, "claude-opus-5-5");
+  assert.equal(sent.realmName, "eBay Resell");
+  assert.deepEqual(sent.messages.at(-1), { role: "user", content: "hi there" });
+  // The ROI pill reflects real cache savings from usage.
+  assert.doesNotMatch(await page.locator("header[aria-label='Menu bar']").innerText(), /\$0\.00 saved/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Stop and the Kill Switch both halt an in-flight stream", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => (window.__fakeSlow = true));
+  await page.keyboard.press("Control+j");
+  await page.waitForTimeout(450);
+  await drawer(page).getByLabel("Message").fill("one");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await drawer(page).getByRole("button", { name: "Stop" }).click();
+  await page.waitForTimeout(200);
+  assert.match(await drawer(page).innerText(), /stopped/);
+
+  await drawer(page).getByLabel("Message").fill("two");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  const ks = await page.getByRole("button", { name: /Kill Switch/ }).boundingBox();
+  await page.mouse.move(ks.x + 10, ks.y + 10);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__fake.streams.size), 0);
+  assert.match(await page.locator("[role=status]").first().innerText(), /1 stream cancelled/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("vault saves a key, clears the field, and only ever shows a masked preview", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Providers" }).click();
+  const field = page.getByLabel("OpenAI API key");
+  await field.fill("sk-proj-SUPERSECRETVALUE-1234");
+  await field.press("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(await field.inputValue(), "", "field cleared after save");
+  const html = await page.content();
+  assert.ok(!html.includes("SUPERSECRETVALUE"), "raw key never rendered");
+  assert.ok(html.includes("sk-p…1234"), "masked preview shown");
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.ok(!stored.includes("SUPERSECRET"), "raw key never persisted to localStorage");
+  assert.deepEqual(errors, []);
+  await context.close();
+});

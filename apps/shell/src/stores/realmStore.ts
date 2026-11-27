@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { safeMerge } from "../lib/persistSafe";
 import type { Realm } from "@kestrel/protocols";
 
 /**
@@ -54,7 +55,18 @@ export const useRealms = create<RealmState>()(
       setActive: (slug) => set((s) => (s.realms.some((r) => r.slug === slug) ? { activeSlug: slug } : s)),
       updateRealm: (slug, patch) => set((s) => ({ realms: s.realms.map((r) => (r.slug === slug ? { ...r, ...patch } : r)) })),
     }),
-    { name: "kestrel.realms", version: 1 },
+    {
+      name: "kestrel.realms",
+      version: 1,
+      merge: (persisted, current) => {
+        const m = safeMerge(persisted, current);
+        const realms = m.realms.filter(
+          (r) => r && typeof r.slug === "string" && typeof r.name === "string" && typeof r.systemRules === "string",
+        );
+        const safe = realms.length ? realms : current.realms;
+        return { ...m, realms: safe, activeSlug: safe.some((r) => r.slug === m.activeSlug) ? m.activeSlug : safe[0]!.slug };
+      },
+    },
   ),
 );
 

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { safeMerge } from "../lib/persistSafe";
 import { uid } from "../lib/time";
 import { MOD } from "../lib/host";
 
@@ -88,6 +89,14 @@ export const useDocs = create<DocsState>()(
       },
       setActive: (activeId) => set({ activeId }),
     }),
-    { name: "kestrel.docs", version: 1 },
+    {
+      name: "kestrel.docs",
+      version: 1,
+      merge: (persisted, current) => {
+        const m = safeMerge(persisted, current);
+        const docs = m.docs.filter((d) => d && typeof d.id === "string" && typeof d.body === "string" && typeof d.title === "string");
+        return { ...m, docs, activeId: docs.some((d) => d.id === m.activeId) ? m.activeId : (docs[0]?.id ?? "") };
+      },
+    },
   ),
 );

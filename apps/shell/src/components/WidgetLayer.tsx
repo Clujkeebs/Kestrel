@@ -3,6 +3,7 @@ import { widgets } from "../widgets/registry";
 import type { WidgetDefinition } from "../widget-sdk";
 import { MENU_H } from "../lib/layout";
 import { useSettings } from "../stores/settingsStore";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 /** Desktop widgets float on the wallpaper, behind every window. Drag to place. */
 function WidgetFrame({ def }: { def: WidgetDefinition }) {
@@ -59,7 +60,15 @@ function WidgetFrame({ def }: { def: WidgetDefinition }) {
       className={`pointer-events-auto absolute animate-k-fade ${live ? "cursor-grabbing" : ""}`}
       style={{ left: pos.x, top: pos.y, animationDelay: "520ms", transition: live ? "none" : "filter 200ms" }}
     >
-      <Body />
+      <ErrorBoundary
+        fallback={() => (
+          <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">
+            {def.name} crashed and was paused. Revert the last mutation to restore it.
+          </div>
+        )}
+      >
+        <Body />
+      </ErrorBoundary>
     </div>
   );
 }

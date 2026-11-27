@@ -3,6 +3,9 @@ import { persist } from "zustand/middleware";
 import type { AppId } from "../apps/types";
 import { clampRect, maximizedRect, MENU_H, snapRect, viewport, type Rect } from "../lib/layout";
 import { uid } from "../lib/time";
+import { isFiniteNum, safeMerge } from "../lib/persistSafe";
+
+const KNOWN_APPS: AppId[] = ["terminal", "docs", "mission-control", "ghost-tab", "app-forge", "browser", "vault"];
 
 export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right";
 
@@ -163,6 +166,31 @@ export const useWindows = create<WindowState>()(
         seeded: s.seeded,
         windows: Object.fromEntries(Object.entries(s.windows).filter(([, w]) => !w.closing)),
       }),
+      // Drop anything malformed (unknown app, NaN geometry) before it can reach the renderer.
+      merge: (persisted, current) => {
+        const m = safeMerge(persisted, current);
+        const windows: Record<string, OSWin> = {};
+        for (const w of Object.values(m.windows ?? {}) as OSWin[]) {
+          if (
+            w &&
+            typeof w.id === "string" &&
+            KNOWN_APPS.includes(w.appId) &&
+            [w.x, w.y, w.w, w.h, w.z].every(isFiniteNum) &&
+            w.w > 0 &&
+            w.h > 0 &&
+            ["normal", "maximized", "snap-left", "snap-right"].includes(w.mode)
+          ) {
+            windows[w.id] = {
+              ...w,
+              closing: false,
+              props: w.props && typeof w.props === "object" ? w.props : {},
+              title: String(w.title ?? ""),
+            };
+          }
+        }
+        const zTop = Math.max(isFiniteNum(m.zTop) ? m.zTop : 10, ...Object.values(windows).map((w) => w.z));
+        return { ...m, windows, zTop };
+      },
       // Re-fit persisted windows to whatever screen we booted on.
       onRehydrateStorage: () => (state) => {
         if (!state) return;

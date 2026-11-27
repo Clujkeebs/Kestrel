@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck } from "lucide-react";
-import type { ProviderId } from "@kestrel/protocols";
+import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
-import { fetchBootInfo, MOD } from "../lib/host";
+import { fetchBootInfo, inTauri, MOD } from "../lib/host";
 import { formatUptime } from "../lib/time";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
+import { useVault } from "../stores/vaultStore";
 
 type Section = "providers" | "realms" | "appearance" | "about";
 
@@ -67,43 +68,139 @@ function Row({ title, sub, children }: { title: string; sub?: string; children: 
   );
 }
 
+function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; status?: VaultProviderStatus; first: boolean }) {
+  const { setKey, remove, models } = useVault();
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const desktop = inTauri();
+  const ml = models[p.id];
+  const connected = p.local ? true : !!status?.hasKey;
+
+  const save = async () => {
+    const value = draft;
+    // Clear the field immediately so the secret doesn't linger in the DOM.
+    setDraft("");
+    setBusy(true);
+    setErr(null);
+    try {
+      await setKey(p.id, value);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`px-4 py-3.5 ${first ? "" : "border-t border-white/[0.05]"}`}>
+      <div className="flex items-center gap-4">
+        <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+          {p.name[0]}
+        </div>
+        <div className="w-[150px] shrink-0">
+          <div className="text-[12.5px] font-medium text-ink">{p.name}</div>
+          <div className="truncate text-[11px] text-faint">{p.models}</div>
+        </div>
+        <form
+          className="flex flex-1 items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.trim()) void save();
+          }}
+        >
+          <input
+            disabled={!desktop || busy}
+            type={p.local ? "url" : "password"}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={
+              !desktop
+                ? "Desktop app only"
+                : p.local
+                  ? (status?.endpoint ?? p.placeholder)
+                  : status?.masked
+                    ? `Stored · ${status.masked}`
+                    : p.placeholder
+            }
+            aria-label={`${p.name} ${p.local ? "endpoint" : "API key"}`}
+            autoComplete="off"
+            spellCheck={false}
+            className="k-input !h-[30px] flex-1 font-mono !text-[11.5px]"
+          />
+          <button type="submit" disabled={!desktop || busy || !draft.trim()} className="k-btn k-btn-accent !h-[30px] shrink-0">
+            {busy ? "Saving…" : p.local ? "Set" : status?.hasKey ? "Replace" : "Save"}
+          </button>
+        </form>
+        <span className={`flex w-[96px] shrink-0 items-center justify-end gap-1.5 text-[11px] ${connected ? "text-ink/80" : "text-faint"}`}>
+          <span className={`size-1.5 rounded-full ${connected ? "bg-ok shadow-[0_0_6px_var(--color-ok)]" : "bg-ghost"}`} />
+          {p.local ? "Local" : connected ? "Connected" : "Not connected"}
+        </span>
+      </div>
+      {(err || status?.error || (connected && desktop)) && (
+        <div className="mt-2 flex items-center gap-3 pl-12 text-[11px]">
+          {err || status?.error ? (
+            <span className="text-danger">{err ?? status?.error}</span>
+          ) : ml?.loading ? (
+            <span className="text-faint">Checking models…</span>
+          ) : ml?.error ? (
+            <span className="text-danger">{ml.error}</span>
+          ) : ml?.list ? (
+            <span className="text-mute">
+              {ml.list.length} model{ml.list.length === 1 ? "" : "s"} available
+            </span>
+          ) : null}
+          {connected && desktop && (
+            <button
+              className="text-faint underline-offset-2 hover:text-ink hover:underline"
+              onClick={() => void useVault.getState().loadModels(p.id, true)}
+            >
+              Test connection
+            </button>
+          )}
+          {!p.local && status?.hasKey && desktop && (
+            <button className="text-faint underline-offset-2 hover:text-danger hover:underline" onClick={() => void remove(p.id)}>
+              Remove key
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Providers() {
+  const { status, error, refresh } = useVault();
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
   return (
     <>
       <SectionHeader
         title="Model Providers"
         sub="Bring any model. Keys go straight into your OS keychain through kestrel-core — they never touch JavaScript state, logs, or localStorage. The UI only ever sees a masked preview."
       />
-      <div className="mb-4 flex items-start gap-3 rounded-[10px] bg-accent/[0.07] px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]">
-        <Lock className="mt-0.5 size-4 shrink-0 text-accent" />
-        <div className="text-[12px] leading-relaxed text-ink/85">
-          <span className="font-medium text-ink">Vault IPC unlocks in Sprint 1.</span> Until the Rust keychain bridge is live, key entry is
-          sealed so nothing can be captured by the WebView.
+      {!inTauri() ? (
+        <div className="mb-4 flex items-start gap-3 rounded-[10px] bg-accent/[0.07] px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]">
+          <Lock className="mt-0.5 size-4 shrink-0 text-accent" />
+          <div className="text-[12px] leading-relaxed text-ink/85">
+            <span className="font-medium text-ink">This is the browser preview.</span> Keys can only be stored by the desktop app, which
+            talks to your OS keychain. Run <span className="font-mono text-ink">pnpm tauri dev</span> or install Kestrel to connect a
+            provider.
+          </div>
         </div>
-      </div>
+      ) : error ? (
+        <div className="mb-4 rounded-[10px] bg-danger/10 px-3.5 py-3 text-[12px] text-danger">{error}</div>
+      ) : null}
       <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {PROVIDERS.map((p, i) => (
-          <div key={p.id} className={`flex items-center gap-4 px-4 py-3.5 ${i ? "border-t border-white/[0.05]" : ""}`}>
-            <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
-              {p.name[0]}
-            </div>
-            <div className="w-[170px] shrink-0">
-              <div className="text-[12.5px] font-medium text-ink">{p.name}</div>
-              <div className="truncate text-[11px] text-faint">{p.models}</div>
-            </div>
-            <input
-              disabled
-              type={p.local ? "text" : "password"}
-              placeholder={p.placeholder}
-              aria-label={`${p.name} ${p.local ? "endpoint" : "API key"}`}
-              className="k-input !h-[30px] flex-1 font-mono !text-[11.5px]"
-            />
-            <span className="flex w-[104px] shrink-0 items-center justify-end gap-1.5 text-[11px] text-faint">
-              <span className="size-1.5 rounded-full bg-ghost" /> Not connected
-            </span>
-          </div>
+          <ProviderRow key={p.id} p={p} first={i === 0} status={status?.find((s) => s.provider === p.id)} />
         ))}
       </div>
+      <p className="mt-3 flex items-center gap-1.5 text-[11px] text-faint">
+        <ShieldCheck className="size-3.5" /> Stored in your OS keychain under “sh.kestrel.os”. Remove a key here or in your keychain app at
+        any time.
+      </p>
     </>
   );
 }

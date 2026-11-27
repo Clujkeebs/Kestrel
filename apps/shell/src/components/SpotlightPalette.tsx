@@ -193,31 +193,26 @@ function buildResults(query: string): Result[] {
 }
 
 export function SpotlightPalette() {
-  const { spotlightOpen, spotlightSeed, setSpotlight } = useShell();
-  const [query, setQuery] = useState("");
+  const open = useShell((s) => s.spotlightOpen);
+  const seed = useShell((s) => s.spotlightSeed);
+  // Mount fresh on every open so state is initialized synchronously — no
+  // effect can race (and scramble) the user's first keystrokes.
+  return open ? <SpotlightPanel key={seed} seed={seed} /> : null;
+}
+
+function SpotlightPanel({ seed }: { seed: string }) {
+  const setSpotlight = useShell((s) => s.setSpotlight);
+  const spotlightOpen = true;
+  const [query, setQuery] = useState(seed);
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (spotlightOpen) {
-      setQuery(spotlightSeed);
-      setSel(0);
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        const l = spotlightSeed.length;
-        inputRef.current?.setSelectionRange(l, l);
-      });
-    }
-  }, [spotlightOpen, spotlightSeed]);
 
   const results = useMemo(() => (spotlightOpen ? buildResults(query) : []), [query, spotlightOpen]);
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-idx="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
-
-  if (!spotlightOpen) return null;
 
   const run = (r: Result | undefined) => {
     if (!r) return;
@@ -242,6 +237,11 @@ export function SpotlightPalette() {
           {query.startsWith("/") ? <Wand2 className="size-[18px] text-accent" /> : <Search className="size-[18px] text-mute" />}
           <input
             ref={inputRef}
+            autoFocus
+            onFocus={(e) => {
+              const l = e.currentTarget.value.length;
+              e.currentTarget.setSelectionRange(l, l);
+            }}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
