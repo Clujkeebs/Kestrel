@@ -3,11 +3,13 @@
 The self-modifying, AI-native operating system. This file is the contract for every coding agent.
 Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short and falsifiable.
 
-## Current sprint
+## Current state
 
-**Sprint 0 — done.** Obsidian desktop shell + window manager.
-**Next: Sprint 1** — Rust vault (`keyring`) + multi-model streaming gateway (`reqwest` SSE).
-Do not start a sprint until the previous sprint's verification gate is green.
+- **Shipped:** Sprint 0 (desktop shell + window manager), Sprint 1 (Rust keychain vault + streaming gateway for
+  Anthropic, OpenAI, Google, xAI, Ollama), crash isolation, self-healing state, test suite, CI, release pipeline,
+  one-line installers, kestrel.sh website (`apps/web`).
+- **Next on the core track:** Sprint 2 — Context Realms in SQLite + Context Engine v0. Then Sprint 3 (Mutation Engine).
+- **Parallel tracks:** Android launcher + Car Mode (`apps/android`), website (`apps/web`). Ideas backlog: `docs/IDEAS.md`.
 
 ## Monorepo boundaries
 
@@ -17,6 +19,8 @@ Do not start a sprint until the previous sprint's verification gate is green.
 | `apps/shell/src-tauri` | Tauri v2 host. **Wiring only** — IPC commands/events → kestrel-core | Rust                      |
 | `crates/kestrel-core`  | Vault, gateway, realms, context engine, mutator, risk engine        | Rust (deterministic)      |
 | `services/ghost-tab`   | Playwright/CDP Virtual-MCP worker (Sprint 4)                        | TS                        |
+| `apps/web`             | kestrel.sh homepage + `install.sh`/`install.ps1` (static, prerendered) | React 19 + Tailwind 4   |
+| `apps/android`         | Tier-1 launcher + Car Mode for CarPlay/Android Auto AI boxes        | Kotlin + Compose          |
 | `packages/protocols`   | Every IPC command/event name + payload type. Single source of truth | TS                        |
 
 Inside `apps/shell/src`:
@@ -31,8 +35,9 @@ Inside `apps/shell/src`:
 
 ## The 4 hard rules
 
-1. **Strict sequential sprints.** One sprint at a time, in blueprint order. Each sprint ends with its gate green
-   and a single commit `feat(sprint-N): …`. No speculative work on future sprints.
+1. **Gated tracks.** The core track (`kestrel-core` + shell) runs sprints in blueprint order; independent tracks
+   (web, android, infra) may run in parallel. Nothing merges unless every verification command below is green.
+   Commits: `feat(sprint-N): …` for core sprints, `feat(<track>): …` otherwise.
 2. **Mutable UI lives ONLY in `apps/shell/src/widgets/`.** The Live Mutation Engine (Sprint 3) may write nowhere
    else. Widgets import only from `react` and `../widget-sdk` — never stores, IPC, `@tauri-apps/*` or `lib/`.
    Every widget is registered in `widgets/registry.ts`.
@@ -57,9 +62,13 @@ Host code must degrade honestly in the browser preview (`inTauri()` false) — n
 pnpm tsc --noEmit          # type-check shell + protocols
 pnpm build                 # tsc + vite production build of apps/shell
 cargo check --workspace    # kestrel-core + Tauri host
+pnpm test                  # vitest unit tests + cargo test --workspace
+pnpm e2e                   # Playwright e2e against the built shell (fakes Tauri IPC faithfully)
 ```
 
-Also: `cargo test -p kestrel-core`, `pnpm format`, `cargo fmt --all`.
+Also before committing: `pnpm format`, `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`pnpm web:build`. CI (`.github/workflows/ci.yml`) runs all of these. Releases: push a `v*` tag
+(`.github/workflows/release.yml` builds installers + `SHA256SUMS`).
 Linux needs `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev`
 for any cargo command that touches `apps/shell/src-tauri`.
 
@@ -76,9 +85,19 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - It is an OS, not a dashboard: no page scroll, no default scrollbars, no purple/blue AI gradients, no lorem ipsum,
   no fake data. Unbuilt features say honestly which sprint ships them.
 
+## How Kestrel's agents behave (persona lives in `crates/kestrel-core/src/persona.rs`)
+
+- Solution-first: "that's tricky — here's how we set it up", never a bare "I can't".
+- Don't nag: safe, reversible steps just happen. Ask only for money, sending-as-you, deleting, or irreversible.
+  Those limits are enforced by deterministic Rust (risk engine / autonomy dial), not by the prompt.
+- Never invent results. Unbuilt features say which sprint ships them.
+
 ## Gotchas learned the hard way
 
 - zustand v5: selectors must return stable references. Use `useShallow` for arrays/objects, never `s => ({…})`.
 - A `/g` regex shared across recursive calls loops forever (`lastIndex` reset). Create one per call.
 - CSS animations with `fill-mode: both` override inline `transform`. Window entrance uses `backwards`.
 - Window content is clipped by a rounded `overflow-hidden` frame; resize handles must live outside that frame.
+- Don't initialize input state in an effect after open — it races the user's first keystrokes. Mount fresh instead.
+- e2e: spawn servers in their own process group and kill the group; `npx` leaves orphans that hang the runner.
+- Tauri IPC args are camelCase on the JS side (`providerId`) and snake_case in Rust (`provider_id`).

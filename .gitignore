@@ -9,3 +9,4 @@ apps/shell/src-tauri/gen/
 .env
 .env.*
 .claude/worktrees/
+apps/web/.ssr/

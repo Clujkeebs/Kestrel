@@ -12,7 +12,9 @@
     "check": "tsc --noEmit && pnpm build && cargo check --workspace && pnpm test",
     "format": "prettier --write \"apps/shell/src/**/*.{ts,tsx,css}\" \"packages/*/src/**/*.ts\"",
     "test": "pnpm --filter @kestrel/shell test && cargo test --workspace",
-    "e2e": "pnpm --filter @kestrel/shell e2e"
+    "e2e": "pnpm --filter @kestrel/shell e2e",
+    "web:dev": "pnpm --filter @kestrel/web dev",
+    "web:build": "pnpm --filter @kestrel/web build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

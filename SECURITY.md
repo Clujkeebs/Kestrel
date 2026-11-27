@@ -1,0 +1,37 @@
+# Security
+
+Kestrel OS runs AI agents with access to your keys, files and accounts. Security is the product, not a feature.
+
+## Reporting a vulnerability
+
+Please **do not** open a public issue. Use GitHub's private advisory form:
+**Security → Report a vulnerability** on https://github.com/clujkeebs/kestrel. You'll get an acknowledgement
+within 72 hours. We credit reporters in release notes unless you ask us not to.
+
+## What we guarantee today (Sprint 1)
+
+| Guarantee | How it's enforced | Tested by |
+| --- | --- | --- |
+| API keys never reach JavaScript, logs or `localStorage` | Keys go straight into the OS keychain via `kestrel-core::vault`; IPC only returns `{ hasKey, masked }` | `vault::tests`, e2e `vault saves a key…` |
+| Provider errors never echo your key | Error bodies are truncated and the key is redacted in Rust before crossing IPC | `gateway::tests::http_error_body_is_redacted` |
+| All model traffic goes through Rust | The WebView has no network access to model APIs (CSP `connect-src 'self' ipc:`) | Tauri CSP in `tauri.conf.json` |
+| Kill Switch stops every in-flight stream | Deterministic `StreamRegistry::cancel_all` in Rust | `streams::tests`, e2e `Stop and the Kill Switch…` |
+| Hostile input can't reach URLs or headers | Model ids, request ids and endpoints are validated before use | `gateway::tests::rejects_hostile_model_ids…` |
+| A crashing app can't take down the desktop | Per-window error boundaries, root safe mode | e2e + manual |
+| Corrupt saved state can't brick boot | Shape-validated rehydration of every persisted store | e2e `corrupted saved state self-heals…` |
+| Markdown can't inject script | Renderer emits React elements only; no raw HTML, only `http(s)`/`mailto` links | `lib.test.tsx` |
+| Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
+
+## Design rules (from `CLAUDE.md`)
+
+1. Secrets, network, permissions and money live in deterministic Rust (`crates/kestrel-core`), never in JS or in a prompt.
+2. AI-generated UI may only be written to `apps/shell/src/widgets/` and may only import `widget-sdk`.
+3. Tauri capabilities are least-privilege (`apps/shell/src-tauri/capabilities/default.json`).
+4. Every dependency is audited in CI (`cargo-deny`, `pnpm audit`) and updated by Dependabot.
+
+## Coming next
+
+- Autonomy policy engine in Rust (spend caps, allow-lists, "ask once per realm") — agents act without nagging, inside hard limits.
+- Prompt-injection pre-filter on all web content before it reaches a model.
+- Signed releases (Apple notarization, Windows Authenticode) and SLSA build provenance.
+- WASM sandbox for generated apps; Firecracker microVMs for the cloud runner.

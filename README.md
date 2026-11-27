@@ -5,42 +5,64 @@
 An open-source, AI-native, self-modifying operating system shell. A Tauri v2 desktop with a deterministic Rust core.
 Plug in any model and reshape any part of the OS on the fly.
 
-> Status: **Sprint 0: the desktop.** Obsidian window manager, dock, Spotlight, AI drawer, Terminal, Docs,
-> Vault & Settings. The model gateway lands in Sprint 1.
+> **Developer preview — Sprint 1.** Real desktop window manager, dock, Spotlight, Terminal, Docs, and an AI drawer
+> that streams live from Claude, GPT, Gemini, Grok or a local Ollama model. Keys live in your OS keychain, never in
+> the UI.
+
+![Kestrel OS desktop](docs/screenshots/sprint-0-tauri.png)
+
+## Install
+
+```bash
+curl -fsSL https://kestrel.sh/install.sh | sh          # macOS / Linux
+```
+
+```powershell
+irm https://kestrel.sh/install.ps1 | iex               # Windows
+```
+
+Both installers verify every download against the release's `SHA256SUMS` and refuse to install on a mismatch.
+Installers are published from tagged releases on [GitHub Releases](https://github.com/clujkeebs/kestrel/releases).
 
 ## Run it
 
 ```bash
 pnpm install
-pnpm tauri dev      # native desktop app
-pnpm dev            # browser preview → http://localhost:1420
+pnpm tauri dev      # native desktop app (needs Rust; Linux also needs WebKitGTK, see CLAUDE.md)
+pnpm dev            # browser preview → http://localhost:1420 (no keychain, honest about it)
+pnpm web:dev        # kestrel.sh website
 ```
 
-Linux needs WebKitGTK: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`.
+Connect a model: open **Vault & Settings → Providers**, paste a key (or point at Ollama), then press `⌘J` / `Ctrl+J`.
 
 ## Fly it
 
-| Keys                    | Action                                   |
-| ----------------------- | ---------------------------------------- |
-| `⌘K` / `Ctrl+K`         | Spotlight: apps, realms, actions, `/mutate` |
-| `⌘J` / `Ctrl+J`         | AI Drawer                                |
-| `F3`                    | Mission Control (every window at once)   |
-| `⌘1–3`                  | Switch Context Realm                     |
-| `⌘W` · `⌘M`             | Close · minimize window                  |
-| Drag to an edge or the top | Snap left/right · maximize            |
-| Right-click desktop     | Desktop menu                             |
-| Hold ◉ in the menu bar  | Kill Switch                              |
+| Keys                       | Action                                        |
+| -------------------------- | --------------------------------------------- |
+| `⌘K` / `Ctrl+K`            | Spotlight: apps, realms, actions, `/mutate`   |
+| `⌘J` / `Ctrl+J`            | AI Drawer (live streaming, Stop, model picker) |
+| `F3`                       | Mission Control (every window at once)        |
+| `⌘1–3`                     | Switch Context Realm                          |
+| `⌘W` · `⌘M` · `⌘,`         | Close · minimize · settings                   |
+| Drag to an edge or the top | Snap left/right · maximize                    |
+| Right-click desktop        | Desktop menu                                  |
+| Hold ◉ in the menu bar     | Kill Switch (cancels every stream in Rust)    |
 
 ## Layout
 
 ```
 apps/shell            Tauri v2 + React 19 + Tailwind 4 desktop shell
 apps/shell/src-tauri  Tauri host (IPC wiring only)
-crates/kestrel-core   Deterministic Rust core: vault, gateway, realms, mutator, risk engine
-services/ghost-tab    Virtual-MCP browser worker (Sprint 4)
+apps/web              kestrel.sh homepage + installers
+apps/android          Android launcher + Car Mode (CarPlay/Android Auto AI boxes)
+crates/kestrel-core   Deterministic Rust core: vault, gateway, streams, persona
 packages/protocols    IPC contract shared by Rust and TS
+docs/IDEAS.md         150 ideas, prioritized, with the open-source projects to build on
 ```
 
-Agent rules and verification gates: [`CLAUDE.md`](./CLAUDE.md).
+## Quality bar
 
-License: Apache-2.0. Fonts: SIL OFL 1.1 (see `apps/shell/src/assets/fonts`).
+`pnpm tsc --noEmit && pnpm build && cargo check --workspace && pnpm test && pnpm e2e` — all green, enforced in CI.
+Security model and how to report issues: [`SECURITY.md`](./SECURITY.md). Agent rules: [`CLAUDE.md`](./CLAUDE.md).
+
+License: [Apache-2.0](./LICENSE). Fonts: SIL OFL 1.1 (see `apps/shell/src/assets/fonts`).
