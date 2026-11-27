@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
+  Brain,
   CornerDownLeft,
   FilePlus2,
   LayoutGrid,
@@ -139,6 +140,15 @@ function buildResults(query: string): Result[] {
       icon: Sparkles,
       keywords: "mutate widget generate build",
       run: () => useShell.getState().setSpotlight(true, "/mutate "),
+    },
+    {
+      id: "act-memory",
+      group: "Actions",
+      title: "What Kestrel knows",
+      sub: "Memory for the active realm",
+      icon: Brain,
+      keywords: "memory remember facts preferences knowledge",
+      run: () => openApp("vault", { section: "memory" }),
     },
     {
       id: "act-realms",

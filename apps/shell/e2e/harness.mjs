@@ -151,6 +151,25 @@ function installFakeTauri() {
       for (const k of Object.keys(fs)) if (k === path || k.startsWith(path + "/")) delete fs[k];
     },
     files_open: ({ path }) => void (window.__fake.opened = path),
+    memory_list: ({ realmId }) => (db.memory?.[realmId] ?? []).slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt),
+    memory_add: ({ realmId, kind, content }) => {
+      db.memory ||= {};
+      const m = { id: ++db.seq, kind, content, pinned: false, source: "operator", updatedAt: Date.now() };
+      (db.memory[realmId] ||= []).push(m);
+      save();
+      return m;
+    },
+    memory_forget: ({ realmId, id }) => {
+      db.memory[realmId] = (db.memory[realmId] ?? []).filter((m) => m.id !== id);
+      save();
+      return true;
+    },
+    memory_pin: ({ realmId, id, pinned }) => {
+      const m = (db.memory[realmId] ?? []).find((x) => x.id === id);
+      if (m) m.pinned = pinned;
+      save();
+      return !!m;
+    },
     realm_list: () => db.realms,
     realm_create: ({ name, systemRules, accentColor }) => {
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");

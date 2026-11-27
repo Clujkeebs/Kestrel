@@ -39,6 +39,11 @@ export const Commands = {
   filesRename: "files_rename",
   filesTrash: "files_trash",
   filesOpen: "files_open",
+  /** Long-term realm memory. */
+  memoryList: "memory_list",
+  memoryAdd: "memory_add",
+  memoryForget: "memory_forget",
+  memoryPin: "memory_pin",
   /** Agent approvals (autonomy dial). */
   approvalRespond: "approval_respond",
   /** Always-on safety. */
@@ -213,4 +218,16 @@ export interface FilePreview {
   size: number;
   text: string | null;
   reason: string | null;
+}
+
+export type MemoryKind = "fact" | "preference" | "note";
+
+export interface MemoryItem {
+  id: number;
+  kind: MemoryKind;
+  content: string;
+  pinned: boolean;
+  /** "operator" or "agent" */
+  source: string;
+  updatedAt: number;
 }

@@ -15,6 +15,8 @@ import {
   type ChatStartArgs,
   type KillSwitchResult,
   type FileListing,
+  type MemoryItem,
+  type MemoryKind,
   type FilePlace,
   type FilePreview,
   type ApprovalRequest,
@@ -173,6 +175,13 @@ export async function onApproval(handler: (e: ApprovalRequest) => void): Promise
   if (!inTauri()) return () => {};
   return listen<ApprovalRequest>(Events.approval, (e) => handler(e.payload));
 }
+
+export const memory = {
+  list: (realmId: string): Promise<MemoryItem[]> => call(Commands.memoryList, { realmId }),
+  add: (realmId: string, kind: MemoryKind, content: string): Promise<MemoryItem> => call(Commands.memoryAdd, { realmId, kind, content }),
+  forget: (realmId: string, id: number): Promise<boolean> => call(Commands.memoryForget, { realmId, id }),
+  pin: (realmId: string, id: number, pinned: boolean): Promise<boolean> => call(Commands.memoryPin, { realmId, id, pinned }),
+};
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */

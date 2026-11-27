@@ -15,6 +15,7 @@
 pub mod agent;
 pub mod files;
 pub mod gateway;
+pub mod memory;
 pub mod persona;
 pub mod provider;
 pub mod pty;

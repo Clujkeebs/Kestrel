@@ -71,7 +71,7 @@ pub struct Reply<'a> {
     pub usage: Option<Usage>,
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -139,6 +139,29 @@ const MIGRATIONS: &[&str] = &[
      );",
     // v2: per-realm autonomy dial for agent tools.
     "ALTER TABLE realms ADD COLUMN autonomy TEXT NOT NULL DEFAULT 'ask_risky';",
+    // v3: long-term realm memory with full-text search.
+    "CREATE TABLE realm_memory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('fact','preference','note')),
+        content TEXT NOT NULL,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'agent',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+     );
+     CREATE INDEX idx_memory_realm ON realm_memory(realm_id, pinned DESC, updated_at DESC);
+     CREATE VIRTUAL TABLE realm_memory_fts USING fts5(content, content='realm_memory', content_rowid='id', tokenize='porter unicode61');
+     CREATE TRIGGER realm_memory_ai AFTER INSERT ON realm_memory BEGIN
+        INSERT INTO realm_memory_fts(rowid, content) VALUES (new.id, new.content);
+     END;
+     CREATE TRIGGER realm_memory_ad AFTER DELETE ON realm_memory BEGIN
+        INSERT INTO realm_memory_fts(realm_memory_fts, rowid, content) VALUES ('delete', old.id, old.content);
+     END;
+     CREATE TRIGGER realm_memory_au AFTER UPDATE OF content ON realm_memory BEGIN
+        INSERT INTO realm_memory_fts(realm_memory_fts, rowid, content) VALUES ('delete', old.id, old.content);
+        INSERT INTO realm_memory_fts(rowid, content) VALUES (new.id, new.content);
+     END;",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[
@@ -211,7 +234,7 @@ impl RealmStore {
         })
     }
 
-    fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 

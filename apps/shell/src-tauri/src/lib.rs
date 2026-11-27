@@ -10,6 +10,7 @@ use kestrel_core::agent::{
 };
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
+use kestrel_core::memory::MemoryItem;
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
@@ -252,20 +253,27 @@ async fn chat_stream_start(
     // History comes from this realm's rows only — isolation is enforced here, not in the UI.
     let realms = state.realms.clone();
     let (realm_id, user_text) = (args.realm_id.clone(), text.clone());
-    let (realm, mut messages) = blocking(move || -> Result<(Realm, Vec<ChatMessage>), String> {
-        let realm = realms.get(&realm_id).map_err(|e| e.to_string())?;
-        let history = realms
-            .history(&realm_id, HISTORY_TURNS)
-            .map_err(|e| e.to_string())?;
-        realms
-            .append_user(&realm_id, &user_text)
-            .map_err(|e| e.to_string())?;
-        Ok((realm, history))
-    })
+    let (realm, mut messages, memory) = blocking(
+        move || -> Result<(Realm, Vec<ChatMessage>, Option<String>), String> {
+            let realm = realms.get(&realm_id).map_err(|e| e.to_string())?;
+            // Pinned + relevant memories ride along with the message (keeps the system prefix cacheable).
+            let memory = realms.memory_context(&realm_id, &user_text).unwrap_or(None);
+            let history = realms
+                .history(&realm_id, HISTORY_TURNS)
+                .map_err(|e| e.to_string())?;
+            realms
+                .append_user(&realm_id, &user_text)
+                .map_err(|e| e.to_string())?;
+            Ok((realm, history, memory))
+        },
+    )
     .await??;
     messages.push(ChatMessage {
         role: kestrel_core::gateway::Role::User,
-        content: text,
+        content: match memory {
+            Some(m) => format!("{m}\n\n---\n\n{text}"),
+            None => text,
+        },
     });
 
     let cancel = state
@@ -299,6 +307,7 @@ async fn chat_stream_start(
         let result = if supports_tools(p) {
             let ctx = AgentCtx {
                 files,
+                memory: Some((realms.clone(), realm.id.clone())),
                 approvals,
                 autonomy,
             };
@@ -427,6 +436,55 @@ async fn files_trash(state: State<'_, AppState>, path: String) -> Result<(), Str
 async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), String> {
     let f = state.files()?;
     blocking(move || f.open(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn memory_list(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<Vec<MemoryItem>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.memories(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn memory_add(
+    state: State<'_, AppState>,
+    realm_id: String,
+    kind: String,
+    content: String,
+) -> Result<MemoryItem, String> {
+    let r = state.realms.clone();
+    blocking(move || r.remember(&realm_id, &kind, &content, "operator"))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn memory_forget(
+    state: State<'_, AppState>,
+    realm_id: String,
+    id: i64,
+) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.forget(&realm_id, id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn memory_pin(
+    state: State<'_, AppState>,
+    realm_id: String,
+    id: i64,
+    pinned: bool,
+) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_pinned(&realm_id, id, pinned))
         .await?
         .map_err(|e| e.to_string())
 }
@@ -592,7 +650,11 @@ pub fn run() {
             files_rename,
             files_trash,
             files_open,
-            approval_respond
+            approval_respond,
+            memory_list,
+            memory_add,
+            memory_forget,
+            memory_pin
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

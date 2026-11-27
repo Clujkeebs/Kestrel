@@ -82,14 +82,16 @@ pub trait AgentEvents: Send {
 
 pub struct AgentCtx {
     pub files: Option<Arc<Files>>,
+    /// Realm store + the realm this turn belongs to (memory tools are scoped to it).
+    pub memory: Option<(Arc<crate::realms::RealmStore>, String)>,
     pub approvals: Arc<ApprovalRegistry>,
     pub autonomy: Autonomy,
 }
 
 fn risk_of(name: &str) -> Risk {
     match name {
-        "list_files" | "read_file" => Risk::Read,
-        "create_folder" | "write_file" => Risk::Create,
+        "list_files" | "read_file" | "recall" => Risk::Read,
+        "create_folder" | "write_file" | "remember" => Risk::Create,
         "move_to_trash" => Risk::Modify,
         _ => Risk::High,
     }
@@ -124,6 +126,19 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(json!({ "path": { "type": "string" } }), &["path"]),
         },
         ToolSpec {
+            name: "remember",
+            description: "Save a lasting fact, preference or note to this realm's long-term memory. Use when the operator tells you something worth keeping (\"I always ship USPS\", \"our API is at api.acme.dev\"). One short, self-contained sentence per memory.",
+            schema: obj(
+                json!({ "content": { "type": "string" }, "kind": { "type": "string", "enum": ["fact", "preference", "note"] } }),
+                &["content"],
+            ),
+        },
+        ToolSpec {
+            name: "recall",
+            description: "Search this realm's long-term memory. Relevant memories are already attached to each message; use this to dig deeper.",
+            schema: obj(json!({ "query": { "type": "string" } }), &["query"]),
+        },
+        ToolSpec {
             name: "run_command",
             description: "Run a shell command on the operator's computer (non-interactive, 60 s timeout, starts in the home folder). Use for builds, git, scripts and system info. Prefer the file tools for simple file work.",
             schema: obj(json!({ "command": { "type": "string" } }), &["command"]),
@@ -154,6 +169,11 @@ fn summary(c: &ToolCall) -> String {
             "Run `{}`",
             s(i, "command").chars().take(120).collect::<String>()
         ),
+        "remember" => format!(
+            "Remember: {}",
+            s(i, "content").chars().take(100).collect::<String>()
+        ),
+        "recall" => format!("Search memory for “{}”", s(i, "query")),
         other => format!("Unknown tool {other}"),
     }
 }
@@ -262,6 +282,30 @@ async fn execute(
             .map(|_| "Moved to the Trash.".to_string())
             .map_err(|e| e.to_string()),
         "run_command" => run_shell(s(i, "command"), cancel).await,
+        "remember" | "recall" => {
+            let (store, realm) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Memory isn't available here.".to_string())?;
+            if call.name == "remember" {
+                store
+                    .remember(&realm, s(i, "kind"), s(i, "content"), "agent")
+                    .map(|m| format!("Saved to memory (#{}).", m.id))
+                    .map_err(|e| e.to_string())
+            } else {
+                let hits = store
+                    .recall(&realm, s(i, "query"), 10)
+                    .map_err(|e| e.to_string())?;
+                Ok(if hits.is_empty() {
+                    "No matching memories.".into()
+                } else {
+                    hits.iter()
+                        .map(|m| format!("- ({}) {}", m.kind, m.content))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+            }
+        }
         other => Err(format!("Unknown tool '{other}'.")),
     }
 }
@@ -432,6 +476,10 @@ mod tests {
         (
             AgentCtx {
                 files: Some(Arc::new(Files::new(dir.clone()).unwrap())),
+                memory: Some((
+                    Arc::new(crate::realms::RealmStore::in_memory().unwrap()),
+                    "realm_ebay".into(),
+                )),
                 approvals: Arc::new(ApprovalRegistry::default()),
                 autonomy,
             },
@@ -683,6 +731,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|t| t["name"] == "run_command"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn memory_tools_save_and_find_without_asking() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let save = call(
+            "remember",
+            json!({ "content": "Ship with USPS Ground Advantage", "kind": "preference" }),
+        );
+        let (out, err) = handle_call(&save, &c, &cancel, &mut ev).await;
+        assert!(!err, "{out}");
+        let (out, err) = handle_call(
+            &call("recall", json!({ "query": "how do we ship?" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err && out.contains("USPS"), "{out}");
+        assert!(
+            !ev.0.iter().any(|e| e.starts_with("approval")),
+            "memory never needs approval on the default dial"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
