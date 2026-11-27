@@ -192,6 +192,36 @@ const MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL,
         UNIQUE (realm_id, name)
      );",
+    // v6: encrypted sync — realm edit times, tombstones (so deletes propagate
+    // instead of resurrecting) and per-device sync state.
+    "ALTER TABLE realms ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+     UPDATE realms SET updated_at = created_at;
+     CREATE TRIGGER realms_touch AFTER UPDATE OF name, system_rules, default_brain_model, default_hands_model, accent_color, autonomy ON realms
+       WHEN new.updated_at = old.updated_at BEGIN
+       UPDATE realms SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = new.id;
+     END;
+     CREATE TABLE sync_tombstones (
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        deleted_at INTEGER NOT NULL,
+        PRIMARY KEY (kind, key)
+     );
+     CREATE TRIGGER tomb_realm AFTER DELETE ON realms BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('realm', old.id, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TRIGGER tomb_message AFTER DELETE ON realm_messages BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('message', old.realm_id || char(31) || old.role || char(31) || old.created_at, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TRIGGER tomb_memory AFTER DELETE ON realm_memory BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('memory', old.realm_id || char(31) || old.content, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TRIGGER tomb_widget AFTER DELETE ON widgets BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('widget', old.name, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TRIGGER tomb_recipe AFTER DELETE ON ghost_tab_recipes BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('recipe', old.realm_id || char(31) || old.name, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

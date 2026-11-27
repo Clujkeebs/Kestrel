@@ -18,6 +18,7 @@ use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
 use kestrel_core::seed::{parse_seed, ScrubReport, SeedPlan};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
+use kestrel_core::sync::{SyncOutcome, SyncStatus};
 use kestrel_core::turn::{is_no_tools_error, supports_tools};
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
@@ -194,6 +195,95 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[tauri::command]
 fn kestrel_boot_info() -> BootInfo {
     kestrel_core::boot_info()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncInfo {
+    #[serde(flatten)]
+    status: SyncStatus,
+    has_passphrase: bool,
+}
+
+static SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One sync round (shared by "Sync now" and the background timer).
+fn run_sync(realms: &RealmStore, vault: &Vault) -> Result<SyncOutcome, String> {
+    let _one_at_a_time = SYNC_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let folder = realms
+        .sync_folder()
+        .map_err(|e| e.to_string())?
+        .ok_or("Choose a sync folder first.")?;
+    let pass = vault
+        .sync_passphrase()
+        .map_err(|e| e.to_string())?
+        .ok_or("Set a sync passphrase first.")?;
+    realms
+        .sync_folder_now(std::path::Path::new(&folder), &pass)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sync_status(state: State<'_, AppState>) -> Result<SyncInfo, String> {
+    let r = state.realms.clone();
+    let v = state.vault.clone();
+    blocking(move || {
+        Ok(SyncInfo {
+            status: r.sync_status().map_err(|e| e.to_string())?,
+            has_passphrase: v.sync_passphrase().map_err(|e| e.to_string())?.is_some(),
+        })
+    })
+    .await?
+}
+
+/// Folder must be inside the home folder (any synced folder: iCloud Drive, Dropbox, Syncthing…).
+#[tauri::command]
+async fn sync_set_folder(state: State<'_, AppState>, folder: Option<String>) -> Result<(), String> {
+    let r = state.realms.clone();
+    let f = state.files()?;
+    blocking(move || match folder {
+        Some(p) => {
+            let abs = f.resolve_existing(&p).map_err(|e| e.to_string())?;
+            if !abs.is_dir() {
+                return Err(format!("{} isn't a folder.", abs.display()));
+            }
+            r.set_sync_folder(Some(&abs.display().to_string()))
+                .map_err(|e| e.to_string())
+        }
+        None => r.set_sync_folder(None).map_err(|e| e.to_string()),
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn sync_set_passphrase(state: State<'_, AppState>, passphrase: String) -> Result<(), String> {
+    let v = state.vault.clone();
+    blocking(move || {
+        let p = zeroize::Zeroizing::new(passphrase);
+        v.set_sync_passphrase(&p)
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sync_forget_passphrase(state: State<'_, AppState>) -> Result<(), String> {
+    let v = state.vault.clone();
+    blocking(move || v.clear_sync_passphrase())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutcome, String> {
+    let r = state.realms.clone();
+    let v = state.vault.clone();
+    let out = blocking(move || run_sync(&r, &v)).await??;
+    let _ = app.emit("kestrel:sync", &out);
+    if out.merged.widgets > 0 || out.merged.deleted > 0 {
+        let _ = app.emit("kestrel:widgets", ());
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -963,6 +1053,25 @@ pub fn run() {
                     ))
                 },
             });
+            // Background sync every 5 minutes once a folder and passphrase are set.
+            let handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("kestrel-sync".into())
+                .spawn(move || {
+                    std::thread::sleep(Duration::from_secs(20));
+                    loop {
+                        let state = handle.state::<AppState>();
+                        if state.realms.sync_folder().ok().flatten().is_some() {
+                            if let Ok(out) = run_sync(&state.realms, &state.vault) {
+                                let _ = handle.emit("kestrel:sync", &out);
+                                if out.merged.widgets > 0 || out.merged.deleted > 0 {
+                                    let _ = handle.emit("kestrel:widgets", ());
+                                }
+                            }
+                        }
+                        std::thread::sleep(Duration::from_secs(300));
+                    }
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1013,7 +1122,12 @@ pub fn run() {
             ghost_recipe_save,
             seed_export,
             seed_preview,
-            seed_import
+            seed_import,
+            sync_status,
+            sync_set_folder,
+            sync_set_passphrase,
+            sync_forget_passphrase,
+            sync_now
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

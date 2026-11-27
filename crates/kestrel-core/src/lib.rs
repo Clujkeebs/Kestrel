@@ -27,6 +27,7 @@ pub mod risk;
 pub mod seed;
 pub mod sse;
 pub mod streams;
+pub mod sync;
 pub mod system;
 pub mod turn;
 pub mod vault;

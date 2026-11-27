@@ -53,6 +53,12 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** Encrypted folder sync (Sprint 5). */
+  syncStatus: "sync_status",
+  syncSetFolder: "sync_set_folder",
+  syncSetPassphrase: "sync_set_passphrase",
+  syncForgetPassphrase: "sync_forget_passphrase",
+  syncNow: "sync_now",
   /** `.seed` export / import (Sprint 7). */
   seedExport: "seed_export",
   seedPreview: "seed_preview",
@@ -75,6 +81,8 @@ export const Events = {
   ptyOutput: "kestrel:pty",
   tool: "kestrel:tool",
   widgetsChanged: "kestrel:widgets",
+  /** A sync round finished (manual or the 5-minute background timer). */
+  sync: "kestrel:sync",
   ghost: "kestrel:ghost",
   approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
@@ -341,4 +349,38 @@ export interface MutationDetail {
   mutation: Mutation;
   before: string | null;
   after: string | null;
+}
+
+export interface SyncPeer {
+  deviceId: string;
+  deviceName: string;
+  exportedAt: number;
+}
+
+/** The passphrase itself never crosses IPC — only whether one is in the keychain. */
+export interface SyncInfo {
+  deviceId: string;
+  deviceName: string;
+  folder: string | null;
+  lastSyncAt: number | null;
+  peers: SyncPeer[];
+  hasPassphrase: boolean;
+}
+
+export interface SyncMergeReport {
+  realms: number;
+  messages: number;
+  memory: number;
+  widgets: number;
+  recipes: number;
+  deleted: number;
+  rejected: string[];
+}
+
+export interface SyncOutcome {
+  merged: SyncMergeReport;
+  peers: SyncPeer[];
+  problems: string[];
+  wrote: string;
+  at: number;
 }

@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
+const SYNC_ACCOUNT: &str = "sync-passphrase";
 pub const DEFAULT_OLLAMA_ENDPOINT: &str = "http://localhost:11434";
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -195,6 +196,26 @@ impl Vault {
 
     pub fn delete(&self, provider: Provider) -> Result<(), VaultError> {
         self.store.delete(&account(provider))
+    }
+
+    /// The encrypted-sync passphrase lives in the keychain like every other secret.
+    pub fn set_sync_passphrase(&self, raw: &str) -> Result<(), VaultError> {
+        let p = raw.trim();
+        if p.chars().count() < 12 {
+            return Err(VaultError::Invalid(
+                "Use a sync passphrase of at least 12 characters — four random words works well."
+                    .into(),
+            ));
+        }
+        self.store.set(SYNC_ACCOUNT, p)
+    }
+
+    pub fn sync_passphrase(&self) -> Result<Option<Zeroizing<String>>, VaultError> {
+        Ok(self.store.get(SYNC_ACCOUNT)?.map(Zeroizing::new))
+    }
+
+    pub fn clear_sync_passphrase(&self) -> Result<(), VaultError> {
+        self.store.delete(SYNC_ACCOUNT)
     }
 
     pub fn status(&self) -> Vec<ProviderStatus> {

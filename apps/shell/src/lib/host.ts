@@ -34,6 +34,8 @@ import {
   type RealmPatch,
   type SeedExportResult,
   type SeedPlan,
+  type SyncInfo,
+  type SyncOutcome,
   type StoredMessage,
   type ProviderId,
   type TokenEvent,
@@ -238,6 +240,20 @@ export const seeds = {
   preview: (raw: string): Promise<SeedPlan> => call(Commands.seedPreview, { raw }),
   importSeed: (raw: string): Promise<SeedPlan> => call(Commands.seedImport, { raw }),
 };
+
+/** Encrypted folder sync. The passphrase goes straight to the OS keychain in Rust. */
+export const sync = {
+  status: (): Promise<SyncInfo> => call(Commands.syncStatus),
+  setFolder: (folder: string | null): Promise<void> => call(Commands.syncSetFolder, { folder }),
+  setPassphrase: (passphrase: string): Promise<void> => call(Commands.syncSetPassphrase, { passphrase }),
+  forgetPassphrase: (): Promise<void> => call(Commands.syncForgetPassphrase),
+  now: (): Promise<SyncOutcome> => call(Commands.syncNow),
+};
+
+export async function onSync(handler: (o: SyncOutcome) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<SyncOutcome>(Events.sync, (e) => handler(e.payload));
+}
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};

@@ -265,6 +265,39 @@ function installFakeTauri() {
       save();
       return { ...plan, realms: added };
     },
+    // Encrypted folder sync — mirrors kestrel-core::sync (passphrase only ever reported as hasPassphrase).
+    sync_status: () => ({ deviceId: "dev_fake01", deviceName: "This laptop", folder: db.syncFolder ?? null, lastSyncAt: db.lastSyncAt ?? null, peers: db.syncPeers ?? [], hasPassphrase: !!db.syncPass }),
+    sync_set_folder: ({ folder }) => {
+      if (folder && !folder.startsWith("/home/you")) throw "That path is outside your home folder.";
+      db.syncFolder = folder;
+      save();
+    },
+    sync_set_passphrase: ({ passphrase }) => {
+      if (passphrase.trim().length < 12) throw "Use a sync passphrase of at least 12 characters — four random words works well.";
+      db.syncPass = true;
+      save();
+    },
+    sync_forget_passphrase: () => {
+      db.syncPass = false;
+      save();
+    },
+    sync_now: () => {
+      if (!db.syncFolder) throw "Choose a sync folder first.";
+      if (!db.syncPass) throw "Set a sync passphrase first.";
+      const peer = { deviceId: "dev_desk02", deviceName: "Studio desktop", exportedAt: Date.now() - 5000 };
+      const merged = { realms: 0, messages: 0, memory: 0, widgets: 0, recipes: 0, deleted: 0, rejected: [] };
+      if (!db.realms.some((r) => r.id === "realm_garden")) {
+        db.realms.push({ id: "realm_garden", name: "Garden", slug: "garden", systemRules: "plants", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#33AA55", autonomy: "ask_risky" });
+        merged.realms = 1;
+        merged.messages = 4;
+      }
+      db.lastSyncAt = Date.now();
+      db.syncPeers = [peer];
+      save();
+      const out = { merged, peers: [peer], problems: [], wrote: db.syncFolder + "/dev_fake01.kestrel-sync", at: db.lastSyncAt };
+      emit("kestrel:sync", out);
+      return out;
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

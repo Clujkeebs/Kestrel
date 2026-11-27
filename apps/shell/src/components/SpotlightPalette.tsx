@@ -159,6 +159,15 @@ function buildResults(query: string): Result[] {
       run: () => openApp("vault", { section: "widgets" }),
     },
     {
+      id: "act-sync",
+      group: "Actions",
+      title: "Sync devices",
+      sub: "End-to-end encrypted sync through a folder you already sync",
+      icon: Layers,
+      keywords: "sync devices encrypted backup icloud dropbox syncthing",
+      run: () => openApp("vault", { section: "sync" }),
+    },
+    {
       id: "act-seeds",
       group: "Actions",
       title: "Export or import a .seed",
