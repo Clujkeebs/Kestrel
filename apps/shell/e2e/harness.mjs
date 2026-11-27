@@ -345,6 +345,16 @@ function installFakeTauri() {
       else db.appData[name][key] = value;
       save();
     },
+    // Updates — mirrors kestrel-core::update (Rust remembers what it fetched; installs only verified files).
+    update_check: () => {
+      db.updateChecked = { current: "0.0.1", latest: "v0.2.0", newer: true, notes: "Encrypted sync, App Forge.", publishedAt: "2026-11-26T00:00:00Z", pageUrl: "https://github.com/clujkeebs/kestrel/releases/tag/v0.2.0", assetName: "Kestrel_0.2.0_amd64.AppImage", assetUrl: "https://github.com/clujkeebs/kestrel/releases/download/v0.2.0/Kestrel_0.2.0_amd64.AppImage", assetSize: 96 * 1024 * 1024, sumsUrl: "https://github.com/clujkeebs/kestrel/releases/download/v0.2.0/SHA256SUMS" };
+      save();
+      return db.updateChecked;
+    },
+    update_install: () => {
+      if (!db.updateChecked) throw "Check for updates first.";
+      return "/home/you/Downloads/" + db.updateChecked.assetName;
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

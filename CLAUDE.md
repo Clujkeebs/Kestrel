@@ -11,9 +11,9 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert, history with diffs + undo any change) ·
   **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·
   real terminal (PTY) · Files app · **encrypted folder sync** (`kestrel-core::sync`: age-encrypted per-device snapshots, LWW + tombstone merge) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
-  crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
-- **Next:** Sprint 5b (Sync to Metal: P2P via iroh + cloud runner), auto-updater (needs a
-  signing key from the owner). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
+  crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.
+- **Next:** Sprint 5b (Sync to Metal: P2P via iroh + cloud runner), signed in-place updates (needs a signing key from
+  the owner; verified-download updates already ship). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
 ## Monorepo boundaries

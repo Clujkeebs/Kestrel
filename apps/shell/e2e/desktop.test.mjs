@@ -105,3 +105,19 @@ test("browser preview is honest: vault and streaming say they need the desktop a
   assert.match(await win(page, "Vault").innerText(), /browser preview/i);
   await context.close();
 });
+
+test("Software update: check, then download & verify through Rust", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("check for updates");
+  await page.keyboard.press("Enter");
+  const panel = page.getByTestId("update-panel");
+  await panel.getByRole("button", { name: "Check for updates" }).click();
+  await panel.getByText("Kestrel v0.2.0 is available").waitFor();
+  assert.match(await panel.innerText(), /checked against the release's SHA256SUMS/);
+  await panel.getByRole("button", { name: /Download & verify 96 MB/ }).click();
+  await panel.getByTestId("update-done").waitFor();
+  assert.match(await panel.getByTestId("update-done").innerText(), /Kestrel_0\.2\.0_amd64\.AppImage/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

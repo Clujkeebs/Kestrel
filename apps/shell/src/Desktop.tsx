@@ -11,7 +11,7 @@ import { WidgetLayer } from "./components/WidgetLayer";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onApps, onApproval, onGhost, onSync, onToken, onTool, onWidgetsChanged } from "./lib/host";
+import { fetchBootInfo, onApps, onApproval, onGhost, onSync, onToken, onUpdate, onTool, onWidgetsChanged } from "./lib/host";
 import { useGhostTabs } from "./stores/ghostTabStore";
 import { useMutations } from "./stores/mutationStore";
 import { openForged, useForge } from "./stores/forgeStore";
@@ -96,6 +96,11 @@ export function Desktop() {
     }).then(keep);
     void useMutations.getState().load();
     void useForge.getState().load();
+    void onUpdate((u) =>
+      useShell
+        .getState()
+        .toast({ title: `Kestrel ${u.latest} is available`, body: "Vault & Settings → About → Download & verify", tone: "accent" }),
+    ).then(keep);
     // The agent just forged (or changed) an app: refresh, and open the newest one.
     void onApps(
       (e) =>

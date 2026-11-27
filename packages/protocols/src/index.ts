@@ -59,6 +59,9 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** Updates: check GitHub Releases; download + SHA256SUMS-verify in Rust. */
+  updateCheck: "update_check",
+  updateInstall: "update_install",
   /** Encrypted folder sync (Sprint 5). */
   syncStatus: "sync_status",
   syncSetFolder: "sync_set_folder",
@@ -93,6 +96,8 @@ export const Events = {
   widgetsChanged: "kestrel:widgets",
   /** Forged apps changed. `open: true` = the agent just forged one; open it. */
   apps: "kestrel:apps",
+  /** A newer release was found by the launch-time check. */
+  update: "kestrel:update",
   /** A sync round finished (manual or the 5-minute background timer). */
   sync: "kestrel:sync",
   ghost: "kestrel:ghost",
@@ -417,4 +422,18 @@ export interface ForgedApp {
   version: number;
   canUndo: boolean;
   updatedAt: number;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  newer: boolean;
+  notes: string;
+  publishedAt: string;
+  pageUrl: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSize: number | null;
+  /** null = the release can't be verified yet, so Kestrel won't download it. */
+  sumsUrl: string | null;
 }

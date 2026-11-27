@@ -22,6 +22,7 @@ use kestrel_core::seed::{parse_seed, ScrubReport, SeedPlan};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::sync::{SyncOutcome, SyncStatus};
 use kestrel_core::turn::{is_no_tools_error, supports_tools};
+use kestrel_core::update::{UpdateInfo, Updater};
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,9 @@ struct AppState {
     files: Option<Arc<Files>>,
     approvals: Arc<ApprovalRegistry>,
     ghost: Arc<GhostManager>,
+    updater: Arc<Updater>,
+    /// The last release Rust itself fetched — downloads only ever use this, never a UI-supplied URL.
+    update: Arc<std::sync::Mutex<Option<UpdateInfo>>>,
 }
 
 #[derive(Serialize)]
@@ -295,6 +299,50 @@ async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutc
         let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
     }
     Ok(out)
+}
+
+/// Ask GitHub Releases for the newest Kestrel. `None` = nothing published yet.
+#[tauri::command]
+async fn update_check(state: State<'_, AppState>) -> Result<Option<UpdateInfo>, String> {
+    let info = state
+        .updater
+        .check(env!("CARGO_PKG_VERSION"))
+        .await
+        .map_err(|e| e.to_string())?;
+    *state.update.lock().unwrap_or_else(|p| p.into_inner()) = info.clone();
+    Ok(info)
+}
+
+/// Download the installer for the release found by `update_check`, verify it
+/// against SHA256SUMS, then hand it to the OS (opens the .dmg/.exe/.msi, or
+/// reveals the AppImage). Returns the verified file's path.
+#[tauri::command]
+async fn update_install(state: State<'_, AppState>) -> Result<String, String> {
+    let info = state
+        .update
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+        .ok_or("Check for updates first.")?;
+    if !info.newer {
+        return Err("You're already on the newest version.".into());
+    }
+    let dir = state
+        .files
+        .as_ref()
+        .map(|f| f.root().join("Downloads"))
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let path = state
+        .updater
+        .download_verified(&info, &dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let shown = path.display().to_string();
+    blocking(move || kestrel_core::update::hand_to_os(&path))
+        .await?
+        .map_err(|e| e.to_string())?;
+    Ok(shown)
 }
 
 #[tauri::command]
@@ -1249,6 +1297,8 @@ pub fn run() {
                 realms: Arc::new(realms),
                 files: Files::home().ok().map(Arc::new),
                 approvals: Arc::new(ApprovalRegistry::default()),
+                updater: Arc::new(Updater::new()),
+                update: Arc::new(std::sync::Mutex::new(None)),
                 ghost: {
                     let handle = app.handle().clone();
                     Arc::new(GhostManager::new(
@@ -1258,6 +1308,21 @@ pub fn run() {
                         }),
                     ))
                 },
+            });
+            // Check for a newer release once, a minute after launch (read-only; nothing downloads by itself).
+            let handle_up = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(Duration::from_secs(60))
+                })
+                .await;
+                let state = handle_up.state::<AppState>();
+                if let Ok(Some(info)) = state.updater.check(env!("CARGO_PKG_VERSION")).await {
+                    *state.update.lock().unwrap_or_else(|p| p.into_inner()) = Some(info.clone());
+                    if info.newer {
+                        let _ = handle_up.emit("kestrel:update", &info);
+                    }
+                }
             });
             // Background sync every 5 minutes once a folder and passphrase are set.
             let handle = app.handle().clone();
@@ -1341,7 +1406,9 @@ pub fn run() {
             sync_set_folder,
             sync_set_passphrase,
             sync_forget_passphrase,
-            sync_now
+            sync_now,
+            update_check,
+            update_install
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

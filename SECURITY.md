@@ -29,6 +29,7 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | Shared `.seed` files leak nothing and can't take over | Export never includes chats, memory, keys or cookies, and redacts keys/emails/phones and typed recipe values. Import is validated in Rust (widget validator, Ghost-Tab URL policy), never overwrites and never arrives on Autopilot | `seed::tests`, e2e `seed.test.mjs` |
 | Sync never exposes your data | Each device's snapshot is `age`-encrypted (scrypt passphrase) in Rust before it touches the sync folder; the passphrase lives only in the OS keychain; API keys and browser logins are never in a snapshot; merged items are re-validated as untrusted | `sync::tests` (incl. plaintext-never-on-disk + wrong passphrase), e2e `sync.test.mjs` |
 | Memory only leaves the machine if you say so | Semantic recall is off by default; Ollama keeps embeddings local; OpenAI/Google are opt-in with the exact disclosure in the UI; every embedding request is made by Rust | `embed::tests`, `gateway::tests::embeddings_parse_for_each_provider`, e2e |
+| Updates are verified | The app finds releases and downloads installers in Rust, only from this repo's GitHub releases, and deletes anything that doesn't match `SHA256SUMS`; the UI can't supply a URL | `update::tests` (tampered file deleted, off-site links refused) |
 | Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
 
 ## Design rules (from `CLAUDE.md`)

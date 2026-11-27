@@ -174,6 +174,15 @@ function buildResults(query: string): Result[] {
       run: () => openApp("vault", { section: "widgets" }),
     },
     {
+      id: "act-update",
+      group: "Actions",
+      title: "Check for updates",
+      sub: "Verified downloads from Kestrel's GitHub releases",
+      icon: RotateCcw,
+      keywords: "update upgrade version release new",
+      run: () => openApp("vault", { section: "about" }),
+    },
+    {
       id: "act-sync",
       group: "Actions",
       title: "Sync devices",

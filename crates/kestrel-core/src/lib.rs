@@ -32,6 +32,7 @@ pub mod streams;
 pub mod sync;
 pub mod system;
 pub mod turn;
+pub mod update;
 pub mod vault;
 
 pub use provider::Provider;

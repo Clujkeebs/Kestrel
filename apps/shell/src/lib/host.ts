@@ -42,6 +42,7 @@ import {
   type StoredMessage,
   type ProviderId,
   type TokenEvent,
+  type UpdateInfo,
   type VaultProviderStatus,
   type VaultSetKeyResult,
 } from "@kestrel/protocols";
@@ -277,6 +278,17 @@ export const forge = {
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
+}
+
+/** Software updates. URLs never come from the UI: Rust installs only what it fetched itself. */
+export const updates = {
+  check: (): Promise<UpdateInfo | null> => call(Commands.updateCheck),
+  install: (): Promise<string> => call(Commands.updateInstall),
+};
+
+export async function onUpdate(handler: (u: UpdateInfo) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<UpdateInfo>(Events.update, (e) => handler(e.payload));
 }
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {

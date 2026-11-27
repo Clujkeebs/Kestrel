@@ -16,6 +16,7 @@ import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
 import { SyncPane } from "./SyncPane";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
+import { UpdatePanel } from "./UpdatePanel";
 
 type Section = "providers" | "realms" | "memory" | "widgets" | "sync" | "seeds" | "appearance" | "about";
 
@@ -491,7 +492,7 @@ function About() {
         <KestrelGlyph size={54} className="relative text-accent" />
       </div>
       <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-ink">Kestrel OS</h2>
-      <p className="mt-1 text-[12px] text-mute">Version 0.0.1 · Sprint 0 “Hover”</p>
+      <p className="mt-1 text-[12px] text-mute">Version {boot?.coreVersion ?? "0.0.1"} · developer preview</p>
       <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {[
           ["Host", boot?.host === "tauri" ? "Tauri v2" : "Browser preview"],
@@ -504,6 +505,10 @@ function About() {
             <div className="mt-0.5 font-mono text-[12px] text-ink">{v}</div>
           </div>
         ))}
+      </div>
+      <div className="mt-6 w-full max-w-[420px]">
+        <div className="k-label mb-2 text-left">Software update</div>
+        <UpdatePanel />
       </div>
       <div className="mt-6 w-full max-w-[420px] text-left">
         <div className="k-label mb-2">Shortcuts</div>
