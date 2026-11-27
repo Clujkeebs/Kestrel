@@ -1,0 +1,195 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { AppId } from "../apps/types";
+import { clampRect, maximizedRect, MENU_H, snapRect, viewport, type Rect } from "../lib/layout";
+import { uid } from "../lib/time";
+
+export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right";
+
+export interface OSWin extends Rect {
+  id: string;
+  appId: AppId;
+  title: string;
+  z: number;
+  mode: WinMode;
+  minimized: boolean;
+  closing?: boolean;
+  /** Rect to return to when leaving maximized/snapped. */
+  restore?: Rect;
+  props: Record<string, unknown>;
+  openedAt: number;
+}
+
+export interface OpenOptions {
+  title: string;
+  size: { w: number; h: number };
+  singleton: boolean;
+  props?: Record<string, unknown>;
+}
+
+interface WindowState {
+  windows: Record<string, OSWin>;
+  zTop: number;
+  seeded: boolean;
+  open: (appId: AppId, opts: OpenOptions) => string;
+  close: (id: string) => void;
+  focus: (id: string) => void;
+  minimize: (id: string) => void;
+  restoreWin: (id: string) => void;
+  setRect: (id: string, rect: Rect, mode?: WinMode) => void;
+  setMode: (id: string, mode: WinMode) => void;
+  toggleMaximize: (id: string) => void;
+  setTitle: (id: string, title: string) => void;
+  closeAll: () => void;
+  markSeeded: () => void;
+}
+
+const CLOSE_MS = 170;
+
+export const useWindows = create<WindowState>()(
+  persist(
+    (set, get) => ({
+      windows: {},
+      zTop: 10,
+      seeded: false,
+
+      open: (appId, { title, size, singleton, props = {} }) => {
+        const s = get();
+        if (singleton) {
+          const existing = Object.values(s.windows).find((w) => w.appId === appId && !w.closing);
+          if (existing) {
+            set({
+              zTop: s.zTop + 1,
+              windows: {
+                ...s.windows,
+                [existing.id]: { ...existing, minimized: false, z: s.zTop + 1, props: { ...existing.props, ...props } },
+              },
+            });
+            return existing.id;
+          }
+        }
+        const { w: vw, h: vh } = viewport();
+        const k = Object.keys(s.windows).length % 6;
+        const w = Math.min(size.w, vw - 48);
+        const h = Math.min(size.h, vh - MENU_H - 120);
+        const rect = clampRect({
+          x: Math.round((vw - w) / 2 - 90 + k * 30),
+          y: Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - h) / 2 - 40) + k * 26),
+          w,
+          h,
+        });
+        const id = uid("w_");
+        set({
+          zTop: s.zTop + 1,
+          windows: {
+            ...s.windows,
+            [id]: { id, appId, title, ...rect, z: s.zTop + 1, mode: "normal", minimized: false, props, openedAt: Date.now() },
+          },
+        });
+        return id;
+      },
+
+      close: (id) => {
+        const w = get().windows[id];
+        if (!w || w.closing) return;
+        set((s) => ({ windows: { ...s.windows, [id]: { ...w, closing: true } } }));
+        window.setTimeout(() => {
+          set((s) => {
+            const next = { ...s.windows };
+            delete next[id];
+            return { windows: next };
+          });
+        }, CLOSE_MS);
+      },
+
+      focus: (id) => {
+        const s = get();
+        const w = s.windows[id];
+        if (!w || (w.z === s.zTop && !w.minimized)) return;
+        set({ zTop: s.zTop + 1, windows: { ...s.windows, [id]: { ...w, z: s.zTop + 1, minimized: false } } });
+      },
+
+      minimize: (id) =>
+        set((s) => {
+          const w = s.windows[id];
+          return w ? { windows: { ...s.windows, [id]: { ...w, minimized: true } } } : s;
+        }),
+
+      restoreWin: (id) => get().focus(id),
+
+      setRect: (id, rect, mode) =>
+        set((s) => {
+          const w = s.windows[id];
+          if (!w) return s;
+          const m = mode ?? w.mode;
+          return { windows: { ...s.windows, [id]: { ...w, ...rect, mode: m, restore: m === "normal" ? undefined : w.restore } } };
+        }),
+
+      setMode: (id, mode) =>
+        set((s) => {
+          const w = s.windows[id];
+          if (!w || w.mode === mode) return s;
+          const restore = w.mode === "normal" ? { x: w.x, y: w.y, w: w.w, h: w.h } : w.restore;
+          const rect =
+            mode === "maximized"
+              ? maximizedRect()
+              : mode === "snap-left"
+                ? snapRect("left")
+                : mode === "snap-right"
+                  ? snapRect("right")
+                  : clampRect(restore ?? w);
+          return { windows: { ...s.windows, [id]: { ...w, ...rect, mode, restore: mode === "normal" ? undefined : restore } } };
+        }),
+
+      toggleMaximize: (id) => {
+        const w = get().windows[id];
+        if (w) get().setMode(id, w.mode === "maximized" ? "normal" : "maximized");
+      },
+
+      setTitle: (id, title) =>
+        set((s) => {
+          const w = s.windows[id];
+          return w && w.title !== title ? { windows: { ...s.windows, [id]: { ...w, title } } } : s;
+        }),
+
+      closeAll: () => Object.keys(get().windows).forEach((id) => get().close(id)),
+      markSeeded: () => set({ seeded: true }),
+    }),
+    {
+      name: "kestrel.windows",
+      version: 1,
+      partialize: (s) => ({
+        zTop: s.zTop,
+        seeded: s.seeded,
+        windows: Object.fromEntries(Object.entries(s.windows).filter(([, w]) => !w.closing)),
+      }),
+      // Re-fit persisted windows to whatever screen we booted on.
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        const fixed: Record<string, OSWin> = {};
+        for (const w of Object.values(state.windows)) {
+          const rect =
+            w.mode === "maximized"
+              ? maximizedRect()
+              : w.mode === "snap-left"
+                ? snapRect("left")
+                : w.mode === "snap-right"
+                  ? snapRect("right")
+                  : clampRect(w);
+          fixed[w.id] = { ...w, ...rect };
+        }
+        state.windows = fixed;
+      },
+    },
+  ),
+);
+
+/** id of the top-most visible window, or null. */
+export function selectFocusedId(s: WindowState): string | null {
+  let best: OSWin | null = null;
+  for (const w of Object.values(s.windows)) {
+    if (w.minimized || w.closing) continue;
+    if (!best || w.z > best.z) best = w;
+  }
+  return best?.id ?? null;
+}

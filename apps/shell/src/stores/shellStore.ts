@@ -1,0 +1,59 @@
+import { create } from "zustand";
+import type { BootInfo } from "@kestrel/protocols";
+import { uid } from "../lib/time";
+
+export interface Toast {
+  id: string;
+  title: string;
+  body?: string;
+  tone: "neutral" | "accent" | "danger";
+}
+
+interface ShellState {
+  spotlightOpen: boolean;
+  spotlightSeed: string;
+  drawerOpen: boolean;
+  exposeOpen: boolean;
+  menu: null | { kind: "kernel" | "realm" | "roi" | "desktop"; x: number; y: number };
+  toasts: Toast[];
+  haltCount: number;
+  bootInfo: (BootInfo & { host: "tauri" | "browser" }) | null;
+  setSpotlight: (open: boolean, seed?: string) => void;
+  toggleSpotlight: () => void;
+  setDrawer: (open: boolean) => void;
+  toggleDrawer: () => void;
+  setExpose: (open: boolean) => void;
+  openMenu: (menu: ShellState["menu"]) => void;
+  closeMenu: () => void;
+  toast: (t: Omit<Toast, "id" | "tone"> & { tone?: Toast["tone"] }) => void;
+  dismissToast: (id: string) => void;
+  registerHalt: () => void;
+  setBootInfo: (b: ShellState["bootInfo"]) => void;
+}
+
+export const useShell = create<ShellState>()((set, get) => ({
+  spotlightOpen: false,
+  spotlightSeed: "",
+  drawerOpen: false,
+  exposeOpen: false,
+  menu: null,
+  toasts: [],
+  haltCount: 0,
+  bootInfo: null,
+  setSpotlight: (open, seed = "") =>
+    set({ spotlightOpen: open, spotlightSeed: seed, menu: null, exposeOpen: open ? false : get().exposeOpen }),
+  toggleSpotlight: () => get().setSpotlight(!get().spotlightOpen),
+  setDrawer: (open) => set({ drawerOpen: open }),
+  toggleDrawer: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
+  setExpose: (open) => set({ exposeOpen: open, menu: null, spotlightOpen: false }),
+  openMenu: (menu) => set({ menu }),
+  closeMenu: () => set({ menu: null }),
+  toast: ({ tone = "neutral", ...t }) => {
+    const id = uid("t_");
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, tone, id }] }));
+    window.setTimeout(() => get().dismissToast(id), 4200);
+  },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  registerHalt: () => set((s) => ({ haltCount: s.haltCount + 1 })),
+  setBootInfo: (bootInfo) => set({ bootInfo }),
+}));

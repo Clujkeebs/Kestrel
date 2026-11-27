@@ -1,0 +1,326 @@
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import {
+  CornerDownLeft,
+  FilePlus2,
+  LayoutGrid,
+  Layers,
+  Palette,
+  PanelRight,
+  Power,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { APPS } from "../apps/registry";
+import type { AppId } from "../apps/types";
+import { openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/actions";
+import { ACCENT_PRESETS } from "../lib/color";
+import { fuzzyScore } from "../lib/fuzzy";
+import { MOD } from "../lib/host";
+import { useDocs } from "../stores/docsStore";
+import { useRealms } from "../stores/realmStore";
+import { useSettings } from "../stores/settingsStore";
+import { useShell } from "../stores/shellStore";
+
+interface Result {
+  id: string;
+  group: "Command" | "Apps" | "Realms" | "Actions" | "Docs";
+  title: string;
+  sub?: string;
+  icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
+  hint?: string;
+  keywords?: string;
+  run: () => void;
+}
+
+function buildResults(query: string): Result[] {
+  const q = query.trim();
+  const out: Result[] = [];
+
+  // Slash commands first.
+  if (q.startsWith("/")) {
+    const [cmd, ...rest] = q.slice(1).split(/\s+/);
+    const arg = rest.join(" ");
+    if ("mutate".startsWith(cmd ?? "")) {
+      out.push({
+        id: "cmd-mutate",
+        group: "Command",
+        title: arg ? `Mutate: “${arg}”` : "/mutate <prompt>",
+        sub: "Live Mutation Engine — generates a desktop widget in src/widgets/ · arrives in Sprint 3",
+        icon: Wand2,
+        run: () =>
+          useShell.getState().toast({
+            tone: "accent",
+            title: "Mutation Engine arrives in Sprint 3",
+            body: arg
+              ? `“${arg}” will be generated as a sandboxed widget with a git snapshot and 1-click revert.`
+              : "Path-confined widget writes with git snapshots and 1-click revert.",
+          }),
+      });
+    }
+    return out;
+  }
+
+  const realms = useRealms.getState();
+  const accent = useSettings.getState().accent;
+  const pool: Result[] = [
+    ...(Object.keys(APPS) as AppId[]).map(
+      (id): Result => ({
+        id: `app-${id}`,
+        group: "Apps",
+        title: APPS[id].name,
+        sub: APPS[id].arrivesIn ? `${APPS[id].blurb} · arrives ${APPS[id].arrivesIn}` : APPS[id].blurb,
+        icon: APPS[id].icon,
+        keywords: APPS[id].keywords?.join(" "),
+        run: () => openApp(id),
+      }),
+    ),
+    ...realms.realms.map(
+      (r, i): Result => ({
+        id: `realm-${r.slug}`,
+        group: "Realms",
+        title: `Switch to ${r.name}`,
+        sub: r.slug === realms.activeSlug ? "Active realm" : r.slug,
+        icon: () => <span className="size-2 rounded-full" style={{ background: r.accentColor, boxShadow: `0 0 10px ${r.accentColor}` }} />,
+        hint: `${MOD}${i + 1}`,
+        keywords: `realm context workspace ${r.slug}`,
+        run: () => switchRealm(r.slug),
+      }),
+    ),
+    {
+      id: "act-drawer",
+      group: "Actions",
+      title: "Toggle AI Drawer",
+      icon: PanelRight,
+      hint: `${MOD}J`,
+      keywords: "chat assistant agent claude",
+      run: () => useShell.getState().toggleDrawer(),
+    },
+    {
+      id: "act-expose",
+      group: "Actions",
+      title: "Mission Control",
+      sub: "See every open window",
+      icon: LayoutGrid,
+      hint: "F3",
+      keywords: "expose overview windows",
+      run: () => useShell.getState().setExpose(true),
+    },
+    {
+      id: "act-newdoc",
+      group: "Actions",
+      title: "New Doc",
+      icon: FilePlus2,
+      keywords: "note write markdown create",
+      run: () => {
+        useDocs.getState().create();
+        openApp("docs");
+      },
+    },
+    {
+      id: "act-accent",
+      group: "Actions",
+      title: "Cycle Accent Color",
+      sub: ACCENT_PRESETS.map((p) => p.name).join(" · "),
+      icon: Palette,
+      keywords: "theme color appearance",
+      run: () => {
+        const i = ACCENT_PRESETS.findIndex((p) => p.hex === accent.toUpperCase());
+        useSettings.getState().setAccent(ACCENT_PRESETS[(i + 1) % ACCENT_PRESETS.length]!.hex);
+      },
+    },
+    {
+      id: "act-mutate",
+      group: "Actions",
+      title: "Mutate the OS…",
+      sub: "Type /mutate followed by what you want",
+      icon: Sparkles,
+      keywords: "mutate widget generate build",
+      run: () => useShell.getState().setSpotlight(true, "/mutate "),
+    },
+    {
+      id: "act-realms",
+      group: "Actions",
+      title: "Manage Realms…",
+      icon: Layers,
+      run: () => openApp("vault", { section: "realms" }),
+    },
+    {
+      id: "act-reset",
+      group: "Actions",
+      title: "Reset Desktop",
+      sub: "Close every window",
+      icon: RotateCcw,
+      run: resetDesktop,
+    },
+    {
+      id: "act-kill",
+      group: "Actions",
+      title: "Engage Kill Switch",
+      sub: "Halt every agent, stream and Ghost-Tab",
+      icon: Power,
+      keywords: "stop halt emergency abort",
+      run: triggerKillSwitch,
+    },
+    ...useDocs.getState().docs.map(
+      (d): Result => ({
+        id: `doc-${d.id}`,
+        group: "Docs",
+        title: d.title,
+        sub: "Kestrel Docs",
+        icon: APPS.docs.icon,
+        run: () => {
+          useDocs.getState().setActive(d.id);
+          openApp("docs");
+        },
+      }),
+    ),
+  ];
+
+  if (!q) return pool.filter((r) => r.group === "Apps" || r.id === "act-drawer" || r.id === "act-expose" || r.id === "act-mutate");
+
+  const ranked = pool
+    .map((r) => ({ r, s: Math.max(fuzzyScore(q, r.title), fuzzyScore(q, r.keywords ?? "") - 40, fuzzyScore(q, r.sub ?? "") - 120) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 9)
+    .map((x) => x.r);
+  // Keep each group contiguous, groups ordered by their best hit.
+  const order = [...new Set(ranked.map((r) => r.group))];
+  return order.flatMap((g) => ranked.filter((r) => r.group === g));
+}
+
+export function SpotlightPalette() {
+  const { spotlightOpen, spotlightSeed, setSpotlight } = useShell();
+  const [query, setQuery] = useState("");
+  const [sel, setSel] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (spotlightOpen) {
+      setQuery(spotlightSeed);
+      setSel(0);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        const l = spotlightSeed.length;
+        inputRef.current?.setSelectionRange(l, l);
+      });
+    }
+  }, [spotlightOpen, spotlightSeed]);
+
+  const results = useMemo(() => (spotlightOpen ? buildResults(query) : []), [query, spotlightOpen]);
+
+  useEffect(() => {
+    listRef.current?.querySelector(`[data-idx="${sel}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  if (!spotlightOpen) return null;
+
+  const run = (r: Result | undefined) => {
+    if (!r) return;
+    setSpotlight(false);
+    r.run();
+  };
+
+  let lastGroup = "";
+  return (
+    <div
+      className="fixed inset-0 z-[9800] animate-k-fade bg-black/30"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) setSpotlight(false);
+      }}
+    >
+      <div
+        role="dialog"
+        aria-label="Spotlight"
+        className="k-glass-strong k-shadow-pop absolute top-[18vh] left-1/2 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 animate-k-pop overflow-hidden rounded-[16px]"
+      >
+        <div className="flex h-[54px] items-center gap-3 px-4">
+          {query.startsWith("/") ? <Wand2 className="size-[18px] text-accent" /> : <Search className="size-[18px] text-mute" />}
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSel(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSel((s) => Math.min(results.length - 1, s + 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSel((s) => Math.max(0, s - 1));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                run(results[sel]);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setSpotlight(false);
+              }
+            }}
+            placeholder="Search apps, realms, actions — or /mutate anything"
+            spellCheck={false}
+            aria-label="Spotlight query"
+            className="h-full flex-1 bg-transparent text-[17px] font-[450] tracking-[-0.01em] text-ink outline-none placeholder:text-faint"
+          />
+          <span className="k-kbd">esc</span>
+        </div>
+        {results.length > 0 && (
+          <div ref={listRef} className="max-h-[384px] overflow-y-auto border-t border-white/[0.06] p-1.5">
+            {results.map((r, i) => {
+              const header = r.group !== lastGroup ? r.group : null;
+              lastGroup = r.group;
+              const Icon = r.icon;
+              const active = i === sel;
+              return (
+                <div key={r.id}>
+                  {header && <div className="k-label px-2.5 pt-2.5 pb-1.5">{header}</div>}
+                  <button
+                    data-idx={i}
+                    onMouseMove={() => setSel(i)}
+                    onClick={() => run(r)}
+                    className={`flex h-[42px] w-full items-center gap-3 rounded-[9px] px-2.5 text-left ${active ? "bg-white/[0.08]" : ""}`}
+                  >
+                    <span
+                      className={`grid size-[28px] shrink-0 place-items-center rounded-[8px] ${
+                        active ? "bg-accent text-accent-ink" : "bg-white/[0.05] text-ink/80 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+                      }`}
+                    >
+                      <Icon className="size-[15px]" strokeWidth={1.75} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{r.title}</span>
+                      {r.sub && <span className="block truncate text-[11.5px] text-faint">{r.sub}</span>}
+                    </span>
+                    {r.hint && <span className="k-kbd shrink-0">{r.hint}</span>}
+                    {active && <CornerDownLeft className="size-3.5 shrink-0 text-faint" />}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {results.length === 0 && (
+          <div className="border-t border-white/[0.06] px-4 py-6 text-center text-[12.5px] text-faint">
+            Nothing matches “{query}”. Try <span className="text-ink">/mutate {query}</span>
+          </div>
+        )}
+        <div className="flex h-8 items-center gap-4 border-t border-white/[0.06] bg-black/20 px-4 text-[11px] text-faint">
+          <span className="flex items-center gap-1.5">
+            <span className="k-kbd">↑↓</span> navigate
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="k-kbd">↵</span> open
+          </span>
+          <span className="ml-auto">
+            <span className="text-mute">/mutate</span> to reshape the OS
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

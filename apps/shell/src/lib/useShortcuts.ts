@@ -1,0 +1,45 @@
+import { useEffect } from "react";
+import { closeFocused, minimizeFocused, openApp, switchRealmByIndex } from "./actions";
+import { isMac } from "./host";
+import { useShell } from "../stores/shellStore";
+
+/** Global OS keyboard map. Windows handle their own local keys. */
+export function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const shell = useShell.getState();
+      const k = e.key.toLowerCase();
+
+      if (mod && k === "k") {
+        e.preventDefault();
+        shell.toggleSpotlight();
+      } else if (mod && k === "j") {
+        e.preventDefault();
+        shell.toggleDrawer();
+      } else if (mod && k === ",") {
+        e.preventDefault();
+        openApp("vault", { section: "appearance" });
+      } else if (e.key === "F3" || (e.ctrlKey && e.key === "ArrowUp")) {
+        e.preventDefault();
+        shell.setExpose(!shell.exposeOpen);
+      } else if (mod && /^[1-9]$/.test(e.key)) {
+        e.preventDefault();
+        switchRealmByIndex(Number(e.key) - 1);
+      } else if (mod && k === "w") {
+        e.preventDefault();
+        closeFocused();
+      } else if (mod && k === "m") {
+        e.preventDefault();
+        minimizeFocused();
+      } else if (e.key === "Escape") {
+        if (shell.menu) shell.closeMenu();
+        else if (shell.spotlightOpen) shell.setSpotlight(false);
+        else if (shell.exposeOpen) shell.setExpose(false);
+        else if (shell.drawerOpen) shell.setDrawer(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}

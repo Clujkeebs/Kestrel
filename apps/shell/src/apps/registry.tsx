@@ -1,0 +1,97 @@
+import { FileText, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
+import type { AppDef, AppId } from "./types";
+import { TerminalWindow } from "../windows/TerminalWindow";
+import { DocsWindow } from "../windows/DocsWindow";
+import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
+import { PendingInstallWindow } from "../windows/PendingInstallWindow";
+import { useShell } from "../stores/shellStore";
+
+/**
+ * Every app the shell can launch. Order here is Dock order.
+ * Apps without a `component` render the honest install-pending view.
+ */
+export const APPS: Record<AppId, AppDef> = {
+  terminal: {
+    id: "terminal",
+    name: "Terminal",
+    blurb: "Kestrel shell — commands, realms, windows",
+    icon: SquareTerminal,
+    component: TerminalWindow,
+    size: { w: 720, h: 460 },
+    minSize: { w: 420, h: 240 },
+    singleton: false,
+    keywords: ["shell", "console", "cli", "command"],
+  },
+  docs: {
+    id: "docs",
+    name: "Kestrel Docs",
+    blurb: "Local-first markdown workspace",
+    icon: FileText,
+    component: DocsWindow,
+    size: { w: 900, h: 600 },
+    minSize: { w: 520, h: 320 },
+    singleton: true,
+    keywords: ["notes", "markdown", "write", "editor"],
+  },
+  "mission-control": {
+    id: "mission-control",
+    name: "Mission Control",
+    blurb: "See every window at once",
+    icon: LayoutGrid,
+    launch: () => useShell.getState().setExpose(!useShell.getState().exposeOpen),
+    size: { w: 0, h: 0 },
+    minSize: { w: 0, h: 0 },
+    singleton: true,
+    keywords: ["expose", "overview", "windows", "agents"],
+  },
+  "ghost-tab": {
+    id: "ghost-tab",
+    name: "Ghost-Tab Studio",
+    blurb: "Record a web workflow once, run it forever",
+    icon: Ghost,
+    component: PendingInstallWindow,
+    size: { w: 560, h: 420 },
+    minSize: { w: 420, h: 320 },
+    singleton: true,
+    arrivesIn: "Sprint 4",
+    keywords: ["automation", "playwright", "mcp", "record"],
+  },
+  "app-forge": {
+    id: "app-forge",
+    name: "App Forge",
+    blurb: "Prompt a native mini-app into existence",
+    icon: Hammer,
+    component: PendingInstallWindow,
+    size: { w: 560, h: 420 },
+    minSize: { w: 420, h: 320 },
+    singleton: true,
+    arrivesIn: "Sprint 7",
+    keywords: ["generate", "build", "a2ui", "ag-ui"],
+  },
+  browser: {
+    id: "browser",
+    name: "Browser",
+    blurb: "Your own browser, agent-docked",
+    icon: Globe,
+    component: PendingInstallWindow,
+    size: { w: 560, h: 420 },
+    minSize: { w: 420, h: 320 },
+    singleton: true,
+    arrivesIn: "after Sprint 7",
+    keywords: ["web", "chromium", "tabs"],
+  },
+  vault: {
+    id: "vault",
+    name: "Vault & Settings",
+    blurb: "Providers, realms, appearance",
+    icon: Settings2,
+    component: VaultSettingsWindow,
+    size: { w: 820, h: 560 },
+    minSize: { w: 560, h: 380 },
+    singleton: true,
+    keywords: ["settings", "preferences", "keys", "api", "accent", "theme", "realms"],
+  },
+};
+
+export const DOCK_ORDER: AppId[] = ["terminal", "docs", "mission-control", "ghost-tab", "app-forge", "browser"];
+export const DOCK_SYSTEM: AppId[] = ["vault"];

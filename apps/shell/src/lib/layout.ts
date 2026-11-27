@@ -1,0 +1,34 @@
+/** Desktop geometry shared by the window manager, dock and Exposé. */
+export const MENU_H = 30;
+export const DOCK_RESERVE = 92;
+export const EDGE = 8;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const viewport = () => ({ w: window.innerWidth, h: window.innerHeight });
+
+export function maximizedRect(): Rect {
+  const { w, h } = viewport();
+  return { x: EDGE, y: MENU_H + EDGE, w: w - EDGE * 2, h: h - MENU_H - EDGE - DOCK_RESERVE };
+}
+
+export function snapRect(side: "left" | "right"): Rect {
+  const m = maximizedRect();
+  const half = Math.floor((m.w - EDGE) / 2);
+  return side === "left" ? { ...m, w: half } : { ...m, x: m.x + half + EDGE, w: m.w - half - EDGE };
+}
+
+/** Keep at least a grabbable strip of the title bar on screen. */
+export function clampRect(r: Rect): Rect {
+  const { w: vw, h: vh } = viewport();
+  const w = Math.min(r.w, vw - EDGE * 2);
+  const h = Math.min(r.h, vh - MENU_H - EDGE * 2);
+  const x = Math.min(Math.max(r.x, -w + 120), vw - 120);
+  const y = Math.min(Math.max(r.y, MENU_H), vh - 60);
+  return { x, y, w, h };
+}

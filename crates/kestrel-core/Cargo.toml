@@ -1,0 +1,10 @@
+[package]
+name = "kestrel-core"
+description = "Deterministic Kestrel OS core: vault, gateway, realms, mutator, risk engine. No LLM logic inside security boundaries."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true

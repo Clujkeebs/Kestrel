@@ -1,0 +1,343 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck } from "lucide-react";
+import type { ProviderId } from "@kestrel/protocols";
+import type { AppProps } from "../apps/types";
+import { KestrelGlyph } from "../components/KestrelGlyph";
+import { switchRealm } from "../lib/actions";
+import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
+import { fetchBootInfo, MOD } from "../lib/host";
+import { formatUptime } from "../lib/time";
+import { useRealms } from "../stores/realmStore";
+import { useSettings } from "../stores/settingsStore";
+import { useShell } from "../stores/shellStore";
+
+type Section = "providers" | "realms" | "appearance" | "about";
+
+const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
+  { id: "providers", label: "Providers", icon: KeyRound },
+  { id: "realms", label: "Realms", icon: Layers },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "about", label: "About", icon: Info },
+];
+
+const PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: string; local?: boolean }[] = [
+  { id: "anthropic", name: "Anthropic", models: "Claude Opus · Sonnet · Haiku 5.5", placeholder: "sk-ant-…" },
+  { id: "openai", name: "OpenAI", models: "GPT-6.1 Sol · Terra", placeholder: "sk-…" },
+  { id: "google", name: "Google", models: "Gemini", placeholder: "AIza…" },
+  { id: "xai", name: "xAI", models: "Grok", placeholder: "xai-…" },
+  { id: "ollama", name: "Ollama", models: "Local open-weights · $0", placeholder: "http://localhost:11434", local: true },
+];
+
+function SectionHeader({ title, sub }: { title: string; sub: ReactNode }) {
+  return (
+    <header className="mb-5">
+      <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">{title}</h2>
+      <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">{sub}</p>
+    </header>
+  );
+}
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors duration-200 ${on ? "bg-accent" : "bg-white/[0.12]"}`}
+    >
+      <span
+        className={`absolute top-[2px] size-[14px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-200 ease-out-quint ${
+          on ? "translate-x-[14px]" : "translate-x-[2px]"
+        }`}
+      />
+    </button>
+  );
+}
+
+function Row({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-6 py-3">
+      <div>
+        <div className="text-[12.5px] font-medium text-ink">{title}</div>
+        {sub && <div className="mt-0.5 text-[11.5px] text-faint">{sub}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Providers() {
+  return (
+    <>
+      <SectionHeader
+        title="Model Providers"
+        sub="Bring any model. Keys go straight into your OS keychain through kestrel-core — they never touch JavaScript state, logs, or localStorage. The UI only ever sees a masked preview."
+      />
+      <div className="mb-4 flex items-start gap-3 rounded-[10px] bg-accent/[0.07] px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]">
+        <Lock className="mt-0.5 size-4 shrink-0 text-accent" />
+        <div className="text-[12px] leading-relaxed text-ink/85">
+          <span className="font-medium text-ink">Vault IPC unlocks in Sprint 1.</span> Until the Rust keychain bridge is live, key entry is
+          sealed so nothing can be captured by the WebView.
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+        {PROVIDERS.map((p, i) => (
+          <div key={p.id} className={`flex items-center gap-4 px-4 py-3.5 ${i ? "border-t border-white/[0.05]" : ""}`}>
+            <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+              {p.name[0]}
+            </div>
+            <div className="w-[170px] shrink-0">
+              <div className="text-[12.5px] font-medium text-ink">{p.name}</div>
+              <div className="truncate text-[11px] text-faint">{p.models}</div>
+            </div>
+            <input
+              disabled
+              type={p.local ? "text" : "password"}
+              placeholder={p.placeholder}
+              aria-label={`${p.name} ${p.local ? "endpoint" : "API key"}`}
+              className="k-input !h-[30px] flex-1 font-mono !text-[11.5px]"
+            />
+            <span className="flex w-[104px] shrink-0 items-center justify-end gap-1.5 text-[11px] text-faint">
+              <span className="size-1.5 rounded-full bg-ghost" /> Not connected
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Realms() {
+  const { realms, activeSlug, updateRealm } = useRealms();
+  return (
+    <>
+      <SectionHeader
+        title="Context Realms"
+        sub="Hard-walled workspaces. Each realm keeps its own memory, rules, model routing and Ghost-Tab cookie jar. Nothing crosses unless you bridge it."
+      />
+      <div className="space-y-3">
+        {realms.map((r) => {
+          const active = r.slug === activeSlug;
+          return (
+            <div
+              key={r.id}
+              className={`rounded-[12px] p-4 transition-shadow ${
+                active
+                  ? "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]"
+                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+              }`}
+            >
+              <div className="mb-3 flex items-center gap-3">
+                <span className="size-2.5 rounded-full" style={{ background: r.accentColor, boxShadow: `0 0 12px ${r.accentColor}66` }} />
+                <span className="text-[13px] font-medium text-ink">{r.name}</span>
+                <span className="font-mono text-[11px] text-faint">{r.slug}</span>
+                <span className="ml-auto flex items-center gap-2">
+                  <span className="font-mono text-[10.5px] text-faint">
+                    brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
+                  </span>
+                  {active ? (
+                    <span className="flex h-6 items-center gap-1 rounded-[6px] bg-accent/15 px-2 text-[11px] font-medium text-accent">
+                      <Check className="size-3" /> Active
+                    </span>
+                  ) : (
+                    <button className="k-btn !h-6 !text-[11px]" onClick={() => switchRealm(r.slug)}>
+                      Switch
+                    </button>
+                  )}
+                </span>
+              </div>
+              <label className="k-label mb-1.5 block">System rules</label>
+              <textarea
+                value={r.systemRules}
+                onChange={(e) => updateRealm(r.slug, { systemRules: e.target.value })}
+                rows={2}
+                spellCheck={false}
+                className="k-input !h-auto resize-none !py-2 leading-relaxed"
+              />
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function Appearance() {
+  const s = useSettings();
+  const [hex, setHex] = useState(s.accent);
+  useEffect(() => setHex(s.accent), [s.accent]);
+  return (
+    <>
+      <SectionHeader
+        title="Appearance"
+        sub="One physical accent on a monochrome canvas. It pulses with live agent heartbeats across the whole OS."
+      />
+      <div className="k-label mb-2.5">Accent</div>
+      <div className="mb-3 flex flex-wrap gap-2.5">
+        {ACCENT_PRESETS.map((p) => {
+          const on = s.accent.toUpperCase() === p.hex;
+          return (
+            <button
+              key={p.hex}
+              onClick={() => s.setAccent(p.hex)}
+              className={`group flex items-center gap-2.5 rounded-[10px] py-2 pr-3.5 pl-2.5 transition-colors ${
+                on
+                  ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]"
+                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] hover:bg-white/[0.04]"
+              }`}
+            >
+              <span
+                className="grid size-5 place-items-center rounded-full"
+                style={{ background: p.hex, boxShadow: on ? `0 0 0 2px #121216, 0 0 0 3.5px ${p.hex}` : undefined }}
+              >
+                {on && <Check className="size-3" style={{ color: "#0A0A0C" }} strokeWidth={3} />}
+              </span>
+              <span className="text-[12px] text-ink/90">{p.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mb-6 flex max-w-[280px] items-center gap-2">
+        <span
+          className="size-[30px] shrink-0 rounded-[8px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15)]"
+          style={{ background: normalizeHex(hex) ?? s.accent }}
+        />
+        <input
+          value={hex}
+          onChange={(e) => {
+            setHex(e.target.value);
+            const n = normalizeHex(e.target.value);
+            if (n) s.setAccent(n);
+          }}
+          spellCheck={false}
+          aria-label="Custom accent hex"
+          className="k-input font-mono uppercase"
+        />
+      </div>
+
+      <div className="k-label mb-1">Desktop</div>
+      <div className="divide-y divide-white/[0.05]">
+        <Row title="Film grain" sub="Ultra-fine noise over the obsidian wallpaper">
+          <Toggle label="Film grain" on={s.grain} onChange={(grain) => s.set({ grain })} />
+        </Row>
+        <Row title="Altitude contours" sub="Topographic flight lines in the wallpaper">
+          <Toggle label="Altitude contours" on={s.contours} onChange={(contours) => s.set({ contours })} />
+        </Row>
+        <Row title="Realm glow" sub="How strongly the active realm tints the horizon">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={s.glow}
+            onChange={(e) => s.set({ glow: Number(e.target.value) })}
+            aria-label="Realm glow"
+            className="w-[160px] accent-[var(--k-accent)]"
+          />
+        </Row>
+        <Row title="24-hour clock">
+          <Toggle label="24-hour clock" on={s.clock24} onChange={(clock24) => s.set({ clock24 })} />
+        </Row>
+        <Row title="Show seconds">
+          <Toggle label="Show seconds" on={s.showSeconds} onChange={(showSeconds) => s.set({ showSeconds })} />
+        </Row>
+        <Row title="Reduce motion" sub="Disable window, dock and drawer animation">
+          <Toggle label="Reduce motion" on={s.reduceMotion} onChange={(reduceMotion) => s.set({ reduceMotion })} />
+        </Row>
+      </div>
+    </>
+  );
+}
+
+function About() {
+  const boot = useShell((s) => s.bootInfo);
+  const [uptime, setUptime] = useState(0);
+  useEffect(() => {
+    const tick = () => void fetchBootInfo().then((b) => setUptime(b.uptimeMs));
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const shortcuts: [string, string][] = [
+    [`${MOD}K`, "Spotlight"],
+    [`${MOD}J`, "AI Drawer"],
+    ["F3", "Mission Control"],
+    [`${MOD}1–3`, "Switch realm"],
+    [`${MOD}W`, "Close window"],
+    [`${MOD}M`, "Minimize window"],
+  ];
+  return (
+    <div className="flex flex-col items-center pt-4 text-center">
+      <div className="relative mb-5 grid size-24 place-items-center rounded-[24px] bg-gradient-to-b from-[#1c1c24] to-[#0b0b0e] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08),0_20px_50px_rgb(0_0_0/0.5)]">
+        <div className="absolute inset-5 rounded-full bg-accent/25 blur-xl" />
+        <KestrelGlyph size={54} className="relative text-accent" />
+      </div>
+      <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-ink">Kestrel OS</h2>
+      <p className="mt-1 text-[12px] text-mute">Version 0.0.1 · Sprint 0 “Hover”</p>
+      <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+        {[
+          ["Host", boot?.host === "tauri" ? "Tauri v2" : "Browser preview"],
+          ["Core", boot?.host === "tauri" ? `kestrel-core ${boot.coreVersion}` : "offline"],
+          ["Platform", boot ? `${boot.os} · ${boot.arch}` : "—"],
+          ["Uptime", formatUptime(uptime)],
+        ].map(([k, v]) => (
+          <div key={k} className="bg-[#101014] px-3.5 py-2.5">
+            <div className="k-label">{k}</div>
+            <div className="mt-0.5 font-mono text-[12px] text-ink">{v}</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-6 w-full max-w-[420px] text-left">
+        <div className="k-label mb-2">Shortcuts</div>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+          {shortcuts.map(([k, v]) => (
+            <div key={v} className="flex items-center justify-between text-[12px] text-mute">
+              {v}
+              <span className="k-kbd">{k}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="mt-8 flex items-center gap-1.5 text-[11px] text-faint">
+        <ShieldCheck className="size-3.5" /> Open core · Apache-2.0 · 0% revenue tax
+      </p>
+    </div>
+  );
+}
+
+export function VaultSettingsWindow({ props }: AppProps) {
+  const requested = props.section as Section | undefined;
+  const [section, setSection] = useState<Section>(requested ?? "providers");
+  useEffect(() => {
+    if (requested) setSection(requested);
+  }, [requested, props]);
+
+  return (
+    <div className="flex h-full bg-[#0c0c0f]/70">
+      <nav className="w-[188px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2.5">
+        <div className="k-label px-2 pt-1 pb-2">Settings</div>
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setSection(id)}
+            className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors ${
+              section === id ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
+            }`}
+          >
+            <Icon className={`size-[15px] ${section === id ? "text-accent" : ""}`} strokeWidth={1.75} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div key={section} className="min-h-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7">
+        <div className="mx-auto max-w-[640px]">
+          {section === "providers" && <Providers />}
+          {section === "realms" && <Realms />}
+          {section === "appearance" && <Appearance />}
+          {section === "about" && <About />}
+        </div>
+      </div>
+    </div>
+  );
+}

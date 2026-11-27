@@ -1,0 +1,222 @@
+/**
+ * Minimal, safe Markdown -> React renderer for Kestrel Docs.
+ * No HTML passthrough and no dangerouslySetInnerHTML: every node is a React
+ * element, so pasted content can never inject script into the shell.
+ */
+import { Fragment, type ReactNode } from "react";
+
+type Block =
+  | { t: "h"; level: 1 | 2 | 3 | 4; text: string }
+  | { t: "p"; text: string }
+  | { t: "quote"; text: string }
+  | { t: "code"; lang: string; text: string }
+  | { t: "hr" }
+  | { t: "ul"; items: { text: string; checked?: boolean }[] }
+  | { t: "ol"; items: string[] };
+
+function parseBlocks(src: string): Block[] {
+  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const out: Block[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    const fence = line.match(/^```\s*([\w-]*)/);
+    if (fence) {
+      const body: string[] = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i]!)) body.push(lines[i++]!);
+      i++;
+      out.push({ t: "code", lang: fence[1] ?? "", text: body.join("\n") });
+      continue;
+    }
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h) {
+      out.push({ t: "h", level: h[1]!.length as 1 | 2 | 3 | 4, text: h[2]! });
+      i++;
+      continue;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      out.push({ t: "hr" });
+      i++;
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const body: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i]!)) body.push(lines[i++]!.replace(/^>\s?/, ""));
+      out.push({ t: "quote", text: body.join(" ") });
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const items: { text: string; checked?: boolean }[] = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i]!)) {
+        const raw = lines[i++]!.replace(/^\s*[-*+]\s+/, "");
+        const task = raw.match(/^\[( |x|X)\]\s+(.*)$/);
+        items.push(task ? { text: task[2]!, checked: task[1] !== " " } : { text: raw });
+      }
+      out.push({ t: "ul", items });
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i]!)) items.push(lines[i++]!.replace(/^\s*\d+[.)]\s+/, ""));
+      out.push({ t: "ol", items });
+      continue;
+    }
+    const body: string[] = [];
+    while (i < lines.length && lines[i]!.trim() && !/^(#{1,4}\s|```|>\s?|\s*[-*+]\s+|\s*\d+[.)]\s+|(-{3,}|\*{3,})\s*$)/.test(lines[i]!)) {
+      body.push(lines[i++]!);
+    }
+    out.push({ t: "p", text: body.join(" ") });
+  }
+  return out;
+}
+
+const INLINE_SRC = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))|(<kbd>[^<]+<\/kbd>)/g;
+
+function inline(text: string, keyBase: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let n = 0;
+  // Fresh regex per call: inline() recurses, and a shared /g regex would
+  // have its lastIndex reset by the inner call (infinite loop).
+  const re = new RegExp(INLINE_SRC.source, "g");
+  while ((m = re.exec(text))) {
+    if (m.index > last) nodes.push(text.slice(last, m.index));
+    const tok = m[0];
+    const key = `${keyBase}-${n++}`;
+    if (m[1]) {
+      nodes.push(
+        <code key={key} className="rounded-[5px] bg-white/[0.06] px-[5px] py-[1px] font-mono text-[0.88em] text-ink">
+          {tok.slice(1, -1)}
+        </code>,
+      );
+    } else if (m[2]) {
+      nodes.push(
+        <strong key={key} className="font-semibold text-ink">
+          {inline(tok.slice(2, -2), key)}
+        </strong>,
+      );
+    } else if (m[3]) {
+      nodes.push(
+        <del key={key} className="text-faint">
+          {inline(tok.slice(2, -2), key)}
+        </del>,
+      );
+    } else if (m[4]) {
+      nodes.push(<em key={key}>{inline(tok.slice(1, -1), key)}</em>);
+    } else if (m[5]) {
+      const lm = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)!;
+      const href = /^(https?:|mailto:)/i.test(lm[2]!) ? lm[2]! : undefined;
+      nodes.push(
+        <a
+          key={key}
+          href={href}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+        >
+          {lm[1]}
+        </a>,
+      );
+    } else if (m[6]) {
+      nodes.push(
+        <kbd key={key} className="k-kbd mx-[1px]">
+          {tok.slice(5, -6)}
+        </kbd>,
+      );
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+export function Markdown({ source }: { source: string }) {
+  const blocks = parseBlocks(source);
+  return (
+    <div className="text-[13.5px] leading-[1.7] text-ink/85">
+      {blocks.map((b, i) => {
+        const k = `b${i}`;
+        switch (b.t) {
+          case "h": {
+            const cls = {
+              1: "mt-1 mb-4 text-[26px] font-semibold tracking-[-0.025em] leading-tight text-ink",
+              2: "mt-7 mb-2.5 text-[17px] font-semibold tracking-[-0.015em] text-ink",
+              3: "mt-5 mb-2 text-[14px] font-semibold text-ink",
+              4: "mt-4 mb-1.5 k-label !text-mute",
+            }[b.level];
+            const Tag = `h${b.level}` as "h1";
+            return (
+              <Tag key={k} className={cls}>
+                {inline(b.text, k)}
+              </Tag>
+            );
+          }
+          case "p":
+            return (
+              <p key={k} className="my-3">
+                {inline(b.text, k)}
+              </p>
+            );
+          case "quote":
+            return (
+              <blockquote key={k} className="my-4 border-l-2 border-accent/70 pl-4 text-mute italic">
+                {inline(b.text, k)}
+              </blockquote>
+            );
+          case "code":
+            return (
+              <pre
+                key={k}
+                className="my-4 overflow-x-auto rounded-[10px] bg-black/40 p-3.5 font-mono text-[12px] leading-[1.6] text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+              >
+                {b.lang && <div className="k-label mb-2">{b.lang}</div>}
+                <code>{b.text}</code>
+              </pre>
+            );
+          case "hr":
+            return <hr key={k} className="my-6 border-0 k-hairline" />;
+          case "ul":
+            return (
+              <ul key={k} className="my-3 space-y-1.5 pl-1">
+                {b.items.map((it, j) => (
+                  <li key={j} className="flex gap-2.5">
+                    {it.checked === undefined ? (
+                      <span className="mt-[0.72em] size-[5px] shrink-0 rounded-full bg-accent/80" />
+                    ) : (
+                      <span
+                        className={`mt-[0.32em] grid size-[14px] shrink-0 place-items-center rounded-[4px] text-[10px] ${
+                          it.checked ? "bg-accent text-accent-ink" : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.2)]"
+                        }`}
+                      >
+                        {it.checked ? "✓" : ""}
+                      </span>
+                    )}
+                    <span className={it.checked ? "text-faint line-through" : undefined}>{inline(it.text, `${k}-${j}`)}</span>
+                  </li>
+                ))}
+              </ul>
+            );
+          case "ol":
+            return (
+              <ol key={k} className="my-3 space-y-1.5 pl-1">
+                {b.items.map((it, j) => (
+                  <li key={j} className="flex gap-2.5">
+                    <span className="w-4 shrink-0 text-right font-mono text-[11.5px] leading-[2] text-faint tabular-nums">{j + 1}</span>
+                    <span>{inline(it, `${k}-${j}`)}</span>
+                  </li>
+                ))}
+              </ol>
+            );
+          default:
+            return <Fragment key={k} />;
+        }
+      })}
+    </div>
+  );
+}

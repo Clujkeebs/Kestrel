@@ -1,0 +1,188 @@
+import { useRef, useState, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
+import type { AppId } from "../apps/types";
+import { openApp } from "../lib/actions";
+import { anchorRef } from "../lib/anchors";
+import { useShell } from "../stores/shellStore";
+import { useWindows } from "../stores/windowStore";
+
+const BASE = 46;
+const MAG = 0.42;
+const REACH = BASE * 2.6;
+
+function Tile({
+  id,
+  size,
+  label,
+  running,
+  dim,
+  onClick,
+  children,
+  anchorKey,
+  tileRef,
+}: {
+  id: string;
+  size: number;
+  label: string;
+  running: boolean;
+  dim?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  anchorKey: string;
+  tileRef: (el: HTMLElement | null) => void;
+}) {
+  const [hover, setHover] = useState(false);
+  const [bounce, setBounce] = useState(0);
+  const reg = anchorRef(anchorKey);
+  return (
+    <div className="relative flex flex-col items-center" data-tile={id}>
+      {hover && (
+        <div className="k-glass-strong k-shadow-pop pointer-events-none absolute bottom-full mb-3 animate-k-fade rounded-[7px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-ink">
+          {label}
+        </div>
+      )}
+      <button
+        ref={(el) => {
+          reg(el);
+          tileRef(el);
+        }}
+        aria-label={label}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        onClick={() => {
+          setBounce((b) => b + 1);
+          onClick();
+        }}
+        className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-[width,height] duration-[110ms] ease-out active:brightness-90"
+        style={{ width: size, height: size }}
+      >
+        <span
+          key={bounce}
+          className={`grid place-items-center ${dim ? "text-ink/45" : "text-ink/90"}`}
+          style={{ animation: bounce ? "k-dock-bounce 520ms var(--ease-out-quint)" : undefined }}
+        >
+          {children}
+        </span>
+      </button>
+      <span
+        className={`absolute -bottom-[5px] size-[4px] rounded-full bg-accent shadow-[0_0_6px_var(--k-accent)] transition-opacity duration-300 ${
+          running ? "opacity-100" : "opacity-0"
+        }`}
+      />
+    </div>
+  );
+}
+
+export function Dock() {
+  const tiles = useRef(new Map<string, HTMLElement>());
+  const [scales, setScales] = useState<Record<string, number>>({});
+  const running = useWindows(
+    useShallow((s) =>
+      [
+        ...new Set(
+          Object.values(s.windows)
+            .filter((w) => !w.closing)
+            .map((w) => w.appId),
+        ),
+      ].sort(),
+    ),
+  );
+  const minimized = useWindows(
+    useShallow((s) =>
+      Object.values(s.windows)
+        .filter((w) => w.minimized && !w.closing)
+        .sort((a, b) => a.openedAt - b.openedAt),
+    ),
+  );
+  const exposeOpen = useShell((s) => s.exposeOpen);
+
+  const onMove = (x: number) => {
+    const next: Record<string, number> = {};
+    tiles.current.forEach((el, key) => {
+      const r = el.getBoundingClientRect();
+      const d = Math.abs(x - (r.left + r.width / 2));
+      const f = Math.max(0, 1 - (d / REACH) ** 2);
+      next[key] = 1 + MAG * f;
+    });
+    setScales(next);
+  };
+
+  const refFor = (key: string) => (el: HTMLElement | null) => {
+    if (el) tiles.current.set(key, el);
+    else tiles.current.delete(key);
+  };
+
+  const appTile = (id: AppId) => {
+    const app = APPS[id];
+    const Icon = app.icon;
+    const size = BASE * (scales[id] ?? 1);
+    const isRunning = id === "mission-control" ? exposeOpen : running.includes(id);
+    return (
+      <Tile
+        key={id}
+        id={id}
+        size={size}
+        label={app.arrivesIn ? `${app.name} · ${app.arrivesIn}` : app.name}
+        running={isRunning}
+        dim={!!app.arrivesIn}
+        anchorKey={`app:${id}`}
+        tileRef={refFor(id)}
+        onClick={() => {
+          // Clicking a running app with only minimized windows restores the most recent one.
+          const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
+          const visible = wins.filter((w) => !w.minimized);
+          if (wins.length && !visible.length && !app.launch) {
+            const last = wins.sort((a, b) => b.z - a.z)[0]!;
+            useWindows.getState().focus(last.id);
+          } else if (visible.length && !app.singleton) {
+            useWindows.getState().focus(visible.sort((a, b) => b.z - a.z)[0]!.id);
+          } else openApp(id);
+        }}
+      >
+        <Icon style={{ width: size * 0.44, height: size * 0.44 }} strokeWidth={1.6} />
+      </Tile>
+    );
+  };
+
+  return (
+    <nav
+      aria-label="Dock"
+      onMouseMove={(e) => onMove(e.clientX)}
+      onMouseLeave={() => setScales({})}
+      className="k-glass k-shadow-pop absolute bottom-3 left-1/2 z-[9000] flex h-[62px] items-end gap-[7px] rounded-[20px] px-[9px] pb-[8px]"
+      style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
+    >
+      {DOCK_ORDER.map(appTile)}
+      <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1]" />
+      {DOCK_SYSTEM.map(appTile)}
+      {minimized.length > 0 && <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1]" />}
+      {minimized.map((w) => {
+        const Icon = APPS[w.appId].icon;
+        const key = `win:${w.id}`;
+        const size = BASE * (scales[key] ?? 1);
+        return (
+          <Tile
+            key={key}
+            id={key}
+            size={size}
+            label={w.title}
+            running={false}
+            anchorKey={key}
+            tileRef={refFor(key)}
+            onClick={() => useWindows.getState().focus(w.id)}
+          >
+            <span className="relative grid place-items-center">
+              <span
+                className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+                style={{ width: size * 0.6, height: size * 0.46 }}
+              >
+                <Icon style={{ width: size * 0.26, height: size * 0.26 }} strokeWidth={1.75} className="text-mute" />
+              </span>
+            </span>
+          </Tile>
+        );
+      })}
+    </nav>
+  );
+}

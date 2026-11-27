@@ -1,0 +1,26 @@
+import type { ComponentType } from "react";
+import type { LucideIcon } from "lucide-react";
+
+export type AppId = "terminal" | "docs" | "mission-control" | "ghost-tab" | "app-forge" | "browser" | "vault";
+
+export interface AppProps {
+  windowId: string;
+  props: Record<string, unknown>;
+}
+
+export interface AppDef {
+  id: AppId;
+  name: string;
+  /** One-line description used by Spotlight. */
+  blurb: string;
+  icon: LucideIcon;
+  component?: ComponentType<AppProps>;
+  /** Apps with a custom launch behaviour (e.g. Mission Control toggles Exposé). */
+  launch?: () => void;
+  size: { w: number; h: number };
+  minSize: { w: number; h: number };
+  singleton: boolean;
+  /** Sprint in which the real app ships; renders the install-pending view until then. */
+  arrivesIn?: string;
+  keywords?: string[];
+}
