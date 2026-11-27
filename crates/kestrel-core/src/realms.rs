@@ -222,6 +222,17 @@ const MIGRATIONS: &[&str] = &[
        INSERT OR REPLACE INTO sync_tombstones VALUES ('recipe', old.realm_id || char(31) || old.name, CAST(unixepoch('subsec') * 1000 AS INTEGER));
      END;
      CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    // v7: semantic memory (vectors beside FTS5) + install-wide settings.
+    "CREATE TABLE memory_vectors (
+        memory_id INTEGER PRIMARY KEY REFERENCES realm_memory(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        vec BLOB NOT NULL
+     );
+     CREATE TRIGGER memory_vectors_stale AFTER UPDATE OF content ON realm_memory BEGIN
+       DELETE FROM memory_vectors WHERE memory_id = new.id;
+     END;
+     CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

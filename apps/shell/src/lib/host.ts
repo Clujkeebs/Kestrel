@@ -24,6 +24,8 @@ import {
   type MutationDetail,
   type MemoryItem,
   type MemoryKind,
+  type EmbedProvider,
+  type SemanticStatus,
   type FilePlace,
   type FilePreview,
   type ApprovalRequest,
@@ -254,6 +256,13 @@ export async function onSync(handler: (o: SyncOutcome) => void): Promise<Unliste
   if (!inTauri()) return () => {};
   return listen<SyncOutcome>(Events.sync, (e) => handler(e.payload));
 }
+
+/** Semantic recall settings. Embeddings are requested by Rust, never by the WebView. */
+export const semantic = {
+  status: (realmId: string): Promise<SemanticStatus> => call(Commands.memorySemanticStatus, { realmId }),
+  set: (provider: EmbedProvider, model?: string): Promise<void> => call(Commands.memorySemanticSet, { provider, model: model ?? null }),
+  index: (realmId: string): Promise<SemanticStatus> => call(Commands.memorySemanticIndex, { realmId }),
+};
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};

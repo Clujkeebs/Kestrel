@@ -14,6 +14,7 @@
 
 pub mod agent;
 pub mod cdp;
+pub mod embed;
 pub mod files;
 pub mod gateway;
 pub mod ghost;

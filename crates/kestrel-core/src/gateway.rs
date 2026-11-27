@@ -952,4 +952,79 @@ mod tests {
             .unwrap();
         assert_eq!(models, vec!["claude-opus-5-5", "claude-haiku-5-5"]);
     }
+
+    #[tokio::test]
+    async fn embeddings_parse_for_each_provider() {
+        let texts = vec!["a".to_string(), "b".to_string()];
+        let (base, req) = serve(
+            200,
+            "application/json",
+            r#"{"embeddings":[[0.1,0.2],[0.3,0.4]]}"#.into(),
+        )
+        .await;
+        let v = gw(&base)
+            .embed(
+                Provider::Ollama,
+                &Credential::Endpoint(base.clone()),
+                "nomic-embed-text",
+                &texts,
+            )
+            .await
+            .unwrap();
+        assert_eq!(v, vec![vec![0.1, 0.2], vec![0.3, 0.4]]);
+        assert!(req.await.unwrap().starts_with("POST /api/embed"));
+
+        let (base, req) = serve(
+            200,
+            "application/json",
+            r#"{"data":[{"embedding":[1.0]},{"embedding":[2.0]}]}"#.into(),
+        )
+        .await;
+        let v = gw(&base)
+            .embed(Provider::Openai, &key(), "text-embedding-3-small", &texts)
+            .await
+            .unwrap();
+        assert_eq!(v, vec![vec![1.0], vec![2.0]]);
+        let raw = req.await.unwrap();
+        assert!(raw.starts_with("POST /v1/embeddings"));
+        assert!(raw
+            .to_ascii_lowercase()
+            .contains("authorization: bearer sk-test"));
+
+        let (base, req) = serve(
+            200,
+            "application/json",
+            r#"{"embeddings":[{"values":[0.5]},{"values":[0.6]}]}"#.into(),
+        )
+        .await;
+        let v = gw(&base)
+            .embed(Provider::Google, &key(), "gemini-embedding-001", &texts)
+            .await
+            .unwrap();
+        assert_eq!(v.len(), 2);
+        assert!(req
+            .await
+            .unwrap()
+            .starts_with("POST /v1beta/models/gemini-embedding-001:batchEmbedContents"));
+
+        // A short or malformed response is an error, never a silent misalignment.
+        let (base, _req) = serve(200, "application/json", r#"{"embeddings":[[0.1]]}"#.into()).await;
+        assert!(gw(&base)
+            .embed(
+                Provider::Ollama,
+                &Credential::Endpoint(base.clone()),
+                "m",
+                &texts
+            )
+            .await
+            .is_err());
+        assert!(gw("http://x")
+            .embed(Provider::Anthropic, &key(), "m", &texts)
+            .await
+            .is_err());
+        assert!(gw("http://x")
+            .embed(Provider::Openai, &key(), "../../x", &texts)
+            .await
+            .is_err());
+    }
 }

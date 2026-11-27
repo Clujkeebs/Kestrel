@@ -4,6 +4,7 @@ import type { MemoryItem, MemoryKind } from "@kestrel/protocols";
 import { inTauri, memory } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
+import { SemanticRecall } from "./SemanticRecall";
 
 const KINDS: MemoryKind[] = ["fact", "preference", "note"];
 
@@ -125,6 +126,7 @@ export function MemoryPane() {
               </div>
             ))}
           </div>
+          <SemanticRecall realmId={realm.id} version={items?.length ?? 0} />
         </>
       )}
     </>

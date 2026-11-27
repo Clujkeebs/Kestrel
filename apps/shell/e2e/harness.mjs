@@ -298,6 +298,23 @@ function installFakeTauri() {
       emit("kestrel:sync", out);
       return out;
     },
+    // Semantic recall — mirrors kestrel-core::embed (opt-in; vectors stored beside memories).
+    memory_semantic_status: ({ realmId }) => {
+      const mems = db.memory?.[realmId] ?? [];
+      const p = db.embed ?? "off";
+      return { provider: p, model: p === "off" ? null : { ollama: "nomic-embed-text", openai: "text-embedding-3-small", google: "gemini-embedding-001" }[p], indexed: p === "off" ? 0 : mems.filter((m) => m.vec).length, total: mems.length };
+    },
+    memory_semantic_set: ({ provider }) => {
+      if (!["off", "ollama", "openai", "google"].includes(provider)) throw "That provider can't make embeddings — use Ollama, OpenAI or Google.";
+      db.embed = provider;
+      save();
+    },
+    memory_semantic_index: ({ realmId }) => {
+      if (!db.embed || db.embed === "off") throw "Turn on semantic recall first.";
+      for (const m of db.memory?.[realmId] ?? []) m.vec = true;
+      save();
+      return handlers.memory_semantic_status({ realmId });
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

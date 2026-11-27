@@ -68,6 +68,10 @@ export const Commands = {
   memoryAdd: "memory_add",
   memoryForget: "memory_forget",
   memoryPin: "memory_pin",
+  /** Semantic recall (opt-in embeddings on top of FTS5). */
+  memorySemanticStatus: "memory_semantic_status",
+  memorySemanticSet: "memory_semantic_set",
+  memorySemanticIndex: "memory_semantic_index",
   /** Agent approvals (autonomy dial). */
   approvalRespond: "approval_respond",
   /** Always-on safety. */
@@ -383,4 +387,13 @@ export interface SyncOutcome {
   problems: string[];
   wrote: string;
   at: number;
+}
+
+export type EmbedProvider = "off" | "ollama" | "openai" | "google";
+
+export interface SemanticStatus {
+  provider: EmbedProvider;
+  model: string | null;
+  indexed: number;
+  total: number;
 }

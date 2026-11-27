@@ -8,6 +8,7 @@
 use kestrel_core::agent::{
     self, AgentCtx, AgentEvents, ApprovalRegistry, ApprovalRequest, ToolEvent,
 };
+use kestrel_core::embed::{default_model, EmbedConfig, SemanticStatus};
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe, Step};
@@ -336,6 +337,48 @@ async fn gateway_list_models(
         .map_err(|e| e.to_string())
 }
 
+/// Embed `text` with the operator's chosen embedder, backfilling up to 32
+/// unindexed memories of this realm in the same call. Never blocks a chat for
+/// long and never fails one: any problem means FTS5-only recall.
+async fn semantic_query(
+    state: &State<'_, AppState>,
+    realm_id: &str,
+    text: &str,
+) -> Option<(String, Vec<f32>)> {
+    let realms = state.realms.clone();
+    let vault = state.vault.clone();
+    let rid = realm_id.to_string();
+    let (cfg, cred, missing) = blocking(move || {
+        let cfg = realms.embed_config().ok()??;
+        let cred = vault.credential(cfg.provider).ok()??;
+        let missing = realms.unembedded(&rid, &cfg.model, 32).unwrap_or_default();
+        Some((cfg, cred, missing))
+    })
+    .await
+    .ok()??;
+    let mut texts: Vec<String> = vec![text.chars().take(4000).collect()];
+    texts.extend(missing.iter().map(|(_, c)| c.clone()));
+    let gw = state.gateway.clone();
+    let mut vecs = gw
+        .embed_within(
+            cfg.provider,
+            &cred,
+            &cfg.model,
+            &texts,
+            Duration::from_secs(4),
+        )
+        .await?
+        .into_iter();
+    let q = vecs.next()?;
+    let items: Vec<(i64, Vec<f32>)> = missing.into_iter().map(|(id, _)| id).zip(vecs).collect();
+    if !items.is_empty() {
+        let realms = state.realms.clone();
+        let model = cfg.model.clone();
+        let _ = blocking(move || realms.store_vectors(&model, &items)).await;
+    }
+    Some((cfg.model, q))
+}
+
 #[tauri::command]
 async fn chat_stream_start(
     app: AppHandle,
@@ -356,6 +399,9 @@ async fn chat_stream_start(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
 
+    // Semantic memory (opt-in): embed the message (and backfill a few memories) within 4s, else plain FTS5.
+    let qvec = semantic_query(&state, &args.realm_id, &text).await;
+
     // History comes from this realm's rows only — isolation is enforced here, not in the UI.
     let realms = state.realms.clone();
     let (realm_id, user_text) = (args.realm_id.clone(), text.clone());
@@ -363,7 +409,13 @@ async fn chat_stream_start(
         move || -> Result<(Realm, Vec<ChatMessage>, Option<String>), String> {
             let realm = realms.get(&realm_id).map_err(|e| e.to_string())?;
             // Pinned + relevant memories ride along with the message (keeps the system prefix cacheable).
-            let memory = realms.memory_context(&realm_id, &user_text).unwrap_or(None);
+            let memory = realms
+                .memory_context_with(
+                    &realm_id,
+                    &user_text,
+                    qvec.as_ref().map(|(m, v)| (m.as_str(), v.as_slice())),
+                )
+                .unwrap_or(None);
             let history = realms
                 .history(&realm_id, HISTORY_TURNS)
                 .map_err(|e| e.to_string())?;
@@ -844,6 +896,88 @@ async fn memory_list(
 }
 
 #[tauri::command]
+async fn memory_semantic_status(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<SemanticStatus, String> {
+    let r = state.realms.clone();
+    blocking(move || r.semantic_status(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// `provider` = "off" | "ollama" | "openai" | "google". Model defaults per provider.
+#[tauri::command]
+async fn memory_semantic_set(
+    state: State<'_, AppState>,
+    provider: String,
+    model: Option<String>,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    let cfg = if provider == "off" {
+        None
+    } else {
+        let p = Provider::parse(&provider).ok_or("Unknown provider.")?;
+        let model = model
+            .filter(|m| !m.trim().is_empty())
+            .or_else(|| default_model(p).map(str::to_string))
+            .ok_or("That provider can't make embeddings — use Ollama, OpenAI or Google.")?;
+        Some(EmbedConfig {
+            provider: p,
+            model: model.trim().to_string(),
+        })
+    };
+    blocking(move || r.set_embed_config(cfg.as_ref()))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// Index every memory in a realm now (batches of 64). Returns the new status.
+#[tauri::command]
+async fn memory_semantic_index(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<SemanticStatus, String> {
+    let (r, v) = (state.realms.clone(), state.vault.clone());
+    let (cfg, cred) = blocking(move || -> Result<_, String> {
+        let cfg = r
+            .embed_config()
+            .map_err(|e| e.to_string())?
+            .ok_or("Turn on semantic recall first.")?;
+        let cred = v
+            .credential(cfg.provider)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| GatewayError::MissingKey(cfg.provider).to_string())?;
+        Ok((cfg, cred))
+    })
+    .await??;
+    for _ in 0..80 {
+        let (r, rid, model) = (state.realms.clone(), realm_id.clone(), cfg.model.clone());
+        let batch = blocking(move || r.unembedded(&rid, &model, 64))
+            .await?
+            .map_err(|e| e.to_string())?;
+        if batch.is_empty() {
+            break;
+        }
+        let texts: Vec<String> = batch.iter().map(|(_, c)| c.clone()).collect();
+        let vecs = state
+            .gateway
+            .embed(cfg.provider, &cred, &cfg.model, &texts)
+            .await
+            .map_err(|e| e.to_string())?;
+        let items: Vec<(i64, Vec<f32>)> = batch.into_iter().map(|(id, _)| id).zip(vecs).collect();
+        let (r, model) = (state.realms.clone(), cfg.model.clone());
+        blocking(move || r.store_vectors(&model, &items))
+            .await?
+            .map_err(|e| e.to_string())?;
+    }
+    let r = state.realms.clone();
+    blocking(move || r.semantic_status(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn memory_add(
     state: State<'_, AppState>,
     realm_id: String,
@@ -1105,6 +1239,9 @@ pub fn run() {
             memory_add,
             memory_forget,
             memory_pin,
+            memory_semantic_status,
+            memory_semantic_set,
+            memory_semantic_index,
             widget_list,
             widget_remove,
             mutation_revert_last,

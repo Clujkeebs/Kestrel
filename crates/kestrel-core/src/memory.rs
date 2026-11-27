@@ -181,13 +181,23 @@ impl RealmStore {
         realm_id: &str,
         message: &str,
     ) -> Result<Option<String>, RealmError> {
+        self.memory_context_with(realm_id, message, None)
+    }
+
+    /// Same, with an optional query embedding for hybrid (semantic + BM25) recall.
+    pub fn memory_context_with(
+        &self,
+        realm_id: &str,
+        message: &str,
+        qvec: Option<(&str, &[f32])>,
+    ) -> Result<Option<String>, RealmError> {
         let pinned: Vec<MemoryItem> = self
             .memories(realm_id)?
             .into_iter()
             .filter(|m| m.pinned)
             .take(8)
             .collect();
-        let found = self.recall(realm_id, message, 8)?;
+        let found = self.hybrid_recall(realm_id, message, qvec, 8)?;
         let mut seen = std::collections::HashSet::new();
         let mut lines = Vec::new();
         let mut used = 0;
