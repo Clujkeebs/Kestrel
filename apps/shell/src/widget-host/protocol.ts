@@ -8,11 +8,24 @@ export interface WidgetState {
   roi: { savedUsdMonth: number; efficiencyMultiplier: number; live: boolean };
 }
 
-export type ToFrame = { type: "init"; name: string; source: string; state: WidgetState } | { type: "state"; state: WidgetState };
+export type ToFrame =
+  | {
+      type: "init";
+      name: string;
+      source: string;
+      state: WidgetState;
+      /** "app" = App Forge window: fill the frame and enable persistent storage. */
+      mode?: "widget" | "app";
+      /** App storage snapshot: key -> JSON text. */
+      data?: Record<string, string>;
+    }
+  | { type: "state"; state: WidgetState };
 
 export type FromFrame =
   | { type: "ready" }
   | { type: "size"; w: number; h: number }
   | { type: "error"; message: string }
   | { type: "openApp"; id: string }
-  | { type: "ask"; text: string };
+  | { type: "ask"; text: string }
+  /** App storage write (JSON text, or null to delete). The shell validates and Rust enforces limits. */
+  | { type: "store"; key: string; value: string | null };

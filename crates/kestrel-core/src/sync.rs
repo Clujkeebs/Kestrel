@@ -91,6 +91,26 @@ pub struct SRecipe {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SApp {
+    pub name: String,
+    pub title: String,
+    pub blurb: String,
+    pub source: String,
+    pub prompt: String,
+    pub version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SAppData {
+    pub app: String,
+    pub key: String,
+    pub value: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tomb {
     pub kind: String,
     pub key: String,
@@ -109,6 +129,10 @@ pub struct Snapshot {
     pub widgets: Vec<SWidget>,
     pub recipes: Vec<SRecipe>,
     pub tombstones: Vec<Tomb>,
+    #[serde(default)]
+    pub apps: Vec<SApp>,
+    #[serde(default)]
+    pub app_data: Vec<SAppData>,
 }
 
 /// What a merge changed locally.
@@ -120,6 +144,8 @@ pub struct MergeReport {
     pub memory: usize,
     pub widgets: usize,
     pub recipes: usize,
+    #[serde(default)]
+    pub apps: usize,
     pub deleted: usize,
     pub rejected: Vec<String>,
 }
@@ -131,11 +157,19 @@ impl MergeReport {
         self.memory += o.memory;
         self.widgets += o.widgets;
         self.recipes += o.recipes;
+        self.apps += o.apps;
         self.deleted += o.deleted;
         self.rejected.extend(o.rejected);
     }
     pub fn changed(&self) -> bool {
-        self.realms + self.messages + self.memory + self.widgets + self.recipes + self.deleted > 0
+        self.realms
+            + self.messages
+            + self.memory
+            + self.widgets
+            + self.recipes
+            + self.apps
+            + self.deleted
+            > 0
     }
 }
 
@@ -390,6 +424,32 @@ impl RealmStore {
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        let apps = db
+            .prepare("SELECT name,title,blurb,source,prompt,version,created_at,updated_at FROM forged_apps ORDER BY name")?
+            .query_map([], |r| {
+                Ok(SApp {
+                    name: r.get(0)?,
+                    title: r.get(1)?,
+                    blurb: r.get(2)?,
+                    source: r.get(3)?,
+                    prompt: r.get(4)?,
+                    version: r.get(5)?,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let app_data = db
+            .prepare("SELECT app,key,value,updated_at FROM forged_app_data ORDER BY app, key")?
+            .query_map([], |r| {
+                Ok(SAppData {
+                    app: r.get(0)?,
+                    key: r.get(1)?,
+                    value: r.get(2)?,
+                    updated_at: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
         let tombstones = db
             .prepare("SELECT kind,key,deleted_at FROM sync_tombstones")?
             .query_map([], |r| {
@@ -411,6 +471,8 @@ impl RealmStore {
             widgets,
             recipes,
             tombstones,
+            apps,
+            app_data,
         })
     }
 
@@ -464,6 +526,20 @@ impl RealmStore {
                         None => 0,
                     }
                 }
+                "app" => {
+                    let n = tx.execute("DELETE FROM forged_apps WHERE name=?1 AND updated_at<=?2", params![t.key, t.deleted_at])?;
+                    if n > 0 {
+                        tx.execute("DELETE FROM forged_app_data WHERE app=?1", [&t.key])?;
+                    }
+                    n
+                }
+                "appdata" => match split2(&t.key) {
+                    Some((app, key)) => tx.execute(
+                        "DELETE FROM forged_app_data WHERE app=?1 AND key=?2 AND updated_at<=?3",
+                        params![app, key, t.deleted_at],
+                    )?,
+                    None => 0,
+                },
                 "recipe" => match split2(&t.key) {
                     Some((realm, name)) => tx.execute(
                         "DELETE FROM ghost_tab_recipes WHERE realm_id=?1 AND name=?2 AND updated_at<=?3",
@@ -689,6 +765,75 @@ impl RealmStore {
             )?;
             clear_tomb(&tx, "recipe", &key)?;
             rep.recipes += 1;
+        }
+        // 7. Forged apps (re-validated) and their data (LWW per key).
+        for a in &s.apps {
+            if let Err(e) = validate_name(&a.name).and_then(|_| validate_source(&a.source)) {
+                rep.rejected.push(format!("app {}: {e}", a.name));
+                continue;
+            }
+            if a.title.trim().is_empty() || a.title.chars().count() > 40 {
+                rep.rejected.push(format!("app {}: invalid title", a.name));
+                continue;
+            }
+            let local: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT updated_at, source FROM forged_apps WHERE name=?1",
+                    [&a.name],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            match &local {
+                Some((at, _)) if *at >= a.updated_at => continue,
+                None if tomb_at(&tx, "app", &a.name)?.is_some_and(|d| d >= a.updated_at) => {
+                    continue
+                }
+                _ => {}
+            }
+            tx.execute(
+                "INSERT INTO forged_apps (name,title,blurb,source,prompt,version,previous_source,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(name) DO UPDATE SET title=excluded.title, blurb=excluded.blurb,
+                   previous_source = CASE WHEN forged_apps.source = excluded.source THEN forged_apps.previous_source ELSE forged_apps.source END,
+                   source=excluded.source, prompt=excluded.prompt, version=excluded.version, updated_at=excluded.updated_at",
+                params![a.name, a.title, a.blurb, a.source, a.prompt, a.version, Option::<String>::None, a.created_at, a.updated_at],
+            )?;
+            clear_tomb(&tx, "app", &a.name)?;
+            rep.apps += 1;
+        }
+        for d in &s.app_data {
+            let exists = tx
+                .query_row("SELECT 1 FROM forged_apps WHERE name=?1", [&d.app], |_| {
+                    Ok(())
+                })
+                .optional()?
+                .is_some();
+            if !exists
+                || d.value.len() > crate::forge::MAX_VALUE
+                || serde_json::from_str::<serde_json::Value>(&d.value).is_err()
+            {
+                continue;
+            }
+            let key = format!("{}{SEP}{}", d.app, d.key);
+            let local: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM forged_app_data WHERE app=?1 AND key=?2",
+                    params![d.app, d.key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match local {
+                Some(at) if at >= d.updated_at => continue,
+                None if tomb_at(&tx, "appdata", &key)?.is_some_and(|t| t >= d.updated_at) => {
+                    continue
+                }
+                _ => {}
+            }
+            tx.execute(
+                "INSERT INTO forged_app_data (app,key,value,updated_at) VALUES (?1,?2,?3,?4)
+                 ON CONFLICT(app,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                params![d.app, d.key, d.value, d.updated_at],
+            )?;
+            clear_tomb(&tx, "appdata", &key)?;
         }
         tx.commit()?;
         Ok(rep)
@@ -917,6 +1062,39 @@ mod tests {
         .unwrap();
         a.merge_snapshot(&b.snapshot().unwrap()).unwrap();
         assert_eq!(a.get(&p.id).unwrap().system_rules, "still needed");
+    }
+
+    #[test]
+    fn forged_apps_and_their_data_sync() {
+        let a = RealmStore::in_memory().unwrap();
+        let b = RealmStore::in_memory().unwrap();
+        a.save_app("Tally", "Tally", "count", W, "").unwrap();
+        a.set_app_data("Tally", "count", Some("3")).unwrap();
+        let r = b.merge_snapshot(&a.snapshot().unwrap()).unwrap();
+        assert_eq!(r.apps, 1);
+        assert_eq!(
+            b.app_data("Tally")
+                .unwrap()
+                .get("count")
+                .map(String::as_str),
+            Some("3")
+        );
+        bump();
+        b.set_app_data("Tally", "count", Some("4")).unwrap();
+        a.merge_snapshot(&b.snapshot().unwrap()).unwrap();
+        assert_eq!(
+            a.app_data("Tally")
+                .unwrap()
+                .get("count")
+                .map(String::as_str),
+            Some("4"),
+            "newer value wins"
+        );
+        bump();
+        a.remove_app("Tally").unwrap();
+        b.merge_snapshot(&a.snapshot().unwrap()).unwrap();
+        assert!(b.app("Tally").unwrap().is_none(), "app removal propagates");
+        assert!(b.app_data("Tally").unwrap().is_empty());
     }
 
     #[test]

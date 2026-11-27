@@ -36,6 +36,15 @@ pub struct SeedWidget {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeedApp {
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub blurb: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SeedRecipe {
     pub realm_slug: String,
     pub name: String,
@@ -61,6 +70,9 @@ pub struct Seed {
     pub widgets: Vec<SeedWidget>,
     #[serde(default)]
     pub ghost_tab_recipes: Vec<SeedRecipe>,
+    /// App Forge apps — code only; their saved data never leaves this machine in a seed.
+    #[serde(default)]
+    pub apps: Vec<SeedApp>,
     #[serde(default)]
     pub secrets_stripped: bool,
 }
@@ -227,6 +239,16 @@ impl RealmStore {
                 })
                 .collect(),
             ghost_tab_recipes: recipes,
+            apps: self
+                .apps()?
+                .into_iter()
+                .map(|a| SeedApp {
+                    source: scrub_text(&a.source, &mut report),
+                    blurb: scrub_text(&a.blurb, &mut report),
+                    name: a.name,
+                    title: a.title,
+                })
+                .collect(),
             secrets_stripped: true,
         };
         Ok((seed, report))
@@ -243,6 +265,7 @@ pub struct SeedPlan {
     pub realms: Vec<String>,
     pub widgets: Vec<String>,
     pub recipes: Vec<String>,
+    pub apps: Vec<String>,
     /// Things that will be skipped, and why.
     pub skipped: Vec<String>,
 }
@@ -264,7 +287,11 @@ pub fn parse_seed(raw: &str) -> Result<Seed, RealmError> {
             seed.schema_version
         )));
     }
-    if seed.realms.len() > 20 || seed.widgets.len() > 24 || seed.ghost_tab_recipes.len() > 100 {
+    if seed.realms.len() > 20
+        || seed.widgets.len() > 24
+        || seed.ghost_tab_recipes.len() > 100
+        || seed.apps.len() > 32
+    {
         return Err(RealmError::Invalid(
             "That seed has more realms, widgets or recipes than Kestrel allows.".into(),
         ));
@@ -294,6 +321,21 @@ impl RealmStore {
             match validate_name(&w.name).and_then(|_| validate_source(&w.source)) {
                 Ok(()) => plan.widgets.push(w.name.clone()),
                 Err(e) => plan.skipped.push(format!("widget {}: {e}", w.name)),
+            }
+        }
+        for a in &seed.apps {
+            let ok = validate_name(&a.name)
+                .and_then(|_| validate_source(&a.source))
+                .and_then(|_| {
+                    if a.title.trim().is_empty() || a.title.chars().count() > 40 {
+                        Err(RealmError::Invalid("invalid title".into()))
+                    } else {
+                        Ok(())
+                    }
+                });
+            match ok {
+                Ok(()) => plan.apps.push(a.title.clone()),
+                Err(e) => plan.skipped.push(format!("app {}: {e}", a.name)),
             }
         }
         for r in &seed.ghost_tab_recipes {
@@ -387,6 +429,29 @@ impl RealmStore {
             }
         }
         plan.recipes = recipes;
+        let mut apps = Vec::new();
+        for a in &seed.apps {
+            if !plan.apps.contains(&a.title) {
+                continue;
+            }
+            let mut name = a.name.clone();
+            let mut n = 2;
+            while self.app(&name)?.is_some() {
+                name = format!("{}{n}", a.name.chars().take(37).collect::<String>());
+                n += 1;
+            }
+            match self.save_app(
+                &name,
+                &a.title,
+                &a.blurb,
+                &a.source,
+                &format!("seed: {}", seed.name),
+            ) {
+                Ok(x) => apps.push(x.title),
+                Err(e) => plan.skipped.push(format!("app {}: {e}", a.name)),
+            }
+        }
+        plan.apps = apps;
         Ok(plan)
     }
 }

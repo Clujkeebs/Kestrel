@@ -16,6 +16,7 @@ function summary(o: SyncOutcome): string {
     m.memory && `${m.memory} memor${m.memory === 1 ? "y" : "ies"}`,
     m.widgets && `${m.widgets} widget${m.widgets === 1 ? "" : "s"}`,
     m.recipes && `${m.recipes} recipe${m.recipes === 1 ? "" : "s"}`,
+    m.apps && `${m.apps} app${m.apps === 1 ? "" : "s"}`,
     m.deleted && `${m.deleted} deletion${m.deleted === 1 ? "" : "s"}`,
   ].filter(Boolean);
   return parts.length ? `Brought in ${parts.join(", ")}.` : "Everything was already up to date.";

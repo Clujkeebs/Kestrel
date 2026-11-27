@@ -11,9 +11,10 @@ import { WidgetLayer } from "./components/WidgetLayer";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onApproval, onGhost, onSync, onToken, onTool, onWidgetsChanged } from "./lib/host";
+import { fetchBootInfo, onApps, onApproval, onGhost, onSync, onToken, onTool, onWidgetsChanged } from "./lib/host";
 import { useGhostTabs } from "./stores/ghostTabStore";
 import { useMutations } from "./stores/mutationStore";
+import { openForged, useForge } from "./stores/forgeStore";
 import { useChat } from "./stores/chatStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
@@ -91,8 +92,20 @@ export function Desktop() {
     // Background sync (every 5 min) can bring in realms from other devices.
     void onSync((o) => {
       if (o.merged.realms || o.merged.deleted) void useRealms.getState().syncFromCore();
+      if (o.merged.apps || o.merged.deleted) void useForge.getState().load();
     }).then(keep);
     void useMutations.getState().load();
+    void useForge.getState().load();
+    // The agent just forged (or changed) an app: refresh, and open the newest one.
+    void onApps(
+      (e) =>
+        void useForge
+          .getState()
+          .load()
+          .then((apps) => {
+            if (e.open && apps[0]) openForged(apps[0].name);
+          }),
+    ).then(keep);
     off = () => offs.forEach((u) => u());
     void useVault.getState().refresh();
     return () => {

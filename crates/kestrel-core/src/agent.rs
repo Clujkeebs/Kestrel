@@ -94,7 +94,9 @@ fn risk_of(name: &str) -> Risk {
     match name {
         "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" => Risk::Read,
         "save_ghost_tab" => Risk::Create,
-        "create_folder" | "write_file" | "remember" | "create_widget" => Risk::Create,
+        "create_folder" | "write_file" | "remember" | "create_widget" | "create_app" => {
+            Risk::Create
+        }
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -108,6 +110,15 @@ Rules (violations are rejected):
 - SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
+
+/// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
+const APP_CONTRACT: &str = "Forge a mini-app (App Forge). It opens in its own Kestrel window right away and is listed in App Forge and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it.
+Rules (violations are rejected):
+- A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default).
+- Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
+- Persistence: const [value, setValue] = useAppStorage(key, initial) — JSON values, saved by Kestrel (keys: letters/digits/_-.:, up to 256 keys, 1 MB per app). Use it for anything the operator would expect to still be there tomorrow.
+- Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
+- Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Dark obsidian look, one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
 
 pub fn tool_specs() -> Vec<ToolSpec> {
     let obj = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req, "additionalProperties": false });
@@ -156,6 +167,19 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(
                 json!({ "name": { "type": "string", "description": "PascalCase, e.g. ProfitToday" }, "source": { "type": "string", "description": "Complete TSX module" } }),
                 &["name", "source"],
+            ),
+        },
+        ToolSpec {
+            name: "create_app",
+            description: APP_CONTRACT,
+            schema: obj(
+                json!({
+                    "name": { "type": "string", "description": "PascalCase id, e.g. HabitTracker" },
+                    "title": { "type": "string", "description": "Window title, 1-40 chars" },
+                    "blurb": { "type": "string", "description": "One line for Spotlight" },
+                    "source": { "type": "string", "description": "Complete TSX module" }
+                }),
+                &["name", "title", "source"],
             ),
         },
         ToolSpec {
@@ -241,6 +265,7 @@ fn summary(c: &ToolCall) -> String {
         ),
         "recall" => format!("Search memory for “{}”", s(i, "query")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
+        "create_app" => format!("Forge app {}", s(i, "title")),
         "browse" => format!("Open {}", s(i, "url").chars().take(100).collect::<String>()),
         "save_ghost_tab" => format!("Save Ghost-Tab {}", s(i, "name")),
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
@@ -466,6 +491,16 @@ async fn execute(
                     .map(|_| "Removed. The operator can undo this from the menu bar.".to_string())
                     .map_err(|e| e.to_string())
             }
+        }
+        "create_app" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "App Forge isn't available here.".to_string())?;
+            store
+                .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), s(i, "source"), &format!("agent: {}", s(i, "title")))
+                .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in App Forge.", a.title, a.version))
+                .map_err(|e| e.to_string())
         }
         "remember" | "recall" => {
             let (store, realm) = ctx

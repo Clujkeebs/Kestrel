@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Brain,
+  Hammer,
   CornerDownLeft,
   FilePlus2,
   LayoutGrid,
@@ -25,6 +26,7 @@ import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useMutations } from "../stores/mutationStore";
+import { openForged, useForge } from "../stores/forgeStore";
 
 interface Result {
   id: string;
@@ -66,15 +68,28 @@ function buildResults(query: string): Result[] {
   const realms = useRealms.getState();
   const accent = useSettings.getState().accent;
   const pool: Result[] = [
-    ...(Object.keys(APPS) as AppId[]).map(
-      (id): Result => ({
-        id: `app-${id}`,
+    ...(Object.keys(APPS) as AppId[])
+      .filter((id) => !APPS[id].hidden)
+      .map(
+        (id): Result => ({
+          id: `app-${id}`,
+          group: "Apps",
+          title: APPS[id].name,
+          sub: APPS[id].arrivesIn ? `${APPS[id].blurb} · arrives ${APPS[id].arrivesIn}` : APPS[id].blurb,
+          icon: APPS[id].icon,
+          keywords: APPS[id].keywords?.join(" "),
+          run: () => openApp(id),
+        }),
+      ),
+    ...useForge.getState().apps.map(
+      (a): Result => ({
+        id: `forged-${a.name}`,
         group: "Apps",
-        title: APPS[id].name,
-        sub: APPS[id].arrivesIn ? `${APPS[id].blurb} · arrives ${APPS[id].arrivesIn}` : APPS[id].blurb,
-        icon: APPS[id].icon,
-        keywords: APPS[id].keywords?.join(" "),
-        run: () => openApp(id),
+        title: a.title,
+        sub: a.blurb ? `${a.blurb} · forged` : "Forged in App Forge",
+        icon: Hammer,
+        keywords: `forged app ${a.name} ${a.blurb}`,
+        run: () => openForged(a.name),
       }),
     ),
     ...realms.realms.map(

@@ -6,6 +6,8 @@ import { FilesWindow } from "../windows/FilesWindow";
 import { GhostTabStudio } from "../windows/GhostTabStudio";
 import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
 import { PendingInstallWindow } from "../windows/PendingInstallWindow";
+import { AppForgeWindow } from "../windows/AppForgeWindow";
+import { ForgedAppWindow } from "../windows/ForgedAppWindow";
 import { useShell } from "../stores/shellStore";
 
 /**
@@ -71,14 +73,24 @@ export const APPS: Record<AppId, AppDef> = {
   "app-forge": {
     id: "app-forge",
     name: "App Forge",
-    blurb: "Prompt a native mini-app into existence",
+    blurb: "Describe a tool — Kestrel forges it into a sandboxed app",
     icon: Hammer,
-    component: PendingInstallWindow,
-    size: { w: 560, h: 420 },
-    minSize: { w: 420, h: 320 },
+    component: AppForgeWindow,
+    size: { w: 760, h: 520 },
+    minSize: { w: 480, h: 360 },
     singleton: true,
-    arrivesIn: "Sprint 7",
-    keywords: ["generate", "build", "a2ui", "ag-ui"],
+    keywords: ["generate", "build", "make", "create", "app", "tool"],
+  },
+  forged: {
+    id: "forged",
+    name: "Forged app",
+    blurb: "A forged app",
+    icon: Hammer,
+    component: ForgedAppWindow,
+    size: { w: 640, h: 480 },
+    minSize: { w: 320, h: 240 },
+    singleton: false,
+    hidden: true,
   },
   browser: {
     id: "browser",

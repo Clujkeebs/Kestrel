@@ -67,3 +67,9 @@ export function WidgetCard({ children, className = "" }: { children: ReactNode; 
 export function WidgetLabel({ children }: { children: ReactNode }) {
   return <div className="k-label">{children}</div>;
 }
+
+/** API parity with the sandbox SDK. Built-in widgets keep this in memory (apps persist via App Forge). */
+export function useAppStorage<T>(_key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [v, setV] = useState<T>(initial);
+  return [v, (next) => setV((prev) => (typeof next === "function" ? (next as (p: T) => T)(prev) : next))];
+}

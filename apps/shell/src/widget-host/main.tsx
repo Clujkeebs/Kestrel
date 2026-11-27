@@ -10,7 +10,7 @@ import * as JsxRuntime from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
 import { transform } from "sucrase";
 import * as sdk from "./sdk";
-import { post, setState } from "./sdk";
+import { initStorage, post, setState } from "./sdk";
 import type { ToFrame } from "./protocol";
 
 // Design tokens so generated Tailwind classes match the OS.
@@ -28,6 +28,10 @@ tokens.textContent = `
 :root { --k-accent: #ff5500; color: #ececef; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 .k-glass { background: rgb(18 18 22 / 0.78); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06); }
 .k-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #5d5d69; }
+.k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #ececef; background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); outline: none; }
+.k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
+html.k-app, html.k-app body, html.k-app #root { height: 100%; width: 100%; }
+html.k-app #root { display: block !important; }
 .k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #ececef; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
 `;
 document.head.appendChild(tokens);
@@ -96,6 +100,9 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
   if (msg.type === "state") return setState(msg.state);
   if (msg.type !== "init" || started) return;
   started = true;
+  const isApp = msg.mode === "app";
+  if (isApp) document.documentElement.classList.add("k-app");
+  initStorage(msg.data, isApp);
   setState(msg.state);
   load(msg.source)
     .then((Component) => {

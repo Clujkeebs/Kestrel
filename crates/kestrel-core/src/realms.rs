@@ -233,6 +233,32 @@ const MIGRATIONS: &[&str] = &[
        DELETE FROM memory_vectors WHERE memory_id = new.id;
      END;
      CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    // v8: App Forge — generated mini-apps (data, sandboxed) and their key/value storage.
+    "CREATE TABLE forged_apps (
+        name TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        blurb TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL,
+        prompt TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        previous_source TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+     );
+     CREATE TABLE forged_app_data (
+        app TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (app, key)
+     );",
+    // v9: forged apps (and their data) sync like everything else — deletes leave tombstones.
+    "CREATE TRIGGER tomb_app AFTER DELETE ON forged_apps BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('app', old.name, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;
+     CREATE TRIGGER tomb_app_data AFTER DELETE ON forged_app_data BEGIN
+       INSERT OR REPLACE INTO sync_tombstones VALUES ('appdata', old.app || char(31) || old.key, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+     END;",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

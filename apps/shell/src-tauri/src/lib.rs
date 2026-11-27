@@ -10,6 +10,7 @@ use kestrel_core::agent::{
 };
 use kestrel_core::embed::{default_model, EmbedConfig, SemanticStatus};
 use kestrel_core::files::{Files, Listing, Place, Preview};
+use kestrel_core::forge::ForgedApp;
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe, Step};
 use kestrel_core::memory::MemoryItem;
@@ -104,6 +105,12 @@ impl AgentEvents for TauriEvents {
             && matches!(event.name.as_str(), "create_widget" | "remove_widget")
         {
             let _ = self.app.emit("kestrel:widgets", ());
+        }
+        if event.status == "done" && event.name == "create_app" {
+            // The shell opens the most recently forged app.
+            let _ = self
+                .app
+                .emit("kestrel:apps", serde_json::json!({ "open": true }));
         }
         let _ = self.app.emit(
             "kestrel:tool",
@@ -283,6 +290,9 @@ async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutc
     let _ = app.emit("kestrel:sync", &out);
     if out.merged.widgets > 0 || out.merged.deleted > 0 {
         let _ = app.emit("kestrel:widgets", ());
+    }
+    if out.merged.apps > 0 || out.merged.deleted > 0 {
+        let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
     }
     Ok(out)
 }
@@ -696,6 +706,9 @@ async fn seed_import(
     if !plan.widgets.is_empty() {
         let _ = app.emit("kestrel:widgets", ());
     }
+    if !plan.apps.is_empty() {
+        let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
+    }
     Ok(plan)
 }
 
@@ -848,6 +861,65 @@ async fn mutation_revert_last(
         .map_err(|e| e.to_string())?;
     let _ = app.emit("kestrel:widgets", ());
     Ok(name)
+}
+
+#[tauri::command]
+async fn forge_list(state: State<'_, AppState>) -> Result<Vec<ForgedApp>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.apps()).await?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn forge_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<ForgedApp, String> {
+    let r = state.realms.clone();
+    let out = blocking(move || r.undo_app(&name))
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
+    Ok(out)
+}
+
+#[tauri::command]
+async fn forge_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<bool, String> {
+    let r = state.realms.clone();
+    let out = blocking(move || r.remove_app(&name))
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
+    Ok(out)
+}
+
+/// Storage for one app, as JSON text per key (only the sandboxed app's own window asks).
+#[tauri::command]
+async fn forge_data(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.app_data(&name))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn forge_data_set(
+    state: State<'_, AppState>,
+    name: String,
+    key: String,
+    value: Option<String>,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_app_data(&name, &key, value.as_deref()))
+        .await?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1247,6 +1319,11 @@ pub fn run() {
             mutation_revert_last,
             mutation_history,
             mutation_detail,
+            forge_list,
+            forge_undo,
+            forge_remove,
+            forge_data,
+            forge_data_set,
             mutation_undo,
             ghost_status,
             ghost_recipes,

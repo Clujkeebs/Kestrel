@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Download, ShieldCheck, Upload } from "lucide-react";
 import type { SeedExportResult, SeedPlan } from "@kestrel/protocols";
 import { inTauri, seeds } from "../lib/host";
+import { useForge } from "../stores/forgeStore";
 import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -71,6 +72,7 @@ export function SeedsPane() {
       if (plan.accent) setAccent(plan.accent);
       await useRealms.getState().syncFromCore();
       await useMutations.getState().load();
+      await useForge.getState().load();
       setImported(plan);
       setPending(null);
     } catch (e) {
@@ -85,16 +87,16 @@ export function SeedsPane() {
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Seeds</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
-          A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — realms and their rules, widgets,
-          Ghost-Tab recipes and accent. Share it, or start a new machine from it.
+          A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — realms and their rules, widgets, forged
+          apps, Ghost-Tab recipes and accent. Share it, or start a new machine from it.
         </p>
       </header>
 
       <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <span>
-          Never included: chats, memory, API keys, cookies. Kestrel-core redacts keys, emails and phone numbers, and turns typed values in
-          recipes into inputs. Imports never overwrite anything and never arrive on Autopilot.
+          Never included: chats, memory, app data, API keys, cookies. Kestrel-core redacts keys, emails and phone numbers, and turns typed
+          values in recipes into inputs. Imports never overwrite anything and never arrive on Autopilot.
         </span>
       </div>
 
@@ -153,6 +155,7 @@ export function SeedsPane() {
           <PlanList title="Realms" items={pending.plan.realms} />
           <PlanList title="Widgets" items={pending.plan.widgets} />
           <PlanList title="Ghost-Tab recipes" items={pending.plan.recipes} />
+          <PlanList title="Apps" items={pending.plan.apps ?? []} />
           {pending.plan.skipped.length > 0 && (
             <div className="mb-2">
               <div className="k-label mb-1">Will be skipped</div>
@@ -176,7 +179,8 @@ export function SeedsPane() {
 
       {imported && (
         <p className="mt-4 text-[12px] text-mute" data-testid="seed-imported">
-          Added {imported.realms.length} realms, {imported.widgets.length} widgets and {imported.recipes.length} recipes
+          Added {imported.realms.length} realms, {imported.widgets.length} widgets, {imported.recipes.length} recipes and{" "}
+          {(imported.apps ?? []).length} apps
           {imported.realms.length ? ` (${imported.realms.join(", ")})` : ""}. Widgets can be reverted from the drawer.
         </p>
       )}

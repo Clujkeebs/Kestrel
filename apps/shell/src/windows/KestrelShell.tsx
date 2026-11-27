@@ -159,20 +159,24 @@ export function KestrelShell({ windowId }: AppProps) {
           L(
             "out",
             <Table
-              rows={Object.values(APPS).map((a) => [
-                a.id,
-                <>
-                  {a.name}
-                  {a.arrivesIn && <span className="text-faint"> · arrives {a.arrivesIn}</span>}
-                </>,
-              ])}
+              rows={Object.values(APPS)
+                .filter((a) => !a.hidden)
+                .map((a) => [
+                  a.id,
+                  <>
+                    {a.name}
+                    {a.arrivesIn && <span className="text-faint"> · arrives {a.arrivesIn}</span>}
+                  </>,
+                ])}
             />,
           ),
         );
         break;
       case "open": {
         const q = (args[0] ?? "").toLowerCase();
-        const app = Object.values(APPS).find((a) => a.id === q || a.name.toLowerCase().startsWith(q) || a.keywords?.includes(q));
+        const app = Object.values(APPS)
+          .filter((a) => !a.hidden)
+          .find((a) => a.id === q || a.name.toLowerCase().startsWith(q) || a.keywords?.includes(q));
         if (!q || !app) {
           print(L("err", `open: unknown app '${q}'. Try: ${Object.keys(APPS).join(", ")}`));
         } else {

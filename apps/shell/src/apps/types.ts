@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 
-export type AppId = "terminal" | "files" | "docs" | "mission-control" | "ghost-tab" | "app-forge" | "browser" | "vault";
+export type AppId = "terminal" | "files" | "docs" | "mission-control" | "ghost-tab" | "app-forge" | "browser" | "vault" | "forged";
 
 export interface AppProps {
   windowId: string;
@@ -23,4 +23,6 @@ export interface AppDef {
   /** Sprint in which the real app ships; renders the install-pending view until then. */
   arrivesIn?: string;
   keywords?: string[];
+  /** Not launchable directly (e.g. the host window for forged apps). */
+  hidden?: boolean;
 }

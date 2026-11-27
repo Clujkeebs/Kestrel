@@ -32,7 +32,7 @@ test("Seeds: export scrubs, import previews, adds new realms and never overwrite
   await page.reload();
   await page.waitForTimeout(1100);
   const w = await openSeeds(page);
-  assert.match(await w.innerText(), /Never included: chats, memory, API keys/);
+  assert.match(await w.innerText(), /Never included: chats, memory, app data, API keys/);
 
   await w.getByLabel("Seed name").fill("Reseller OS");
   await w.getByRole("button", { name: "Export" }).click();
@@ -61,7 +61,7 @@ test("Seeds: export scrubs, import previews, adds new realms and never overwrite
   await w.getByRole("button", { name: "Add to Kestrel" }).click();
   const imported = w.getByTestId("seed-imported");
   await imported.waitFor();
-  assert.match(await imported.innerText(), /Added 1 realms, 0 widgets and 0 recipes \(Personal \(2\)\)/);
+  assert.match(await imported.innerText(), /Added 1 realms, 0 widgets, 0 recipes and 0 apps \(Personal \(2\)\)/);
   const realms = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).realms.map((r) => [r.name, r.autonomy]));
   assert.deepEqual(realms.at(-1), ["Personal (2)", "ask_risky"]);
   assert.equal(realms.filter(([n]) => n === "Personal").length, 1, "the original realm is untouched");

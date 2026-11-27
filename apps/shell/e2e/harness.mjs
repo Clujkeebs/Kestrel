@@ -249,7 +249,7 @@ function installFakeTauri() {
       const skipped = [];
       const widgets = (seed.widgets ?? []).filter((w) => (/\bfetch\s*\(/.test(w.source) ? (skipped.push("widget " + w.name + ": network access is not allowed"), false) : true)).map((w) => w.name);
       const recipes = (seed.ghost_tab_recipes ?? []).filter((r) => (r.steps.some((s) => s.url && /\/\/(localhost|127\.|10\.|192\.168\.)/.test(s.url)) ? (skipped.push("recipe " + r.name + ": private address"), false) : true)).map((r) => r.name);
-      return { name: seed.name, author: seed.author ?? "", description: seed.description ?? "", accent: /^#[0-9a-f]{6}$/i.test(seed.theme?.accent ?? "") ? seed.theme.accent.toUpperCase() : null, realms: (seed.realms ?? []).map((r) => r.name), widgets, recipes, skipped };
+      return { apps: (seed.apps ?? []).map((a) => a.title), name: seed.name, author: seed.author ?? "", description: seed.description ?? "", accent: /^#[0-9a-f]{6}$/i.test(seed.theme?.accent ?? "") ? seed.theme.accent.toUpperCase() : null, realms: (seed.realms ?? []).map((r) => r.name), widgets, recipes, skipped };
     },
     seed_import: ({ raw }) => {
       const plan = handlers.seed_preview({ raw });
@@ -263,7 +263,7 @@ function installFakeTauri() {
         added.push(name);
       }
       save();
-      return { ...plan, realms: added };
+      return { ...plan, realms: added, apps: [] };
     },
     // Encrypted folder sync — mirrors kestrel-core::sync (passphrase only ever reported as hasPassphrase).
     sync_status: () => ({ deviceId: "dev_fake01", deviceName: "This laptop", folder: db.syncFolder ?? null, lastSyncAt: db.lastSyncAt ?? null, peers: db.syncPeers ?? [], hasPassphrase: !!db.syncPass }),
@@ -285,7 +285,7 @@ function installFakeTauri() {
       if (!db.syncFolder) throw "Choose a sync folder first.";
       if (!db.syncPass) throw "Set a sync passphrase first.";
       const peer = { deviceId: "dev_desk02", deviceName: "Studio desktop", exportedAt: Date.now() - 5000 };
-      const merged = { realms: 0, messages: 0, memory: 0, widgets: 0, recipes: 0, deleted: 0, rejected: [] };
+      const merged = { realms: 0, messages: 0, memory: 0, widgets: 0, recipes: 0, apps: 0, deleted: 0, rejected: [] };
       if (!db.realms.some((r) => r.id === "realm_garden")) {
         db.realms.push({ id: "realm_garden", name: "Garden", slug: "garden", systemRules: "plants", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#33AA55", autonomy: "ask_risky" });
         merged.realms = 1;
@@ -314,6 +314,36 @@ function installFakeTauri() {
       for (const m of db.memory?.[realmId] ?? []) m.vec = true;
       save();
       return handlers.memory_semantic_status({ realmId });
+    },
+    // App Forge — mirrors kestrel-core::forge.
+    forge_list: () => (db.apps ?? []).slice().sort((a, b) => b.updatedAt - a.updatedAt).map(({ previous, ...a }) => ({ ...a, canUndo: !!previous })),
+    forge_undo: ({ name }) => {
+      const a = (db.apps ?? []).find((x) => x.name === name);
+      if (!a?.previous) throw name + " has no earlier version to go back to.";
+      [a.source, a.previous] = [a.previous, a.source];
+      a.version++;
+      a.updatedAt = Date.now();
+      save();
+      emit("kestrel:apps", { open: false });
+      return { ...a, canUndo: true };
+    },
+    forge_remove: ({ name }) => {
+      db.apps = (db.apps ?? []).filter((x) => x.name !== name);
+      delete (db.appData ?? {})[name];
+      save();
+      emit("kestrel:apps", { open: false });
+      return true;
+    },
+    forge_data: ({ name }) => (db.appData ?? {})[name] ?? {},
+    forge_data_set: ({ name, key, value }) => {
+      if (!(db.apps ?? []).some((x) => x.name === name)) throw "Not found: " + name;
+      if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(key)) throw "Storage keys are 1–64 letters, digits, or _-.:";
+      JSON.parse(value ?? "null");
+      db.appData ||= {};
+      db.appData[name] ||= {};
+      if (value === null) delete db.appData[name][key];
+      else db.appData[name][key] = value;
+      save();
     },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
@@ -382,6 +412,37 @@ function installFakeTauri() {
       log.push(args);
       if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
       addMsg(args.realmId, { role: "user", content: args.text });
+      // App Forge path: the agent calls create_app.
+      if (args.text.startsWith("Forge an app with create_app")) {
+        const rid = args.requestId;
+        streams.set(rid, null);
+        emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Forge app Tally", risk: "create", status: "running", output: null });
+        setTimeout(() => {
+          db.apps ||= [];
+          const before = db.apps.find((x) => x.name === "Tally");
+          const source = [
+            'import { useAppStorage, WidgetLabel } from "@kestrel/widget-sdk";',
+            "export default function Tally() {",
+            '  const [n, setN] = useAppStorage("count", 0);',
+            "  return (",
+            '    <div className="flex h-full flex-col items-center justify-center gap-3 text-ink">',
+            "      <WidgetLabel>Tally</WidgetLabel>",
+            '      <div className="font-mono text-5xl tabular-nums" data-testid="count">{n}</div>',
+            '      <button className="k-btn" onClick={() => setN(n + 1)}>Add one</button>',
+            "    </div>",
+            "  );",
+            "}",
+          ].join("\n");
+          const a = { name: "Tally", title: "Tally", blurb: "Count anything", source, prompt: args.text, version: (before?.version ?? 0) + 1, updatedAt: Date.now(), previous: before?.source };
+          db.apps = db.apps.filter((x) => x.name !== "Tally").concat(a);
+          save();
+          emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Forge app Tally", risk: "create", status: "done", output: "ready" });
+          emit("kestrel:apps", { open: true });
+          emit("kestrel:token", { requestId: rid, delta: "Tally is open in its own window.", done: false });
+          finish(rid, { usage: { inputTokens: 5, cachedTokens: 0, outputTokens: 5 } });
+        }, 60);
+        return;
+      }
       // Live Mutation Engine path: the agent calls create_widget.
       if (args.text.startsWith("Build a desktop widget")) {
         const rid = args.requestId;

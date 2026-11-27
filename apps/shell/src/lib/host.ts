@@ -15,6 +15,7 @@ import {
   type ChatStartArgs,
   type KillSwitchResult,
   type FileListing,
+  type ForgedApp,
   type GhostEvent,
   type GhostRecipe,
   type GhostStep,
@@ -263,6 +264,20 @@ export const semantic = {
   set: (provider: EmbedProvider, model?: string): Promise<void> => call(Commands.memorySemanticSet, { provider, model: model ?? null }),
   index: (realmId: string): Promise<SemanticStatus> => call(Commands.memorySemanticIndex, { realmId }),
 };
+
+/** App Forge. Apps run only in the kwidget:// sandbox; storage is brokered by Rust. */
+export const forge = {
+  list: (): Promise<ForgedApp[]> => (inTauri() ? call(Commands.forgeList) : Promise.resolve([])),
+  undo: (name: string): Promise<ForgedApp> => call(Commands.forgeUndo, { name }),
+  remove: (name: string): Promise<boolean> => call(Commands.forgeRemove, { name }),
+  data: (name: string): Promise<Record<string, string>> => call(Commands.forgeData, { name }),
+  setData: (name: string, key: string, value: string | null): Promise<void> => call(Commands.forgeDataSet, { name, key, value }),
+};
+
+export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
+}
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};

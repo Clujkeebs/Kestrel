@@ -53,6 +53,12 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** App Forge (Sprint 7): generated mini-apps, sandboxed, with brokered storage. */
+  forgeList: "forge_list",
+  forgeUndo: "forge_undo",
+  forgeRemove: "forge_remove",
+  forgeData: "forge_data",
+  forgeDataSet: "forge_data_set",
   /** Encrypted folder sync (Sprint 5). */
   syncStatus: "sync_status",
   syncSetFolder: "sync_set_folder",
@@ -85,6 +91,8 @@ export const Events = {
   ptyOutput: "kestrel:pty",
   tool: "kestrel:tool",
   widgetsChanged: "kestrel:widgets",
+  /** Forged apps changed. `open: true` = the agent just forged one; open it. */
+  apps: "kestrel:apps",
   /** A sync round finished (manual or the 5-minute background timer). */
   sync: "kestrel:sync",
   ghost: "kestrel:ghost",
@@ -345,6 +353,7 @@ export interface SeedPlan {
   realms: string[];
   widgets: string[];
   recipes: string[];
+  apps: string[];
   skipped: string[];
 }
 
@@ -377,6 +386,7 @@ export interface SyncMergeReport {
   memory: number;
   widgets: number;
   recipes: number;
+  apps: number;
   deleted: number;
   rejected: string[];
 }
@@ -396,4 +406,15 @@ export interface SemanticStatus {
   model: string | null;
   indexed: number;
   total: number;
+}
+
+export interface ForgedApp {
+  name: string;
+  title: string;
+  blurb: string;
+  source: string;
+  prompt: string;
+  version: number;
+  canUndo: boolean;
+  updatedAt: number;
 }

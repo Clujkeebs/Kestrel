@@ -19,13 +19,13 @@ import { widgetHostUrl } from "../lib/host";
  * CORS-enabled); dev and the browser preview use the same file from the dev server.
  */
 let hostUrl: string | null = null;
-const WIDGET_HOST_URL = () => (hostUrl ??= widgetHostUrl());
+export const WIDGET_HOST_URL = () => (hostUrl ??= widgetHostUrl());
 
 const MAX_W = 480;
 const MAX_H = 400;
 const READY_TIMEOUT = 8000;
 
-function useWidgetState(): WidgetState {
+export function useWidgetState(): WidgetState {
   const realm = useActiveRealm();
   const { accent, clock24, reduceMotion } = useSettings();
   const agents = useChat((s) => s.activeStreams);

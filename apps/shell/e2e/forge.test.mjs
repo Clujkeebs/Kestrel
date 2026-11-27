@@ -1,0 +1,78 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { launch, openPage, startServer } from "./harness.mjs";
+
+let server;
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+test("App Forge: describe → the agent forges a sandboxed app with saved data that survives a reload", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("app forge");
+  await page.keyboard.press("Enter");
+  const forgeWin = page.locator('[role=dialog][aria-label="App Forge"]');
+  await forgeWin.getByLabel("Describe an app").fill("a tally counter");
+  await forgeWin.getByRole("button", { name: "Forge it" }).click();
+
+  // The agent's create_app opens the app in its own window, running in the sandbox.
+  const appWin = page.locator('[role=dialog][aria-label="Tally"]');
+  await appWin.waitFor({ timeout: 8000 });
+  const frame = page.frameLocator('iframe[title="Tally app"]');
+  await frame.getByTestId("count").waitFor({ timeout: 8000 });
+  assert.equal(await frame.getByTestId("count").innerText(), "0");
+  await frame.getByRole("button", { name: "Add one" }).click();
+  await frame.getByRole("button", { name: "Add one" }).click();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).appData?.Tally?.count === "2");
+
+  // The sandbox really is sealed.
+  const sealed = await frame.locator("body").evaluate(() => {
+    let parentDom = "blocked";
+    try {
+      void window.parent.document.title;
+      parentDom = "reachable";
+    } catch {
+      /* expected */
+    }
+    let storage = "blocked";
+    try {
+      window.localStorage.setItem("x", "1");
+      storage = "reachable";
+    } catch {
+      /* expected */
+    }
+    return { parentDom, storage, tauri: typeof window.__TAURI_INTERNALS__ };
+  });
+  assert.deepEqual(sealed, { parentDom: "blocked", storage: "blocked", tauri: "undefined" });
+
+  // Reload: the window is restored and the app's data came back through Rust.
+  await page.reload();
+  await page.waitForTimeout(1100);
+  const again = page.frameLocator('iframe[title="Tally app"]');
+  await again.getByTestId("count").waitFor({ timeout: 8000 });
+  assert.equal(await again.getByTestId("count").innerText(), "2");
+
+  // Listed in App Forge and Spotlight; remove asks once, then removes app + data.
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("tally");
+  await page.waitForTimeout(200);
+  assert.match(await page.locator('[role=dialog][aria-label="Spotlight"]').innerText(), /Tally[\s\S]*Count anything · forged/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("app forge");
+  await page.keyboard.press("Enter");
+  const fw = page.locator('[role=dialog][aria-label="App Forge"]');
+  await fw.getByRole("button", { name: "Remove Tally" }).click();
+  await fw.getByText("Remove app + its data?").click();
+  await fw.getByText("Nothing forged yet.").waitFor();
+  assert.match(await page.locator('[role=dialog][aria-label="Tally"]').innerText(), /isn't installed any more/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -59,6 +59,44 @@ export function askKestrel(text: string) {
   post({ type: "ask", text: String(text).slice(0, 2000) });
 }
 
+// App storage (App Forge windows). Widgets get the same hook, kept in memory only.
+let store: Record<string, unknown> = {};
+let persistent = false;
+const storeListeners = new Set<() => void>();
+
+export function initStorage(data: Record<string, string> | undefined, isApp: boolean) {
+  persistent = isApp;
+  store = {};
+  for (const [k, v] of Object.entries(data ?? {})) {
+    try {
+      store[k] = JSON.parse(v);
+    } catch {
+      /* skip corrupt values */
+    }
+  }
+}
+
+const KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+export function useAppStorage<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  if (!KEY.test(key)) throw new Error(`Invalid storage key "${key}" (letters, digits, _-.: up to 64)`);
+  const value = useSyncExternalStore(
+    (l) => {
+      storeListeners.add(l);
+      return () => storeListeners.delete(l);
+    },
+    () => (key in store ? (store[key] as T) : initial),
+  );
+  const set = (next: T | ((prev: T) => T)) => {
+    const prev = (key in store ? store[key] : initial) as T;
+    const v = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+    store = { ...store, [key]: v };
+    storeListeners.forEach((l) => l());
+    if (persistent) post({ type: "store", key, value: v === undefined ? null : JSON.stringify(v) });
+  };
+  return [value, set];
+}
+
 export function WidgetCard({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`k-glass rounded-[16px] p-3.5 ${className}`}>{children}</div>;
 }
