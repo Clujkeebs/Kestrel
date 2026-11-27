@@ -223,6 +223,48 @@ function installFakeTauri() {
       save();
       return r;
     },
+    // `.seed` — mirrors kestrel-core::seed (scrub on export; validate, rename, ask_risky on import).
+    seed_export: ({ name, author, accent }) => {
+      const report = { secrets: 0, emails: 0, phones: 0, typedValues: 0 };
+      const scrub = (t) => t.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, () => (report.emails++, "[redacted email]"));
+      const seed = {
+        schema_version: "1.0", name, author, theme: { accent },
+        realms: db.realms.map((r) => ({ name: r.name, slug: r.slug, system_rules: scrub(r.systemRules) })),
+        widgets: db.widgets ?? [],
+        ghost_tab_recipes: (db.recipes ?? []).map((r) => ({ ...r, steps: r.steps.map((s) => (s.action === "type" && !s.text.startsWith("{{") ? (report.typedValues++, { ...s, text: "{{input_" + report.typedValues + "}}" }) : s)) })),
+        secrets_stripped: true,
+      };
+      db.lastSeed = seed;
+      save();
+      return { path: "/home/you/Downloads/" + name.replace(/[^A-Za-z0-9]+/g, "-") + ".seed", report, realms: seed.realms.length, widgets: seed.widgets.length, recipes: seed.ghost_tab_recipes.length };
+    },
+    seed_preview: ({ raw }) => {
+      let seed;
+      try {
+        seed = JSON.parse(raw);
+      } catch (e) {
+        throw "That isn't a valid .seed file: " + e.message;
+      }
+      if (!String(seed.schema_version || "").startsWith("1.")) throw "Unsupported seed version " + seed.schema_version + ".";
+      const skipped = [];
+      const widgets = (seed.widgets ?? []).filter((w) => (/\bfetch\s*\(/.test(w.source) ? (skipped.push("widget " + w.name + ": network access is not allowed"), false) : true)).map((w) => w.name);
+      const recipes = (seed.ghost_tab_recipes ?? []).filter((r) => (r.steps.some((s) => s.url && /\/\/(localhost|127\.|10\.|192\.168\.)/.test(s.url)) ? (skipped.push("recipe " + r.name + ": private address"), false) : true)).map((r) => r.name);
+      return { name: seed.name, author: seed.author ?? "", description: seed.description ?? "", accent: /^#[0-9a-f]{6}$/i.test(seed.theme?.accent ?? "") ? seed.theme.accent.toUpperCase() : null, realms: (seed.realms ?? []).map((r) => r.name), widgets, recipes, skipped };
+    },
+    seed_import: ({ raw }) => {
+      const plan = handlers.seed_preview({ raw });
+      const seed = JSON.parse(raw);
+      const added = [];
+      for (const r of seed.realms ?? []) {
+        let name = r.name;
+        for (let n = 2; db.realms.some((x) => x.name === name); n++) name = r.name + " (" + n + ")";
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
+        db.realms.push({ id: "realm_" + slug, name, slug, systemRules: r.system_rules, defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#FF5500", autonomy: "ask_risky" });
+        added.push(name);
+      }
+      save();
+      return { ...plan, realms: added };
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

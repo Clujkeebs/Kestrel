@@ -16,6 +16,7 @@ use kestrel_core::mutator::{Mutation, Widget};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
+use kestrel_core::seed::{parse_seed, ScrubReport, SeedPlan};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::turn::{is_no_tools_error, supports_tools};
 use kestrel_core::vault::{ProviderStatus, Vault};
@@ -457,6 +458,105 @@ async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SeedExportResult {
+    path: String,
+    report: ScrubReport,
+    realms: usize,
+    widgets: usize,
+    recipes: usize,
+}
+
+/// Export every realm's rules, widgets and recipes as a scrubbed `.seed`
+/// into ~/Downloads (or home). Never overwrites; chats, memory and keys are never included.
+#[tauri::command]
+async fn seed_export(
+    state: State<'_, AppState>,
+    name: String,
+    author: String,
+    description: String,
+    accent: String,
+) -> Result<SeedExportResult, String> {
+    let r = state.realms.clone();
+    let f = state.files()?;
+    blocking(move || {
+        let (seed, report) = r
+            .export_seed(&name, &author, &description, &accent)
+            .map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&seed).map_err(|e| e.to_string())?;
+        let dir = if f.root().join("Downloads").is_dir() {
+            f.root().join("Downloads")
+        } else {
+            f.root().to_path_buf()
+        };
+        let stem: String = seed
+            .name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let stem = if stem.is_empty() {
+            "kestrel".into()
+        } else {
+            stem
+        };
+        let mut n = 1;
+        loop {
+            let file = if n == 1 {
+                format!("{stem}.seed")
+            } else {
+                format!("{stem}-{n}.seed")
+            };
+            let target = dir.join(&file);
+            if !target.exists() {
+                let path = f
+                    .write_new(&target.display().to_string(), &json)
+                    .map_err(|e| e.to_string())?;
+                return Ok(SeedExportResult {
+                    path,
+                    report,
+                    realms: seed.realms.len(),
+                    widgets: seed.widgets.len(),
+                    recipes: seed.ghost_tab_recipes.len(),
+                });
+            }
+            n += 1;
+        }
+    })
+    .await?
+}
+
+/// Dry run: what importing this seed would add (and skip).
+#[tauri::command]
+async fn seed_preview(state: State<'_, AppState>, raw: String) -> Result<SeedPlan, String> {
+    let r = state.realms.clone();
+    blocking(move || {
+        let seed = parse_seed(&raw).map_err(|e| e.to_string())?;
+        Ok(r.plan_seed(&seed))
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn seed_import(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    raw: String,
+) -> Result<SeedPlan, String> {
+    let r = state.realms.clone();
+    let plan = blocking(move || {
+        let seed = parse_seed(&raw).map_err(|e| e.to_string())?;
+        r.import_seed(&seed).map_err(|e| e.to_string())
+    })
+    .await??;
+    if !plan.widgets.is_empty() {
+        let _ = app.emit("kestrel:widgets", ());
+    }
+    Ok(plan)
+}
+
 #[tauri::command]
 async fn ghost_status(state: State<'_, AppState>) -> Result<GhostStatus, String> {
     let browser = blocking(GhostManager::browser_path).await?;
@@ -885,7 +985,10 @@ pub fn run() {
             ghost_stop,
             ghost_window_open,
             ghost_window_close,
-            ghost_recipe_save
+            ghost_recipe_save,
+            seed_export,
+            seed_preview,
+            seed_import
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

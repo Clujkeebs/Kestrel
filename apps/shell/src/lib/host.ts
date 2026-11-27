@@ -31,6 +31,8 @@ import {
   type PtyOutputEvent,
   type Realm,
   type RealmPatch,
+  type SeedExportResult,
+  type SeedPlan,
   type StoredMessage,
   type ProviderId,
   type TokenEvent,
@@ -224,6 +226,14 @@ export const ghost = {
   closeWindow: (realmId: string): Promise<GhostStep[]> => call(Commands.ghostWindowClose, { realmId }),
   save: (realmId: string, name: string, description: string, inputs: string[], steps: GhostStep[]): Promise<GhostRecipe> =>
     call(Commands.ghostRecipeSave, { realmId, name, description, inputs, steps }),
+};
+
+/** `.seed` files: shareable setups. Export scrubs secrets/PII in Rust; import never overwrites. */
+export const seeds = {
+  exportSeed: (name: string, author: string, description: string, accent: string): Promise<SeedExportResult> =>
+    call(Commands.seedExport, { name, author, description, accent }),
+  preview: (raw: string): Promise<SeedPlan> => call(Commands.seedPreview, { raw }),
+  importSeed: (raw: string): Promise<SeedPlan> => call(Commands.seedImport, { raw }),
 };
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {

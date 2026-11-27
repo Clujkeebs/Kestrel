@@ -51,6 +51,10 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** `.seed` export / import (Sprint 7). */
+  seedExport: "seed_export",
+  seedPreview: "seed_preview",
+  seedImport: "seed_import",
   /** Long-term realm memory. */
   memoryList: "memory_list",
   memoryAdd: "memory_add",
@@ -300,4 +304,32 @@ export interface GhostEvent {
 export interface GhostStatus {
   browser: string | null;
   active: number;
+}
+
+/** Counts of what the `.seed` exporter scrubbed. */
+export interface SeedScrubReport {
+  secrets: number;
+  emails: number;
+  phones: number;
+  typedValues: number;
+}
+
+export interface SeedExportResult {
+  path: string;
+  report: SeedScrubReport;
+  realms: number;
+  widgets: number;
+  recipes: number;
+}
+
+/** What a `.seed` will (preview) or did (import) add. Nothing existing is ever overwritten. */
+export interface SeedPlan {
+  name: string;
+  author: string;
+  description: string;
+  accent: string | null;
+  realms: string[];
+  widgets: string[];
+  recipes: string[];
+  skipped: string[];
 }
