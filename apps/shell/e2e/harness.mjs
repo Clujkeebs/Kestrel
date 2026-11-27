@@ -194,6 +194,35 @@ function installFakeTauri() {
       }),
     ghost_browse: ({ url }) => ({ title: "Example", text: "Example Domain", url }),
     ghost_stop: () => true,
+    ghost_window_open: ({ realmId, url, record }) => {
+      const steps = [{ action: "goto", url }];
+      const ev = (status) =>
+        emit("kestrel:ghost", { id: "rec_" + realmId, realmId, label: record ? "Recording" : "Sign-in window", status, step: steps.length, total: 0, url: null, title: null, frame: null, detail: JSON.stringify(steps) });
+      window.__fakeRec = { steps, ev };
+      ev("running");
+      if (record) {
+        setTimeout(() => {
+          steps.push({ action: "type", selector: "#q", text: "blue jacket" }, { action: "press", key: "Enter" });
+          ev("running");
+        }, 100);
+        setTimeout(() => {
+          steps.push({ action: "extract", name: "field_1", selector: "li.price", all: true });
+          ev("running");
+        }, 200);
+      }
+    },
+    ghost_window_close: () => {
+      const r = window.__fakeRec;
+      r.ev("done");
+      return r.steps;
+    },
+    ghost_recipe_save: ({ realmId, name, description, inputs, steps }) => {
+      if (!/^[a-z][a-z0-9_]{1,39}$/.test(name)) throw "Recipe names are snake_case, 2–40 characters (e.g. ebay_sold_prices).";
+      const r = { id: ++db.seq, realmId, name, description, domain: "www.ebay.com", inputSchema: { type: "object", properties: Object.fromEntries(inputs.map((i) => [i, { type: "string" }])) }, steps, version: 1, updatedAt: Date.now(), risk: "high" };
+      db.recipes = (db.recipes ?? []).filter((x) => x.name !== name).concat(r);
+      save();
+      return r;
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

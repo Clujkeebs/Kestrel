@@ -10,7 +10,7 @@ use kestrel_core::agent::{
 };
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
-use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe};
+use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe, Step};
 use kestrel_core::memory::MemoryItem;
 use kestrel_core::mutator::{Mutation, Widget};
 use kestrel_core::pty::PtyManager;
@@ -518,6 +518,56 @@ async fn ghost_browse(
     state.ghost.browse(&realm_id, &url, None).await
 }
 
+/// Open a visible window on the realm's browser profile (sign in, or record a recipe).
+#[tauri::command]
+async fn ghost_window_open(
+    state: State<'_, AppState>,
+    realm_id: String,
+    url: String,
+    record: bool,
+) -> Result<(), String> {
+    state
+        .ghost
+        .open_window(&realm_id, &url, record, false)
+        .await
+}
+
+#[tauri::command]
+async fn ghost_window_close(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<Vec<Step>, String> {
+    state.ghost.close_window(&realm_id).await
+}
+
+/// Operator saves a recorded (and reviewed) recipe.
+#[tauri::command]
+async fn ghost_recipe_save(
+    state: State<'_, AppState>,
+    realm_id: String,
+    name: String,
+    description: String,
+    inputs: Vec<String>,
+    steps: Vec<Step>,
+) -> Result<Recipe, String> {
+    let r = state.realms.clone();
+    blocking(move || {
+        let props: serde_json::Map<String, serde_json::Value> = inputs
+            .into_iter()
+            .map(|n| (n, serde_json::json!({ "type": "string" })))
+            .collect();
+        r.save_recipe(
+            &realm_id,
+            &name,
+            &description,
+            &serde_json::json!({ "type": "object", "properties": props }),
+            &steps,
+        )
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn ghost_stop(state: State<'_, AppState>, id: String) -> bool {
     state.ghost.stop(&id)
@@ -832,7 +882,10 @@ pub fn run() {
             ghost_recipe_delete,
             ghost_run,
             ghost_browse,
-            ghost_stop
+            ghost_stop,
+            ghost_window_open,
+            ghost_window_close,
+            ghost_recipe_save
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

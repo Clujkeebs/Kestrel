@@ -55,3 +55,32 @@ test("Ghost-Tab Studio runs a recipe with inputs, streams Peek frames and shows 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Record mode: do it once, review, turn typing into an input, save as a recipe", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("ghost-tab studio");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label*="Ghost-Tab"]');
+  await w.getByLabel("Ghost-Tab URL").fill("www.ebay.com");
+  await w.getByRole("button", { name: "Record" }).click();
+  await w.getByText("Recording in the browser window").waitFor();
+  await page.waitForTimeout(350);
+  assert.match(await w.innerText(), /\(4 steps\)/);
+  assert.match(await w.innerText(), /Extract field_1 from li\.price \(all\)/);
+  await w.getByRole("button", { name: "Done" }).click();
+
+  await w.getByText("Review recording").waitFor();
+  await w.getByLabel("Input name for step 2").fill("query");
+  await w.getByLabel("Recipe name").fill("ebay sold");
+  assert.equal(await w.getByLabel("Recipe name").inputValue(), "ebay_sold", "names are normalized as you type");
+  await w.getByRole("button", { name: "Save recipe" }).click();
+  await page.waitForTimeout(300);
+
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).recipes.find((r) => r.name === "ebay_sold"));
+  assert.deepEqual(Object.keys(saved.inputSchema.properties), ["query"]);
+  assert.equal(saved.steps[1].text, "{{query}}");
+  assert.ok(await w.getByLabel("Input query").isVisible(), "the new recipe is selected with its input ready");
+  assert.deepEqual(errors, []);
+  await context.close();
+});

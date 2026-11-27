@@ -12,6 +12,5 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     lib: { entry: "src/widget-host/main.tsx", name: "KestrelWidgetHost", formats: ["iife"], fileName: () => "widget-host.js" },
-    rollupOptions: { output: { inlineDynamicImports: true } },
   },
 });

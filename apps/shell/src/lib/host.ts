@@ -17,6 +17,7 @@ import {
   type FileListing,
   type GhostEvent,
   type GhostRecipe,
+  type GhostStep,
   type GhostStatus,
   type GeneratedWidget,
   type Mutation,
@@ -219,6 +220,10 @@ export const ghost = {
   browse: (realmId: string, url: string): Promise<{ title?: string; text?: string; url?: string }> =>
     call(Commands.ghostBrowse, { realmId, url }),
   stop: (id: string): Promise<boolean> => call(Commands.ghostStop, { id }),
+  openWindow: (realmId: string, url: string, record: boolean): Promise<void> => call(Commands.ghostWindowOpen, { realmId, url, record }),
+  closeWindow: (realmId: string): Promise<GhostStep[]> => call(Commands.ghostWindowClose, { realmId }),
+  save: (realmId: string, name: string, description: string, inputs: string[], steps: GhostStep[]): Promise<GhostRecipe> =>
+    call(Commands.ghostRecipeSave, { realmId, name, description, inputs, steps }),
 };
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {

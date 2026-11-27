@@ -9,10 +9,10 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
   behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5) ·
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert) ·
-  **Ghost-Tabs** (Rust CDP client driving the installed Chrome/Edge headless, per-realm profiles, recipes, Peek) ·
+  **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·
   real terminal (PTY) · Files app ·
   crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
-- **Next:** Ghost-Tab record mode (demonstrate once → recipe) + headed take-over, semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a
+- **Next:** Sprint 5 (encrypted sync / Sync to Metal), Sprint 7 (App Forge + `.seed` export), semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a
   signing key from the owner), mutation history UI. Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 

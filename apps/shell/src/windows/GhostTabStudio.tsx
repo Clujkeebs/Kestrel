@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ghost, Globe, LoaderCircle, Play, ShieldAlert, ShieldCheck, Sparkles, Square, Trash2 } from "lucide-react";
-import type { GhostRecipe } from "@kestrel/protocols";
+import { Circle, Ghost, Globe, KeyRound, LoaderCircle, Play, ShieldAlert, ShieldCheck, Sparkles, Square, Trash2 } from "lucide-react";
+import type { GhostRecipe, GhostStep } from "@kestrel/protocols";
+import { describeStep, RecipeReview } from "./RecipeReview";
 import type { AppProps } from "../apps/types";
 import { ghost, inTauri } from "../lib/host";
 import { relativeTime } from "../lib/time";
@@ -37,6 +38,34 @@ function Studio() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const all = useGhostTabs((s) => s.all);
+  const [review, setReview] = useState<GhostStep[] | null>(null);
+  const rec = all[`rec_${realm.id}`];
+  const recording = rec?.status === "running";
+  const recSteps: GhostStep[] = (() => {
+    try {
+      return rec?.detail ? (JSON.parse(rec.detail) as GhostStep[]) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const normalizedUrl = () => (/^https?:\/\//.test(url) ? url : `https://${url}`);
+  const openWindow = async (record: boolean) => {
+    if (!url.trim()) return setError("Type the site's address first.");
+    setError(null);
+    try {
+      await ghost.openWindow(realm.id, normalizedUrl(), record);
+    } catch (e) {
+      setError(msg(e));
+    }
+  };
+  const finish = async () => {
+    try {
+      const steps = await ghost.closeWindow(realm.id);
+      if (rec?.label === "Recording") setReview(steps);
+    } catch (e) {
+      setError(msg(e));
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -142,10 +171,52 @@ function Studio() {
             spellCheck={false}
             className="k-input !h-[28px] flex-1 font-mono !text-[12px]"
           />
-          <button type="submit" disabled={busy || !url.trim() || !browser} className="k-btn !h-7">
+          <button type="submit" disabled={busy || !url.trim() || !browser || recording} className="k-btn !h-7">
             Open
           </button>
+          <button
+            type="button"
+            title="Open a visible window on this realm's profile to sign in — background runs reuse the cookies"
+            disabled={!browser || recording}
+            onClick={() => void openWindow(false)}
+            className="k-btn !h-7"
+          >
+            <KeyRound className="size-3.5" /> Sign in
+          </button>
+          <button
+            type="button"
+            title="Do the task once in a visible window; Kestrel turns it into a recipe"
+            disabled={!browser || recording}
+            onClick={() => void openWindow(true)}
+            className="k-btn !h-7"
+          >
+            <Circle className="size-3 fill-danger text-danger" /> Record
+          </button>
         </form>
+        {recording && (
+          <div className="m-3 mb-0 flex items-center gap-3 rounded-[10px] bg-accent/[0.09] px-3.5 py-2.5 text-[12px] text-ink shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_30%,transparent)]">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-k-ping rounded-full bg-danger" />
+              <span className="relative inline-flex size-2 rounded-full bg-danger" />
+            </span>
+            <div className="min-w-0 flex-1">
+              {rec?.label === "Recording" ? (
+                <>
+                  <span className="font-medium">Recording in the browser window</span> — do the task once. Alt+click anything to extract it.
+                  <span className="ml-1 text-mute">({recSteps.length} steps)</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">Sign-in window open</span> — log in, then click Done. Background Ghost-Tabs in {realm.name}{" "}
+                  will use that session.
+                </>
+              )}
+            </div>
+            <button className="k-btn k-btn-accent !h-7" onClick={() => void finish()}>
+              Done
+            </button>
+          </div>
+        )}
 
         {browser === null && (
           <div className="m-3 rounded-[10px] bg-accent/[0.08] px-3.5 py-2.5 text-[12px] text-ink/85">
@@ -201,7 +272,27 @@ function Studio() {
 
           {/* Recipe runner + results */}
           <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] p-3">
-            {recipe ? (
+            {review ? (
+              <RecipeReview
+                initial={review}
+                onCancel={() => setReview(null)}
+                onSave={async (name, description, inputs, steps) => {
+                  await ghost.save(realm.id, name, description, inputs, steps);
+                  setReview(null);
+                  setSelected(name);
+                  await load();
+                }}
+              />
+            ) : recording && rec?.label === "Recording" ? (
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                <div className="k-label mb-1">Recorded so far</div>
+                {recSteps.map((s, i) => (
+                  <div key={i} className="font-mono text-[11px] break-all text-ink/80">
+                    {i + 1}. {describeStep(s)}
+                  </div>
+                ))}
+              </div>
+            ) : recipe ? (
               <>
                 <div className="font-mono text-[13px] text-ink">{recipe.name}</div>
                 <div className="mt-0.5 text-[11.5px] leading-snug text-mute">{recipe.description || recipe.domain}</div>

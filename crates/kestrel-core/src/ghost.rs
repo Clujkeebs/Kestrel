@@ -429,6 +429,135 @@ async fn run_step(
     Ok(())
 }
 
+/// Injected into pages while recording. Reports actions through a CDP binding.
+pub const RECORDER_JS: &str = r#"(() => {
+  if (window.__kestrelRec) return;
+  window.__kestrelRec = true;
+  const send = (o) => { try { window.__kestrelRecord(JSON.stringify(o)); } catch (e) {} };
+  const uniq = (q) => { try { return document.querySelectorAll(q).length === 1; } catch (e) { return false; } };
+  const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : v);
+  const part = (n, withIndex) => {
+    let p = n.tagName.toLowerCase();
+    const cls = [...n.classList].filter((c) => !/\d{3,}|^(is-|has-|active|hover|focus|selected)/.test(c)).slice(0, 2);
+    if (cls.length) p += '.' + cls.map(esc).join('.');
+    if (withIndex && n.parentElement) {
+      const sibs = [...n.parentElement.children].filter((c) => c.tagName === n.tagName);
+      if (sibs.length > 1) p += ':nth-of-type(' + (sibs.indexOf(n) + 1) + ')';
+    }
+    return p;
+  };
+  const sel = (el) => {
+    if (el.id && !/\d{4,}|^\d/.test(el.id) && uniq('#' + esc(el.id))) return '#' + esc(el.id);
+    for (const a of ['data-testid', 'data-test', 'name', 'aria-label', 'placeholder', 'title']) {
+      const v = el.getAttribute && el.getAttribute(a);
+      if (v) { const q = el.tagName.toLowerCase() + '[' + a + '=' + JSON.stringify(v) + ']'; if (uniq(q)) return q; }
+    }
+    const parts = [];
+    let n = el;
+    while (n && n.nodeType === 1 && n !== document.body && parts.length < 6) {
+      parts.unshift(part(n, true));
+      const q = parts.join(' > ');
+      if (uniq(q)) return q;
+      n = n.parentElement;
+    }
+    return parts.join(' > ');
+  };
+  const flash = (el) => { const o = el.style.outline; el.style.outline = '2px solid #FF5500'; setTimeout(() => (el.style.outline = o), 600); };
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('a,button,input,select,textarea,[role=button],[onclick],label') || e.target;
+    if (e.altKey) {
+      e.preventDefault(); e.stopPropagation();
+      const one = sel(e.target);
+      const general = one.split(' > ').map((p) => p.replace(/:nth-of-type\(\d+\)$/, '')).join(' > ');
+      let many = false; try { many = document.querySelectorAll(general).length > 1; } catch (err) {}
+      send({ action: 'extract', selector: many ? general : one, all: many });
+      flash(e.target);
+      return;
+    }
+    if (el.matches('input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,select')) return;
+    send({ action: 'click', selector: sel(el) });
+  }, true);
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.matches && el.matches('input:not([type=checkbox]):not([type=radio]),textarea')) send({ action: 'type', selector: sel(el), text: el.value });
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches && e.target.matches('input,textarea')) {
+      send({ action: 'type', selector: sel(e.target), text: e.target.value });
+      send({ action: 'press', key: 'Enter' });
+    }
+  }, true);
+})()"#;
+
+/// Parse one recorder message into a step (extract names are numbered later).
+pub fn parse_recorded(payload: &str) -> Option<Step> {
+    let v: Value = serde_json::from_str(payload).ok()?;
+    let sel = v
+        .get("selector")
+        .and_then(Value::as_str)
+        .map(|s| s.chars().take(300).collect::<String>());
+    match v.get("action")?.as_str()? {
+        "click" => Some(Step::Click { selector: sel? }),
+        "type" => Some(Step::Type {
+            selector: sel?,
+            text: v.get("text")?.as_str()?.chars().take(500).collect(),
+        }),
+        "press" => Some(Step::Press {
+            key: "Enter".into(),
+        }),
+        "extract" => Some(Step::Extract {
+            name: String::new(),
+            selector: sel?,
+            attr: None,
+            all: v.get("all").and_then(Value::as_bool).unwrap_or(false),
+        }),
+        _ => None,
+    }
+}
+
+/// Append a recorded step, merging noise (repeated typing into the same field).
+pub fn push_recorded(steps: &mut Vec<Step>, step: Step) {
+    if steps.len() >= MAX_STEPS {
+        return;
+    }
+    let step = match step {
+        Step::Extract {
+            selector,
+            attr,
+            all,
+            ..
+        } => {
+            let n = steps
+                .iter()
+                .filter(|s| matches!(s, Step::Extract { .. }))
+                .count()
+                + 1;
+            Step::Extract {
+                name: format!("field_{n}"),
+                selector,
+                attr,
+                all,
+            }
+        }
+        other => other,
+    };
+    if let (Some(Step::Type { selector: a, .. }), Step::Type { selector: b, .. }) =
+        (steps.last(), &step)
+    {
+        if a == b {
+            steps.pop();
+        }
+    }
+    steps.push(step);
+}
+
+struct Recording {
+    browser: Arc<Browser>,
+    page: Page,
+    steps: Arc<Mutex<Vec<Step>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
 struct Session {
     realm_id: String,
     cancel: CancellationToken,
@@ -441,6 +570,7 @@ pub struct GhostManager {
     sessions: Mutex<HashMap<String, Session>>,
     emit: Emit,
     next: std::sync::atomic::AtomicU64,
+    recordings: tokio::sync::Mutex<HashMap<String, Recording>>,
 }
 
 impl GhostManager {
@@ -451,6 +581,7 @@ impl GhostManager {
             sessions: Default::default(),
             emit,
             next: Default::default(),
+            recordings: Default::default(),
         }
     }
 
@@ -462,7 +593,18 @@ impl GhostManager {
         self.sessions.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    fn profile(&self, realm_id: &str) -> PathBuf {
+        let safe: String = realm_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        self.profiles.join(safe)
+    }
+
     async fn browser(&self, realm_id: &str) -> Result<Arc<Browser>, String> {
+        if self.recordings.lock().await.contains_key(realm_id) {
+            return Err("A sign-in or recording window is open for this realm — finish it in Ghost-Tab Studio first.".into());
+        }
         let mut map = self.browsers.lock().await;
         if let Some(b) = map.get(realm_id) {
             if b.is_alive().await {
@@ -472,13 +614,152 @@ impl GhostManager {
         let exe = find_browser().ok_or(
             "Ghost-Tabs need Chrome, Edge, Chromium or Brave installed. Install one (or set KESTREL_BROWSER to its path) and try again.",
         )?;
-        let safe: String = realm_id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        let b = Browser::launch(&exe, &self.profiles.join(safe), true).await?;
+        let b = Browser::launch(&exe, &self.profile(realm_id), true).await?;
         map.insert(realm_id.to_string(), b.clone());
         Ok(b)
+    }
+
+    /// Open a visible browser window on this realm's profile — to sign in to
+    /// sites (cookies are kept for background runs) and, optionally, to record
+    /// a recipe by doing the task once.
+    pub async fn open_window(
+        &self,
+        realm_id: &str,
+        url: &str,
+        record: bool,
+        headless: bool,
+    ) -> Result<(), String> {
+        let u = check_url(url)?;
+        self.open_window_unchecked(realm_id, u.as_str(), record, headless)
+            .await
+    }
+
+    async fn open_window_unchecked(
+        &self,
+        realm_id: &str,
+        url: &str,
+        record: bool,
+        headless: bool,
+    ) -> Result<(), String> {
+        let mut recs = self.recordings.lock().await;
+        if recs.contains_key(realm_id) {
+            return Err("A sign-in or recording window is already open for this realm.".into());
+        }
+        // One browser per profile: park the background browser for this realm.
+        if let Some(b) = self.browsers.lock().await.remove(realm_id) {
+            b.shutdown().await;
+        }
+        let exe =
+            find_browser().ok_or("Ghost-Tabs need Chrome, Edge, Chromium or Brave installed.")?;
+        let browser = Browser::launch(&exe, &self.profile(realm_id), headless).await?;
+        let page = browser.first_page().await?;
+        let steps = Arc::new(Mutex::new(vec![Step::Goto {
+            url: url.to_string(),
+        }]));
+        if record {
+            page.cmd("Runtime.enable", json!({})).await?;
+            page.cmd("Runtime.addBinding", json!({ "name": "__kestrelRecord" }))
+                .await?;
+            page.cmd(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": RECORDER_JS }),
+            )
+            .await?;
+        }
+        let mut events = browser.subscribe();
+        page.navigate(url).await?;
+        let session = page.session().to_string();
+        let (emit, realm, steps2) = (self.emit.clone(), realm_id.to_string(), steps.clone());
+        let label = if record {
+            "Recording"
+        } else {
+            "Sign-in window"
+        };
+        let ev = move |status: &'static str, list: &[Step]| GhostEvent {
+            id: format!("rec_{realm}"),
+            realm_id: realm.clone(),
+            label: label.into(),
+            status,
+            step: list.len(),
+            total: 0,
+            url: None,
+            title: None,
+            frame: None,
+            detail: serde_json::to_string(list).ok(),
+        };
+        emit(ev(
+            "running",
+            &steps.lock().unwrap_or_else(|p| p.into_inner()),
+        ));
+        let task = tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(e)
+                        if e.method == "Runtime.bindingCalled"
+                            && e.session.as_deref() == Some(session.as_str()) =>
+                    {
+                        if let Some(step) = e
+                            .params
+                            .get("payload")
+                            .and_then(Value::as_str)
+                            .and_then(parse_recorded)
+                        {
+                            let list = {
+                                let mut g = steps2.lock().unwrap_or_else(|p| p.into_inner());
+                                push_recorded(&mut g, step);
+                                g.clone()
+                            };
+                            emit(ev("running", &list));
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => {
+                        // The window was closed by the operator.
+                        let list = steps2.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                        emit(ev("done", &list));
+                        break;
+                    }
+                }
+            }
+        });
+        recs.insert(
+            realm_id.to_string(),
+            Recording {
+                browser,
+                page,
+                steps,
+                task,
+            },
+        );
+        Ok(())
+    }
+
+    /// Close the window; returns what was recorded (just the goto for sign-in windows).
+    pub async fn close_window(&self, realm_id: &str) -> Result<Vec<Step>, String> {
+        let rec = self
+            .recordings
+            .lock()
+            .await
+            .remove(realm_id)
+            .ok_or("No sign-in or recording window is open for this realm.")?;
+        rec.task.abort();
+        rec.page.close().await;
+        rec.browser.shutdown().await;
+        let steps = rec.steps.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        (self.emit)(GhostEvent {
+            id: format!("rec_{realm_id}"),
+            realm_id: realm_id.into(),
+            label: "Recording".into(),
+            status: "done",
+            step: steps.len(),
+            total: 0,
+            url: None,
+            title: None,
+            frame: None,
+            detail: serde_json::to_string(&steps).ok(),
+        });
+        Ok(steps)
     }
 
     pub fn active(&self) -> usize {
@@ -498,6 +779,10 @@ impl GhostManager {
         };
         for (_, b) in self.browsers.lock().await.drain() {
             b.shutdown().await;
+        }
+        for (_, r) in self.recordings.lock().await.drain() {
+            r.task.abort();
+            r.browser.shutdown().await;
         }
         n
     }
@@ -900,6 +1185,108 @@ mod tests {
         assert_eq!(stopped, Err("Stopped.".into()));
         page.close().await;
         browser.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recorded_steps_are_parsed_and_merged() {
+        let mut steps = vec![Step::Goto {
+            url: "https://x.com".into(),
+        }];
+        for p in [
+            r##"{"action":"type","selector":"#q","text":"b"}"##,
+            r##"{"action":"type","selector":"#q","text":"blue jacket"}"##,
+            r##"{"action":"press","key":"Enter"}"##,
+            r##"{"action":"extract","selector":"li.price","all":true}"##,
+            r##"{"action":"click","selector":"a.next"}"##,
+            r##"{"action":"evil"}"##,
+        ] {
+            if let Some(s) = parse_recorded(p) {
+                push_recorded(&mut steps, s);
+            }
+        }
+        assert_eq!(steps.len(), 5);
+        assert_eq!(
+            steps[1],
+            Step::Type {
+                selector: "#q".into(),
+                text: "blue jacket".into()
+            },
+            "typing merged"
+        );
+        assert_eq!(
+            steps[3],
+            Step::Extract {
+                name: "field_1".into(),
+                selector: "li.price".into(),
+                attr: None,
+                all: true
+            }
+        );
+        validate_steps(&steps).unwrap();
+    }
+
+    /// The recorder captures real interactions in a real browser.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn recorder_captures_real_interactions() {
+        if find_browser().is_none() {
+            eprintln!("no browser — skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kestrel-rec-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.html");
+        std::fs::write(&file, r#"<html><body><input name="q"><button id="go">Go</button><ul><li class="price">$1</li><li class="price">$2</li></ul></body></html>"#).unwrap();
+        let events: Arc<Mutex<Vec<GhostEvent>>> = Arc::default();
+        let ev2 = events.clone();
+        let gm = GhostManager::new(
+            dir.join("profiles"),
+            Arc::new(move |e| ev2.lock().unwrap().push(e)),
+        );
+        gm.open_window_unchecked(
+            "realm_test",
+            &format!("file://{}", file.display()),
+            true,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(
+            gm.browser("realm_test").await.is_err(),
+            "background runs wait while the window is open"
+        );
+        // Drive the page like a person would.
+        {
+            let recs = gm.recordings.lock().await;
+            let rec = recs.get("realm_test").unwrap();
+            rec.page.eval("const q=document.querySelector('input'); q.value='blue jacket'; q.dispatchEvent(new Event('change',{bubbles:true})); document.getElementById('go').click(); document.querySelectorAll('li')[1].dispatchEvent(new MouseEvent('click',{bubbles:true,altKey:true}));").await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let steps = gm.close_window("realm_test").await.unwrap();
+        assert_eq!(steps.len(), 4, "{steps:?}");
+        assert_eq!(
+            steps[1],
+            Step::Type {
+                selector: "input[name=\"q\"]".into(),
+                text: "blue jacket".into()
+            }
+        );
+        assert_eq!(
+            steps[2],
+            Step::Click {
+                selector: "#go".into()
+            }
+        );
+        assert!(
+            matches!(&steps[3], Step::Extract { all: true, selector, .. } if selector.contains("li")),
+            "{:?}",
+            steps[3]
+        );
+        assert!(events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e.status == "done" && e.id == "rec_realm_test"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

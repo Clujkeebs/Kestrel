@@ -48,6 +48,9 @@ export const Commands = {
   ghostRun: "ghost_run",
   ghostBrowse: "ghost_browse",
   ghostStop: "ghost_stop",
+  ghostWindowOpen: "ghost_window_open",
+  ghostWindowClose: "ghost_window_close",
+  ghostRecipeSave: "ghost_recipe_save",
   /** Long-term realm memory. */
   memoryList: "memory_list",
   memoryAdd: "memory_add",

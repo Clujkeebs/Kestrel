@@ -11,7 +11,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
+
+/// A protocol event (`Runtime.bindingCalled`, `Page.frameNavigated`, …).
+#[derive(Debug, Clone)]
+pub struct CdpEvent {
+    pub session: Option<String>,
+    pub method: String,
+    pub params: Value,
+}
 use tokio_tungstenite::tungstenite::Message;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
@@ -23,6 +31,7 @@ pub struct Browser {
     pending: Pending,
     next: AtomicU64,
     child: tokio::sync::Mutex<Option<Child>>,
+    events: broadcast::Sender<CdpEvent>,
 }
 
 fn running_as_root() -> bool {
@@ -98,6 +107,8 @@ impl Browser {
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
         let pending: Pending = Arc::default();
+        let (events, _) = broadcast::channel::<CdpEvent>(256);
+        let ev_tx = events.clone();
 
         tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
@@ -113,6 +124,17 @@ impl Browser {
                 let Ok(v) = serde_json::from_str::<Value>(&text) else {
                     continue;
                 };
+                if let Some(method) = v.get("method").and_then(Value::as_str) {
+                    let _ = ev_tx.send(CdpEvent {
+                        session: v
+                            .get("sessionId")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        method: method.to_string(),
+                        params: v.get("params").cloned().unwrap_or(Value::Null),
+                    });
+                    continue;
+                }
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
                     if let Some(tx) = p2.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
                         let r = match v.get("error") {
@@ -138,6 +160,7 @@ impl Browser {
             pending,
             next: AtomicU64::new(1),
             child: tokio::sync::Mutex::new(Some(child)),
+            events,
         }))
     }
 
@@ -171,6 +194,46 @@ impl Browser {
                 Err(format!("{method} timed out"))
             }
         }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<CdpEvent> {
+        self.events.subscribe()
+    }
+
+    /// Attach to the first existing page target (headed windows open with one).
+    pub async fn first_page(self: &Arc<Self>) -> Result<Page, String> {
+        let t = self.call("Target.getTargets", json!({}), None).await?;
+        let target = t
+            .get("targetInfos")
+            .and_then(Value::as_array)
+            .and_then(|a| {
+                a.iter()
+                    .find(|i| i.get("type").and_then(Value::as_str) == Some("page"))
+            })
+            .and_then(|i| i.get("targetId").and_then(Value::as_str))
+            .map(str::to_string);
+        let Some(target) = target else {
+            return self.new_page().await;
+        };
+        let a = self
+            .call(
+                "Target.attachToTarget",
+                json!({ "targetId": target, "flatten": true }),
+                None,
+            )
+            .await?;
+        let session = a
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or("no sessionId")?
+            .to_string();
+        let page = Page {
+            browser: self.clone(),
+            session,
+            target,
+        };
+        page.cmd("Page.enable", json!({})).await?;
+        Ok(page)
     }
 
     pub async fn new_page(self: &Arc<Self>) -> Result<Page, String> {
@@ -229,6 +292,10 @@ pub struct Page {
 }
 
 impl Page {
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
     pub async fn cmd(&self, method: &str, params: Value) -> Result<Value, String> {
         self.browser.call(method, params, Some(&self.session)).await
     }
