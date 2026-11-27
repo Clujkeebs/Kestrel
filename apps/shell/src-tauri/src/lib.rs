@@ -7,19 +7,21 @@
 
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::pty::PtyManager;
+use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
     vault: Arc<Vault>,
     gateway: Arc<Gateway>,
     streams: Arc<StreamRegistry>,
     pty: Arc<PtyManager>,
+    realms: Arc<RealmStore>,
 }
 
 #[derive(Serialize, Clone)]
@@ -63,12 +65,13 @@ struct KillResult {
 #[serde(rename_all = "camelCase")]
 struct ChatStartArgs {
     request_id: String,
+    realm_id: String,
     provider: String,
     model: String,
-    realm_name: Option<String>,
-    realm_rules: Option<String>,
-    messages: Vec<ChatMessage>,
+    text: String,
 }
+
+const HISTORY_TURNS: u32 = 40;
 
 fn provider(id: &str) -> Result<Provider, String> {
     Provider::parse(id).ok_or_else(|| format!("Unknown provider '{id}'."))
@@ -145,10 +148,9 @@ async fn chat_stream_start(
     if !valid_request_id(&args.request_id) {
         return Err("Invalid request id.".into());
     }
-    if args.messages.len() > 500
-        || args.messages.iter().map(|m| m.content.len()).sum::<usize>() > 4_000_000
-    {
-        return Err("That conversation is too large to send in one request.".into());
+    let text = args.text.trim().to_string();
+    if text.is_empty() || text.len() > 1_000_000 {
+        return Err("Message is empty or too large.".into());
     }
     let p = provider(&args.provider)?;
     let vault = state.vault.clone();
@@ -156,24 +158,46 @@ async fn chat_stream_start(
         .await?
         .map_err(|e| e.to_string())?
         .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
+
+    // History comes from this realm's rows only — isolation is enforced here, not in the UI.
+    let realms = state.realms.clone();
+    let (realm_id, user_text) = (args.realm_id.clone(), text.clone());
+    let (realm, mut messages) = blocking(move || -> Result<(Realm, Vec<ChatMessage>), String> {
+        let realm = realms.get(&realm_id).map_err(|e| e.to_string())?;
+        let history = realms
+            .history(&realm_id, HISTORY_TURNS)
+            .map_err(|e| e.to_string())?;
+        realms
+            .append_user(&realm_id, &user_text)
+            .map_err(|e| e.to_string())?;
+        Ok((realm, history))
+    })
+    .await??;
+    messages.push(ChatMessage {
+        role: kestrel_core::gateway::Role::User,
+        content: text,
+    });
+
     let cancel = state
         .streams
         .register(&args.request_id)
         .ok_or("That request is already streaming.")?;
-
     let req = ChatRequest {
         provider: p,
-        model: args.model,
-        system: persona::system_prompt(args.realm_name.as_deref(), args.realm_rules.as_deref()),
-        messages: args.messages,
+        model: args.model.clone(),
+        system: persona::system_prompt(Some(&realm.name), Some(&realm.system_rules)),
+        messages,
     };
     let gateway = state.gateway.clone();
     let streams = state.streams.clone();
+    let realms = state.realms.clone();
     let id = args.request_id;
+    let (provider_id, model) = (args.provider, args.model);
 
     tauri::async_runtime::spawn(async move {
         // Coalesce tiny deltas into ~30 fps frames so the UI never drowns in events.
         let mut pending = String::new();
+        let mut full = String::new();
         let mut last = Instant::now();
         let emit = |delta: String, done: bool, usage: Option<Usage>, error: Option<String>| {
             let _ = app.emit(
@@ -190,6 +214,7 @@ async fn chat_stream_start(
         let result = {
             let mut on_delta = |d: &str| {
                 pending.push_str(d);
+                full.push_str(d);
                 if last.elapsed() >= Duration::from_millis(33) {
                     emit(std::mem::take(&mut pending), false, None, None);
                     last = Instant::now();
@@ -198,12 +223,92 @@ async fn chat_stream_start(
             gateway.stream(&req, &cred, &cancel, &mut on_delta).await
         };
         streams.finish(&id);
+        let (status, err, usage) = match &result {
+            Ok(u) => ("done", None, Some(*u)),
+            Err(GatewayError::Cancelled) => ("stopped", None, None),
+            Err(e) => ("error", Some(e.to_string()), None),
+        };
+        let (content, err_for_db) = (full.clone(), err.clone());
+        let realm_id = realm.id.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            realms.append_reply(
+                &realm_id,
+                Reply {
+                    content: &content,
+                    provider: &provider_id,
+                    model: &model,
+                    status,
+                    error: err_for_db.as_deref(),
+                    usage,
+                },
+            )
+        })
+        .await;
         match result {
             Ok(usage) => emit(pending, true, Some(usage), None),
             Err(e) => emit(pending, true, None, Some(e.to_string())),
         }
     });
     Ok(())
+}
+
+#[tauri::command]
+async fn realm_list(state: State<'_, AppState>) -> Result<Vec<Realm>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.list()).await?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_create(
+    state: State<'_, AppState>,
+    name: String,
+    system_rules: String,
+    accent_color: String,
+) -> Result<Realm, String> {
+    let r = state.realms.clone();
+    blocking(move || r.create(&name, &system_rules, &accent_color))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_update(
+    state: State<'_, AppState>,
+    id: String,
+    patch: RealmPatch,
+) -> Result<Realm, String> {
+    let r = state.realms.clone();
+    blocking(move || r.update(&id, patch))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_messages(
+    state: State<'_, AppState>,
+    realm_id: String,
+    limit: Option<u32>,
+) -> Result<Vec<StoredMessage>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.messages(&realm_id, limit.unwrap_or(200)))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_clear(state: State<'_, AppState>, realm_id: String) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.clear_messages(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -267,11 +372,17 @@ fn kill_switch_trigger(state: State<'_, AppState>) -> KillResult {
 pub fn run() {
     kestrel_core::system::mark_boot();
     tauri::Builder::default()
-        .manage(AppState {
-            vault: Arc::new(Vault::keychain()),
-            gateway: Arc::new(Gateway::new()),
-            streams: Arc::new(StreamRegistry::default()),
-            pty: Arc::new(PtyManager::default()),
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            let realms = RealmStore::open(&dir.join("kestrel_realms.db"))?;
+            app.manage(AppState {
+                vault: Arc::new(Vault::keychain()),
+                gateway: Arc::new(Gateway::new()),
+                streams: Arc::new(StreamRegistry::default()),
+                pty: Arc::new(PtyManager::default()),
+                realms: Arc::new(realms),
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             kestrel_boot_info,
@@ -285,7 +396,13 @@ pub fn run() {
             pty_spawn,
             pty_write,
             pty_resize,
-            pty_kill
+            pty_kill,
+            realm_list,
+            realm_create,
+            realm_update,
+            realm_delete,
+            realm_messages,
+            realm_clear
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

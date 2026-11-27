@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ProviderId, TokenEvent } from "@kestrel/protocols";
-import { chatCancel, chatStart, killSwitch } from "../lib/host";
+import { chatCancel, chatStart, inTauri, killSwitch, realmClear, realmMessages } from "../lib/host";
 import { uid } from "../lib/time";
 import { useRoi } from "./roiStore";
 
@@ -19,8 +19,7 @@ export interface ChatMessage {
 export interface SendOptions {
   provider: ProviderId;
   model: string;
-  realmName: string;
-  realmRules: string;
+  realmId: string;
 }
 
 interface ChatState {
@@ -30,13 +29,13 @@ interface ChatState {
   activeStreams: number;
   push: (realm: string, msg: Omit<ChatMessage, "id" | "at">) => string;
   send: (realm: string, text: string, opts: SendOptions) => Promise<void>;
+  /** Replace a realm's transcript with what kestrel-core has on disk. */
+  loadHistory: (realm: string, realmId: string) => Promise<void>;
   handleToken: (e: TokenEvent) => void;
   stop: (requestId: string) => void;
-  clear: (realm: string) => void;
+  clear: (realm: string, realmId?: string) => void;
   cancelAll: () => Promise<number>;
 }
-
-const HISTORY_LIMIT = 40;
 
 function patch(s: ChatState, realm: string, id: string, fn: (m: ChatMessage) => ChatMessage) {
   return { byRealm: { ...s.byRealm, [realm]: (s.byRealm[realm] ?? []).map((m) => (m.id === id ? fn(m) : m)) } };
@@ -55,10 +54,6 @@ export const useChat = create<ChatState>()((set, get) => ({
   },
 
   send: async (realm, text, opts) => {
-    const history = (get().byRealm[realm] ?? [])
-      .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim() && m.status !== "error")
-      .slice(-HISTORY_LIMIT)
-      .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
     get().push(realm, { role: "user", content: text });
     const messageId = get().push(realm, {
       role: "assistant",
@@ -70,14 +65,8 @@ export const useChat = create<ChatState>()((set, get) => ({
     const requestId = uid("req_");
     set((s) => ({ streams: { ...s.streams, [requestId]: { realm, messageId } }, activeStreams: s.activeStreams + 1 }));
     try {
-      await chatStart({
-        requestId,
-        provider: opts.provider,
-        model: opts.model,
-        realmName: opts.realmName,
-        realmRules: opts.realmRules,
-        messages: [...history, { role: "user", content: text }],
-      });
+      // Rust assembles history from this realm's database rows — never from UI state.
+      await chatStart({ requestId, realmId: opts.realmId, provider: opts.provider, model: opts.model, text });
     } catch (e) {
       get().handleToken({ requestId, delta: "", done: true, error: e instanceof Error ? e.message : String(e) });
     }
@@ -111,7 +100,32 @@ export const useChat = create<ChatState>()((set, get) => ({
 
   stop: (requestId) => void chatCancel(requestId),
 
-  clear: (realm) => set((s) => ({ byRealm: { ...s.byRealm, [realm]: [] } })),
+  loadHistory: async (realm, realmId) => {
+    if (!inTauri()) return;
+    if (Object.values(get().streams).some((r) => r.realm === realm)) return; // don't clobber a live stream
+    try {
+      const rows = await realmMessages(realmId, 200);
+      const msgs: ChatMessage[] = rows.map((m) => ({
+        id: `db_${m.id}`,
+        role: m.role,
+        content: m.content,
+        at: m.at,
+        status: m.role === "assistant" ? m.status : undefined,
+        provider: (m.provider ?? undefined) as ProviderId | undefined,
+        model: m.model ?? undefined,
+        usage: m.usage ?? undefined,
+        error: m.error ?? undefined,
+      }));
+      set((s) => ({ byRealm: { ...s.byRealm, [realm]: msgs } }));
+    } catch {
+      /* keep whatever is on screen */
+    }
+  },
+
+  clear: (realm, realmId) => {
+    set((s) => ({ byRealm: { ...s.byRealm, [realm]: [] } }));
+    if (realmId && inTauri()) void realmClear(realmId).catch(() => {});
+  },
 
   /** Kill Switch path: Rust cancels every stream; local bubbles are closed too. */
   cancelAll: async () => {

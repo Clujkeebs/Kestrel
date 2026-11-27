@@ -29,8 +29,8 @@ test("AI drawer streams a reply token-by-token through the IPC contract", async 
   const sent = await page.evaluate(() => window.__fake.log[0]);
   assert.equal(sent.provider, "anthropic");
   assert.equal(sent.model, "claude-opus-5-5");
-  assert.equal(sent.realmName, "eBay Resell");
-  assert.deepEqual(sent.messages.at(-1), { role: "user", content: "hi there" });
+  assert.equal(sent.realmId, "realm_ebay");
+  assert.equal(sent.text, "hi there");
   // The ROI pill reflects real cache savings from usage.
   assert.doesNotMatch(await page.locator("header[aria-label='Menu bar']").innerText(), /\$0\.00 saved/);
   assert.deepEqual(errors, []);
@@ -78,6 +78,50 @@ test("vault saves a key, clears the field, and only ever shows a masked preview"
   assert.ok(html.includes("sk-p…1234"), "masked preview shown");
   const stored = await page.evaluate(() => JSON.stringify(localStorage));
   assert.ok(!stored.includes("SUPERSECRET"), "raw key never persisted to localStorage");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("conversations persist across restarts and stay inside their realm", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+j");
+  await page.waitForTimeout(450);
+  await drawer(page).getByLabel("Message").fill("remember the blue jacket");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(700);
+
+  // Restart the shell: the transcript comes back from the realm database.
+  await page.reload();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press("Control+Shift+j");
+  await page.waitForTimeout(450);
+  let text = await drawer(page).innerText();
+  assert.match(text, /remember the blue jacket/);
+  assert.match(text, /Hello from Kestrel\./);
+
+  // Another realm sees nothing from this one.
+  await page.keyboard.press("Control+Shift+2");
+  await page.waitForTimeout(400);
+  text = await drawer(page).innerText();
+  assert.doesNotMatch(text, /blue jacket/);
+  assert.match(text, /SaaS Dev/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("realms can be created and deleted from Settings", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+Comma");
+  await page.getByRole("button", { name: "Realms" }).click();
+  await page.getByLabel("New realm name").fill("Trading Lab");
+  await page.getByRole("button", { name: "Create realm" }).click();
+  await page.waitForTimeout(300);
+  assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /Trading Lab/);
+  const del = page.locator("[role=dialog]").getByRole("button", { name: "Delete" }).last();
+  await del.click();
+  await page.getByRole("button", { name: "Delete realm + history?" }).click();
+  await page.waitForTimeout(300);
+  assert.doesNotMatch(await page.locator("[role=dialog][aria-label*='Vault']").innerText(), /Trading Lab/);
   assert.deepEqual(errors, []);
   await context.close();
 });

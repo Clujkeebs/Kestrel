@@ -153,7 +153,7 @@ export function AiDrawer() {
       setPicker(true);
       return;
     }
-    void useChat.getState().send(realm.slug, t, { provider: aiProvider, model, realmName: realm.name, realmRules: realm.systemRules });
+    void useChat.getState().send(realm.slug, t, { provider: aiProvider, model, realmId: realm.id });
   };
 
   const stop = () => {
@@ -189,7 +189,7 @@ export function AiDrawer() {
             aria-label="Clear conversation"
             title="Clear conversation"
             disabled={streaming}
-            onClick={() => useChat.getState().clear(realm.slug)}
+            onClick={() => useChat.getState().clear(realm.slug, realm.id)}
             className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-white/[0.07] hover:text-ink disabled:opacity-30"
           >
             <Trash2 className="size-3.5" />

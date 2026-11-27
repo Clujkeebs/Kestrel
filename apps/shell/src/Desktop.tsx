@@ -15,7 +15,7 @@ import { fetchBootInfo, onToken } from "./lib/host";
 import { useChat } from "./stores/chatStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
-import { useActiveRealm } from "./stores/realmStore";
+import { useActiveRealm, useRealms } from "./stores/realmStore";
 import { useSettings } from "./stores/settingsStore";
 import { useShell } from "./stores/shellStore";
 import { useWindows } from "./stores/windowStore";
@@ -86,6 +86,15 @@ export function Desktop() {
       off?.();
     };
   }, []);
+
+  // Realms + their transcripts come from kestrel-core's SQLite store.
+  const activeRealm = useActiveRealm();
+  useEffect(() => {
+    void useRealms.getState().syncFromCore();
+  }, []);
+  useEffect(() => {
+    void useChat.getState().loadHistory(activeRealm.slug, activeRealm.id);
+  }, [activeRealm.slug, activeRealm.id]);
 
   useEffect(() => {
     void fetchBootInfo().then((b) => useShell.getState().setBootInfo(b));

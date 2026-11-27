@@ -1,0 +1,570 @@
+//! Hard-walled Context Realms, persisted in SQLite.
+//!
+//! Each realm owns its rules, model routing and conversation history. The
+//! gateway only ever receives history read from *one* realm's rows, so
+//! cross-realm leakage is impossible by construction, not by UI discipline.
+
+use crate::gateway::{ChatMessage, Role, Usage};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum RealmError {
+    #[error("No realm with id '{0}'.")]
+    NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("Realm database error: {0}")]
+    Db(#[from] rusqlite::Error),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Realm {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub system_rules: String,
+    pub default_brain_model: String,
+    pub default_hands_model: String,
+    pub accent_color: String,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealmPatch {
+    pub name: Option<String>,
+    pub system_rules: Option<String>,
+    pub accent_color: Option<String>,
+    pub default_brain_model: Option<String>,
+    pub default_hands_model: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredMessage {
+    pub id: i64,
+    pub role: String,
+    pub content: String,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub status: String,
+    pub error: Option<String>,
+    pub usage: Option<Usage>,
+    pub at: i64,
+}
+
+/// Fields for appending an assistant reply.
+pub struct Reply<'a> {
+    pub content: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub status: &'a str,
+    pub error: Option<&'a str>,
+    pub usage: Option<Usage>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn slugify(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c);
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_end_matches('-').chars().take(40).collect::<String>();
+    if s.is_empty() {
+        "realm".into()
+    } else {
+        s
+    }
+}
+
+fn valid_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit())
+}
+
+const MIGRATIONS: &[&str] = &[
+    // v1
+    "CREATE TABLE realms (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT UNIQUE NOT NULL,
+        system_rules TEXT NOT NULL,
+        default_brain_model TEXT NOT NULL,
+        default_hands_model TEXT NOT NULL,
+        accent_color TEXT NOT NULL DEFAULT '#FF5500',
+        sort INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+     );
+     CREATE TABLE realm_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+        content TEXT NOT NULL,
+        provider TEXT,
+        model_used TEXT,
+        status TEXT NOT NULL DEFAULT 'done',
+        error TEXT,
+        input_tokens INTEGER,
+        cached_tokens INTEGER,
+        output_tokens INTEGER,
+        created_at INTEGER NOT NULL
+     );
+     CREATE INDEX idx_messages_realm ON realm_messages(realm_id, id);
+     CREATE TABLE token_telemetry (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        cached_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL
+     );",
+];
+
+const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[
+    (
+        "realm_ebay",
+        "eBay Resell",
+        "You are a professional e-commerce inventory specialist. Price from sold comps, never asking prices. Flag anything with margin under 30%.",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "#FF5500",
+    ),
+    (
+        "realm_saas",
+        "SaaS Dev",
+        "You are a senior engineer on a Tauri + React + Rust codebase. Prefer small diffs, typed boundaries and tests that prove behaviour.",
+        "claude-opus-5-5",
+        "claude-haiku-5-5",
+        "#7FE7FF",
+    ),
+    (
+        "realm_personal",
+        "Personal",
+        "Be brief and warm. Never share anything from this realm with other realms.",
+        "claude-sonnet-5-5",
+        "local:ollama",
+        "#E9E4D8",
+    ),
+];
+
+pub struct RealmStore {
+    conn: Mutex<Connection>,
+}
+
+impl RealmStore {
+    pub fn open(path: &Path) -> Result<Self, RealmError> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| RealmError::Invalid(format!("can't create data dir: {e}")))?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn in_memory() -> Result<Self, RealmError> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self, RealmError> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM realms", [], |r| r.get(0))?;
+        if count == 0 {
+            for (i, (id, name, rules, brain, hands, color)) in DEFAULTS.iter().enumerate() {
+                conn.execute(
+                    "INSERT INTO realms (id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,sort,created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![id, name, slugify(name), rules, brain, hands, color, i as i64, now_ms()],
+                )?;
+            }
+        }
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Realm> {
+        Ok(Realm {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            slug: r.get(2)?,
+            system_rules: r.get(3)?,
+            default_brain_model: r.get(4)?,
+            default_hands_model: r.get(5)?,
+            accent_color: r.get(6)?,
+        })
+    }
+
+    pub fn list(&self) -> Result<Vec<Realm>, RealmError> {
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color FROM realms ORDER BY sort, created_at",
+        )?;
+        let rows = st
+            .query_map([], Self::row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn get(&self, id: &str) -> Result<Realm, RealmError> {
+        self.db()
+            .query_row(
+                "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color FROM realms WHERE id=?1",
+                [id],
+                Self::row,
+            )
+            .optional()?
+            .ok_or_else(|| RealmError::NotFound(id.into()))
+    }
+
+    pub fn create(&self, name: &str, rules: &str, accent: &str) -> Result<Realm, RealmError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err(RealmError::Invalid(
+                "Give the realm a name (up to 40 characters).".into(),
+            ));
+        }
+        if !valid_color(accent) {
+            return Err(RealmError::Invalid(
+                "Accent must be a #RRGGBB color.".into(),
+            ));
+        }
+        let db = self.db();
+        let base = slugify(name);
+        let mut slug = base.clone();
+        let mut n = 2;
+        while db
+            .query_row("SELECT 1 FROM realms WHERE slug=?1", [&slug], |_| Ok(()))
+            .optional()?
+            .is_some()
+        {
+            slug = format!("{base}-{n}");
+            n += 1;
+        }
+        let id = format!("realm_{}_{:x}", slug.replace('-', "_"), now_ms());
+        let sort: i64 = db.query_row("SELECT COALESCE(MAX(sort),0)+1 FROM realms", [], |r| {
+            r.get(0)
+        })?;
+        db.execute(
+            "INSERT INTO realms (id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,sort,created_at)
+             VALUES (?1,?2,?3,?4,'claude-opus-5-5','claude-haiku-5-5',?5,?6,?7)",
+            params![id, name, slug, rules.trim(), accent, sort, now_ms()],
+        )?;
+        drop(db);
+        self.get(&id)
+    }
+
+    pub fn update(&self, id: &str, p: RealmPatch) -> Result<Realm, RealmError> {
+        let mut r = self.get(id)?;
+        if let Some(n) = p.name {
+            let n = n.trim().to_string();
+            if n.is_empty() || n.chars().count() > 40 {
+                return Err(RealmError::Invalid(
+                    "Give the realm a name (up to 40 characters).".into(),
+                ));
+            }
+            r.name = n;
+        }
+        if let Some(rules) = p.system_rules {
+            if rules.len() > 20_000 {
+                return Err(RealmError::Invalid(
+                    "Rules are limited to 20,000 characters.".into(),
+                ));
+            }
+            r.system_rules = rules;
+        }
+        if let Some(c) = p.accent_color {
+            if !valid_color(&c) {
+                return Err(RealmError::Invalid(
+                    "Accent must be a #RRGGBB color.".into(),
+                ));
+            }
+            r.accent_color = c;
+        }
+        if let Some(m) = p.default_brain_model {
+            r.default_brain_model = m;
+        }
+        if let Some(m) = p.default_hands_model {
+            r.default_hands_model = m;
+        }
+        self.db().execute(
+            "UPDATE realms SET name=?2, system_rules=?3, accent_color=?4, default_brain_model=?5, default_hands_model=?6 WHERE id=?1",
+            params![r.id, r.name, r.system_rules, r.accent_color, r.default_brain_model, r.default_hands_model],
+        )?;
+        Ok(r)
+    }
+
+    /// Deletes a realm and (via cascade) everything it owns. The last realm can't be deleted.
+    pub fn delete(&self, id: &str) -> Result<(), RealmError> {
+        let db = self.db();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM realms", [], |r| r.get(0))?;
+        if count <= 1 {
+            return Err(RealmError::Invalid(
+                "Kestrel needs at least one realm.".into(),
+            ));
+        }
+        if db.execute("DELETE FROM realms WHERE id=?1", [id])? == 0 {
+            return Err(RealmError::NotFound(id.into()));
+        }
+        Ok(())
+    }
+
+    pub fn append_user(&self, realm_id: &str, content: &str) -> Result<i64, RealmError> {
+        self.get(realm_id)?;
+        let db = self.db();
+        db.execute(
+            "INSERT INTO realm_messages (realm_id, role, content, created_at) VALUES (?1,'user',?2,?3)",
+            params![realm_id, content, now_ms()],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn append_reply(&self, realm_id: &str, r: Reply<'_>) -> Result<i64, RealmError> {
+        let db = self.db();
+        let u = r.usage;
+        db.execute(
+            "INSERT INTO realm_messages (realm_id, role, content, provider, model_used, status, error, input_tokens, cached_tokens, output_tokens, created_at)
+             VALUES (?1,'assistant',?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![
+                realm_id,
+                r.content,
+                r.provider,
+                r.model,
+                r.status,
+                r.error,
+                u.map(|u| u.input_tokens as i64),
+                u.map(|u| u.cached_tokens as i64),
+                u.map(|u| u.output_tokens as i64),
+                now_ms()
+            ],
+        )?;
+        let id = db.last_insert_rowid();
+        if let Some(u) = u {
+            db.execute(
+                "INSERT INTO token_telemetry (realm_id, provider, model, input_tokens, cached_tokens, output_tokens, timestamp) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![realm_id, r.provider, r.model, u.input_tokens as i64, u.cached_tokens as i64, u.output_tokens as i64, now_ms()],
+            )?;
+        }
+        Ok(id)
+    }
+
+    /// The newest `limit` messages of one realm, oldest first.
+    pub fn messages(&self, realm_id: &str, limit: u32) -> Result<Vec<StoredMessage>, RealmError> {
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT id, role, content, provider, model_used, status, error, input_tokens, cached_tokens, output_tokens, created_at
+             FROM realm_messages WHERE realm_id=?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let mut rows = st
+            .query_map(params![realm_id, limit.min(1000)], |r| {
+                let input: Option<i64> = r.get(7)?;
+                let cached: Option<i64> = r.get(8)?;
+                let output: Option<i64> = r.get(9)?;
+                Ok(StoredMessage {
+                    id: r.get(0)?,
+                    role: r.get(1)?,
+                    content: r.get(2)?,
+                    provider: r.get(3)?,
+                    model: r.get(4)?,
+                    status: r.get(5)?,
+                    error: r.get(6)?,
+                    usage: input.map(|i| Usage {
+                        input_tokens: i as u64,
+                        cached_tokens: cached.unwrap_or(0) as u64,
+                        output_tokens: output.unwrap_or(0) as u64,
+                    }),
+                    at: r.get(10)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// Conversation history for a model request: this realm only, successful turns only.
+    pub fn history(&self, realm_id: &str, limit: u32) -> Result<Vec<ChatMessage>, RealmError> {
+        Ok(self
+            .messages(realm_id, limit)?
+            .into_iter()
+            .filter(|m| {
+                !m.content.trim().is_empty()
+                    && (m.role == "user" || m.status == "done" || m.status == "stopped")
+            })
+            .map(|m| ChatMessage {
+                role: if m.role == "user" {
+                    Role::User
+                } else {
+                    Role::Assistant
+                },
+                content: m.content,
+            })
+            .collect())
+    }
+
+    pub fn clear_messages(&self, realm_id: &str) -> Result<(), RealmError> {
+        self.db()
+            .execute("DELETE FROM realm_messages WHERE realm_id=?1", [realm_id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeds_defaults_and_migrates_idempotently() {
+        let dir = std::env::temp_dir().join(format!("kestrel-realms-{}", now_ms()));
+        let path = dir.join("realms.db");
+        let a = RealmStore::open(&path).unwrap();
+        assert_eq!(a.list().unwrap().len(), 3);
+        a.create("Trading Lab", "paper only", "#CCFF00").unwrap();
+        drop(a);
+        let b = RealmStore::open(&path).unwrap();
+        let names: Vec<_> = b.list().unwrap().into_iter().map(|r| r.name).collect();
+        assert_eq!(
+            names,
+            ["eBay Resell", "SaaS Dev", "Personal", "Trading Lab"]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_is_hard_walled_per_realm() {
+        let s = RealmStore::in_memory().unwrap();
+        s.append_user("realm_ebay", "price this jacket").unwrap();
+        s.append_reply(
+            "realm_ebay",
+            Reply {
+                content: "$45",
+                provider: "anthropic",
+                model: "m",
+                status: "done",
+                error: None,
+                usage: None,
+            },
+        )
+        .unwrap();
+        s.append_user("realm_personal", "secret diary").unwrap();
+        let ebay = s.history("realm_ebay", 40).unwrap();
+        assert_eq!(ebay.len(), 2);
+        assert!(ebay.iter().all(|m| !m.content.contains("diary")));
+        assert_eq!(s.history("realm_saas", 40).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn failed_replies_are_kept_for_display_but_not_sent_to_models() {
+        let s = RealmStore::in_memory().unwrap();
+        s.append_user("realm_saas", "hi").unwrap();
+        s.append_reply(
+            "realm_saas",
+            Reply {
+                content: "",
+                provider: "openai",
+                model: "m",
+                status: "error",
+                error: Some("401"),
+                usage: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(s.messages("realm_saas", 10).unwrap().len(), 2);
+        assert_eq!(s.history("realm_saas", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn deleting_a_realm_cascades_and_last_realm_is_protected() {
+        let s = RealmStore::in_memory().unwrap();
+        s.append_user("realm_ebay", "x").unwrap();
+        s.delete("realm_ebay").unwrap();
+        assert!(s.get("realm_ebay").is_err());
+        assert!(s.append_user("realm_ebay", "y").is_err());
+        s.delete("realm_saas").unwrap();
+        assert!(s.delete("realm_personal").is_err());
+    }
+
+    #[test]
+    fn validation_and_unique_slugs() {
+        let s = RealmStore::in_memory().unwrap();
+        assert!(s.create("", "", "#FF5500").is_err());
+        assert!(s.create("x", "", "red").is_err());
+        let a = s.create("Side Hustle!", "", "#FF5500").unwrap();
+        let b = s.create("side hustle", "", "#FF5500").unwrap();
+        assert_eq!(a.slug, "side-hustle");
+        assert_eq!(b.slug, "side-hustle-2");
+        let u = s
+            .update(
+                &a.id,
+                RealmPatch {
+                    system_rules: Some("new".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(u.system_rules, "new");
+        assert!(s
+            .update(
+                &a.id,
+                RealmPatch {
+                    accent_color: Some("#12".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn telemetry_rows_written_with_usage() {
+        let s = RealmStore::in_memory().unwrap();
+        let usage = Usage {
+            input_tokens: 10,
+            cached_tokens: 900,
+            output_tokens: 5,
+        };
+        s.append_reply(
+            "realm_ebay",
+            Reply {
+                content: "ok",
+                provider: "anthropic",
+                model: "claude-opus-5-5",
+                status: "done",
+                error: None,
+                usage: Some(usage),
+            },
+        )
+        .unwrap();
+        let n: i64 = s
+            .db()
+            .query_row("SELECT COUNT(*) FROM token_telemetry", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(s.messages("realm_ebay", 5).unwrap()[0].usage, Some(usage));
+    }
+}

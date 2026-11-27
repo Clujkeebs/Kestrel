@@ -70,6 +70,21 @@ function installFakeTauri() {
   const keys = { anthropic: "sk-a…9a2f" };
   const streams = new Map(); // requestId -> timer
   const log = [];
+  // A tiny stand-in for kestrel-core's SQLite realm DB, persisted per tab so reloads keep it.
+  const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb") || "null") || {
+    realms: [
+      { id: "realm_ebay", name: "eBay Resell", slug: "ebay-resell", systemRules: "resell rules", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#FF5500" },
+      { id: "realm_saas", name: "SaaS Dev", slug: "saas-dev", systemRules: "dev rules", defaultBrainModel: "claude-opus-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#7FE7FF" },
+      { id: "realm_personal", name: "Personal", slug: "personal", systemRules: "be brief", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "local:ollama", accentColor: "#E9E4D8" },
+    ],
+    messages: {},
+    seq: 0,
+  };
+  const save = () => sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  const addMsg = (realmId, m) => {
+    (db.messages[realmId] ||= []).push({ id: ++db.seq, at: Date.now(), provider: null, model: null, status: "done", error: null, usage: null, ...m });
+    save();
+  };
   const ptyLine = new Map();
   let ptyNext = 0;
   const emit = (event, payload) => {
@@ -98,13 +113,43 @@ function installFakeTauri() {
     },
     vault_delete_key: ({ providerId }) => void delete keys[providerId],
     gateway_list_models: ({ providerId }) => (providerId === "anthropic" ? ["claude-opus-5-5", "claude-haiku-5-5"] : ["model-a"]),
+    realm_list: () => db.realms,
+    realm_create: ({ name, systemRules, accentColor }) => {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const r = { id: "realm_" + slug, name, slug, systemRules, defaultBrainModel: "claude-opus-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor };
+      db.realms.push(r);
+      save();
+      return r;
+    },
+    realm_update: ({ id, patch }) => {
+      const r = db.realms.find((x) => x.id === id);
+      Object.assign(r, patch);
+      save();
+      return r;
+    },
+    realm_delete: ({ id }) => {
+      db.realms = db.realms.filter((x) => x.id !== id);
+      delete db.messages[id];
+      save();
+    },
+    realm_messages: ({ realmId }) => db.messages[realmId] ?? [],
+    realm_clear: ({ realmId }) => {
+      db.messages[realmId] = [];
+      save();
+    },
     chat_stream_start: ({ args }) => {
       log.push(args);
+      if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
+      addMsg(args.realmId, { role: "user", content: args.text });
       const words = ["Hello", " from", " **Kestrel**", "."];
       let i = 0;
       const t = setInterval(() => {
         if (i < words.length) emit("kestrel:token", { requestId: args.requestId, delta: words[i++], done: false });
-        else finish(args.requestId, { usage: { inputTokens: 40, cachedTokens: 2000, outputTokens: 6 } });
+        else {
+          const usage = { inputTokens: 40, cachedTokens: 2000, outputTokens: 6 };
+          addMsg(args.realmId, { role: "assistant", content: words.join(""), provider: args.provider, model: args.model, usage });
+          finish(args.requestId, { usage });
+        }
       }, window.__fakeSlow ? 400 : 40);
       streams.set(args.requestId, t);
     },
@@ -160,7 +205,9 @@ function installFakeTauri() {
     invoke: async (cmd, args) => {
       const h = handlers[cmd];
       if (!h) throw `unknown command ${cmd}`;
-      return h(args ?? {});
+      // Real IPC serializes both ways; never hand the page live references into the fake's state.
+      const out = await h(structuredClone(args ?? {}));
+      return out === undefined ? out : structuredClone(out);
     },
   };
 }

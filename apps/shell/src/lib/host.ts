@@ -16,6 +16,9 @@ import {
   type KillSwitchResult,
   type PtyExitEvent,
   type PtyOutputEvent,
+  type Realm,
+  type RealmPatch,
+  type StoredMessage,
   type ProviderId,
   type TokenEvent,
   type VaultProviderStatus,
@@ -134,6 +137,14 @@ export async function onPtyExit(handler: (e: PtyExitEvent) => void): Promise<Unl
   if (!inTauri()) return () => {};
   return listen<PtyExitEvent>(Events.ptyExit, (e) => handler(e.payload));
 }
+
+export const realmList = (): Promise<Realm[]> => call(Commands.realmList);
+export const realmCreate = (name: string, systemRules: string, accentColor: string): Promise<Realm> =>
+  call(Commands.realmCreate, { name, systemRules, accentColor });
+export const realmUpdate = (id: string, patch: RealmPatch): Promise<Realm> => call(Commands.realmUpdate, { id, patch });
+export const realmDelete = (id: string): Promise<void> => call(Commands.realmDelete, { id });
+export const realmMessages = (realmId: string, limit = 200): Promise<StoredMessage[]> => call(Commands.realmMessages, { realmId, limit });
+export const realmClear = (realmId: string): Promise<void> => call(Commands.realmClear, { realmId });
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */

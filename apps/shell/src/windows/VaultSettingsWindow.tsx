@@ -205,14 +205,87 @@ function Providers() {
   );
 }
 
+const REALM_COLORS = ["#FF5500", "#CCFF00", "#7FE7FF", "#E9E4D8", "#FF3B30", "#B48CFF"];
+
+function NewRealm() {
+  const createRealm = useRealms((s) => s.createRealm);
+  const [name, setName] = useState("");
+  const [rules, setRules] = useState("");
+  const [color, setColor] = useState(REALM_COLORS[1]!);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="rounded-[12px] bg-black/20 p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        setBusy(true);
+        const r = await createRealm(name, rules, color);
+        setBusy(false);
+        if (r) {
+          setName("");
+          setRules("");
+          switchRealm(r.slug);
+        }
+      }}
+    >
+      <div className="mb-3 flex items-center gap-3">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="New realm name — e.g. Trading Lab"
+          aria-label="New realm name"
+          maxLength={40}
+          className="k-input flex-1"
+        />
+        <div className="flex gap-1.5" role="radiogroup" aria-label="Realm color">
+          {REALM_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={color === c}
+              aria-label={c}
+              onClick={() => setColor(c)}
+              className="size-[18px] rounded-full transition-transform hover:scale-110"
+              style={{ background: c, boxShadow: color === c ? `0 0 0 2px #121216, 0 0 0 3.5px ${c}` : undefined }}
+            />
+          ))}
+        </div>
+      </div>
+      <textarea
+        value={rules}
+        onChange={(e) => setRules(e.target.value)}
+        rows={2}
+        placeholder="Rules for this realm (optional) — how should Kestrel behave here?"
+        aria-label="New realm rules"
+        className="k-input !h-auto resize-none !py-2 leading-relaxed"
+      />
+      <div className="mt-3 flex justify-end">
+        <button type="submit" disabled={busy || !name.trim()} className="k-btn k-btn-accent">
+          {busy ? "Creating…" : "Create realm"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function Realms() {
-  const { realms, activeSlug, updateRealm } = useRealms();
+  const { realms, activeSlug, updateRealm, deleteRealm, fromCore, error } = useRealms();
+  const [confirm, setConfirm] = useState<string | null>(null);
   return (
     <>
       <SectionHeader
         title="Context Realms"
         sub="Hard-walled workspaces. Each realm keeps its own memory, rules, model routing and Ghost-Tab cookie jar. Nothing crosses unless you bridge it."
       />
+      <p className="-mt-3 mb-4 flex items-center gap-1.5 text-[11px] text-faint">
+        <ShieldCheck className="size-3.5" />
+        {fromCore
+          ? "Stored in kestrel-core's realm database. Model requests only ever see their own realm's history."
+          : "Browser preview: realms are stored locally. The desktop app keeps them in kestrel-core's database."}
+      </p>
+      {error && <div className="mb-3 rounded-[10px] bg-danger/10 px-3.5 py-2.5 text-[12px] text-danger">{error}</div>}
       <div className="space-y-3">
         {realms.map((r) => {
           const active = r.slug === activeSlug;
@@ -230,9 +303,20 @@ function Realms() {
                 <span className="text-[13px] font-medium text-ink">{r.name}</span>
                 <span className="font-mono text-[11px] text-faint">{r.slug}</span>
                 <span className="ml-auto flex items-center gap-2">
-                  <span className="font-mono text-[10.5px] text-faint">
-                    brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
-                  </span>
+                  {fromCore && realms.length > 1 && (
+                    <button
+                      className={`k-btn !h-6 !text-[11px] ${confirm === r.slug ? "!bg-danger/20 !text-danger" : ""}`}
+                      onBlur={() => setConfirm(null)}
+                      onClick={() => {
+                        if (confirm === r.slug) {
+                          setConfirm(null);
+                          void deleteRealm(r.slug);
+                        } else setConfirm(r.slug);
+                      }}
+                    >
+                      {confirm === r.slug ? "Delete realm + history?" : "Delete"}
+                    </button>
+                  )}
                   {active ? (
                     <span className="flex h-6 items-center gap-1 rounded-[6px] bg-accent/15 px-2 text-[11px] font-medium text-accent">
                       <Check className="size-3" /> Active
@@ -252,9 +336,13 @@ function Realms() {
                 spellCheck={false}
                 className="k-input !h-auto resize-none !py-2 leading-relaxed"
               />
+              <div className="mt-2 font-mono text-[10.5px] text-faint">
+                brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
+              </div>
             </div>
           );
         })}
+        <NewRealm />
       </div>
     </>
   );

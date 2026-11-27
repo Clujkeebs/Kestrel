@@ -6,10 +6,12 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 ## Current state
 
 - **Shipped:** Sprint 0 (desktop shell + window manager), Sprint 1 (Rust keychain vault + streaming gateway for
-  Anthropic, OpenAI, Google, xAI, Ollama), crash isolation, self-healing state, test suite, CI, release pipeline,
-  one-line installers, kestrel.sh website (`apps/web`).
-- **Next on the core track:** Sprint 2 — Context Realms in SQLite + Context Engine v0. Then Sprint 3 (Mutation Engine).
-- **Parallel tracks:** Android launcher + Car Mode (`apps/android`), website (`apps/web`). Ideas backlog: `docs/IDEAS.md`.
+  Anthropic, OpenAI, Google, xAI, Ollama), Sprint 2a (Context Realms in SQLite: realm-scoped history assembled in
+  Rust, persistent transcripts, token telemetry), real terminal (PTY + xterm.js), crash isolation, self-healing
+  state, CI, release pipeline, verified installers, kestrel.sh (`apps/web`), Android launcher + Car Mode.
+- **Next on the core track:** Sprint 2b — realm memory (sqlite-vec + local embeddings) and the Autonomy dial /
+  risk engine; then Sprint 3 (Live Mutation Engine). Backlog: `docs/IDEAS.md`.
+- Data lives in the OS app-data dir: `kestrel_realms.db` (SQLite, WAL). Keys live only in the OS keychain.
 
 ## Monorepo boundaries
 

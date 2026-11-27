@@ -19,7 +19,10 @@ export const Commands = {
   /** Sprint 2 — realms. */
   realmCreate: "realm_create",
   realmList: "realm_list",
-  realmSwitch: "realm_switch",
+  realmUpdate: "realm_update",
+  realmDelete: "realm_delete",
+  realmMessages: "realm_messages",
+  realmClear: "realm_clear",
   /** Sprint 3 — mutation engine. */
   mutationApplyWidget: "mutation_apply_widget",
   mutationRevertLast: "mutation_revert_last",
@@ -72,13 +75,33 @@ export interface ChatMessageParam {
   content: string;
 }
 
+/** History is assembled in Rust from this realm's rows only. */
 export interface ChatStartArgs {
   requestId: string;
+  realmId: string;
   provider: ProviderId;
   model: string;
-  realmName?: string;
-  realmRules?: string;
-  messages: ChatMessageParam[];
+  text: string;
+}
+
+export interface StoredMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  provider: string | null;
+  model: string | null;
+  status: "done" | "error" | "stopped";
+  error: string | null;
+  usage: TokenUsage | null;
+  at: number;
+}
+
+export interface RealmPatch {
+  name?: string;
+  systemRules?: string;
+  accentColor?: string;
+  defaultBrainModel?: string;
+  defaultHandsModel?: string;
 }
 
 export interface KillSwitchResult {

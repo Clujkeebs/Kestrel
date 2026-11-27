@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { safeMerge } from "../lib/persistSafe";
 import type { Realm } from "@kestrel/protocols";
+import { inTauri, realmCreate, realmDelete, realmList, realmUpdate } from "../lib/host";
 
 /**
  * Sprint 0: realms are a client-side registry so the HUD can switch context.
@@ -43,21 +44,91 @@ export const DEFAULT_REALMS: Realm[] = [
 interface RealmState {
   realms: Realm[];
   activeSlug: string;
+  /** True once realms come from kestrel-core's SQLite store (desktop app). */
+  fromCore: boolean;
+  error: string | null;
   setActive: (slug: string) => void;
   updateRealm: (slug: string, patch: Partial<Pick<Realm, "systemRules" | "name" | "accentColor">>) => void;
+  syncFromCore: () => Promise<void>;
+  createRealm: (name: string, systemRules: string, accentColor: string) => Promise<Realm | null>;
+  deleteRealm: (slug: string) => Promise<void>;
 }
+
+const saveTimers = new Map<string, number>();
 
 export const useRealms = create<RealmState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       realms: DEFAULT_REALMS,
       activeSlug: DEFAULT_REALMS[0]!.slug,
+      fromCore: false,
+      error: null,
       setActive: (slug) => set((s) => (s.realms.some((r) => r.slug === slug) ? { activeSlug: slug } : s)),
-      updateRealm: (slug, patch) => set((s) => ({ realms: s.realms.map((r) => (r.slug === slug ? { ...r, ...patch } : r)) })),
+      updateRealm: (slug, patch) => {
+        set((s) => ({ realms: s.realms.map((r) => (r.slug === slug ? { ...r, ...patch } : r)) }));
+        if (!inTauri()) return;
+        // Debounced write-through to the realm database.
+        const realm = get().realms.find((r) => r.slug === slug);
+        if (!realm) return;
+        window.clearTimeout(saveTimers.get(slug));
+        saveTimers.set(
+          slug,
+          window.setTimeout(() => {
+            const r = get().realms.find((x) => x.slug === slug);
+            if (r)
+              void realmUpdate(r.id, { name: r.name, systemRules: r.systemRules, accentColor: r.accentColor }).catch((e) =>
+                set({ error: e instanceof Error ? e.message : String(e) }),
+              );
+          }, 450),
+        );
+      },
+      syncFromCore: async () => {
+        if (!inTauri()) return;
+        try {
+          const realms = await realmList();
+          if (!realms.length) return;
+          set((s) => ({
+            realms,
+            fromCore: true,
+            error: null,
+            activeSlug: realms.some((r) => r.slug === s.activeSlug) ? s.activeSlug : realms[0]!.slug,
+          }));
+        } catch (e) {
+          set({ error: e instanceof Error ? e.message : String(e) });
+        }
+      },
+      createRealm: async (name, systemRules, accentColor) => {
+        if (!inTauri()) {
+          set({ error: "Creating realms needs the desktop app — realms live in kestrel-core's database." });
+          return null;
+        }
+        try {
+          const realm = await realmCreate(name, systemRules, accentColor);
+          set((s) => ({ realms: [...s.realms, realm], error: null }));
+          return realm;
+        } catch (e) {
+          set({ error: e instanceof Error ? e.message : String(e) });
+          return null;
+        }
+      },
+      deleteRealm: async (slug) => {
+        const realm = get().realms.find((r) => r.slug === slug);
+        if (!realm || !inTauri()) return;
+        try {
+          await realmDelete(realm.id);
+          set((s) => {
+            const realms = s.realms.filter((r) => r.slug !== slug);
+            return { realms, error: null, activeSlug: s.activeSlug === slug ? realms[0]!.slug : s.activeSlug };
+          });
+        } catch (e) {
+          set({ error: e instanceof Error ? e.message : String(e) });
+        }
+      },
     }),
     {
       name: "kestrel.realms",
       version: 1,
+      partialize: (s) => ({ realms: s.realms, activeSlug: s.activeSlug }),
       merge: (persisted, current) => {
         const m = safeMerge(persisted, current);
         const realms = m.realms.filter(
