@@ -27,5 +27,7 @@ export type FromFrame =
   | { type: "error"; message: string }
   | { type: "openApp"; id: string }
   | { type: "ask"; text: string }
+  /** An OS shortcut pressed while the frame has focus (modifier combos and F3 only). */
+  | { type: "key"; key: string; code: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }
   /** App storage write (JSON text, or null to delete). The shell validates and Rust enforces limits. */
   | { type: "store"; key: string; value: string | null };

@@ -113,3 +113,6 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - Opaque-origin (sandboxed) iframes can't load module scripts (CORS) and can't use `tauri://` subresources in
   WebKitGTK. The widget runtime is a classic IIFE (`vite.widget-host.config.ts`) served from `kwidget://`.
 - Playwright `addInitScript` runs in every frame — guard fakes with `if (window.top !== window) return`.
+- A focused sandbox iframe swallows keystrokes: frames forward modifier combos (`type: "key"`), and the shell
+  honours them only while that frame has focus (`lib/frameKeys.ts`).
+- rustfmt reflows code between edits: re-read before scripted replacements, or anchors silently miss.

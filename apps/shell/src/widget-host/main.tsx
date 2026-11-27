@@ -122,4 +122,13 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
 });
 
 window.addEventListener("error", (e) => post({ type: "error", message: e.message }));
+// Keep OS shortcuts working while the frame has focus: hand modifier combos (and F3) to the shell.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey || e.key === "F3") || ["Control", "Meta", "Shift", "Alt"].includes(e.key)) return;
+    post({ type: "key", key: e.key, code: e.code, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, alt: e.altKey });
+  },
+  true,
+);
 post({ type: "ready" });

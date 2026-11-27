@@ -76,3 +76,35 @@ test("App Forge: describe → the agent forges a sandboxed app with saved data t
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("OS shortcuts still work while a sandboxed app has keyboard focus", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.apps = [
+      {
+        name: "Focus",
+        title: "Focus",
+        blurb: "",
+        source: 'export default function F() { return <button autoFocus className="k-btn">Inside</button>; }',
+        prompt: "",
+        version: 1,
+        updatedAt: Date.now(),
+      },
+    ];
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("focus");
+  await page.keyboard.press("Enter");
+  const frame = page.frameLocator('iframe[title="Focus app"]');
+  await frame.getByRole("button", { name: "Inside" }).click();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME", "focus is inside the sandbox");
+  assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /Focus/, "menu bar names the forged app");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Spotlight" }).waitFor({ timeout: 2000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

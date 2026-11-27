@@ -9,6 +9,7 @@ import { forge } from "../lib/host";
 import { useForge } from "../stores/forgeStore";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";
+import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame } from "../widget-host/protocol";
 
 const KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -62,6 +63,9 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
         case "openApp":
           if (typeof m.id === "string" && m.id in APPS && !APPS[m.id as AppId].hidden) openApp(m.id as AppId);
           break;
+        case "key":
+          forwardFrameKey(frame.current, m);
+          break;
         case "ask":
           if (typeof m.text === "string") useShell.getState().askDrawer(m.text.slice(0, 2000));
           break;
@@ -88,7 +92,7 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
   }
 
   return (
-    <div className="relative h-full">
+    <div className="relative h-full bg-surface">
       <iframe
         key={app.version}
         ref={frame}

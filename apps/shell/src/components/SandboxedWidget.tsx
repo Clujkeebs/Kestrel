@@ -11,6 +11,7 @@ import { useActiveRealm } from "../stores/realmStore";
 import { useRoi } from "../stores/roiStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
+import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame, WidgetState } from "../widget-host/protocol";
 import { widgetHostUrl } from "../lib/host";
 
@@ -73,6 +74,9 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           break;
         case "openApp":
           if (typeof m.id === "string" && m.id in APPS) openApp(m.id as AppId);
+          break;
+        case "key":
+          forwardFrameKey(frame.current, m);
           break;
         case "ask":
           if (typeof m.text === "string") useShell.getState().askDrawer(m.text.slice(0, 2000));

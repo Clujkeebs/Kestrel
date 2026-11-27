@@ -173,9 +173,12 @@ function RevertButton() {
 }
 
 export function MenuBar() {
-  const focusedApp = useWindows((s) => {
+  // A string selector keeps zustand's reference stable. Forged apps show their own title.
+  const focusedName = useWindows((s) => {
     const id = selectFocusedId(s);
-    return id ? s.windows[id]!.appId : null;
+    if (!id) return "Kestrel";
+    const w = s.windows[id]!;
+    return w.appId === "forged" ? w.title : APPS[w.appId].name;
   });
   const realm = useActiveRealm();
   const roi = useRoi();
@@ -202,7 +205,7 @@ export function MenuBar() {
         >
           <KestrelGlyph size={15} />
         </button>
-        <span className="mr-2 ml-1 font-semibold tracking-[-0.01em] text-ink">{focusedApp ? APPS[focusedApp].name : "Kestrel"}</span>
+        <span className="mr-2 ml-1 font-semibold tracking-[-0.01em] text-ink">{focusedName}</span>
         <button
           onClick={(e) => toggle("realm", anchor(e))}
           className={`flex h-[20px] items-center gap-1.5 rounded-full pr-1.5 pl-2 text-[11.5px] font-medium text-ink/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${
