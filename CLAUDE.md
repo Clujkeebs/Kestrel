@@ -7,10 +7,12 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 
 - **Shipped:** desktop shell + window manager · Rust keychain vault · streaming gateway (Anthropic, OpenAI, Google,
   xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
-  behind the per-realm **autonomy dial** and a deterministic risk engine · real terminal (PTY) · Files app ·
+  behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5) ·
+  real terminal (PTY) · Files app ·
   crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
-- **Next:** realm memory (sqlite-vec + local embeddings), Live Mutation Engine (Sprint 3, runtime-compiled widgets
-  in a sandbox), auto-updater (needs a signing key from the owner), Ghost-Tabs. Backlog: `docs/IDEAS.md`.
+- **Next:** Live Mutation Engine (Sprint 3 — design in `docs/SPRINT3-MUTATION.md`: runtime-compiled widgets
+  in a sandboxed iframe), semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a signing key
+  from the owner), Ghost-Tabs. Backlog: `docs/IDEAS.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
 ## Monorepo boundaries
