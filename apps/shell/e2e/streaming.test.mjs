@@ -17,7 +17,7 @@ const drawer = (page) => page.locator("aside[aria-label='AI Drawer']");
 
 test("AI drawer streams a reply token-by-token through the IPC contract", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+Shift+j");
   await page.waitForTimeout(450);
   await drawer(page).getByLabel("Message").fill("hi there");
   await page.keyboard.press("Enter");
@@ -40,7 +40,7 @@ test("AI drawer streams a reply token-by-token through the IPC contract", async 
 test("Stop and the Kill Switch both halt an in-flight stream", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.evaluate(() => (window.__fakeSlow = true));
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+Shift+j");
   await page.waitForTimeout(450);
   await drawer(page).getByLabel("Message").fill("one");
   await page.keyboard.press("Enter");
@@ -66,7 +66,7 @@ test("Stop and the Kill Switch both halt an in-flight stream", async () => {
 
 test("vault saves a key, clears the field, and only ever shows a masked preview", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
-  await page.keyboard.press("Control+,");
+  await page.keyboard.press("Control+Shift+Comma");
   await page.getByRole("button", { name: "Providers" }).click();
   const field = page.getByLabel("OpenAI API key");
   await field.fill("sk-proj-SUPERSECRETVALUE-1234");

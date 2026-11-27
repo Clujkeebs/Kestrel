@@ -10,6 +10,9 @@ export function useShortcuts() {
       const mod = isMac ? e.metaKey : e.ctrlKey;
       const shell = useShell.getState();
       const k = e.key.toLowerCase();
+      // Inside a real terminal (non-mac) only Ctrl+Shift+letter is ours; plain Ctrl belongs to the shell.
+      const inShell = !isMac && (e.target as HTMLElement | null)?.closest?.(".xterm") != null;
+      if (inShell && mod && !e.shiftKey) return;
 
       if (mod && k === "k") {
         e.preventDefault();
@@ -17,7 +20,7 @@ export function useShortcuts() {
       } else if (mod && k === "j") {
         e.preventDefault();
         shell.toggleDrawer();
-      } else if (mod && k === ",") {
+      } else if (mod && (k === "," || e.code === "Comma")) {
         e.preventDefault();
         openApp("vault", { section: "appearance" });
       } else if (e.key === "F3" || (e.ctrlKey && e.key === "ArrowUp")) {

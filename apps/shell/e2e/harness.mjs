@@ -70,6 +70,8 @@ function installFakeTauri() {
   const keys = { anthropic: "sk-a…9a2f" };
   const streams = new Map(); // requestId -> timer
   const log = [];
+  const ptyLine = new Map();
+  let ptyNext = 0;
   const emit = (event, payload) => {
     for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
   };
@@ -116,6 +118,27 @@ function installFakeTauri() {
       for (const id of [...streams.keys()]) finish(id, { error: "Stopped." });
       return { streamsCancelled: n };
     },
+    pty_spawn: () => {
+      const id = ++ptyNext;
+      ptyLine.set(id, "");
+      setTimeout(() => emit("kestrel:pty", { id, data: "fake-shell$ " }), 5);
+      return id;
+    },
+    pty_write: ({ id, data }) => {
+      for (const ch of data) {
+        if (ch === "\r") {
+          const line = ptyLine.get(id);
+          ptyLine.set(id, "");
+          const out = line.startsWith("echo ") ? line.slice(5) : `ran: ${line}`;
+          emit("kestrel:pty", { id, data: `\r\n${out}\r\nfake-shell$ ` });
+        } else {
+          ptyLine.set(id, ptyLine.get(id) + ch);
+          emit("kestrel:pty", { id, data: ch });
+        }
+      }
+    },
+    pty_resize: ({ id, cols, rows }) => void (window.__fake.ptySize = { id, cols, rows }),
+    pty_kill: ({ id }) => ptyLine.delete(id),
     "plugin:event|listen": ({ event, handler }) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event).add(handler);

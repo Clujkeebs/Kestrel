@@ -447,3 +447,13 @@
     transform: translateY(0);
   }
 }
+
+/* xterm.js: let the window's frosted surface show through. */
+.xterm,
+.xterm .xterm-viewport,
+.xterm .xterm-screen {
+  background-color: transparent !important;
+}
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+}

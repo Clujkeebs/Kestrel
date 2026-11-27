@@ -15,6 +15,7 @@
 pub mod gateway;
 pub mod persona;
 pub mod provider;
+pub mod pty;
 pub mod sse;
 pub mod streams;
 pub mod system;

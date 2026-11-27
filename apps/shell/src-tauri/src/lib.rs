@@ -6,6 +6,7 @@
 //! `kestrel:token` events.
 
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
+use kestrel_core::pty::PtyManager;
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
@@ -18,6 +19,19 @@ struct AppState {
     vault: Arc<Vault>,
     gateway: Arc<Gateway>,
     streams: Arc<StreamRegistry>,
+    pty: Arc<PtyManager>,
+}
+
+#[derive(Serialize, Clone)]
+struct PtyOutput {
+    id: u32,
+    data: String,
+}
+
+#[derive(Serialize, Clone)]
+struct PtyExit {
+    id: u32,
+    code: Option<u32>,
 }
 
 #[derive(Serialize, Clone)]
@@ -198,6 +212,51 @@ fn chat_stream_cancel(state: State<'_, AppState>, request_id: String) -> bool {
 }
 
 #[tauri::command]
+fn pty_spawn(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cols: u16,
+    rows: u16,
+) -> Result<u32, String> {
+    // The id is only known after spawn; route output through a shared cell.
+    let id_cell = Arc::new(std::sync::OnceLock::<u32>::new());
+    let (out_app, out_id) = (app.clone(), id_cell.clone());
+    let (exit_app, exit_id) = (app, id_cell.clone());
+    let id = state
+        .pty
+        .spawn(
+            cols,
+            rows,
+            move |data| {
+                let id = *out_id.wait();
+                let _ = out_app.emit("kestrel:pty", PtyOutput { id, data });
+            },
+            move |code| {
+                let id = *exit_id.wait();
+                let _ = exit_app.emit("kestrel:pty_exit", PtyExit { id, code });
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    let _ = id_cell.set(id);
+    Ok(id)
+}
+
+#[tauri::command]
+fn pty_write(state: State<'_, AppState>, id: u32, data: String) -> Result<(), String> {
+    state.pty.write(id, &data).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pty_resize(state: State<'_, AppState>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    state.pty.resize(id, cols, rows).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pty_kill(state: State<'_, AppState>, id: u32) -> bool {
+    state.pty.kill(id)
+}
+
+#[tauri::command]
 fn kill_switch_trigger(state: State<'_, AppState>) -> KillResult {
     KillResult {
         streams_cancelled: state.streams.cancel_all(),
@@ -212,6 +271,7 @@ pub fn run() {
             vault: Arc::new(Vault::keychain()),
             gateway: Arc::new(Gateway::new()),
             streams: Arc::new(StreamRegistry::default()),
+            pty: Arc::new(PtyManager::default()),
         })
         .invoke_handler(tauri::generate_handler![
             kestrel_boot_info,
@@ -221,7 +281,11 @@ pub fn run() {
             gateway_list_models,
             chat_stream_start,
             chat_stream_cancel,
-            kill_switch_trigger
+            kill_switch_trigger,
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_kill
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

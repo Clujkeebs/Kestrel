@@ -14,6 +14,8 @@ import {
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
+  type PtyExitEvent,
+  type PtyOutputEvent,
   type ProviderId,
   type TokenEvent,
   type VaultProviderStatus,
@@ -104,6 +106,33 @@ export async function killSwitch(): Promise<KillSwitchResult> {
 export async function onToken(handler: (e: TokenEvent) => void): Promise<UnlistenFn> {
   if (!inTauri()) return () => {};
   return listen<TokenEvent>(Events.token, (e) => handler(e.payload));
+}
+
+export async function ptySpawn(cols: number, rows: number): Promise<number> {
+  if (!inTauri()) throw new NeedsDesktopError("A real shell");
+  return call(Commands.ptySpawn, { cols, rows });
+}
+
+export async function ptyWrite(id: number, data: string): Promise<void> {
+  return call(Commands.ptyWrite, { id, data });
+}
+
+export async function ptyResize(id: number, cols: number, rows: number): Promise<void> {
+  return call(Commands.ptyResize, { id, cols, rows });
+}
+
+export async function ptyKill(id: number): Promise<boolean> {
+  return call(Commands.ptyKill, { id });
+}
+
+export async function onPtyOutput(handler: (e: PtyOutputEvent) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<PtyOutputEvent>(Events.ptyOutput, (e) => handler(e.payload));
+}
+
+export async function onPtyExit(handler: (e: PtyExitEvent) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<PtyExitEvent>(Events.ptyExit, (e) => handler(e.payload));
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

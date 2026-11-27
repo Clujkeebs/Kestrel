@@ -23,6 +23,11 @@ export const Commands = {
   /** Sprint 3 — mutation engine. */
   mutationApplyWidget: "mutation_apply_widget",
   mutationRevertLast: "mutation_revert_last",
+  /** Real terminal sessions. */
+  ptySpawn: "pty_spawn",
+  ptyWrite: "pty_write",
+  ptyResize: "pty_resize",
+  ptyKill: "pty_kill",
   /** Always-on safety. */
   killSwitchTrigger: "kill_switch_trigger",
 } as const;
@@ -31,6 +36,8 @@ export const Commands = {
 export const Events = {
   token: "kestrel:token",
   roiUpdate: "kestrel:roi_update",
+  ptyOutput: "kestrel:pty",
+  ptyExit: "kestrel:pty_exit",
 } as const;
 
 export interface BootInfo {
@@ -107,4 +114,14 @@ export interface Realm {
   defaultBrainModel: string;
   defaultHandsModel: string;
   accentColor: string;
+}
+
+export interface PtyOutputEvent {
+  id: number;
+  data: string;
+}
+
+export interface PtyExitEvent {
+  id: number;
+  code: number | null;
 }
