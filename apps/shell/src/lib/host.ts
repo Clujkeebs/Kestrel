@@ -14,6 +14,9 @@ import {
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
+  type FileListing,
+  type FilePlace,
+  type FilePreview,
   type PtyExitEvent,
   type PtyOutputEvent,
   type Realm,
@@ -145,6 +148,16 @@ export const realmUpdate = (id: string, patch: RealmPatch): Promise<Realm> => ca
 export const realmDelete = (id: string): Promise<void> => call(Commands.realmDelete, { id });
 export const realmMessages = (realmId: string, limit = 200): Promise<StoredMessage[]> => call(Commands.realmMessages, { realmId, limit });
 export const realmClear = (realmId: string): Promise<void> => call(Commands.realmClear, { realmId });
+
+export const files = {
+  places: (): Promise<FilePlace[]> => call(Commands.filesPlaces),
+  list: (path: string): Promise<FileListing> => call(Commands.filesList, { path }),
+  preview: (path: string): Promise<FilePreview> => call(Commands.filesPreview, { path }),
+  mkdir: (parent: string, name: string): Promise<string> => call(Commands.filesMkdir, { parent, name }),
+  rename: (path: string, newName: string): Promise<string> => call(Commands.filesRename, { path, newName }),
+  trash: (path: string): Promise<void> => call(Commands.filesTrash, { path }),
+  open: (path: string): Promise<void> => call(Commands.filesOpen, { path }),
+};
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 
-export type AppId = "terminal" | "docs" | "mission-control" | "ghost-tab" | "app-forge" | "browser" | "vault";
+export type AppId = "terminal" | "files" | "docs" | "mission-control" | "ghost-tab" | "app-forge" | "browser" | "vault";
 
 export interface AppProps {
   windowId: string;

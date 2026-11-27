@@ -1,0 +1,376 @@
+//! Files app backend. Everything is confined to a root (the user's home
+//! directory by default): paths are canonicalized so `..` and symlinks can't
+//! escape it. Deletes go to the system Trash, never straight to oblivion.
+
+use serde::Serialize;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+use thiserror::Error;
+
+const MAX_PREVIEW: u64 = 2 * 1024 * 1024;
+const MAX_ENTRIES: usize = 5000;
+
+#[derive(Debug, Error)]
+pub enum FileError {
+    #[error("That location is outside your home folder.")]
+    OutsideRoot,
+    #[error("Not found: {0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("Permission denied.")]
+    Denied,
+    #[error("{0}")]
+    Io(String),
+}
+
+impl From<std::io::Error> for FileError {
+    fn from(e: std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => FileError::NotFound(e.to_string()),
+            std::io::ErrorKind::PermissionDenied => FileError::Denied,
+            _ => FileError::Io(e.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_ms: u64,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<Entry>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub path: String,
+    pub size: u64,
+    /// `None` when the file is binary or too large to preview.
+    pub text: Option<String>,
+    pub reason: Option<String>,
+}
+
+pub struct Files {
+    root: PathBuf,
+}
+
+fn valid_name(name: &str) -> Result<&str, FileError> {
+    let n = name.trim();
+    if n.is_empty() || n == "." || n == ".." || n.len() > 255 || n.contains(['/', '\\', '\0']) {
+        return Err(FileError::Invalid(
+            "Names can't be empty or contain slashes.".into(),
+        ));
+    }
+    Ok(n)
+}
+
+impl Files {
+    pub fn new(root: PathBuf) -> Result<Self, FileError> {
+        Ok(Self {
+            root: root.canonicalize()?,
+        })
+    }
+
+    /// Rooted at the user's home directory.
+    pub fn home() -> Result<Self, FileError> {
+        Self::new(dirs::home_dir().ok_or_else(|| FileError::Io("No home directory".into()))?)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Canonicalize and confine an existing path to the root.
+    fn resolve(&self, p: &str) -> Result<PathBuf, FileError> {
+        let raw = if p.is_empty() {
+            self.root.clone()
+        } else {
+            PathBuf::from(p)
+        };
+        let abs = if raw.is_absolute() {
+            raw
+        } else {
+            self.root.join(raw)
+        };
+        let canon = abs.canonicalize()?;
+        if !canon.starts_with(&self.root) {
+            return Err(FileError::OutsideRoot);
+        }
+        Ok(canon)
+    }
+
+    pub fn places(&self) -> Vec<Place> {
+        let mut out = vec![Place {
+            name: "Home".into(),
+            path: self.root.display().to_string(),
+        }];
+        for (name, dir) in [
+            ("Desktop", dirs::desktop_dir()),
+            ("Documents", dirs::document_dir()),
+            ("Downloads", dirs::download_dir()),
+            ("Pictures", dirs::picture_dir()),
+        ] {
+            if let Some(d) = dir.and_then(|d| d.canonicalize().ok()) {
+                if d.starts_with(&self.root) && d != self.root && d.is_dir() {
+                    out.push(Place {
+                        name: name.into(),
+                        path: d.display().to_string(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    pub fn list(&self, path: &str) -> Result<Listing, FileError> {
+        let dir = self.resolve(path)?;
+        if !dir.is_dir() {
+            return Err(FileError::Invalid("That's a file, not a folder.".into()));
+        }
+        let mut entries = Vec::new();
+        let mut truncated = false;
+        for item in fs::read_dir(&dir)? {
+            let Ok(item) = item else { continue };
+            if entries.len() >= MAX_ENTRIES {
+                truncated = true;
+                break;
+            }
+            let name = item.file_name().to_string_lossy().into_owned();
+            // Follow symlinks for type/size, but skip broken ones quietly.
+            let Ok(meta) = fs::metadata(item.path()) else {
+                continue;
+            };
+            entries.push(Entry {
+                hidden: name.starts_with('.'),
+                path: item.path().display().to_string(),
+                is_dir: meta.is_dir(),
+                size: if meta.is_dir() { 0 } else { meta.len() },
+                modified_ms: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+                name,
+            });
+        }
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        let parent = if dir == self.root {
+            None
+        } else {
+            dir.parent().map(|p| p.display().to_string())
+        };
+        Ok(Listing {
+            path: dir.display().to_string(),
+            parent,
+            entries,
+            truncated,
+        })
+    }
+
+    pub fn preview(&self, path: &str) -> Result<Preview, FileError> {
+        let p = self.resolve(path)?;
+        let meta = fs::metadata(&p)?;
+        if meta.is_dir() {
+            return Err(FileError::Invalid("That's a folder.".into()));
+        }
+        let base = Preview {
+            path: p.display().to_string(),
+            size: meta.len(),
+            text: None,
+            reason: None,
+        };
+        if meta.len() > MAX_PREVIEW {
+            return Ok(Preview {
+                reason: Some("Too large to preview — open it instead.".into()),
+                ..base
+            });
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        fs::File::open(&p)?
+            .take(MAX_PREVIEW)
+            .read_to_end(&mut bytes)?;
+        if bytes.iter().take(8192).any(|&b| b == 0) {
+            return Ok(Preview {
+                reason: Some("Binary file — open it with its app.".into()),
+                ..base
+            });
+        }
+        Ok(Preview {
+            text: Some(String::from_utf8_lossy(&bytes).into_owned()),
+            ..base
+        })
+    }
+
+    pub fn mkdir(&self, parent: &str, name: &str) -> Result<String, FileError> {
+        let dir = self.resolve(parent)?;
+        let target = dir.join(valid_name(name)?);
+        if target.exists() {
+            return Err(FileError::Invalid(
+                "Something with that name already exists.".into(),
+            ));
+        }
+        fs::create_dir(&target)?;
+        Ok(target.display().to_string())
+    }
+
+    pub fn rename(&self, path: &str, new_name: &str) -> Result<String, FileError> {
+        let src = self.resolve(path)?;
+        if src == self.root {
+            return Err(FileError::Invalid("Can't rename your home folder.".into()));
+        }
+        let target = src
+            .parent()
+            .ok_or(FileError::OutsideRoot)?
+            .join(valid_name(new_name)?);
+        if target.exists() {
+            return Err(FileError::Invalid(
+                "Something with that name already exists.".into(),
+            ));
+        }
+        fs::rename(&src, &target)?;
+        Ok(target.display().to_string())
+    }
+
+    /// Moves to the system Trash / Recycle Bin (recoverable).
+    pub fn trash(&self, path: &str) -> Result<(), FileError> {
+        let p = self.resolve(path)?;
+        let protected = p == self.root || self.places().iter().any(|pl| Path::new(&pl.path) == p);
+        if protected {
+            return Err(FileError::Invalid(
+                "That's a system folder — it can't be moved to the Trash.".into(),
+            ));
+        }
+        trash::delete(&p).map_err(|e| FileError::Io(e.to_string()))
+    }
+
+    /// Open with the OS default app (or reveal a folder in the native file manager).
+    pub fn open(&self, path: &str) -> Result<(), FileError> {
+        let p = self.resolve(path)?;
+        opener::open(&p).map_err(|e| FileError::Io(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sandbox() -> (Files, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "kestrel-files-{}-{}",
+            std::process::id(),
+            rand_suffix()
+        ));
+        fs::create_dir_all(dir.join("Docs/Deep")).unwrap();
+        fs::write(dir.join("Docs/readme.md"), "# hi").unwrap();
+        fs::write(dir.join(".hidden"), "x").unwrap();
+        fs::write(dir.join("blob.bin"), [0u8, 1, 2, 3]).unwrap();
+        (Files::new(dir.clone()).unwrap(), dir)
+    }
+
+    fn rand_suffix() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    }
+
+    #[test]
+    fn lists_dirs_first_and_flags_hidden() {
+        let (f, dir) = sandbox();
+        let l = f.list("").unwrap();
+        let names: Vec<_> = l.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Docs", ".hidden", "blob.bin"]);
+        assert!(l.entries[1].hidden);
+        assert!(l.parent.is_none(), "root has no parent");
+        let sub = f.list(&dir.join("Docs").display().to_string()).unwrap();
+        assert_eq!(
+            sub.parent.as_deref(),
+            Some(f.root().display().to_string().as_str())
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cannot_escape_the_root() {
+        let (f, dir) = sandbox();
+        assert!(matches!(f.list("/"), Err(FileError::OutsideRoot)));
+        assert!(matches!(
+            f.list(&format!("{}/Docs/../..", dir.display())),
+            Err(FileError::OutsideRoot)
+        ));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/", dir.join("escape")).unwrap();
+            assert!(matches!(
+                f.list(&dir.join("escape").display().to_string()),
+                Err(FileError::OutsideRoot)
+            ));
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn previews_text_but_not_binary() {
+        let (f, dir) = sandbox();
+        let p = f
+            .preview(&dir.join("Docs/readme.md").display().to_string())
+            .unwrap();
+        assert_eq!(p.text.as_deref(), Some("# hi"));
+        let b = f
+            .preview(&dir.join("blob.bin").display().to_string())
+            .unwrap();
+        assert!(b.text.is_none() && b.reason.is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mkdir_and_rename_validate_names() {
+        let (f, dir) = sandbox();
+        let root = dir.display().to_string();
+        let made = f.mkdir(&root, "Projects").unwrap();
+        assert!(Path::new(&made).is_dir());
+        assert!(f.mkdir(&root, "Projects").is_err(), "no clobber");
+        assert!(f.mkdir(&root, "../evil").is_err());
+        assert!(f.mkdir(&root, "..").is_err());
+        let renamed = f.rename(&made, "Work").unwrap();
+        assert!(renamed.ends_with("Work"));
+        assert!(f.rename(&renamed, "Docs").is_err(), "no clobber on rename");
+        assert!(f.rename(&root, "x").is_err(), "root can't be renamed");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn root_is_protected_from_trash() {
+        let (f, dir) = sandbox();
+        assert!(f.trash(&dir.display().to_string()).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+}

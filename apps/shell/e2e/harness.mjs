@@ -86,6 +86,13 @@ function installFakeTauri() {
     save();
   };
   const ptyLine = new Map();
+  const fs = {
+    "/home/op": { dir: true },
+    "/home/op/Documents": { dir: true },
+    "/home/op/Documents/plan.md": { text: "# Launch plan\n\n- ship it" },
+    "/home/op/notes.txt": { text: "buy more jackets" },
+    "/home/op/.secret": { text: "hidden" },
+  };
   let ptyNext = 0;
   const emit = (event, payload) => {
     for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
@@ -113,6 +120,36 @@ function installFakeTauri() {
     },
     vault_delete_key: ({ providerId }) => void delete keys[providerId],
     gateway_list_models: ({ providerId }) => (providerId === "anthropic" ? ["claude-opus-5-5", "claude-haiku-5-5"] : ["model-a"]),
+    // Fake home folder: { path: { dir: bool, text?: string } }
+    files_places: () => [{ name: "Home", path: "/home/op" }, { name: "Documents", path: "/home/op/Documents" }],
+    files_list: ({ path }) => {
+      const dir = path || "/home/op";
+      if (!fs[dir]?.dir) throw "Not found: " + dir;
+      const entries = Object.keys(fs)
+        .filter((p) => p !== dir && p.slice(0, p.lastIndexOf("/")) === dir)
+        .map((p) => {
+          const name = p.slice(p.lastIndexOf("/") + 1);
+          return { name, path: p, isDir: !!fs[p].dir, size: fs[p].text?.length ?? 0, modifiedMs: Date.now() - 60000, hidden: name.startsWith(".") };
+        })
+        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+      return { path: dir, parent: dir === "/home/op" ? null : dir.slice(0, dir.lastIndexOf("/")), entries, truncated: false };
+    },
+    files_preview: ({ path }) => ({ path, size: fs[path].text.length, text: fs[path].text, reason: null }),
+    files_mkdir: ({ parent, name }) => {
+      fs[parent + "/" + name] = { dir: true };
+      return parent + "/" + name;
+    },
+    files_rename: ({ path, newName }) => {
+      const to = path.slice(0, path.lastIndexOf("/") + 1) + newName;
+      if (fs[to]) throw "Something with that name already exists.";
+      for (const k of Object.keys(fs)) if (k === path || k.startsWith(path + "/")) { fs[to + k.slice(path.length)] = fs[k]; delete fs[k]; }
+      return to;
+    },
+    files_trash: ({ path }) => {
+      if (path === "/home/op") throw "That's a system folder — it can't be moved to the Trash.";
+      for (const k of Object.keys(fs)) if (k === path || k.startsWith(path + "/")) delete fs[k];
+    },
+    files_open: ({ path }) => void (window.__fake.opened = path),
     realm_list: () => db.realms,
     realm_create: ({ name, systemRules, accentColor }) => {
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");

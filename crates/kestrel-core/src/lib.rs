@@ -12,6 +12,7 @@
 //! | 3      | `mutator`                    | Path-confined widget writes + git2 rollback      |
 //! | 4+     | `risk_engine`                | Spend caps, drawdown breakers, autonomy policy   |
 
+pub mod files;
 pub mod gateway;
 pub mod persona;
 pub mod provider;

@@ -1,0 +1,384 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ArrowUp,
+  Eye,
+  EyeOff,
+  File,
+  FileCode2,
+  FileImage,
+  FileText,
+  Folder,
+  FolderPlus,
+  HardDrive,
+  ExternalLink,
+  Search,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import type { FileEntry, FileListing, FilePlace, FilePreview } from "@kestrel/protocols";
+import type { AppProps } from "../apps/types";
+import { files, inTauri } from "../lib/host";
+import { Markdown } from "../lib/markdown";
+import { relativeTime } from "../lib/time";
+import { useShell } from "../stores/shellStore";
+import { useWindows } from "../stores/windowStore";
+
+const CODE = /\.(ts|tsx|js|jsx|mjs|rs|py|go|rb|java|kt|swift|c|h|cpp|cs|php|sh|zsh|toml|yaml|yml|json|css|html|sql|lua)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|heic|avif|bmp|ico)$/i;
+const TEXT = /\.(md|txt|log|csv|rtf|ini|env|conf)$/i;
+
+function iconFor(e: FileEntry) {
+  if (e.isDir) return Folder;
+  if (CODE.test(e.name)) return FileCode2;
+  if (IMAGE.test(e.name)) return FileImage;
+  if (TEXT.test(e.name)) return FileText;
+  return File;
+}
+
+export function humanSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function FilesWindow(props: AppProps) {
+  if (!inTauri()) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
+        <HardDrive className="size-8 text-mute" strokeWidth={1.5} />
+        <div className="text-[14px] font-semibold text-ink">Files runs in the desktop app</div>
+        <p className="max-w-[360px] text-[12px] leading-relaxed text-mute">
+          A browser tab can't see your disk. Install Kestrel or run <span className="font-mono text-ink">pnpm tauri dev</span> to browse
+          your home folder here.
+        </p>
+      </div>
+    );
+  }
+  return <FileBrowser {...props} />;
+}
+
+function FileBrowser({ windowId }: AppProps) {
+  const [places, setPlaces] = useState<FilePlace[]>([]);
+  const [listing, setListing] = useState<FileListing | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [preview, setPreview] = useState<FilePreview | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const toast = useShell((s) => s.toast);
+
+  const go = useCallback(
+    async (path: string, select?: string) => {
+      try {
+        const l = await files.list(path);
+        setListing(l);
+        setSelected(select ?? null);
+        setPreview(null);
+        setFilter("");
+        setError(null);
+        const name = l.parent === null ? "Home" : (l.path.split(/[\\/]/).pop() ?? "Files");
+        useWindows.getState().setTitle(windowId, `${name} — Files`);
+      } catch (e) {
+        setError(msg(e));
+      }
+    },
+    [windowId],
+  );
+
+  useEffect(() => {
+    void files
+      .places()
+      .then(setPlaces)
+      .catch((e) => setError(msg(e)));
+    void go("");
+    rootRef.current?.focus();
+  }, [go]);
+
+  const visible = useMemo(() => {
+    const q = filter.toLowerCase();
+    return (listing?.entries ?? []).filter((e) => (showHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)));
+  }, [listing, showHidden, filter]);
+
+  const sel = visible.find((e) => e.path === selected) ?? null;
+
+  useEffect(() => {
+    if (!sel || sel.isDir) return setPreview(null);
+    let live = true;
+    files
+      .preview(sel.path)
+      .then((p) => live && setPreview(p))
+      .catch((e) => live && setPreview({ path: sel.path, size: sel.size, text: null, reason: msg(e) }));
+    return () => {
+      live = false;
+    };
+  }, [sel?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refresh = (select?: string) => listing && go(listing.path, select);
+
+  const open = (e: FileEntry) => {
+    if (e.isDir) void go(e.path);
+    else void files.open(e.path).catch((err) => setError(msg(err)));
+  };
+
+  const trash = async (e: FileEntry) => {
+    try {
+      await files.trash(e.path);
+      toast({ title: `Moved “${e.name}” to the Trash`, body: "Restore it from your system Trash any time." });
+      await refresh();
+    } catch (err) {
+      setError(msg(err));
+    }
+  };
+
+  const newFolder = async () => {
+    if (!listing) return;
+    const existing = new Set(listing.entries.map((e) => e.name));
+    let name = "New Folder";
+    for (let i = 2; existing.has(name); i++) name = `New Folder ${i}`;
+    try {
+      const path = await files.mkdir(listing.path, name);
+      await refresh(path);
+      setRenaming(path);
+    } catch (err) {
+      setError(msg(err));
+    }
+  };
+
+  const commitRename = async (e: FileEntry, value: string) => {
+    setRenaming(null);
+    if (!value.trim() || value === e.name) return;
+    try {
+      const path = await files.rename(e.path, value);
+      await refresh(path);
+    } catch (err) {
+      setError(msg(err));
+    }
+  };
+
+  const askKestrel = () => {
+    if (!preview?.text || !sel) return;
+    const body = preview.text.length > 24_000 ? preview.text.slice(0, 24_000) + "\n…(truncated)" : preview.text;
+    useShell.getState().askDrawer(`Here is ${sel.name}:\n\n\`\`\`\n${body}\n\`\`\`\n\nSummarize it and tell me anything I should act on.`);
+  };
+
+  const onKey = (ev: KeyboardEvent<HTMLDivElement>) => {
+    if (renaming || (ev.target as HTMLElement).tagName === "INPUT") return;
+    const i = visible.findIndex((e) => e.path === selected);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const next = visible[Math.max(0, Math.min(visible.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)))];
+      if (!sel && visible[0] && i === -1) {
+        setSelected(visible[0].path);
+        return;
+      }
+      if (next) {
+        setSelected(next.path);
+        listRef.current?.querySelector(`[data-path="${CSS.escape(next.path)}"]`)?.scrollIntoView({ block: "nearest" });
+      }
+    } else if (ev.key === "Enter" && sel) {
+      ev.preventDefault();
+      open(sel);
+    } else if (ev.key === "Backspace" && listing?.parent) {
+      ev.preventDefault();
+      void go(listing.parent, listing.path);
+    } else if (ev.key === "F2" && sel) {
+      setRenaming(sel.path);
+    } else if ((ev.key === "Delete" || (ev.key === "Backspace" && (ev.metaKey || ev.ctrlKey))) && sel) {
+      ev.preventDefault();
+      void trash(sel);
+    }
+  };
+
+  // Breadcrumbs relative to the home root.
+  const root = places[0]?.path ?? "";
+  const crumbs = useMemo(() => {
+    if (!listing || !root) return [];
+    const rel = listing.path.slice(root.length).split(/[\\/]/).filter(Boolean);
+    const sep = root.includes("\\") ? "\\" : "/";
+    return [{ name: "Home", path: root }, ...rel.map((n, i) => ({ name: n, path: root + sep + rel.slice(0, i + 1).join(sep) }))];
+  }, [listing, root]);
+
+  return (
+    <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70 outline-none" tabIndex={0} onKeyDown={onKey}>
+      <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2">
+        <div className="k-label px-2 pt-1 pb-2">Places</div>
+        {places.map((p) => (
+          <button
+            key={p.path}
+            onClick={() => void go(p.path)}
+            className={`mb-px flex h-7 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] transition-colors ${
+              listing?.path === p.path ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
+            }`}
+          >
+            <Folder className={`size-[14px] ${listing?.path === p.path ? "text-accent" : ""}`} strokeWidth={1.75} />
+            {p.name}
+          </button>
+        ))}
+      </aside>
+
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-white/[0.06] px-2.5">
+          <button
+            aria-label="Up one folder"
+            disabled={!listing?.parent}
+            onClick={() => listing?.parent && void go(listing.parent, listing.path)}
+            className="grid size-7 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink disabled:opacity-30"
+          >
+            <ArrowUp className="size-4" />
+          </button>
+          <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[12.5px]">
+            {crumbs.map((c, i) => (
+              <span key={c.path} className="flex min-w-0 items-center gap-0.5">
+                {i > 0 && <span className="text-faint">/</span>}
+                <button
+                  onClick={() => void go(c.path)}
+                  className={`truncate rounded-[5px] px-1.5 py-0.5 hover:bg-white/[0.07] ${i === crumbs.length - 1 ? "font-medium text-ink" : "text-mute"}`}
+                >
+                  {c.name}
+                </button>
+              </span>
+            ))}
+          </nav>
+          <div className="relative w-[150px]">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter"
+              aria-label="Filter files"
+              className="k-input !h-[26px] !pl-7 !text-[12px]"
+            />
+          </div>
+          <button
+            aria-label={showHidden ? "Hide hidden files" : "Show hidden files"}
+            title={showHidden ? "Hide hidden files" : "Show hidden files"}
+            onClick={() => setShowHidden((v) => !v)}
+            className="grid size-7 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
+          >
+            {showHidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+          </button>
+          <button aria-label="New folder" title="New folder" onClick={() => void newFolder()} className="k-btn !h-7 !px-2">
+            <FolderPlus className="size-4" />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mx-3 mt-2 flex items-center justify-between rounded-[8px] bg-danger/10 px-3 py-1.5 text-[12px] text-danger">
+            {error}
+            <button className="text-faint hover:text-ink" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1">
+          <div ref={listRef} role="listbox" aria-label="Files" className="min-h-0 flex-1 overflow-y-auto p-1.5">
+            {visible.map((e) => {
+              const Icon = iconFor(e);
+              const isSel = e.path === selected;
+              return (
+                <div
+                  key={e.path}
+                  data-path={e.path}
+                  role="option"
+                  aria-selected={isSel}
+                  onClick={() => setSelected(e.path)}
+                  onDoubleClick={() => open(e)}
+                  className={`grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px] items-center gap-3 rounded-[7px] px-2.5 text-[12.5px] ${
+                    isSel ? "bg-accent/15 text-ink" : "text-ink/85 hover:bg-white/[0.035]"
+                  } ${e.hidden ? "opacity-60" : ""}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon className={`size-[15px] shrink-0 ${e.isDir ? "text-accent/90" : "text-mute"}`} strokeWidth={1.6} />
+                    {renaming === e.path ? (
+                      <input
+                        autoFocus
+                        defaultValue={e.name}
+                        aria-label="New name"
+                        onFocus={(ev) => {
+                          const dot = e.isDir ? -1 : e.name.lastIndexOf(".");
+                          ev.currentTarget.setSelectionRange(0, dot > 0 ? dot : e.name.length);
+                        }}
+                        onBlur={(ev) => void commitRename(e, ev.currentTarget.value)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter") ev.currentTarget.blur();
+                          if (ev.key === "Escape") setRenaming(null);
+                          ev.stopPropagation();
+                        }}
+                        className="k-input !h-[22px] !px-1.5 !text-[12.5px]"
+                      />
+                    ) : (
+                      <span className="truncate">{e.name}</span>
+                    )}
+                  </span>
+                  <span className="truncate text-[11.5px] text-faint tabular-nums">{e.modifiedMs ? relativeTime(e.modifiedMs) : ""}</span>
+                  <span className="text-right text-[11.5px] text-faint tabular-nums">{e.isDir ? "—" : humanSize(e.size)}</span>
+                </div>
+              );
+            })}
+            {listing && !visible.length && (
+              <div className="py-10 text-center text-[12px] text-faint">
+                {filter ? `Nothing matches “${filter}”.` : "This folder is empty."}
+              </div>
+            )}
+            {listing?.truncated && <div className="py-2 text-center text-[11px] text-faint">Showing the first 5,000 items.</div>}
+          </div>
+
+          {sel && !sel.isDir && (
+            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15">
+              <div className="border-b border-white/[0.06] p-3">
+                <div className="truncate text-[13px] font-medium text-ink">{sel.name}</div>
+                <div className="mt-0.5 text-[11px] text-faint">
+                  {humanSize(sel.size)} · {sel.modifiedMs ? relativeTime(sel.modifiedMs) : ""}
+                </div>
+                <div className="mt-2.5 flex gap-1.5">
+                  <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
+                    <ExternalLink className="size-3.5" /> Open
+                  </button>
+                  {preview?.text && (
+                    <button className="k-btn !h-7 !text-[11.5px]" onClick={askKestrel}>
+                      <Sparkles className="size-3.5" /> Ask Kestrel
+                    </button>
+                  )}
+                  <button aria-label="Move to Trash" title="Move to Trash" className="k-btn !h-7 !px-2" onClick={() => void trash(sel)}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto p-3 select-text">
+                {!preview ? (
+                  <div className="text-[11.5px] text-faint">Loading preview…</div>
+                ) : preview.text === null ? (
+                  <div className="text-[11.5px] text-faint">{preview.reason}</div>
+                ) : /\.md$/i.test(sel.name) ? (
+                  <div className="[&_h1]:text-[18px]">
+                    <Markdown source={preview.text} />
+                  </div>
+                ) : (
+                  <pre className="font-mono text-[11px] leading-[1.55] whitespace-pre-wrap text-ink/85">
+                    {preview.text.slice(0, 40_000)}
+                  </pre>
+                )}
+              </div>
+            </aside>
+          )}
+        </div>
+        <footer className="flex h-7 shrink-0 items-center justify-between border-t border-white/[0.06] px-3 text-[11px] text-faint tabular-nums">
+          <span>{visible.length} items</span>
+          <span>Enter open · Backspace up · F2 rename · Del to Trash</span>
+        </footer>
+      </section>
+    </div>
+  );
+}

@@ -1,7 +1,8 @@
-import { FileText, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
+import { FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
 import type { AppDef, AppId } from "./types";
 import { TerminalWindow } from "../windows/TerminalWindow";
 import { DocsWindow } from "../windows/DocsWindow";
+import { FilesWindow } from "../windows/FilesWindow";
 import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
 import { PendingInstallWindow } from "../windows/PendingInstallWindow";
 import { useShell } from "../stores/shellStore";
@@ -21,6 +22,17 @@ export const APPS: Record<AppId, AppDef> = {
     minSize: { w: 420, h: 240 },
     singleton: false,
     keywords: ["shell", "console", "cli", "command"],
+  },
+  files: {
+    id: "files",
+    name: "Files",
+    blurb: "Browse, preview and open your files",
+    icon: FolderOpen,
+    component: FilesWindow,
+    size: { w: 920, h: 580 },
+    minSize: { w: 560, h: 320 },
+    singleton: false,
+    keywords: ["finder", "explorer", "folders", "documents", "downloads", "disk"],
   },
   docs: {
     id: "docs",
@@ -93,5 +105,5 @@ export const APPS: Record<AppId, AppDef> = {
   },
 };
 
-export const DOCK_ORDER: AppId[] = ["terminal", "docs", "mission-control", "ghost-tab", "app-forge", "browser"];
+export const DOCK_ORDER: AppId[] = ["terminal", "files", "docs", "mission-control", "ghost-tab", "app-forge", "browser"];
 export const DOCK_SYSTEM: AppId[] = ["vault"];

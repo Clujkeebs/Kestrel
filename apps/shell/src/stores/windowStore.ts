@@ -5,7 +5,7 @@ import { clampRect, maximizedRect, MENU_H, snapRect, viewport, type Rect } from 
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
-const KNOWN_APPS: AppId[] = ["terminal", "docs", "mission-control", "ghost-tab", "app-forge", "browser", "vault"];
+const KNOWN_APPS: AppId[] = ["terminal", "files", "docs", "mission-control", "ghost-tab", "app-forge", "browser", "vault"];
 
 export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right";
 

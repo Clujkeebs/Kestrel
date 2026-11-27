@@ -5,6 +5,7 @@
 //! `chat_stream_start` returns immediately and chunks arrive as
 //! `kestrel:token` events.
 
+use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
@@ -22,6 +23,15 @@ struct AppState {
     streams: Arc<StreamRegistry>,
     pty: Arc<PtyManager>,
     realms: Arc<RealmStore>,
+    files: Option<Arc<Files>>,
+}
+
+impl AppState {
+    fn files(&self) -> Result<Arc<Files>, String> {
+        self.files
+            .clone()
+            .ok_or_else(|| "No home folder is available on this system.".to_string())
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -253,6 +263,68 @@ async fn chat_stream_start(
 }
 
 #[tauri::command]
+async fn files_places(state: State<'_, AppState>) -> Result<Vec<Place>, String> {
+    let f = state.files()?;
+    blocking(move || f.places()).await
+}
+
+#[tauri::command]
+async fn files_list(state: State<'_, AppState>, path: String) -> Result<Listing, String> {
+    let f = state.files()?;
+    blocking(move || f.list(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_preview(state: State<'_, AppState>, path: String) -> Result<Preview, String> {
+    let f = state.files()?;
+    blocking(move || f.preview(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_mkdir(
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+) -> Result<String, String> {
+    let f = state.files()?;
+    blocking(move || f.mkdir(&parent, &name))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_rename(
+    state: State<'_, AppState>,
+    path: String,
+    new_name: String,
+) -> Result<String, String> {
+    let f = state.files()?;
+    blocking(move || f.rename(&path, &new_name))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_trash(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let f = state.files()?;
+    blocking(move || f.trash(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let f = state.files()?;
+    blocking(move || f.open(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn realm_list(state: State<'_, AppState>) -> Result<Vec<Realm>, String> {
     let r = state.realms.clone();
     blocking(move || r.list()).await?.map_err(|e| e.to_string())
@@ -381,6 +453,7 @@ pub fn run() {
                 streams: Arc::new(StreamRegistry::default()),
                 pty: Arc::new(PtyManager::default()),
                 realms: Arc::new(realms),
+                files: Files::home().ok().map(Arc::new),
             });
             Ok(())
         })
@@ -402,7 +475,14 @@ pub fn run() {
             realm_update,
             realm_delete,
             realm_messages,
-            realm_clear
+            realm_clear,
+            files_places,
+            files_list,
+            files_preview,
+            files_mkdir,
+            files_rename,
+            files_trash,
+            files_open
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

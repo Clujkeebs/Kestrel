@@ -31,6 +31,14 @@ export const Commands = {
   ptyWrite: "pty_write",
   ptyResize: "pty_resize",
   ptyKill: "pty_kill",
+  /** Files app (confined to the home folder; deletes go to the Trash). */
+  filesPlaces: "files_places",
+  filesList: "files_list",
+  filesPreview: "files_preview",
+  filesMkdir: "files_mkdir",
+  filesRename: "files_rename",
+  filesTrash: "files_trash",
+  filesOpen: "files_open",
   /** Always-on safety. */
   killSwitchTrigger: "kill_switch_trigger",
 } as const;
@@ -147,4 +155,32 @@ export interface PtyOutputEvent {
 export interface PtyExitEvent {
   id: number;
   code: number | null;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modifiedMs: number;
+  hidden: boolean;
+}
+
+export interface FileListing {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+}
+
+export interface FilePlace {
+  name: string;
+  path: string;
+}
+
+export interface FilePreview {
+  path: string;
+  size: number;
+  text: string | null;
+  reason: string | null;
 }

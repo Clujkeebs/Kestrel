@@ -106,6 +106,12 @@ export function AiDrawer() {
   const desktop = inTauri();
   const model = aiModels[aiProvider] ?? "";
 
+  const pendingDraft = useShell((s) => s.drawerDraft);
+  useEffect(() => {
+    if (pendingDraft === null) return;
+    const d = useShell.getState().takeDrawerDraft();
+    if (d) setDraft(d);
+  }, [pendingDraft]);
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() => inputRef.current?.focus());
