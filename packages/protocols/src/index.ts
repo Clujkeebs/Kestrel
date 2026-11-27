@@ -39,6 +39,8 @@ export const Commands = {
   filesRename: "files_rename",
   filesTrash: "files_trash",
   filesOpen: "files_open",
+  /** Agent approvals (autonomy dial). */
+  approvalRespond: "approval_respond",
   /** Always-on safety. */
   killSwitchTrigger: "kill_switch_trigger",
 } as const;
@@ -48,6 +50,8 @@ export const Events = {
   token: "kestrel:token",
   roiUpdate: "kestrel:roi_update",
   ptyOutput: "kestrel:pty",
+  tool: "kestrel:tool",
+  approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
 } as const;
 
@@ -110,6 +114,7 @@ export interface RealmPatch {
   accentColor?: string;
   defaultBrainModel?: string;
   defaultHandsModel?: string;
+  autonomy?: Autonomy;
 }
 
 export interface KillSwitchResult {
@@ -145,6 +150,31 @@ export interface Realm {
   defaultBrainModel: string;
   defaultHandsModel: string;
   accentColor: string;
+  /** Agent autonomy dial, enforced in Rust. */
+  autonomy: Autonomy;
+}
+
+export type Autonomy = "ask_always" | "ask_risky" | "autopilot";
+export type Risk = "read" | "create" | "modify" | "high";
+
+export interface ToolEvent {
+  requestId: string;
+  callId: string;
+  name: string;
+  summary: string;
+  risk: Risk;
+  status: "running" | "awaiting" | "done" | "error" | "denied";
+  output: string | null;
+}
+
+export interface ApprovalRequest {
+  requestId: string;
+  approvalId: string;
+  callId: string;
+  name: string;
+  summary: string;
+  detail: string;
+  risk: Risk;
 }
 
 export interface PtyOutputEvent {

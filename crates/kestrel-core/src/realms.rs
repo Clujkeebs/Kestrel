@@ -32,6 +32,8 @@ pub struct Realm {
     pub default_brain_model: String,
     pub default_hands_model: String,
     pub accent_color: String,
+    /// ask_always | ask_risky | autopilot
+    pub autonomy: String,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -42,6 +44,7 @@ pub struct RealmPatch {
     pub accent_color: Option<String>,
     pub default_brain_model: Option<String>,
     pub default_hands_model: Option<String>,
+    pub autonomy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -134,6 +137,8 @@ const MIGRATIONS: &[&str] = &[
         output_tokens INTEGER NOT NULL,
         timestamp INTEGER NOT NULL
      );",
+    // v2: per-realm autonomy dial for agent tools.
+    "ALTER TABLE realms ADD COLUMN autonomy TEXT NOT NULL DEFAULT 'ask_risky';",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[
@@ -219,13 +224,14 @@ impl RealmStore {
             default_brain_model: r.get(4)?,
             default_hands_model: r.get(5)?,
             accent_color: r.get(6)?,
+            autonomy: r.get(7)?,
         })
     }
 
     pub fn list(&self) -> Result<Vec<Realm>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(
-            "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color FROM realms ORDER BY sort, created_at",
+            "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,autonomy FROM realms ORDER BY sort, created_at",
         )?;
         let rows = st
             .query_map([], Self::row)?
@@ -236,7 +242,7 @@ impl RealmStore {
     pub fn get(&self, id: &str) -> Result<Realm, RealmError> {
         self.db()
             .query_row(
-                "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color FROM realms WHERE id=?1",
+                "SELECT id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,autonomy FROM realms WHERE id=?1",
                 [id],
                 Self::row,
             )
@@ -314,9 +320,17 @@ impl RealmStore {
         if let Some(m) = p.default_hands_model {
             r.default_hands_model = m;
         }
+        if let Some(a) = p.autonomy {
+            if crate::risk::Autonomy::parse(&a).is_none() {
+                return Err(RealmError::Invalid(
+                    "Autonomy must be ask_always, ask_risky or autopilot.".into(),
+                ));
+            }
+            r.autonomy = a;
+        }
         self.db().execute(
-            "UPDATE realms SET name=?2, system_rules=?3, accent_color=?4, default_brain_model=?5, default_hands_model=?6 WHERE id=?1",
-            params![r.id, r.name, r.system_rules, r.accent_color, r.default_brain_model, r.default_hands_model],
+            "UPDATE realms SET name=?2, system_rules=?3, accent_color=?4, default_brain_model=?5, default_hands_model=?6, autonomy=?7 WHERE id=?1",
+            params![r.id, r.name, r.system_rules, r.accent_color, r.default_brain_model, r.default_hands_model, r.autonomy],
         )?;
         Ok(r)
     }
@@ -566,5 +580,21 @@ mod tests {
             .unwrap();
         assert_eq!(n, 1);
         assert_eq!(s.messages("realm_ebay", 5).unwrap()[0].usage, Some(usage));
+    }
+
+    #[test]
+    fn autonomy_dial_persists_and_validates() {
+        let s = RealmStore::in_memory().unwrap();
+        assert_eq!(s.get("realm_ebay").unwrap().autonomy, "ask_risky");
+        let patch = RealmPatch {
+            autonomy: Some("autopilot".into()),
+            ..Default::default()
+        };
+        assert_eq!(s.update("realm_ebay", patch).unwrap().autonomy, "autopilot");
+        let bad = RealmPatch {
+            autonomy: Some("yolo".into()),
+            ..Default::default()
+        };
+        assert!(s.update("realm_ebay", bad).is_err());
     }
 }

@@ -1,0 +1,687 @@
+//! The agent loop: model turn → tool calls → risk engine → (approval) →
+//! execution → results → next turn. Tools are deliberately few and boring.
+
+use crate::files::Files;
+use crate::gateway::{ChatMessage, Gateway, GatewayError, Role, Usage};
+use crate::provider::Provider;
+use crate::risk::{decide, hard_deny_command, Autonomy, Decision, Risk};
+use crate::turn::{text_message, tool_results, ToolCall, ToolSpec};
+use crate::vault::Credential;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+pub const MAX_STEPS: usize = 12;
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_TOOL_OUTPUT: usize = 32 * 1024;
+
+#[derive(Default)]
+pub struct ApprovalRegistry {
+    pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+}
+
+impl ApprovalRegistry {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, oneshot::Sender<bool>>> {
+        self.pending.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub fn request(&self, id: &str) -> oneshot::Receiver<bool> {
+        let (tx, rx) = oneshot::channel();
+        self.lock().insert(id.to_string(), tx);
+        rx
+    }
+    /// Returns false if the approval had already resolved or expired.
+    pub fn respond(&self, id: &str, allow: bool) -> bool {
+        self.lock()
+            .remove(id)
+            .is_some_and(|tx| tx.send(allow).is_ok())
+    }
+    /// Kill Switch: deny everything that's waiting.
+    pub fn deny_all(&self) -> usize {
+        let all: Vec<_> = self.lock().drain().collect();
+        let n = all.len();
+        for (_, tx) in all {
+            let _ = tx.send(false);
+        }
+        n
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolEvent {
+    pub call_id: String,
+    pub name: String,
+    pub summary: String,
+    pub risk: Risk,
+    /// running | awaiting | done | error | denied
+    pub status: &'static str,
+    pub output: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequest {
+    pub approval_id: String,
+    pub call_id: String,
+    pub name: String,
+    pub summary: String,
+    pub detail: String,
+    pub risk: Risk,
+}
+
+pub trait AgentEvents: Send {
+    fn text(&mut self, delta: &str);
+    fn tool(&mut self, e: ToolEvent);
+    fn approval(&mut self, a: ApprovalRequest);
+}
+
+pub struct AgentCtx {
+    pub files: Option<Arc<Files>>,
+    pub approvals: Arc<ApprovalRegistry>,
+    pub autonomy: Autonomy,
+}
+
+fn risk_of(name: &str) -> Risk {
+    match name {
+        "list_files" | "read_file" => Risk::Read,
+        "create_folder" | "write_file" => Risk::Create,
+        "move_to_trash" => Risk::Modify,
+        _ => Risk::High,
+    }
+}
+
+pub fn tool_specs() -> Vec<ToolSpec> {
+    let obj = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req, "additionalProperties": false });
+    vec![
+        ToolSpec {
+            name: "list_files",
+            description: "List a folder in the operator's home folder. Paths may be relative to home (e.g. \"Documents\") or absolute. Empty path = home.",
+            schema: obj(json!({ "path": { "type": "string" } }), &[]),
+        },
+        ToolSpec {
+            name: "read_file",
+            description: "Read a text file (up to 2 MB) from the operator's home folder.",
+            schema: obj(json!({ "path": { "type": "string" } }), &["path"]),
+        },
+        ToolSpec {
+            name: "create_folder",
+            description: "Create a new folder inside an existing folder in the operator's home.",
+            schema: obj(json!({ "parent": { "type": "string" }, "name": { "type": "string" } }), &["parent", "name"]),
+        },
+        ToolSpec {
+            name: "write_file",
+            description: "Create a NEW text file in the operator's home folder. Never overwrites: pick a new name if it exists.",
+            schema: obj(json!({ "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
+        },
+        ToolSpec {
+            name: "move_to_trash",
+            description: "Move a file or folder in the operator's home to the system Trash (recoverable).",
+            schema: obj(json!({ "path": { "type": "string" } }), &["path"]),
+        },
+        ToolSpec {
+            name: "run_command",
+            description: "Run a shell command on the operator's computer (non-interactive, 60 s timeout, starts in the home folder). Use for builds, git, scripts and system info. Prefer the file tools for simple file work.",
+            schema: obj(json!({ "command": { "type": "string" } }), &["command"]),
+        },
+    ]
+}
+
+fn s<'a>(input: &'a Value, key: &str) -> &'a str {
+    input.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn summary(c: &ToolCall) -> String {
+    let i = &c.input;
+    match c.name.as_str() {
+        "list_files" => format!(
+            "List {}",
+            if s(i, "path").is_empty() {
+                "~"
+            } else {
+                s(i, "path")
+            }
+        ),
+        "read_file" => format!("Read {}", s(i, "path")),
+        "create_folder" => format!("Create folder {}/{}", s(i, "parent"), s(i, "name")),
+        "write_file" => format!("Write new file {}", s(i, "path")),
+        "move_to_trash" => format!("Move {} to the Trash", s(i, "path")),
+        "run_command" => format!(
+            "Run `{}`",
+            s(i, "command").chars().take(120).collect::<String>()
+        ),
+        other => format!("Unknown tool {other}"),
+    }
+}
+
+fn cap(mut out: String) -> String {
+    if out.len() > MAX_TOOL_OUTPUT {
+        let mut end = MAX_TOOL_OUTPUT;
+        while !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+        out.push_str("\n…(output truncated)");
+    }
+    out
+}
+
+async fn run_shell(cmd: &str, cancel: &CancellationToken) -> Result<String, String> {
+    let home = dirs::home_dir().ok_or("No home folder")?;
+    #[cfg(windows)]
+    let mut c = {
+        let mut c = tokio::process::Command::new("powershell");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", cmd]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut c = {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", cmd]);
+        c
+    };
+    c.current_dir(home)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let child = c
+        .spawn()
+        .map_err(|e| format!("couldn't start shell: {e}"))?;
+    let out = tokio::select! {
+        _ = cancel.cancelled() => return Err("Stopped.".into()),
+        r = tokio::time::timeout(COMMAND_TIMEOUT, child.wait_with_output()) => match r {
+            Err(_) => return Err(format!("Timed out after {} s (the command was killed).", COMMAND_TIMEOUT.as_secs())),
+            Ok(r) => r.map_err(|e| e.to_string())?,
+        },
+    };
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.trim().is_empty() {
+        text.push_str(if text.is_empty() { "" } else { "\n" });
+        text.push_str("[stderr]\n");
+        text.push_str(&err);
+    }
+    let code = out
+        .status
+        .code()
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "signal".into());
+    Ok(cap(format!("exit code {code}\n{text}")))
+}
+
+async fn execute(
+    call: &ToolCall,
+    ctx: &AgentCtx,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    let i = &call.input;
+    let files = || {
+        ctx.files
+            .clone()
+            .ok_or_else(|| "No home folder is available.".to_string())
+    };
+    match call.name.as_str() {
+        "list_files" => {
+            let l = files()?.list(s(i, "path")).map_err(|e| e.to_string())?;
+            let mut out = format!("{} ({} items)\n", l.path, l.entries.len());
+            for e in l.entries.iter().take(300) {
+                out.push_str(&format!(
+                    "{}{}\t{}\n",
+                    e.name,
+                    if e.is_dir { "/" } else { "" },
+                    if e.is_dir {
+                        String::new()
+                    } else {
+                        format!("{} B", e.size)
+                    }
+                ));
+            }
+            Ok(cap(out))
+        }
+        "read_file" => {
+            let p = files()?.preview(s(i, "path")).map_err(|e| e.to_string())?;
+            p.text
+                .map(cap)
+                .ok_or_else(|| p.reason.unwrap_or_else(|| "Can't read that file.".into()))
+        }
+        "create_folder" => files()?
+            .mkdir(s(i, "parent"), s(i, "name"))
+            .map(|p| format!("Created {p}"))
+            .map_err(|e| e.to_string()),
+        "write_file" => files()?
+            .write_new(s(i, "path"), s(i, "content"))
+            .map(|p| format!("Wrote {p}"))
+            .map_err(|e| e.to_string()),
+        "move_to_trash" => files()?
+            .trash(s(i, "path"))
+            .map(|_| "Moved to the Trash.".to_string())
+            .map_err(|e| e.to_string()),
+        "run_command" => run_shell(s(i, "command"), cancel).await,
+        other => Err(format!("Unknown tool '{other}'.")),
+    }
+}
+
+/// Policy gate + execution for one call. Returns (output, is_error).
+async fn handle_call(
+    call: &ToolCall,
+    ctx: &AgentCtx,
+    cancel: &CancellationToken,
+    events: &mut dyn AgentEvents,
+) -> (String, bool) {
+    let risk = risk_of(&call.name);
+    let summary = summary(call);
+    let ev = |status: &'static str, output: Option<String>| ToolEvent {
+        call_id: call.id.clone(),
+        name: call.name.clone(),
+        summary: summary.clone(),
+        risk,
+        status,
+        output: output.map(|o| o.chars().take(2000).collect()),
+    };
+    if call.input.get("_invalid_json").is_some() {
+        let msg = "The tool input wasn't valid JSON — please retry the call.".to_string();
+        events.tool(ev("error", Some(msg.clone())));
+        return (msg, true);
+    }
+    if call.name == "run_command" {
+        if let Some(reason) = hard_deny_command(s(&call.input, "command")) {
+            events.tool(ev("denied", Some(reason.clone())));
+            return (reason, true);
+        }
+    }
+    match decide(risk, ctx.autonomy) {
+        Decision::Deny(reason) => {
+            events.tool(ev("denied", Some(reason.clone())));
+            return (reason, true);
+        }
+        Decision::Ask => {
+            let approval_id = format!("ap_{}", call.id);
+            let rx = ctx.approvals.request(&approval_id);
+            events.tool(ev("awaiting", None));
+            events.approval(ApprovalRequest {
+                approval_id: approval_id.clone(),
+                call_id: call.id.clone(),
+                name: call.name.clone(),
+                summary: summary.clone(),
+                detail: serde_json::to_string_pretty(&call.input).unwrap_or_default(),
+                risk,
+            });
+            let allowed = tokio::select! {
+                _ = cancel.cancelled() => false,
+                r = tokio::time::timeout(APPROVAL_TIMEOUT, rx) => matches!(r, Ok(Ok(true))),
+            };
+            if !allowed {
+                ctx.approvals.respond(&approval_id, false);
+                let msg = "The operator declined this action. Don't retry it; suggest an alternative or ask what they'd prefer.".to_string();
+                events.tool(ev("denied", Some("Declined".into())));
+                return (msg, true);
+            }
+        }
+        Decision::Allow => {}
+    }
+    events.tool(ev("running", None));
+    match execute(call, ctx, cancel).await {
+        Ok(out) => {
+            events.tool(ev("done", Some(out.clone())));
+            (out, false)
+        }
+        Err(e) => {
+            events.tool(ev("error", Some(e.clone())));
+            (e, true)
+        }
+    }
+}
+
+/// Run a full agent turn. Returns the final visible text and summed usage.
+#[allow(clippy::too_many_arguments)]
+pub async fn run(
+    gw: &Gateway,
+    p: Provider,
+    model: &str,
+    system: &str,
+    history: Vec<ChatMessage>,
+    cred: &Credential,
+    cancel: &CancellationToken,
+    ctx: &AgentCtx,
+    events: &mut dyn AgentEvents,
+) -> Result<(String, Usage), GatewayError> {
+    let specs = tool_specs();
+    let mut messages: Vec<Value> = history
+        .iter()
+        .map(|m| {
+            text_message(
+                if m.role == Role::User {
+                    "user"
+                } else {
+                    "assistant"
+                },
+                &m.content,
+            )
+        })
+        .collect();
+    let mut total = Usage::default();
+    let mut text = String::new();
+    for step in 0..MAX_STEPS {
+        if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
+            text.push_str("\n\n");
+            events.text("\n\n");
+        }
+        let turn = {
+            let mut on_delta = |d: &str| events.text(d);
+            tokio::select! {
+                _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                r = gw.turn(p, model, system, &messages, &specs, cred, &mut on_delta) => r?,
+            }
+        };
+        total.input_tokens += turn.usage.input_tokens;
+        total.cached_tokens += turn.usage.cached_tokens;
+        total.output_tokens += turn.usage.output_tokens;
+        text.push_str(&turn.text);
+        messages.push(turn.assistant);
+        if turn.calls.is_empty() {
+            return Ok((text, total));
+        }
+        let mut results = Vec::with_capacity(turn.calls.len());
+        for call in &turn.calls {
+            if cancel.is_cancelled() {
+                return Err(GatewayError::Cancelled);
+            }
+            let (out, err) = handle_call(call, ctx, cancel, events).await;
+            results.push((call.id.clone(), out, err));
+        }
+        messages.extend(tool_results(p, &results));
+    }
+    let note =
+        format!("\n\n_Paused after {MAX_STEPS} tool steps. Say \"continue\" to keep going._");
+    events.text(&note);
+    text.push_str(&note);
+    Ok((text, total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Rec(Vec<String>);
+    impl AgentEvents for Rec {
+        fn text(&mut self, _: &str) {}
+        fn tool(&mut self, e: ToolEvent) {
+            self.0.push(format!("{}:{}", e.name, e.status));
+        }
+        fn approval(&mut self, a: ApprovalRequest) {
+            self.0.push(format!("approval:{}", a.name));
+        }
+    }
+
+    fn ctx(autonomy: Autonomy) -> (AgentCtx, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "kestrel-agent-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello").unwrap();
+        (
+            AgentCtx {
+                files: Some(Arc::new(Files::new(dir.clone()).unwrap())),
+                approvals: Arc::new(ApprovalRegistry::default()),
+                autonomy,
+            },
+            dir,
+        )
+    }
+
+    fn call(name: &str, input: Value) -> ToolCall {
+        ToolCall {
+            id: format!("c_{name}"),
+            name: name.into(),
+            input,
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_run_without_asking_on_the_default_dial() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call("read_file", json!({ "path": "a.txt" })),
+            &c,
+            &CancellationToken::new(),
+            &mut ev,
+        )
+        .await;
+        assert!(!err && out == "hello");
+        assert_eq!(ev.0, ["read_file:running", "read_file:done"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn risky_calls_wait_for_approval_and_respect_a_no() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let approvals = c.approvals.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(approvals.respond("ap_c_run_command", false));
+        });
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call("run_command", json!({ "command": "echo hi" })),
+            &c,
+            &CancellationToken::new(),
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("declined"));
+        assert_eq!(
+            ev.0,
+            [
+                "run_command:awaiting",
+                "approval:run_command",
+                "run_command:denied"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn approved_commands_run_and_report_exit_codes() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let approvals = c.approvals.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            approvals.respond("ap_c_run_command", true);
+        });
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call("run_command", json!({ "command": "echo kestrel; exit 4" })),
+            &c,
+            &CancellationToken::new(),
+            &mut ev,
+        )
+        .await;
+        assert!(!err);
+        assert!(
+            out.starts_with("exit code 4") && out.contains("kestrel"),
+            "{out}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn hard_deny_wins_even_on_autopilot() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call("run_command", json!({ "command": "rm -rf /" })),
+            &c,
+            &CancellationToken::new(),
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("Blocked"));
+        assert_eq!(ev.0, ["run_command:denied"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn agents_never_overwrite_and_stay_in_home() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let (_, err) = handle_call(
+            &call("write_file", json!({ "path": "a.txt", "content": "x" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err, "overwrite refused");
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello");
+        let (_, err) = handle_call(
+            &call(
+                "write_file",
+                json!({ "path": "/etc/kestrel-evil", "content": "x" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err, "outside home refused");
+        let (out, err) = handle_call(
+            &call("write_file", json!({ "path": "new.md", "content": "# hi" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn kill_switch_denies_pending_approvals() {
+        let r = ApprovalRegistry::default();
+        let rx = r.request("x");
+        assert_eq!(r.deny_all(), 1);
+        assert_eq!(rx.await, Ok(false));
+    }
+
+    /// Full loop against a mock Anthropic server: tool_use → execute → tool_result → final text.
+    #[tokio::test]
+    async fn full_agent_loop_against_mock_anthropic() {
+        use crate::gateway::Endpoints;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let turn1 = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"SIG-ABC\"}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_9\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let turn2 = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It says hello.\"}}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut bodies = Vec::new();
+            for reply in [turn1, turn2] {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let txt = String::from_utf8_lossy(&req).to_string();
+                    if let Some(h) = txt.find("\r\n\r\n") {
+                        let len = txt[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            bodies.push(txt[h + 4..].to_string());
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", reply.len());
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+            bodies
+        });
+
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base,
+        });
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "what's in a.txt?".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, usage) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &cred,
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .unwrap();
+        assert_eq!(text, "It says hello.");
+        assert_eq!(usage.output_tokens, 13);
+        assert_eq!(ev.0, ["read_file:running", "read_file:done"]);
+
+        let bodies = server.await.unwrap();
+        let second: Value = serde_json::from_str(&bodies[1]).unwrap();
+        let msgs = second["messages"].as_array().unwrap();
+        assert_eq!(
+            msgs[1]["content"][0]["signature"], "SIG-ABC",
+            "thinking block passed back unchanged"
+        );
+        assert_eq!(msgs[1]["content"][1]["input"], json!({ "path": "a.txt" }));
+        assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
+        assert_eq!(msgs[2]["content"][0]["tool_use_id"], "tu_9");
+        assert_eq!(msgs[2]["content"][0]["content"], "hello");
+        assert!(second["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "run_command"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

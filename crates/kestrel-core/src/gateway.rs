@@ -120,12 +120,12 @@ impl Default for Endpoints {
 }
 
 pub struct Gateway {
-    http: reqwest::Client,
-    endpoints: Endpoints,
+    pub(crate) http: reqwest::Client,
+    pub(crate) endpoints: Endpoints,
 }
 
 /// Model ids are interpolated into URLs (Gemini), so keep them boring.
-fn valid_model(m: &str) -> bool {
+pub(crate) fn valid_model(m: &str) -> bool {
     !m.is_empty()
         && m.len() <= 128
         && m.chars()
@@ -215,7 +215,7 @@ impl Gateway {
         }
     }
 
-    async fn send(
+    pub(crate) async fn send(
         &self,
         provider: Provider,
         rb: reqwest::RequestBuilder,
@@ -250,14 +250,14 @@ impl Gateway {
         })
     }
 
-    fn key(provider: Provider, cred: &Credential) -> Result<&str, GatewayError> {
+    pub(crate) fn key(provider: Provider, cred: &Credential) -> Result<&str, GatewayError> {
         match cred {
             Credential::ApiKey(k) => Ok(k.as_str()),
             Credential::Endpoint(_) => Err(GatewayError::MissingKey(provider)),
         }
     }
 
-    fn openai_base(&self, p: Provider) -> &str {
+    pub(crate) fn openai_base(&self, p: Provider) -> &str {
         if p == Provider::Xai {
             &self.endpoints.xai
         } else {

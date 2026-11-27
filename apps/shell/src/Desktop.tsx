@@ -11,7 +11,7 @@ import { WidgetLayer } from "./components/WidgetLayer";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onToken } from "./lib/host";
+import { fetchBootInfo, onApproval, onToken, onTool } from "./lib/host";
 import { useChat } from "./stores/chatStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
@@ -79,7 +79,12 @@ export function Desktop() {
   useEffect(() => {
     let off: (() => void) | undefined;
     let dead = false;
-    void onToken((e) => useChat.getState().handleToken(e)).then((u) => (dead ? u() : (off = u)));
+    const offs: (() => void)[] = [];
+    const keep = (u: () => void) => (dead ? u() : offs.push(u));
+    void onToken((e) => useChat.getState().handleToken(e)).then(keep);
+    void onTool((e) => useChat.getState().handleTool(e)).then(keep);
+    void onApproval((e) => useChat.getState().handleApproval(e)).then(keep);
+    off = () => offs.forEach((u) => u());
     void useVault.getState().refresh();
     return () => {
       dead = true;

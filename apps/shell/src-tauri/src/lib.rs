@@ -5,11 +5,16 @@
 //! `chat_stream_start` returns immediately and chunks arrive as
 //! `kestrel:token` events.
 
+use kestrel_core::agent::{
+    self, AgentCtx, AgentEvents, ApprovalRegistry, ApprovalRequest, ToolEvent,
+};
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
+use kestrel_core::risk::Autonomy;
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
+use kestrel_core::turn::supports_tools;
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
 use serde::{Deserialize, Serialize};
@@ -24,6 +29,81 @@ struct AppState {
     pty: Arc<PtyManager>,
     realms: Arc<RealmStore>,
     files: Option<Arc<Files>>,
+    approvals: Arc<ApprovalRegistry>,
+}
+
+/// Bridges agent events to the WebView: coalesced text, tool cards, approvals.
+struct TauriEvents {
+    app: AppHandle,
+    id: String,
+    pending: String,
+    full: String,
+    last: Instant,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ToolEventOut {
+    request_id: String,
+    #[serde(flatten)]
+    event: ToolEvent,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalOut {
+    request_id: String,
+    #[serde(flatten)]
+    request: ApprovalRequest,
+}
+
+impl TauriEvents {
+    fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            let delta = std::mem::take(&mut self.pending);
+            let _ = self.app.emit(
+                "kestrel:token",
+                TokenEvent {
+                    request_id: self.id.clone(),
+                    delta,
+                    done: false,
+                    usage: None,
+                    error: None,
+                },
+            );
+        }
+        self.last = Instant::now();
+    }
+}
+
+impl AgentEvents for TauriEvents {
+    fn text(&mut self, delta: &str) {
+        self.pending.push_str(delta);
+        self.full.push_str(delta);
+        if self.last.elapsed() >= Duration::from_millis(33) {
+            self.flush();
+        }
+    }
+    fn tool(&mut self, event: ToolEvent) {
+        self.flush();
+        let _ = self.app.emit(
+            "kestrel:tool",
+            ToolEventOut {
+                request_id: self.id.clone(),
+                event,
+            },
+        );
+    }
+    fn approval(&mut self, request: ApprovalRequest) {
+        self.flush();
+        let _ = self.app.emit(
+            "kestrel:approval",
+            ApprovalOut {
+                request_id: self.id.clone(),
+                request,
+            },
+        );
+    }
 }
 
 impl AppState {
@@ -204,32 +284,39 @@ async fn chat_stream_start(
     let id = args.request_id;
     let (provider_id, model) = (args.provider, args.model);
 
+    let approvals = state.approvals.clone();
+    let files = state.files.clone();
+    let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
+
     tauri::async_runtime::spawn(async move {
-        // Coalesce tiny deltas into ~30 fps frames so the UI never drowns in events.
-        let mut pending = String::new();
-        let mut full = String::new();
-        let mut last = Instant::now();
-        let emit = |delta: String, done: bool, usage: Option<Usage>, error: Option<String>| {
-            let _ = app.emit(
-                "kestrel:token",
-                TokenEvent {
-                    request_id: id.clone(),
-                    delta,
-                    done,
-                    usage,
-                    error,
-                },
-            );
+        let mut ev = TauriEvents {
+            app: app.clone(),
+            id: id.clone(),
+            pending: String::new(),
+            full: String::new(),
+            last: Instant::now(),
         };
-        let result = {
-            let mut on_delta = |d: &str| {
-                pending.push_str(d);
-                full.push_str(d);
-                if last.elapsed() >= Duration::from_millis(33) {
-                    emit(std::mem::take(&mut pending), false, None, None);
-                    last = Instant::now();
-                }
+        let result = if supports_tools(p) {
+            let ctx = AgentCtx {
+                files,
+                approvals,
+                autonomy,
             };
+            agent::run(
+                &gateway,
+                p,
+                &req.model,
+                &req.system,
+                req.messages.clone(),
+                &cred,
+                &cancel,
+                &ctx,
+                &mut ev,
+            )
+            .await
+            .map(|(_, u)| u)
+        } else {
+            let mut on_delta = |d: &str| ev.text(d);
             gateway.stream(&req, &cred, &cancel, &mut on_delta).await
         };
         streams.finish(&id);
@@ -238,7 +325,7 @@ async fn chat_stream_start(
             Err(GatewayError::Cancelled) => ("stopped", None, None),
             Err(e) => ("error", Some(e.to_string()), None),
         };
-        let (content, err_for_db) = (full.clone(), err.clone());
+        let content = ev.full.clone();
         let realm_id = realm.id.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
             realms.append_reply(
@@ -248,18 +335,30 @@ async fn chat_stream_start(
                     provider: &provider_id,
                     model: &model,
                     status,
-                    error: err_for_db.as_deref(),
+                    error: err.as_deref(),
                     usage,
                 },
             )
         })
         .await;
-        match result {
-            Ok(usage) => emit(pending, true, Some(usage), None),
-            Err(e) => emit(pending, true, None, Some(e.to_string())),
-        }
+        let tail = std::mem::take(&mut ev.pending);
+        let _ = app.emit(
+            "kestrel:token",
+            TokenEvent {
+                request_id: id.clone(),
+                delta: tail,
+                done: true,
+                usage: result.as_ref().ok().copied(),
+                error: result.err().map(|e| e.to_string()),
+            },
+        );
     });
     Ok(())
+}
+
+#[tauri::command]
+fn approval_respond(state: State<'_, AppState>, approval_id: String, allow: bool) -> bool {
+    state.approvals.respond(&approval_id, allow)
 }
 
 #[tauri::command]
@@ -435,6 +534,7 @@ fn pty_kill(state: State<'_, AppState>, id: u32) -> bool {
 
 #[tauri::command]
 fn kill_switch_trigger(state: State<'_, AppState>) -> KillResult {
+    state.approvals.deny_all();
     KillResult {
         streams_cancelled: state.streams.cancel_all(),
     }
@@ -454,6 +554,7 @@ pub fn run() {
                 pty: Arc::new(PtyManager::default()),
                 realms: Arc::new(realms),
                 files: Files::home().ok().map(Arc::new),
+                approvals: Arc::new(ApprovalRegistry::default()),
             });
             Ok(())
         })
@@ -482,7 +583,8 @@ pub fn run() {
             files_mkdir,
             files_rename,
             files_trash,
-            files_open
+            files_open,
+            approval_respond
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

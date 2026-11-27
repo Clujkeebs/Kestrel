@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { ProviderId, TokenEvent } from "@kestrel/protocols";
-import { chatCancel, chatStart, inTauri, killSwitch, realmClear, realmMessages } from "../lib/host";
+import type { ApprovalRequest, ProviderId, TokenEvent, ToolEvent } from "@kestrel/protocols";
+import { approvalRespond, chatCancel, chatStart, inTauri, killSwitch, realmClear, realmMessages } from "../lib/host";
 import { uid } from "../lib/time";
 import { useRoi } from "./roiStore";
 
@@ -14,6 +14,7 @@ export interface ChatMessage {
   model?: string;
   usage?: { inputTokens: number; cachedTokens: number; outputTokens: number };
   error?: string;
+  tools?: ToolEvent[];
 }
 
 export interface SendOptions {
@@ -27,6 +28,10 @@ interface ChatState {
   /** requestId → where its tokens go. */
   streams: Record<string, { realm: string; messageId: string }>;
   activeStreams: number;
+  approvals: ApprovalRequest[];
+  handleTool: (e: ToolEvent) => void;
+  handleApproval: (e: ApprovalRequest) => void;
+  respond: (approvalId: string, allow: boolean) => void;
   push: (realm: string, msg: Omit<ChatMessage, "id" | "at">) => string;
   send: (realm: string, text: string, opts: SendOptions) => Promise<void>;
   /** Replace a realm's transcript with what kestrel-core has on disk. */
@@ -46,6 +51,31 @@ export const useChat = create<ChatState>()((set, get) => ({
   byRealm: {},
   streams: {},
   activeStreams: 0,
+  approvals: [],
+
+  handleTool: (e) => {
+    const route = get().streams[e.requestId];
+    if (!route) return;
+    set((s) =>
+      patch(s, route.realm, route.messageId, (m) => {
+        const tools = [...(m.tools ?? [])];
+        const i = tools.findIndex((t) => t.callId === e.callId);
+        if (i >= 0) tools[i] = e;
+        else tools.push(e);
+        return { ...m, tools };
+      }),
+    );
+  },
+
+  handleApproval: (e) => {
+    if (!get().streams[e.requestId]) return;
+    set((s) => ({ approvals: [...s.approvals.filter((a) => a.approvalId !== e.approvalId), e] }));
+  },
+
+  respond: (approvalId, allow) => {
+    set((s) => ({ approvals: s.approvals.filter((a) => a.approvalId !== approvalId) }));
+    void approvalRespond(approvalId, allow).catch(() => {});
+  },
 
   push: (realm, msg) => {
     const id = uid("m_");
@@ -90,7 +120,12 @@ export const useChat = create<ChatState>()((set, get) => ({
       if (!e.done) return next;
       const streams = { ...s.streams };
       delete streams[e.requestId];
-      return { ...next, streams, activeStreams: Object.keys(streams).length };
+      return {
+        ...next,
+        streams,
+        activeStreams: Object.keys(streams).length,
+        approvals: s.approvals.filter((a) => a.requestId !== e.requestId),
+      };
     });
     if (e.done && e.usage) {
       const msg = (get().byRealm[route.realm] ?? []).find((m) => m.id === route.messageId);

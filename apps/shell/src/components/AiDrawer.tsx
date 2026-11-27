@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, Copy, Square, Trash2, X } from "lucide-react";
-import type { ProviderId } from "@kestrel/protocols";
+import { ArrowUp, Ban, Check, ChevronDown, CircleAlert, Copy, Hand, LoaderCircle, ShieldCheck, Square, Trash2, X } from "lucide-react";
+import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
 import { openApp } from "../lib/actions";
+import { AUTONOMY } from "../lib/autonomy";
 import { inTauri, MOD } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore";
-import { useActiveRealm } from "../stores/realmStore";
+import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useVault } from "../stores/vaultStore";
@@ -33,6 +34,105 @@ function Orb({ size = 72, live = false }: { size?: number; live?: boolean }) {
 }
 
 const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n));
+
+const RISK_LABEL = { read: "read", create: "create", modify: "modify", high: "high risk" } as const;
+
+function ToolCard({ t }: { t: ToolEvent }) {
+  const Icon =
+    t.status === "running"
+      ? LoaderCircle
+      : t.status === "awaiting"
+        ? Hand
+        : t.status === "done"
+          ? Check
+          : t.status === "denied"
+            ? Ban
+            : CircleAlert;
+  const tone =
+    t.status === "done" ? "text-ok" : t.status === "error" ? "text-danger" : t.status === "denied" ? "text-faint" : "text-accent";
+  return (
+    <details className="group/tool rounded-[9px] bg-black/25 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+      <summary className="flex cursor-default list-none items-center gap-2 px-2.5 py-1.5 text-[11.5px]">
+        <Icon className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : ""}`} />
+        <span className="min-w-0 flex-1 truncate font-mono text-ink/85">{t.summary}</span>
+        <span className="shrink-0 text-[10px] text-faint">{t.status === "awaiting" ? "waiting for you" : RISK_LABEL[t.risk]}</span>
+      </summary>
+      {t.output && (
+        <pre className="max-h-[180px] overflow-auto border-t border-white/[0.05] px-2.5 py-2 font-mono text-[10.5px] leading-[1.5] whitespace-pre-wrap text-mute select-text">
+          {t.output}
+        </pre>
+      )}
+    </details>
+  );
+}
+
+function ApprovalCard({ a }: { a: ApprovalRequest }) {
+  const respond = useChat((s) => s.respond);
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Approval needed"
+      className="animate-k-pop rounded-[12px] bg-accent/[0.08] p-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_35%,transparent)]"
+    >
+      <div className="flex items-center gap-2 text-[11px] font-medium text-accent">
+        <Hand className="size-3.5" /> Kestrel wants to
+        <span className="ml-auto rounded-full bg-black/30 px-1.5 py-px text-[10px] text-mute">{RISK_LABEL[a.risk]}</span>
+      </div>
+      <div className="mt-1.5 font-mono text-[12px] break-words text-ink">{a.summary}</div>
+      {a.name !== "run_command" && (
+        <pre className="mt-1.5 max-h-[100px] overflow-auto font-mono text-[10.5px] whitespace-pre-wrap text-faint">{a.detail}</pre>
+      )}
+      <div className="mt-2.5 flex gap-2">
+        <button className="k-btn k-btn-accent !h-7 flex-1" onClick={() => respond(a.approvalId, true)}>
+          Allow
+        </button>
+        <button className="k-btn !h-7 flex-1" onClick={() => respond(a.approvalId, false)}>
+          Deny
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy }) {
+  const [open, setOpen] = useState(false);
+  const cur = AUTONOMY.find((x) => x.id === value) ?? AUTONOMY[1]!;
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label={`Autonomy: ${cur.label}`}
+        title="Autonomy — how much Kestrel may do without asking"
+        className={`flex h-[20px] items-center gap-1 rounded-full px-2 text-[11px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.08] ${
+          value === "autopilot" ? "bg-accent/15 text-accent" : "bg-white/[0.05] text-mute"
+        }`}
+      >
+        <ShieldCheck className="size-3" />
+        {cur.label}
+      </button>
+      {open && (
+        <div className="k-glass-strong k-shadow-pop absolute top-[26px] right-0 z-10 w-[270px] animate-k-drop rounded-[11px] p-1">
+          {AUTONOMY.map((o) => (
+            <button
+              key={o.id}
+              onClick={() => {
+                useRealms.getState().updateRealm(realmSlug, { autonomy: o.id });
+                setOpen(false);
+              }}
+              className={`w-full rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07] ${o.id === value ? "bg-white/[0.05]" : ""}`}
+            >
+              <div className={`flex items-center gap-1.5 text-[12px] font-medium ${o.id === value ? "text-accent" : "text-ink"}`}>
+                {o.id === value && <Check className="size-3" />}
+                {o.label}
+              </div>
+              <div className="mt-0.5 text-[11px] leading-snug text-faint">{o.blurb}</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function AssistantBubble({ m }: { m: ChatMessage }) {
   const [copied, setCopied] = useState(false);
@@ -65,12 +165,19 @@ function AssistantBubble({ m }: { m: ChatMessage }) {
           </button>
         )}
       </div>
+      {m.tools && m.tools.length > 0 && (
+        <div className="mb-2 space-y-1">
+          {m.tools.map((t) => (
+            <ToolCard key={t.callId} t={t} />
+          ))}
+        </div>
+      )}
       {m.content ? (
         <div className="text-[13px] select-text [&_p]:my-2">
           <Markdown source={m.content} />
           {streaming && <span className="ml-0.5 inline-block h-[13px] w-[6px] translate-y-[2px] animate-k-blink bg-accent" />}
         </div>
-      ) : streaming ? (
+      ) : streaming && !m.tools?.length ? (
         <div className="flex gap-1 py-2">
           {[0, 1, 2].map((i) => (
             <span key={i} className="size-[5px] animate-k-pulse rounded-full bg-mute" style={{ animationDelay: `${i * 180}ms` }} />
@@ -95,6 +202,7 @@ export function AiDrawer() {
   const open = useShell((s) => s.drawerOpen);
   const realm = useActiveRealm();
   const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
+  const approvals = useChat((s) => s.approvals);
   const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
   const { aiProvider, aiModels, setAiModel } = useSettings();
   const vault = useVault();
@@ -186,6 +294,7 @@ export function AiDrawer() {
       <div className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
         <Orb size={18} live={streaming} />
         <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>
+        <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
         <span className="flex h-[20px] items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
           <span className="size-[5px] rounded-full bg-realm" />
           {realm.name}
@@ -265,6 +374,15 @@ export function AiDrawer() {
           </div>
         )}
       </div>
+
+      {/* Pending approvals — the only time Kestrel interrupts you. */}
+      {approvals.length > 0 && (
+        <div className="shrink-0 space-y-2 px-3 pb-2">
+          {approvals.map((a) => (
+            <ApprovalCard key={a.approvalId} a={a} />
+          ))}
+        </div>
+      )}
 
       {/* Composer */}
       <div className="shrink-0 p-3 pt-0">

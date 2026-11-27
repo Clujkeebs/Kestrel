@@ -19,6 +19,7 @@ export const DEFAULT_REALMS: Realm[] = [
     defaultBrainModel: "claude-sonnet-5-5",
     defaultHandsModel: "claude-haiku-5-5",
     accentColor: "#FF5500",
+    autonomy: "ask_risky",
   },
   {
     id: "realm_saas",
@@ -29,6 +30,7 @@ export const DEFAULT_REALMS: Realm[] = [
     defaultBrainModel: "claude-opus-5-5",
     defaultHandsModel: "claude-haiku-5-5",
     accentColor: "#7FE7FF",
+    autonomy: "ask_risky",
   },
   {
     id: "realm_personal",
@@ -38,6 +40,7 @@ export const DEFAULT_REALMS: Realm[] = [
     defaultBrainModel: "claude-sonnet-5-5",
     defaultHandsModel: "local:ollama",
     accentColor: "#E9E4D8",
+    autonomy: "ask_risky",
   },
 ];
 
@@ -48,7 +51,7 @@ interface RealmState {
   fromCore: boolean;
   error: string | null;
   setActive: (slug: string) => void;
-  updateRealm: (slug: string, patch: Partial<Pick<Realm, "systemRules" | "name" | "accentColor">>) => void;
+  updateRealm: (slug: string, patch: Partial<Pick<Realm, "systemRules" | "name" | "accentColor" | "autonomy">>) => void;
   syncFromCore: () => Promise<void>;
   createRealm: (name: string, systemRules: string, accentColor: string) => Promise<Realm | null>;
   deleteRealm: (slug: string) => Promise<void>;
@@ -76,8 +79,8 @@ export const useRealms = create<RealmState>()(
           window.setTimeout(() => {
             const r = get().realms.find((x) => x.slug === slug);
             if (r)
-              void realmUpdate(r.id, { name: r.name, systemRules: r.systemRules, accentColor: r.accentColor }).catch((e) =>
-                set({ error: e instanceof Error ? e.message : String(e) }),
+              void realmUpdate(r.id, { name: r.name, systemRules: r.systemRules, accentColor: r.accentColor, autonomy: r.autonomy }).catch(
+                (e) => set({ error: e instanceof Error ? e.message : String(e) }),
               );
           }, 450),
         );
@@ -131,9 +134,9 @@ export const useRealms = create<RealmState>()(
       partialize: (s) => ({ realms: s.realms, activeSlug: s.activeSlug }),
       merge: (persisted, current) => {
         const m = safeMerge(persisted, current);
-        const realms = m.realms.filter(
-          (r) => r && typeof r.slug === "string" && typeof r.name === "string" && typeof r.systemRules === "string",
-        );
+        const realms = m.realms
+          .map((r) => ({ ...r, autonomy: r?.autonomy ?? "ask_risky" }))
+          .filter((r) => r && typeof r.slug === "string" && typeof r.name === "string" && typeof r.systemRules === "string");
         const safe = realms.length ? realms : current.realms;
         return { ...m, realms: safe, activeSlug: safe.some((r) => r.slug === m.activeSlug) ? m.activeSlug : safe[0]!.slug };
       },

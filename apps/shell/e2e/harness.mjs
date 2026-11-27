@@ -73,9 +73,9 @@ function installFakeTauri() {
   // A tiny stand-in for kestrel-core's SQLite realm DB, persisted per tab so reloads keep it.
   const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb") || "null") || {
     realms: [
-      { id: "realm_ebay", name: "eBay Resell", slug: "ebay-resell", systemRules: "resell rules", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#FF5500" },
-      { id: "realm_saas", name: "SaaS Dev", slug: "saas-dev", systemRules: "dev rules", defaultBrainModel: "claude-opus-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#7FE7FF" },
-      { id: "realm_personal", name: "Personal", slug: "personal", systemRules: "be brief", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "local:ollama", accentColor: "#E9E4D8" },
+      { id: "realm_ebay", name: "eBay Resell", slug: "ebay-resell", systemRules: "resell rules", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#FF5500", autonomy: "ask_risky" },
+      { id: "realm_saas", name: "SaaS Dev", slug: "saas-dev", systemRules: "dev rules", defaultBrainModel: "claude-opus-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#7FE7FF", autonomy: "ask_risky" },
+      { id: "realm_personal", name: "Personal", slug: "personal", systemRules: "be brief", defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "local:ollama", accentColor: "#E9E4D8", autonomy: "ask_risky" },
     ],
     messages: {},
     seq: 0,
@@ -105,6 +105,7 @@ function installFakeTauri() {
       endpoint: p === "ollama" ? "http://localhost:11434" : null,
       error: null,
     }));
+  const pendingApprovals = new Map();
   const finish = (requestId, extra) => {
     clearInterval(streams.get(requestId));
     streams.delete(requestId);
@@ -178,6 +179,46 @@ function installFakeTauri() {
       log.push(args);
       if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
       addMsg(args.realmId, { role: "user", content: args.text });
+      // Agent path: "run …" asks for approval (unless the realm is on autopilot); "list …" just runs.
+      if (/^(run|list) /.test(args.text)) {
+        const realm = db.realms.find((r) => r.id === args.realmId);
+        const rid = args.requestId;
+        const tool = (callId, name, summary, risk, status, output = null) =>
+          emit("kestrel:tool", { requestId: rid, callId, name, summary, risk, status, output });
+        streams.set(rid, null);
+        const done = (text) => {
+          emit("kestrel:token", { requestId: rid, delta: text, done: false });
+          addMsg(args.realmId, { role: "assistant", content: text, provider: args.provider, model: args.model });
+          finish(rid, { usage: { inputTokens: 10, cachedTokens: 0, outputTokens: 4 } });
+        };
+        if (args.text.startsWith("list ")) {
+          tool("c1", "list_files", "List ~", "read", "running");
+          setTimeout(() => {
+            tool("c1", "list_files", "List ~", "read", "done", "Documents/\nnotes.txt");
+            done("You have Documents and notes.txt.");
+          }, 60);
+          return;
+        }
+        const cmd = args.text.slice(4);
+        const run = () => {
+          tool("c2", "run_command", "Run `" + cmd + "`", "high", "running");
+          setTimeout(() => {
+            tool("c2", "run_command", "Run `" + cmd + "`", "high", "done", "exit code 0\nok");
+            done("Ran it — exit code 0.");
+          }, 60);
+        };
+        if (realm.autonomy === "autopilot") return void run();
+        tool("c2", "run_command", "Run `" + cmd + "`", "high", "awaiting");
+        emit("kestrel:approval", { requestId: rid, approvalId: "ap_c2", callId: "c2", name: "run_command", summary: "Run `" + cmd + "`", detail: "{}", risk: "high" });
+        pendingApprovals.set("ap_c2", (allow) => {
+          if (allow) run();
+          else {
+            tool("c2", "run_command", "Run `" + cmd + "`", "high", "denied", "Declined");
+            done("Okay — I won't run that.");
+          }
+        });
+        return;
+      }
       const words = ["Hello", " from", " **Kestrel**", "."];
       let i = 0;
       const t = setInterval(() => {
@@ -195,7 +236,14 @@ function installFakeTauri() {
       finish(requestId, { error: "Stopped." });
       return true;
     },
+    approval_respond: ({ approvalId, allow }) => {
+      const cb = pendingApprovals.get(approvalId);
+      pendingApprovals.delete(approvalId);
+      cb?.(allow);
+      return !!cb;
+    },
     kill_switch_trigger: () => {
+      pendingApprovals.clear();
       const n = streams.size;
       for (const id of [...streams.keys()]) finish(id, { error: "Stopped." });
       return { streamsCancelled: n };

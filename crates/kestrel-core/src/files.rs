@@ -259,6 +259,49 @@ impl Files {
         Ok(target.display().to_string())
     }
 
+    /// Resolve a path that must already exist inside the root.
+    pub fn resolve_existing(&self, p: &str) -> Result<PathBuf, FileError> {
+        self.resolve(p)
+    }
+
+    /// Create a NEW text file (never overwrites). Parent must exist inside the root.
+    pub fn write_new(&self, path: &str, content: &str) -> Result<String, FileError> {
+        if content.len() > 1024 * 1024 {
+            return Err(FileError::Invalid(
+                "Files written by agents are limited to 1 MB.".into(),
+            ));
+        }
+        let raw = Path::new(path);
+        let abs = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            self.root.join(raw)
+        };
+        let name = abs
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| FileError::Invalid("Missing file name.".into()))?;
+        let parent = abs.parent().ok_or(FileError::OutsideRoot)?;
+        let dir = self.resolve(&parent.display().to_string())?;
+        let target = dir.join(valid_name(name)?);
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    FileError::Invalid(format!(
+                        "{} already exists — pick a new name (agents never overwrite files).",
+                        target.display()
+                    ))
+                } else {
+                    e.into()
+                }
+            })?;
+        std::io::Write::write_all(&mut f, content.as_bytes())?;
+        Ok(target.display().to_string())
+    }
+
     /// Moves to the system Trash / Recycle Bin (recoverable).
     pub fn trash(&self, path: &str) -> Result<(), FileError> {
         let p = self.resolve(path)?;

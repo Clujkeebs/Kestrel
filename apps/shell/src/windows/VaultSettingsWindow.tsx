@@ -4,6 +4,7 @@ import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
+import { AUTONOMY } from "../lib/autonomy";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
 import { fetchBootInfo, inTauri, MOD } from "../lib/host";
 import { formatUptime } from "../lib/time";
@@ -336,6 +337,29 @@ function Realms() {
                 spellCheck={false}
                 className="k-input !h-auto resize-none !py-2 leading-relaxed"
               />
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <span className="k-label">Autonomy</span>
+                <div
+                  role="radiogroup"
+                  aria-label={`${r.name} autonomy`}
+                  className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+                >
+                  {AUTONOMY.map((o) => (
+                    <button
+                      key={o.id}
+                      role="radio"
+                      aria-checked={r.autonomy === o.id}
+                      title={o.blurb}
+                      onClick={() => updateRealm(r.slug, { autonomy: o.id })}
+                      className={`h-6 rounded-[6px] px-2.5 text-[11px] font-medium transition-colors ${
+                        r.autonomy === o.id ? "bg-white/[0.1] text-ink" : "text-faint hover:text-mute"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="mt-2 font-mono text-[10.5px] text-faint">
                 brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
               </div>

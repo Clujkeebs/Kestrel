@@ -17,6 +17,8 @@ import {
   type FileListing,
   type FilePlace,
   type FilePreview,
+  type ApprovalRequest,
+  type ToolEvent,
   type PtyExitEvent,
   type PtyOutputEvent,
   type Realm,
@@ -158,6 +160,19 @@ export const files = {
   trash: (path: string): Promise<void> => call(Commands.filesTrash, { path }),
   open: (path: string): Promise<void> => call(Commands.filesOpen, { path }),
 };
+
+export const approvalRespond = (approvalId: string, allow: boolean): Promise<boolean> =>
+  call(Commands.approvalRespond, { approvalId, allow });
+
+export async function onTool(handler: (e: ToolEvent) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<ToolEvent>(Events.tool, (e) => handler(e.payload));
+}
+
+export async function onApproval(handler: (e: ApprovalRequest) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<ApprovalRequest>(Events.approval, (e) => handler(e.payload));
+}
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */

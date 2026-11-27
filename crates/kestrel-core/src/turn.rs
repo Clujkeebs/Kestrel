@@ -1,0 +1,437 @@
+//! One model turn *with tools*: stream text, collect tool calls, and return the
+//! provider-native assistant message so the agent loop can append tool results
+//! and continue. Anthropic and OpenAI-compatible (OpenAI, xAI) are supported.
+
+use crate::gateway::{valid_model, Gateway, GatewayError, Usage, ANTHROPIC_VERSION};
+use crate::provider::Provider;
+use crate::sse::SseParser;
+use crate::vault::Credential;
+use futures_util::StreamExt;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub schema: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub input: Value,
+}
+
+pub struct Turn {
+    /// Provider-native assistant message to append to the conversation.
+    pub assistant: Value,
+    pub calls: Vec<ToolCall>,
+    pub usage: Usage,
+    pub text: String,
+}
+
+pub fn supports_tools(p: Provider) -> bool {
+    matches!(p, Provider::Anthropic | Provider::Openai | Provider::Xai)
+}
+
+pub fn text_message(role: &str, text: &str) -> Value {
+    json!({ "role": role, "content": text })
+}
+
+/// Provider-native message(s) carrying tool results.
+pub fn tool_results(p: Provider, results: &[(String, String, bool)]) -> Vec<Value> {
+    match p {
+        Provider::Anthropic => vec![json!({
+            "role": "user",
+            "content": results.iter().map(|(id, out, err)| json!({
+                "type": "tool_result", "tool_use_id": id, "content": out, "is_error": err
+            })).collect::<Vec<_>>()
+        })],
+        _ => results
+            .iter()
+            .map(|(id, out, _)| json!({ "role": "tool", "tool_call_id": id, "content": out }))
+            .collect(),
+    }
+}
+
+impl Gateway {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn turn(
+        &self,
+        p: Provider,
+        model: &str,
+        system: &str,
+        messages: &[Value],
+        tools: &[ToolSpec],
+        cred: &Credential,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Turn, GatewayError> {
+        if !valid_model(model) {
+            return Err(GatewayError::BadRequest(format!(
+                "'{model}' isn't a valid model id."
+            )));
+        }
+        let rb = match p {
+            Provider::Anthropic => {
+                let tools: Vec<Value> = tools
+                    .iter()
+                    .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.schema }))
+                    .collect();
+                self.http
+                    .post(format!("{}/v1/messages", self.endpoints.anthropic))
+                    .header("x-api-key", Self::key(p, cred)?)
+                    .header("anthropic-version", ANTHROPIC_VERSION)
+                    .json(&json!({
+                        "model": model,
+                        "max_tokens": 64_000,
+                        "stream": true,
+                        "system": [{ "type": "text", "text": system, "cache_control": { "type": "ephemeral" } }],
+                        "tools": tools,
+                        "messages": messages,
+                    }))
+            }
+            Provider::Openai | Provider::Xai => {
+                let tools: Vec<Value> = tools
+                    .iter()
+                    .map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } }))
+                    .collect();
+                let mut msgs = vec![json!({ "role": "system", "content": system })];
+                msgs.extend(messages.iter().cloned());
+                self.http
+                    .post(format!("{}/v1/chat/completions", self.openai_base(p)))
+                    .bearer_auth(Self::key(p, cred)?)
+                    .json(&json!({ "model": model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs, "tools": tools }))
+            }
+            _ => {
+                return Err(GatewayError::BadRequest(format!(
+                    "{p} models can chat, but tools need Claude, GPT or Grok for now."
+                )))
+            }
+        };
+
+        let resp = self.send(p, rb, cred).await?;
+        let mut body = resp.bytes_stream();
+        let mut sse = SseParser::default();
+        let mut st = TurnState::default();
+        'read: while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|source| GatewayError::Network {
+                provider: p,
+                source,
+            })?;
+            for ev in sse.push(&chunk).map_err(|m| GatewayError::Protocol {
+                provider: p,
+                message: m,
+            })? {
+                if st.handle(p, &ev.data, on_delta)? {
+                    break 'read;
+                }
+            }
+        }
+        for ev in sse.finish() {
+            st.handle(p, &ev.data, on_delta)?;
+        }
+        st.finish(p)
+    }
+}
+
+#[derive(Default)]
+struct TurnState {
+    usage: Usage,
+    text: String,
+    // Anthropic: raw content blocks by index (thinking + signatures preserved verbatim).
+    blocks: BTreeMap<u64, Value>,
+    partial: BTreeMap<u64, String>,
+    // OpenAI: tool call fragments by index.
+    oa_calls: BTreeMap<u64, (String, String, String)>,
+}
+
+impl TurnState {
+    fn handle(
+        &mut self,
+        p: Provider,
+        data: &str,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<bool, GatewayError> {
+        if data == "[DONE]" {
+            return Ok(true);
+        }
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return Ok(false);
+        };
+        let num = |ptr: &str| v.pointer(ptr).and_then(Value::as_u64).unwrap_or(0);
+        if p == Provider::Anthropic {
+            let idx = v.get("index").and_then(Value::as_u64).unwrap_or(0);
+            match v.get("type").and_then(Value::as_str).unwrap_or("") {
+                "message_start" => {
+                    self.usage.input_tokens = num("/message/usage/input_tokens")
+                        + num("/message/usage/cache_creation_input_tokens");
+                    self.usage.cached_tokens = num("/message/usage/cache_read_input_tokens");
+                }
+                "content_block_start" => {
+                    if let Some(b) = v.get("content_block") {
+                        self.blocks.insert(idx, b.clone());
+                    }
+                }
+                "content_block_delta" => {
+                    let d = v.get("delta").cloned().unwrap_or(Value::Null);
+                    let block = self
+                        .blocks
+                        .entry(idx)
+                        .or_insert_with(|| json!({ "type": "text", "text": "" }));
+                    let append = |b: &mut Value, field: &str, s: &str| {
+                        let cur = b
+                            .get(field)
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        b[field] = Value::String(cur + s);
+                    };
+                    match d.get("type").and_then(Value::as_str).unwrap_or("") {
+                        "text_delta" => {
+                            let t = d.get("text").and_then(Value::as_str).unwrap_or("");
+                            append(block, "text", t);
+                            self.text.push_str(t);
+                            on_delta(t);
+                        }
+                        "thinking_delta" => append(
+                            block,
+                            "thinking",
+                            d.get("thinking").and_then(Value::as_str).unwrap_or(""),
+                        ),
+                        "signature_delta" => append(
+                            block,
+                            "signature",
+                            d.get("signature").and_then(Value::as_str).unwrap_or(""),
+                        ),
+                        "input_json_delta" => {
+                            self.partial.entry(idx).or_default().push_str(
+                                d.get("partial_json").and_then(Value::as_str).unwrap_or(""),
+                            )
+                        }
+                        _ => {}
+                    }
+                }
+                "content_block_stop" => {
+                    if let Some(json) = self.partial.remove(&idx) {
+                        let input = if json.trim().is_empty() {
+                            json!({})
+                        } else {
+                            serde_json::from_str(&json).unwrap_or(json!({ "_invalid_json": json }))
+                        };
+                        if let Some(b) = self.blocks.get_mut(&idx) {
+                            b["input"] = input;
+                        }
+                    }
+                }
+                "message_delta" => {
+                    self.usage.output_tokens =
+                        num("/usage/output_tokens").max(self.usage.output_tokens);
+                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("refusal") {
+                        return Err(GatewayError::Refused {
+                            provider: p,
+                            detail: String::new(),
+                        });
+                    }
+                }
+                "message_stop" => return Ok(true),
+                "error" => {
+                    let msg = v
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("stream error")
+                        .to_string();
+                    return Err(GatewayError::Http {
+                        provider: p,
+                        status: 500,
+                        message: msg,
+                    });
+                }
+                _ => {}
+            }
+        } else {
+            if let Some(msg) = v.pointer("/error/message").and_then(Value::as_str) {
+                return Err(GatewayError::Http {
+                    provider: p,
+                    status: 200,
+                    message: msg.to_string(),
+                });
+            }
+            if let Some(t) = v
+                .pointer("/choices/0/delta/content")
+                .and_then(Value::as_str)
+            {
+                self.text.push_str(t);
+                on_delta(t);
+            }
+            if let Some(calls) = v
+                .pointer("/choices/0/delta/tool_calls")
+                .and_then(Value::as_array)
+            {
+                for c in calls {
+                    let i = c.get("index").and_then(Value::as_u64).unwrap_or(0);
+                    let e = self.oa_calls.entry(i).or_default();
+                    if let Some(id) = c.get("id").and_then(Value::as_str) {
+                        e.0 = id.to_string();
+                    }
+                    if let Some(n) = c.pointer("/function/name").and_then(Value::as_str) {
+                        e.1.push_str(n);
+                    }
+                    if let Some(a) = c.pointer("/function/arguments").and_then(Value::as_str) {
+                        e.2.push_str(a);
+                    }
+                }
+            }
+            if v.get("usage").is_some_and(|u| !u.is_null()) {
+                self.usage.cached_tokens = num("/usage/prompt_tokens_details/cached_tokens");
+                self.usage.input_tokens =
+                    num("/usage/prompt_tokens").saturating_sub(self.usage.cached_tokens);
+                self.usage.output_tokens = num("/usage/completion_tokens");
+            }
+        }
+        Ok(false)
+    }
+
+    fn finish(self, p: Provider) -> Result<Turn, GatewayError> {
+        if p == Provider::Anthropic {
+            let blocks: Vec<Value> = self.blocks.into_values().collect();
+            let calls = blocks
+                .iter()
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .map(|b| ToolCall {
+                    id: b
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    name: b
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    input: b.get("input").cloned().unwrap_or(json!({})),
+                })
+                .collect();
+            return Ok(Turn {
+                assistant: json!({ "role": "assistant", "content": blocks }),
+                calls,
+                usage: self.usage,
+                text: self.text,
+            });
+        }
+        let calls: Vec<ToolCall> = self
+            .oa_calls
+            .values()
+            .map(|(id, name, args)| ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                input: serde_json::from_str(if args.trim().is_empty() { "{}" } else { args })
+                    .unwrap_or(json!({ "_invalid_json": args })),
+            })
+            .collect();
+        let mut msg = Map::new();
+        msg.insert("role".into(), json!("assistant"));
+        msg.insert(
+            "content".into(),
+            if self.text.is_empty() {
+                Value::Null
+            } else {
+                json!(self.text)
+            },
+        );
+        if !calls.is_empty() {
+            msg.insert(
+                "tool_calls".into(),
+                json!(self
+                    .oa_calls
+                    .values()
+                    .map(|(id, name, args)| json!({ "id": id, "type": "function", "function": { "name": name, "arguments": args } }))
+                    .collect::<Vec<_>>()),
+            );
+        }
+        Ok(Turn {
+            assistant: Value::Object(msg),
+            calls,
+            usage: self.usage,
+            text: self.text,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(p: Provider, events: &[&str]) -> Turn {
+        let mut st = TurnState::default();
+        let mut out = String::new();
+        for e in events {
+            if st.handle(p, e, &mut |d: &str| out.push_str(d)).unwrap() {
+                break;
+            }
+        }
+        st.finish(p).unwrap()
+    }
+
+    #[test]
+    fn anthropic_preserves_thinking_signature_and_assembles_tool_input() {
+        let t = feed(
+            Provider::Anthropic,
+            &[
+                r#"{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":100}}}"#,
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig123"}}"#,
+                r#"{"type":"content_block_stop","index":0}"#,
+                r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+                r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Looking."}}"#,
+                r#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"tu_1","name":"list_files","input":{}}}"#,
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"pa"}}"#,
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"th\":\"Documents\"}"}}"#,
+                r#"{"type":"content_block_stop","index":2}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}"#,
+                r#"{"type":"message_stop"}"#,
+            ],
+        );
+        assert_eq!(
+            t.calls,
+            vec![ToolCall {
+                id: "tu_1".into(),
+                name: "list_files".into(),
+                input: json!({ "path": "Documents" })
+            }]
+        );
+        assert_eq!(
+            t.assistant["content"][0]["signature"], "sig123",
+            "thinking signature preserved verbatim"
+        );
+        assert_eq!(t.assistant["content"][1]["text"], "Looking.");
+        assert_eq!(t.usage.cached_tokens, 100);
+    }
+
+    #[test]
+    fn openai_assembles_streamed_tool_call_fragments() {
+        let t = feed(
+            Provider::Openai,
+            &[
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"read_","arguments":""}}]}}]}"#,
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"{\"path\":"}}]}}]}"#,
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.md\"}"}}]}}]}"#,
+                "[DONE]",
+            ],
+        );
+        assert_eq!(t.calls[0].name, "read_file");
+        assert_eq!(t.calls[0].input, json!({ "path": "a.md" }));
+        assert_eq!(t.assistant["tool_calls"][0]["id"], "call_1");
+        assert!(t.assistant["content"].is_null());
+    }
+
+    #[test]
+    fn tool_result_shapes() {
+        let r = vec![("tu_1".to_string(), "ok".to_string(), false)];
+        assert_eq!(
+            tool_results(Provider::Anthropic, &r)[0]["content"][0]["type"],
+            "tool_result"
+        );
+        assert_eq!(tool_results(Provider::Openai, &r)[0]["role"], "tool");
+    }
+}
