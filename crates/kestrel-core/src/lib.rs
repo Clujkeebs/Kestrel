@@ -13,8 +13,10 @@
 //! | 4+     | `risk_engine`                | Spend caps, drawdown breakers, autonomy policy   |
 
 pub mod agent;
+pub mod cdp;
 pub mod files;
 pub mod gateway;
+pub mod ghost;
 pub mod memory;
 pub mod mutator;
 pub mod persona;

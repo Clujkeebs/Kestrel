@@ -9,9 +9,10 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
   behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5) ·
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert) ·
+  **Ghost-Tabs** (Rust CDP client driving the installed Chrome/Edge headless, per-realm profiles, recipes, Peek) ·
   real terminal (PTY) · Files app ·
   crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
-- **Next:** Ghost-Tabs (Sprint 4), semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a
+- **Next:** Ghost-Tab record mode (demonstrate once → recipe) + headed take-over, semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a
   signing key from the owner), mutation history UI. Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
@@ -22,7 +23,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 | `apps/shell`           | Desktop HUD: windows, dock, menu bar, Spotlight, drawer, apps        | React 19 + TS + Tailwind 4 |
 | `apps/shell/src-tauri` | Tauri v2 host. **Wiring only** — IPC commands/events → kestrel-core | Rust                      |
 | `crates/kestrel-core`  | Vault, gateway, realms, context engine, mutator, risk engine        | Rust (deterministic)      |
-| `services/ghost-tab`   | Playwright/CDP Virtual-MCP worker (Sprint 4)                        | TS                        |
+| `services/ghost-tab`   | Reserved. Ghost-Tabs shipped in Rust instead (`kestrel-core::{cdp,ghost}`) — no Node needed | — |
 | `apps/web`             | kestrel.sh homepage + `install.sh`/`install.ps1` (static, prerendered) | React 19 + Tailwind 4   |
 | `apps/android`         | Tier-1 launcher + Car Mode for CarPlay/Android Auto AI boxes        | Kotlin + Compose          |
 | `packages/protocols`   | Every IPC command/event name + payload type. Single source of truth | TS                        |

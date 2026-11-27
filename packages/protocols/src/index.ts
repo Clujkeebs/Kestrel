@@ -41,6 +41,13 @@ export const Commands = {
   filesRename: "files_rename",
   filesTrash: "files_trash",
   filesOpen: "files_open",
+  /** Ghost-Tabs (Sprint 4). */
+  ghostStatus: "ghost_status",
+  ghostRecipes: "ghost_recipes",
+  ghostRecipeDelete: "ghost_recipe_delete",
+  ghostRun: "ghost_run",
+  ghostBrowse: "ghost_browse",
+  ghostStop: "ghost_stop",
   /** Long-term realm memory. */
   memoryList: "memory_list",
   memoryAdd: "memory_add",
@@ -59,6 +66,7 @@ export const Events = {
   ptyOutput: "kestrel:pty",
   tool: "kestrel:tool",
   widgetsChanged: "kestrel:widgets",
+  ghost: "kestrel:ghost",
   approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
 } as const;
@@ -250,4 +258,43 @@ export interface Mutation {
   prompt: string;
   status: "applied" | "reverted";
   createdAt: number;
+}
+
+export type GhostStep =
+  | { action: "goto"; url: string }
+  | { action: "click"; selector: string }
+  | { action: "type"; selector: string; text: string }
+  | { action: "press"; key: string }
+  | { action: "wait"; selector?: string | null; ms?: number | null }
+  | { action: "extract"; name: string; selector: string; attr?: string | null; all?: boolean };
+
+export interface GhostRecipe {
+  id: number;
+  name: string;
+  description: string;
+  domain: string;
+  inputSchema: { properties?: Record<string, unknown> };
+  steps: GhostStep[];
+  version: number;
+  updatedAt: number;
+  risk: Risk;
+}
+
+export interface GhostEvent {
+  id: string;
+  realmId: string;
+  label: string;
+  status: "running" | "done" | "error" | "stopped";
+  step: number;
+  total: number;
+  url: string | null;
+  title: string | null;
+  /** base64 JPEG Peek frame */
+  frame: string | null;
+  detail: string | null;
+}
+
+export interface GhostStatus {
+  browser: string | null;
+  active: number;
 }

@@ -3,6 +3,7 @@ import type { AppDef, AppId } from "./types";
 import { TerminalWindow } from "../windows/TerminalWindow";
 import { DocsWindow } from "../windows/DocsWindow";
 import { FilesWindow } from "../windows/FilesWindow";
+import { GhostTabStudio } from "../windows/GhostTabStudio";
 import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
 import { PendingInstallWindow } from "../windows/PendingInstallWindow";
 import { useShell } from "../stores/shellStore";
@@ -59,14 +60,13 @@ export const APPS: Record<AppId, AppDef> = {
   "ghost-tab": {
     id: "ghost-tab",
     name: "Ghost-Tab Studio",
-    blurb: "Record a web workflow once, run it forever",
+    blurb: "Background browser tabs: read pages, run saved web routines, watch them live",
     icon: Ghost,
-    component: PendingInstallWindow,
-    size: { w: 560, h: 420 },
-    minSize: { w: 420, h: 320 },
+    component: GhostTabStudio,
+    size: { w: 1080, h: 640 },
+    minSize: { w: 720, h: 420 },
     singleton: true,
-    arrivesIn: "Sprint 4",
-    keywords: ["automation", "playwright", "mcp", "record"],
+    keywords: ["automation", "browser", "scrape", "recipe", "web", "mcp"],
   },
   "app-forge": {
     id: "app-forge",

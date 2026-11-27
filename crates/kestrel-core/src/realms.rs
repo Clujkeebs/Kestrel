@@ -179,6 +179,19 @@ const MIGRATIONS: &[&str] = &[
         status TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','reverted')),
         created_at INTEGER NOT NULL
      );",
+    // v5: Ghost-Tab recipes (per realm).
+    "CREATE TABLE ghost_tab_recipes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        site_domain TEXT NOT NULL,
+        input_schema_json TEXT NOT NULL,
+        steps_json TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (realm_id, name)
+     );",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

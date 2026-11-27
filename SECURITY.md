@@ -23,6 +23,8 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | Agent actions obey the autonomy dial | Deterministic `risk::decide` + hard-deny list in Rust, before any tool runs | `risk::tests`, `agent::tests`, e2e `agent.test.mjs` |
 | Agents stay in your home folder and never overwrite | `files.rs` canonicalized paths, `create_new` writes | `agent::tests::agents_never_overwrite_and_stay_in_home` |
 | Generated widgets can't reach the OS | Rust static validator, then `<iframe sandbox="allow-scripts">` on its own `kwidget://` origin with `default-src 'none'` | `mutator::tests`, e2e hostile widget, verified in the real WebKitGTK app |
+| Ghost-Tabs can't reach your LAN or mix logins | Only public http(s) URLs (localhost, private, link-local and metadata IPs blocked); one browser profile per realm; web content is labelled untrusted for the model | `ghost::tests` (incl. a real Chrome run) |
+| Web routines that act need approval | Recipes with click/type/press are High risk → ask on the default dial; read-only recipes run freely | `agent::tests::ghost_recipes_risk_follows_their_steps` |
 | Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
 
 ## Design rules (from `CLAUDE.md`)

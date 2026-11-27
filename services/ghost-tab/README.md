@@ -1,4 +1,5 @@
 # services/ghost-tab
 
-Playwright + CDP background browser worker that compiles recorded web workflows
-into Virtual-MCP servers. **Lands in Sprint 4** — intentionally empty until then.
+Reserved. Ghost-Tabs shipped in Rust instead of a Node worker so installed apps need no extra runtime:
+`crates/kestrel-core/src/cdp.rs` (DevTools client for the installed Chrome/Edge/Chromium/Brave) and
+`crates/kestrel-core/src/ghost.rs` (URL policy, recipes, runner, Peek frames).

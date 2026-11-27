@@ -15,6 +15,9 @@ import {
   type ChatStartArgs,
   type KillSwitchResult,
   type FileListing,
+  type GhostEvent,
+  type GhostRecipe,
+  type GhostStatus,
   type GeneratedWidget,
   type Mutation,
   type MemoryItem,
@@ -205,6 +208,22 @@ export function widgetHostUrl(): string {
   } catch {
     return "/widget-host.html";
   }
+}
+
+export const ghost = {
+  status: (): Promise<GhostStatus> => call(Commands.ghostStatus),
+  recipes: (realmId: string): Promise<GhostRecipe[]> => call(Commands.ghostRecipes, { realmId }),
+  remove: (realmId: string, name: string): Promise<boolean> => call(Commands.ghostRecipeDelete, { realmId, name }),
+  run: (realmId: string, name: string, inputs: Record<string, string>): Promise<unknown> =>
+    call(Commands.ghostRun, { realmId, name, inputs }),
+  browse: (realmId: string, url: string): Promise<{ title?: string; text?: string; url?: string }> =>
+    call(Commands.ghostBrowse, { realmId, url }),
+  stop: (id: string): Promise<boolean> => call(Commands.ghostStop, { id }),
+};
+
+export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<GhostEvent>(Events.ghost, (e) => handler(e.payload));
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

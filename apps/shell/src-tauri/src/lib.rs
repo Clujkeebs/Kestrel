@@ -10,6 +10,7 @@ use kestrel_core::agent::{
 };
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
+use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe};
 use kestrel_core::memory::MemoryItem;
 use kestrel_core::mutator::{Mutation, Widget};
 use kestrel_core::pty::PtyManager;
@@ -32,6 +33,14 @@ struct AppState {
     realms: Arc<RealmStore>,
     files: Option<Arc<Files>>,
     approvals: Arc<ApprovalRegistry>,
+    ghost: Arc<GhostManager>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GhostStatus {
+    browser: Option<String>,
+    active: usize,
 }
 
 /// Bridges agent events to the WebView: coalesced text, tool cards, approvals.
@@ -300,6 +309,7 @@ async fn chat_stream_start(
 
     let approvals = state.approvals.clone();
     let files = state.files.clone();
+    let ghost = state.ghost.clone();
     let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
 
     tauri::async_runtime::spawn(async move {
@@ -314,6 +324,7 @@ async fn chat_stream_start(
             let ctx = AgentCtx {
                 files,
                 memory: Some((realms.clone(), realm.id.clone())),
+                ghost: Some(ghost.clone()),
                 approvals,
                 autonomy,
             };
@@ -444,6 +455,72 @@ async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), Stri
     blocking(move || f.open(&path))
         .await?
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ghost_status(state: State<'_, AppState>) -> Result<GhostStatus, String> {
+    let browser = blocking(GhostManager::browser_path).await?;
+    Ok(GhostStatus {
+        browser,
+        active: state.ghost.active(),
+    })
+}
+
+#[tauri::command]
+async fn ghost_recipes(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<Vec<Recipe>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.recipes(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ghost_recipe_delete(
+    state: State<'_, AppState>,
+    realm_id: String,
+    name: String,
+) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_recipe(&realm_id, &name))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// Operator-initiated run from Ghost-Tab Studio (the operator *is* the approval).
+#[tauri::command]
+async fn ghost_run(
+    state: State<'_, AppState>,
+    realm_id: String,
+    name: String,
+    inputs: std::collections::HashMap<String, String>,
+) -> Result<serde_json::Value, String> {
+    let r = state.realms.clone();
+    let (rid, n) = (realm_id.clone(), name.clone());
+    let recipe = blocking(move || r.recipe(&rid, &n))
+        .await?
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("No Ghost-Tab named '{name}'."))?;
+    state
+        .ghost
+        .run_recipe(&realm_id, &recipe, &inputs, None)
+        .await
+}
+
+#[tauri::command]
+async fn ghost_browse(
+    state: State<'_, AppState>,
+    realm_id: String,
+    url: String,
+) -> Result<serde_json::Value, String> {
+    state.ghost.browse(&realm_id, &url, None).await
+}
+
+#[tauri::command]
+fn ghost_stop(state: State<'_, AppState>, id: String) -> bool {
+    state.ghost.stop(&id)
 }
 
 #[tauri::command]
@@ -651,11 +728,13 @@ fn pty_kill(state: State<'_, AppState>, id: u32) -> bool {
 }
 
 #[tauri::command]
-fn kill_switch_trigger(state: State<'_, AppState>) -> KillResult {
+async fn kill_switch_trigger(state: State<'_, AppState>) -> Result<KillResult, String> {
     state.approvals.deny_all();
-    KillResult {
-        streams_cancelled: state.streams.cancel_all(),
-    }
+    let streams = state.streams.cancel_all();
+    let ghosts = state.ghost.stop_all().await;
+    Ok(KillResult {
+        streams_cancelled: streams + ghosts,
+    })
 }
 
 /// CSP for sandboxed widget frames: only our runtime + the widget's own blob, no network.
@@ -701,6 +780,15 @@ pub fn run() {
                 realms: Arc::new(realms),
                 files: Files::home().ok().map(Arc::new),
                 approvals: Arc::new(ApprovalRegistry::default()),
+                ghost: {
+                    let handle = app.handle().clone();
+                    Arc::new(GhostManager::new(
+                        dir.join("ghost-profiles"),
+                        Arc::new(move |ev: GhostEvent| {
+                            let _ = handle.emit("kestrel:ghost", ev);
+                        }),
+                    ))
+                },
             });
             Ok(())
         })
@@ -738,7 +826,13 @@ pub fn run() {
             widget_list,
             widget_remove,
             mutation_revert_last,
-            mutation_history
+            mutation_history,
+            ghost_status,
+            ghost_recipes,
+            ghost_recipe_delete,
+            ghost_run,
+            ghost_browse,
+            ghost_stop
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

@@ -173,6 +173,27 @@ function installFakeTauri() {
       save();
       return !!m;
     },
+    ghost_status: () => ({ browser: "/usr/bin/google-chrome", active: 0 }),
+    ghost_recipes: ({ realmId }) => (db.recipes ?? []).filter((r) => r.realmId === realmId),
+    ghost_recipe_delete: ({ realmId, name }) => {
+      db.recipes = (db.recipes ?? []).filter((r) => !(r.realmId === realmId && r.name === name));
+      save();
+      return true;
+    },
+    ghost_run: ({ realmId, name, inputs }) =>
+      new Promise((resolve) => {
+        const id = "gt_" + ++db.seq;
+        const frame = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+        const ev = (o) => emit("kestrel:ghost", { id, realmId, label: name, status: "running", step: 0, total: 2, url: null, title: null, frame: null, detail: null, ...o });
+        ev({});
+        setTimeout(() => ev({ step: 1, url: "https://www.ebay.com/sch/i.html?_nkw=" + encodeURIComponent(inputs.query || ""), title: "eBay sold", frame }), 120);
+        setTimeout(() => {
+          ev({ status: "done", step: 2 });
+          resolve({ data: { prices: ["$45.00", "$52.50"], query: inputs.query }, url: "https://www.ebay.com", title: "eBay sold" });
+        }, 400);
+      }),
+    ghost_browse: ({ url }) => ({ title: "Example", text: "Example Domain", url }),
+    ghost_stop: () => true,
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {
