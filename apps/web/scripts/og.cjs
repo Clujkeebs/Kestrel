@@ -1,9 +1,9 @@
-// Renders public/og.png (1200x630) from an HTML composition using the real fonts + screenshot.
+// Renders public/og.jpg (1200x630) from an HTML composition using the real fonts + screenshot.
 // Usage: node scripts/og.cjs   (needs Playwright + Chromium available on the machine; not a project dependency)
 const { chromium } = require("playwright");
 const fs = require("fs");
 const WEB = require("path").join(__dirname, "..");
-const out = process.argv[2] || `${WEB}/public/og.png`;
+const out = process.argv[2] || `${WEB}/public/og.jpg`;
 
 function contourPaths(cx, cy, rings, step, seed) {
   const out = [];
@@ -60,7 +60,7 @@ p.sub{position:absolute;left:72px;top:356px;width:560px;font-size:24px;line-heig
 <div class="logo">${glyph}Kestrel</div>
 <h1>Stop renting apps.<br>Mutate your OS<i>.</i></h1>
 <p class="sub">An open-source, AI-native operating system. Bring any model. Reshape anything.</p>
-<div class="foot"><span>kestrel.sh</span><span class="pill"><b></b>Developer preview · Sprint 0</span></div>
+<div class="foot"><span>kestrel.sh</span><span class="pill"><b></b>Developer preview · Sprint 1</span></div>
 <div class="shot"><img src="data:image/webp;base64,${shot}"></div>
 <div class="grain"></div>
 </body></html>`;
@@ -71,7 +71,7 @@ p.sub{position:absolute;left:72px;top:356px;width:560px;font-size:24px;line-heig
   await page.setContent(html, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(200);
-  await page.screenshot({ path: out, type: "png" });
+  await page.screenshot({ path: out, type: "jpeg", quality: 88 });
   await browser.close();
   console.log("wrote", out);
 })();
