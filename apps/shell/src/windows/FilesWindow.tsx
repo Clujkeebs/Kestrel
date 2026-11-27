@@ -65,7 +65,7 @@ export function FilesWindow(props: AppProps) {
   return <FileBrowser {...props} />;
 }
 
-function FileBrowser({ windowId }: AppProps) {
+function FileBrowser({ windowId, props }: AppProps) {
   const [places, setPlaces] = useState<FilePlace[]>([]);
   const [listing, setListing] = useState<FileListing | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -101,9 +101,10 @@ function FileBrowser({ windowId }: AppProps) {
       .places()
       .then(setPlaces)
       .catch((e) => setError(msg(e)));
-    void go("");
+    // Spotlight can open Files at a folder with an item selected.
+    void go(typeof props.dir === "string" ? props.dir : "", typeof props.select === "string" ? props.select : undefined);
     rootRef.current?.focus();
-  }, [go]);
+  }, [go]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = useMemo(() => {
     const q = filter.toLowerCase();

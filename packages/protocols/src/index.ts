@@ -59,6 +59,8 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** Spotlight search: files (home, by name) + this realm's chats and memory. */
+  searchAll: "search_all",
   /** MCP host: local Model Context Protocol servers whose tools agents may use. */
   mcpList: "mcp_list",
   mcpSave: "mcp_save",
@@ -525,4 +527,11 @@ export interface McpServerStatus {
 
 export interface McpEntry extends McpServerStatus {
   envPresent: string[];
+}
+
+export interface SearchResults {
+  files: { path: string; name: string; parent: string; isDir: boolean }[];
+  messages: { id: number; role: "user" | "assistant"; snippet: string; at: number }[];
+  memories: { id: number; kind: MemoryKind; content: string }[];
+  filesReady: boolean;
 }

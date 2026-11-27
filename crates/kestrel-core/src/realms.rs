@@ -302,6 +302,19 @@ const MIGRATIONS: &[&str] = &[
      END;",
     // v11: MCP servers (per install; secret env values live in the OS keychain, never here).
     "CREATE TABLE mcp_servers (name TEXT PRIMARY KEY, config_json TEXT NOT NULL, updated_at INTEGER NOT NULL);",
+    // v12: full-text search over chat history (Spotlight), backfilled for existing rows.
+    "CREATE VIRTUAL TABLE realm_messages_fts USING fts5(content, content='realm_messages', content_rowid='id', tokenize='porter unicode61');
+     CREATE TRIGGER realm_messages_fts_ai AFTER INSERT ON realm_messages BEGIN
+        INSERT INTO realm_messages_fts(rowid, content) VALUES (new.id, new.content);
+     END;
+     CREATE TRIGGER realm_messages_fts_ad AFTER DELETE ON realm_messages BEGIN
+        INSERT INTO realm_messages_fts(realm_messages_fts, rowid, content) VALUES ('delete', old.id, old.content);
+     END;
+     CREATE TRIGGER realm_messages_fts_au AFTER UPDATE OF content ON realm_messages BEGIN
+        INSERT INTO realm_messages_fts(realm_messages_fts, rowid, content) VALUES ('delete', old.id, old.content);
+        INSERT INTO realm_messages_fts(rowid, content) VALUES (new.id, new.content);
+     END;
+     INSERT INTO realm_messages_fts(realm_messages_fts) VALUES ('rebuild');",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

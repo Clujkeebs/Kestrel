@@ -17,7 +17,7 @@ part, it's named — we build the glue and the taste, not the wheel.
 5. 🔥 **Live Mutation Engine in a WASM sandbox** (#56, #57): Sprint 3, "add a widget" just works, safely.
 6. 🔥 **Encrypted sync over `iroh` + Loro CRDTs** (#80, #81): desktop ⇄ phone ⇄ car without trusting a server.
 7. 🔥 **Voice everywhere** (#101): `whisper.cpp` in, `Kokoro`/`Piper` out, push-to-talk on every surface.
-8. 🔥 **Spotlight file + content search** (#26): `tantivy` index across Docs, chats and your folders.
+8. ✅ **Spotlight file + content search** (#26): files by name, this realm's chats (FTS5) and memory. *(shipped)*
 9. 🔥 **Car Mode on AI boxes** (#104): the Android app's Car Mode on wireless CarPlay/Android Auto boxes.
 10. ✅ **Prompt-injection firewall** (#3) before Ghost-Tabs ever touch the open web. *(shipped: `kestrel-core::firewall` + taint tracking)*
 11. ✅ **MCP host** (#19): plug in thousands of existing MCP servers on day one. *(shipped: Settings → Connections)*

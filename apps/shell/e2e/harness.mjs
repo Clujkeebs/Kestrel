@@ -412,6 +412,17 @@ function installFakeTauri() {
       return true;
     },
     mcp_reconnect: ({ name }) => (db.mcp ?? []).find((m) => m.config.name === name),
+    // Spotlight search — mirrors kestrel-core::search (realm-scoped chats + memory; files by name).
+    search_all: ({ realmId, query }) => {
+      const q = query.toLowerCase();
+      const files = (db.files ?? [
+        { path: "/home/you/Documents/invoice_march.pdf", name: "invoice_march.pdf", parent: "/home/you/Documents", isDir: false },
+        { path: "/home/you/Projects/invoices", name: "invoices", parent: "/home/you/Projects", isDir: true },
+      ]).filter((f) => q.split(/\s+/).every((w) => f.name.toLowerCase().includes(w)));
+      const messages = (db.messages?.[realmId] ?? []).filter((m) => m.content.toLowerCase().includes(q)).slice(0, 4).map((m, i) => ({ id: i + 1, role: m.role, snippet: m.content.slice(0, 80), at: m.at ?? Date.now() }));
+      const memories = (db.memory?.[realmId] ?? []).filter((m) => m.content.toLowerCase().includes(q)).slice(0, 3).map((m) => ({ id: m.id, kind: m.kind, content: m.content }));
+      return { files, messages, memories, filesReady: true };
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

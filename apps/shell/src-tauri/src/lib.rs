@@ -20,6 +20,7 @@ use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
 use kestrel_core::routines::{Routine, RoutineDraft, RoutineHost};
+use kestrel_core::search::{FileIndex, SearchResults};
 use kestrel_core::seed::{parse_seed, ScrubReport, SeedPlan};
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
 use kestrel_core::sync::{SyncOutcome, SyncStatus};
@@ -43,6 +44,8 @@ struct AppState {
     ghost: Arc<GhostManager>,
     updater: Arc<Updater>,
     mcp: Arc<McpHub>,
+    /// Home-folder name index for Spotlight (built in the background).
+    file_index: Option<Arc<FileIndex>>,
     /// Cancelled (and replaced) by the Kill Switch: stops every running routine.
     routine_cancel: Arc<std::sync::Mutex<kestrel_core::routines::CancellationToken>>,
     /// The last release Rust itself fetched — downloads only ever use this, never a UI-supplied URL.
@@ -407,6 +410,28 @@ async fn mcp_reconnect(
         .find(|c| c.name == name)
         .ok_or("That server isn't configured.")?;
     Ok(connect_mcp(&state, cfg).await)
+}
+
+fn dirs_home() -> Option<std::path::PathBuf> {
+    Files::home().ok().map(|f| f.root().to_path_buf())
+}
+
+/// Spotlight: files by name (home), plus this realm's chats and memory.
+#[tauri::command]
+async fn search_all(
+    state: State<'_, AppState>,
+    realm_id: String,
+    query: String,
+) -> Result<SearchResults, String> {
+    let idx = state.file_index.clone();
+    if let Some(i) = idx.as_ref().filter(|i| i.is_stale()) {
+        let i = i.clone();
+        std::thread::spawn(move || i.rebuild());
+    }
+    let r = state.realms.clone();
+    blocking(move || r.search_all(&realm_id, &query, idx.as_deref()))
+        .await?
+        .map_err(|e| e.to_string())
 }
 
 fn routine_host(state: &AppState) -> RoutineHost {
@@ -1501,6 +1526,7 @@ pub fn run() {
                 approvals: Arc::new(ApprovalRegistry::default()),
                 updater: Arc::new(Updater::new()),
                 mcp: Arc::new(McpHub::new()),
+                file_index: dirs_home().map(|h| Arc::new(FileIndex::new(h))),
                 routine_cancel: Arc::new(std::sync::Mutex::new(
                     kestrel_core::routines::CancellationToken::new(),
                 )),
@@ -1530,6 +1556,10 @@ pub fn run() {
                     }
                 }
             });
+            // Build Spotlight's file index off the main thread.
+            if let Some(idx) = app.state::<AppState>().file_index.clone() {
+                std::thread::spawn(move || idx.rebuild());
+            }
             // Connect configured MCP servers in the background.
             let handle_mcp = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1642,7 +1672,8 @@ pub fn run() {
             mcp_list,
             mcp_save,
             mcp_remove,
-            mcp_reconnect
+            mcp_reconnect,
+            search_all
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

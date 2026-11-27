@@ -41,6 +41,7 @@ import {
   type Routine,
   type RoutineDraft,
   type RoutineRun,
+  type SearchResults,
   type SeedExportResult,
   type SeedPlan,
   type SyncInfo,
@@ -285,6 +286,10 @@ export async function onApps(handler: (e: { open: boolean }) => void): Promise<U
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
 }
+
+/** Spotlight search. Realm walls apply: only this realm's chats and memory. */
+export const searchAll = (realmId: string, query: string): Promise<SearchResults | null> =>
+  inTauri() ? call(Commands.searchAll, { realmId, query }) : Promise.resolve(null);
 
 /** MCP servers. Env values go to the keychain in Rust; the UI only learns which are set. */
 export const mcp = {

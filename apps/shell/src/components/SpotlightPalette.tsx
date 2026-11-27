@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Brain,
+  File,
+  Folder,
   Hammer,
+  MessageSquare,
   CornerDownLeft,
   FilePlus2,
   LayoutGrid,
@@ -27,10 +30,13 @@ import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useMutations } from "../stores/mutationStore";
 import { openForged, useForge } from "../stores/forgeStore";
+import { searchAll } from "../lib/host";
+import { useActiveRealm } from "../stores/realmStore";
+import type { SearchResults } from "@kestrel/protocols";
 
 interface Result {
   id: string;
-  group: "Command" | "Apps" | "Realms" | "Actions" | "Docs";
+  group: "Command" | "Apps" | "Realms" | "Actions" | "Docs" | "Files" | "Chats" | "Memory";
   title: string;
   sub?: string;
   icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -270,6 +276,38 @@ function buildResults(query: string): Result[] {
   return order.flatMap((g) => ranked.filter((r) => r.group === g));
 }
 
+function remoteResults(r: SearchResults): Result[] {
+  const out: Result[] = [];
+  for (const f of r.files)
+    out.push({
+      id: `file-${f.path}`,
+      group: "Files",
+      title: f.name,
+      sub: f.parent,
+      icon: f.isDir ? Folder : File,
+      run: () => openApp("files", f.isDir ? { dir: f.path } : { dir: f.parent, select: f.path }),
+    });
+  for (const m of r.messages)
+    out.push({
+      id: `chat-${m.id}`,
+      group: "Chats",
+      title: m.snippet,
+      sub: `${m.role === "user" ? "You" : "Kestrel"} · ${new Date(m.at).toLocaleDateString([], { month: "short", day: "numeric" })}`,
+      icon: MessageSquare,
+      run: () => useShell.getState().setDrawer(true),
+    });
+  for (const m of r.memories)
+    out.push({
+      id: `mem-${m.id}`,
+      group: "Memory",
+      title: m.content,
+      sub: `Memory · ${m.kind}`,
+      icon: Brain,
+      run: () => openApp("vault", { section: "memory" }),
+    });
+  return out;
+}
+
 export function SpotlightPalette() {
   const open = useShell((s) => s.spotlightOpen);
   const seed = useShell((s) => s.spotlightSeed);
@@ -286,7 +324,27 @@ function SpotlightPanel({ seed }: { seed: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const results = useMemo(() => (spotlightOpen ? buildResults(query) : []), [query, spotlightOpen]);
+  const realmId = useActiveRealm().id;
+  const [remote, setRemote] = useState<{ q: string; items: Result[] }>({ q: "", items: [] });
+  // Files, chats and memory come from kestrel-core — debounced, and stale answers are dropped.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2 || q.startsWith("/")) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      void searchAll(realmId, q)
+        .then((r) => live && r && setRemote({ q, items: remoteResults(r) }))
+        .catch(() => {});
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [query, realmId]);
+  const results = useMemo(() => {
+    const local = spotlightOpen ? buildResults(query) : [];
+    return remote.q === query.trim() ? [...local, ...remote.items] : local;
+  }, [query, spotlightOpen, remote]);
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-idx="${sel}"]`)?.scrollIntoView({ block: "nearest" });

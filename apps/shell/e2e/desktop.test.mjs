@@ -121,3 +121,29 @@ test("Software update: check, then download & verify through Rust", async () => 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Spotlight finds files, this realm's chats and memory — and opens Files at the hit", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.messages = {
+      realm_ebay: [{ id: 1, role: "user", content: "Remind me what the invoice said about shipping", at: Date.now() }],
+      realm_saas: [{ id: 2, role: "user", content: "invoice API design for the SaaS", at: Date.now() }],
+    };
+    db.memory = { realm_ebay: [{ id: 9, kind: "fact", content: "Invoice numbers start at 1000", pinned: false, source: "operator", updatedAt: Date.now() }] };
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("invoice");
+  const spot = page.getByRole("dialog", { name: "Spotlight" });
+  await spot.getByText("invoice_march.pdf").waitFor();
+  const text = await spot.innerText();
+  assert.match(text, /FILES[\s\S]*invoice_march\.pdf[\s\S]*CHATS[\s\S]*what the invoice said[\s\S]*MEMORY[\s\S]*Invoice numbers start at 1000/i);
+  assert.ok(!text.includes("invoice API design"), "other realms' chats never show up");
+  await spot.getByText("invoice_march.pdf").click();
+  await page.locator('[role=dialog][aria-label*="Files"]').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -1,0 +1,347 @@
+//! Spotlight search: files in your home folder (by name), plus this realm's
+//! chats and memory (full-text). Realm walls hold here too — chats and
+//! memories from other realms never show up.
+
+use crate::memory::fts_query;
+use crate::realms::{RealmError, RealmStore};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+use std::time::{Duration, Instant};
+
+const MAX_FILES: usize = 60_000;
+const MAX_DEPTH: usize = 8;
+const BUILD_BUDGET: Duration = Duration::from_secs(4);
+const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "Library",
+    "AppData",
+    "__pycache__",
+    "venv",
+    ".venv",
+    "site-packages",
+    "Caches",
+    "cache",
+    "dist",
+    "build",
+];
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHit {
+    pub path: String,
+    pub name: String,
+    pub parent: String,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageHit {
+    pub id: i64,
+    pub role: String,
+    pub snippet: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryHit {
+    pub id: i64,
+    pub kind: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub files: Vec<FileHit>,
+    pub messages: Vec<MessageHit>,
+    pub memories: Vec<MemoryHit>,
+    /// False while the first file index is still being built.
+    pub files_ready: bool,
+}
+
+struct Entry {
+    path: PathBuf,
+    name_lower: String,
+    is_dir: bool,
+    depth: usize,
+}
+
+/// A name index of the home folder, rebuilt in the background when stale.
+pub struct FileIndex {
+    root: PathBuf,
+    entries: RwLock<Vec<Entry>>,
+    built: RwLock<Option<Instant>>,
+    building: std::sync::atomic::AtomicBool,
+}
+
+impl FileIndex {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            entries: RwLock::new(Vec::new()),
+            built: RwLock::new(None),
+            building: false.into(),
+        }
+    }
+
+    /// Walk breadth-first with depth, count and time budgets. Hidden and bulky dirs are skipped.
+    pub fn rebuild(&self) {
+        use std::sync::atomic::Ordering;
+        if self.building.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let start = Instant::now();
+        let mut out = Vec::new();
+        let mut queue = std::collections::VecDeque::from([(self.root.clone(), 0usize)]);
+        while let Some((dir, depth)) = queue.pop_front() {
+            if out.len() >= MAX_FILES || start.elapsed() > BUILD_BUDGET {
+                break;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_symlink() {
+                    continue;
+                }
+                let is_dir = ft.is_dir();
+                if is_dir && SKIP_DIRS.contains(&name.as_str()) {
+                    continue;
+                }
+                if is_dir && depth + 1 < MAX_DEPTH {
+                    queue.push_back((e.path(), depth + 1));
+                }
+                out.push(Entry {
+                    path: e.path(),
+                    name_lower: name.to_lowercase(),
+                    is_dir,
+                    depth: depth + 1,
+                });
+                if out.len() >= MAX_FILES {
+                    break;
+                }
+            }
+        }
+        *self.entries.write().unwrap_or_else(|p| p.into_inner()) = out;
+        *self.built.write().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+        self.building.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.built
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+    }
+
+    pub fn is_stale(&self) -> bool {
+        self.built
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_none_or(|t| t.elapsed() > STALE_AFTER)
+    }
+
+    /// Every query word must appear in the name (or, for multi-word queries, the path).
+    pub fn search(&self, query: &str, limit: usize) -> Vec<FileHit> {
+        let words: Vec<String> = query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .filter(|w| !w.is_empty())
+            .collect();
+        if words.is_empty() || words.iter().map(String::len).sum::<usize>() < 2 {
+            return vec![];
+        }
+        let entries = self.entries.read().unwrap_or_else(|p| p.into_inner());
+        let mut scored: Vec<(i64, &Entry)> = entries
+            .iter()
+            .filter_map(|e| {
+                let path_lower = e.path.to_string_lossy().to_lowercase();
+                if !words.iter().all(|w| {
+                    e.name_lower.contains(w.as_str())
+                        || (words.len() > 1 && path_lower.contains(w.as_str()))
+                }) {
+                    return None;
+                }
+                let w0 = &words[0];
+                let mut s = 0i64;
+                if e.name_lower == *w0 {
+                    s += 300;
+                } else if e.name_lower.starts_with(w0.as_str()) {
+                    s += 200;
+                } else if e.name_lower.contains(w0.as_str()) {
+                    s += 100;
+                }
+                s -= e.depth as i64 * 6 + (e.name_lower.len() as i64 / 4);
+                if e.is_dir {
+                    s += 10;
+                }
+                Some((s, e))
+            })
+            .collect();
+        scored.sort_by_key(|x| std::cmp::Reverse(x.0));
+        scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, e)| FileHit {
+                path: e.path.display().to_string(),
+                name: e
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                parent: e
+                    .path
+                    .parent()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                is_dir: e.is_dir,
+            })
+            .collect()
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+impl RealmStore {
+    /// Full-text search of one realm's chat history, newest-relevant first, with snippets.
+    pub fn search_messages(
+        &self,
+        realm_id: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<MessageHit>, RealmError> {
+        let Some(q) = fts_query(query) else {
+            return Ok(vec![]);
+        };
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT m.id, m.role, snippet(realm_messages_fts, 0, '', '', '…', 14), m.created_at
+             FROM realm_messages_fts f JOIN realm_messages m ON m.id = f.rowid
+             WHERE realm_messages_fts MATCH ?2 AND m.realm_id = ?1
+             ORDER BY bm25(realm_messages_fts) LIMIT ?3",
+        )?;
+        let v = st
+            .query_map(rusqlite::params![realm_id, q, limit.min(20)], |r| {
+                Ok(MessageHit {
+                    id: r.get(0)?,
+                    role: r.get(1)?,
+                    snippet: r.get(2)?,
+                    at: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(v)
+    }
+
+    pub fn search_all(
+        &self,
+        realm_id: &str,
+        query: &str,
+        files: Option<&FileIndex>,
+    ) -> Result<SearchResults, RealmError> {
+        let q = query.trim();
+        if q.chars().count() < 2 {
+            return Ok(SearchResults {
+                files_ready: files.is_some_and(FileIndex::is_ready),
+                ..Default::default()
+            });
+        }
+        Ok(SearchResults {
+            files: files.map(|f| f.search(q, 6)).unwrap_or_default(),
+            files_ready: files.is_some_and(FileIndex::is_ready),
+            messages: self.search_messages(realm_id, q, 4)?,
+            memories: self
+                .recall(realm_id, q, 3)?
+                .into_iter()
+                .map(|m| MemoryHit {
+                    id: m.id,
+                    kind: m.kind,
+                    content: m.content,
+                })
+                .collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chats_are_searchable_within_their_realm_only() {
+        let s = RealmStore::in_memory().unwrap();
+        s.append_user(
+            "realm_ebay",
+            "What did the vintage Patagonia jacket sell for?",
+        )
+        .unwrap();
+        s.append_user("realm_saas", "Patagonia is also a client project codename")
+            .unwrap();
+        let hits = s
+            .search_messages("realm_ebay", "patagonia jackets", 5)
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(
+            hits[0].snippet.to_lowercase().contains("patagonia"),
+            "{:?}",
+            hits[0]
+        );
+        assert_eq!(
+            s.search_messages("realm_personal", "patagonia", 5)
+                .unwrap()
+                .len(),
+            0
+        );
+        // Deleting history removes it from search too.
+        s.clear_messages("realm_ebay").unwrap();
+        assert!(s
+            .search_messages("realm_ebay", "patagonia", 5)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn file_index_finds_by_name_and_skips_noise() {
+        let root =
+            std::env::temp_dir().join(format!("kestrel-search-{}", crate::realms::random_hex(4)));
+        for d in [
+            "Documents/Taxes 2026",
+            "node_modules/pkg",
+            ".secret",
+            "Projects/kestrel",
+        ] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("Documents/Taxes 2026/receipt-amazon.pdf"), "x").unwrap();
+        std::fs::write(root.join("Documents/invoice_march.txt"), "x").unwrap();
+        std::fs::write(root.join("node_modules/pkg/invoice.js"), "x").unwrap();
+        std::fs::write(root.join(".secret/invoice.txt"), "x").unwrap();
+        let idx = FileIndex::new(root.clone());
+        assert!(!idx.is_ready() && idx.is_stale());
+        idx.rebuild();
+        assert!(idx.is_ready() && !idx.is_stale());
+        let hits = idx.search("invoice", 10);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].name, "invoice_march.txt");
+        assert_eq!(
+            idx.search("taxes receipt", 10)[0].name,
+            "receipt-amazon.pdf",
+            "multi-word matches the path"
+        );
+        assert_eq!(idx.search("TAXES", 10)[0].name, "Taxes 2026");
+        assert!(idx.search("x", 10).is_empty(), "one letter is too short");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
