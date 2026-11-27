@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { ChevronDown, KeyRound } from "lucide-react";
+import { ChevronDown, KeyRound, Undo2 } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { openApp, triggerKillSwitch } from "../lib/actions";
 import { MOD } from "../lib/host";
@@ -9,6 +9,7 @@ import { useGhostTabs } from "../stores/ghostTabStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useVault } from "../stores/vaultStore";
+import { canRevert, useMutations } from "../stores/mutationStore";
 import { selectFocusedId, useWindows } from "../stores/windowStore";
 import { KestrelGlyph } from "./KestrelGlyph";
 
@@ -150,6 +151,27 @@ export function KillSwitchButton() {
   );
 }
 
+/** One click undoes the last Live Mutation. Only visible when there's something to undo. */
+function RevertButton() {
+  const show = useMutations(canRevert);
+  const last = useMutations((s) => s.history.find((m) => m.status === "applied"));
+  if (!show || !last) return null;
+  return (
+    <button
+      aria-label="Revert last mutation"
+      title={`Revert last mutation (${last.action} ${last.widget})`}
+      onClick={async () => {
+        const name = await useMutations.getState().revertLast();
+        if (name) useShell.getState().toast({ title: `Reverted ${name}`, body: "The desktop is back to how it was before that change." });
+      }}
+      className="flex h-[22px] items-center gap-1 rounded-[6px] px-1.5 text-[11px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
+    >
+      <Undo2 className="size-[13px]" strokeWidth={1.75} />
+      <span className="hidden xl:inline">Revert</span>
+    </button>
+  );
+}
+
 export function MenuBar() {
   const focusedApp = useWindows((s) => {
     const id = selectFocusedId(s);
@@ -237,6 +259,7 @@ export function MenuBar() {
             <span className={`size-[5px] rounded-full bg-accent ${drawerOpen ? "" : "animate-k-pulse"}`} />
           </span>
         </button>
+        <RevertButton />
         <div className="mx-0.5 h-3.5 w-px bg-white/10" />
         <KillSwitchButton />
       </div>

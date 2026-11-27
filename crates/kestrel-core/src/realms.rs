@@ -162,6 +162,23 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO realm_memory_fts(realm_memory_fts, rowid, content) VALUES ('delete', old.id, old.content);
         INSERT INTO realm_memory_fts(rowid, content) VALUES (new.id, new.content);
      END;",
+    // v4: Live Mutation Engine — generated desktop widgets + full snapshots for 1-click revert.
+    "CREATE TABLE widgets (
+        name TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        prompt TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL
+     );
+     CREATE TABLE mutation_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        widget TEXT NOT NULL,
+        before_source TEXT,
+        after_source TEXT,
+        prompt TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','reverted')),
+        created_at INTEGER NOT NULL
+     );",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

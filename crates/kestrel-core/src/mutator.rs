@@ -1,0 +1,371 @@
+//! Live Mutation Engine (core half). Generated widgets are validated here,
+//! stored with a full snapshot of what they replaced, and can be reverted in
+//! one step. Rendering happens in a sandboxed iframe in the shell; this module
+//! is the first line of defence (static checks), the sandbox is the second.
+
+use crate::realms::{now_ms, RealmError, RealmStore};
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+
+pub const MAX_SOURCE: usize = 64 * 1024;
+const ALLOWED_IMPORTS: &[&str] = &["react", "@kestrel/widget-sdk"];
+
+/// Tokens a widget never needs and a hostile one would want.
+const FORBIDDEN: &[(&str, &str)] = &[
+    ("eval(", "eval"),
+    ("Function(", "the Function constructor"),
+    ("import(", "dynamic import"),
+    ("require(", "require"),
+    ("fetch(", "network access (use the widget SDK)"),
+    ("XMLHttpRequest", "network access"),
+    ("WebSocket", "network access"),
+    ("EventSource", "network access"),
+    ("sendBeacon", "network access"),
+    ("__TAURI", "Tauri internals"),
+    ("window.parent", "the parent window"),
+    ("window.top", "the top window"),
+    ("parent.postMessage", "the parent window"),
+    ("top.location", "navigation"),
+    ("document.cookie", "cookies"),
+    ("localStorage", "storage"),
+    ("sessionStorage", "storage"),
+    ("indexedDB", "storage"),
+    ("importScripts", "script loading"),
+    ("<script", "script tags"),
+    ("dangerouslySetInnerHTML", "raw HTML"),
+    ("innerHTML", "raw HTML"),
+    ("javascript:", "javascript: URLs"),
+];
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Widget {
+    pub name: String,
+    pub source: String,
+    pub prompt: String,
+    pub version: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Mutation {
+    pub id: i64,
+    pub widget: String,
+    /// created | updated | removed
+    pub action: String,
+    pub prompt: String,
+    pub status: String,
+    pub created_at: i64,
+}
+
+pub fn validate_name(name: &str) -> Result<(), RealmError> {
+    let ok = !name.is_empty()
+        && name.len() <= 40
+        && name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && name.chars().all(|c| c.is_ascii_alphanumeric());
+    if ok {
+        Ok(())
+    } else {
+        Err(RealmError::Invalid(
+            "Widget names are PascalCase letters and digits, up to 40 (e.g. ProfitToday).".into(),
+        ))
+    }
+}
+
+/// Static safety checks. Returns a human-readable reason on rejection.
+pub fn validate_source(source: &str) -> Result<(), RealmError> {
+    if source.trim().is_empty() || source.len() > MAX_SOURCE {
+        return Err(RealmError::Invalid(format!(
+            "Widget source must be 1 byte to {} KB.",
+            MAX_SOURCE / 1024
+        )));
+    }
+    for (tok, what) in FORBIDDEN {
+        if source.contains(tok) {
+            return Err(RealmError::Invalid(format!(
+                "Widgets can't use {what} (found `{tok}`). Use the widget SDK instead."
+            )));
+        }
+    }
+    // Every import must come from an allowed module.
+    for line in source.lines() {
+        let l = line.trim_start();
+        if !(l.starts_with("import ") || l.starts_with("export ") && l.contains(" from ")) {
+            continue;
+        }
+        let Some(from) = l.split(" from ").nth(1) else {
+            if l.starts_with("import ") && (l.contains('"') || l.contains('\'')) {
+                return Err(RealmError::Invalid(
+                    "Side-effect imports aren't allowed in widgets.".into(),
+                ));
+            }
+            continue;
+        };
+        let module = from
+            .trim()
+            .trim_end_matches(';')
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'');
+        if !ALLOWED_IMPORTS.contains(&module) {
+            return Err(RealmError::Invalid(format!(
+                "Widgets may only import from {}; found `{module}`.",
+                ALLOWED_IMPORTS.join(" and ")
+            )));
+        }
+    }
+    if !source.contains("export default") {
+        return Err(RealmError::Invalid(
+            "A widget must `export default` its React component.".into(),
+        ));
+    }
+    Ok(())
+}
+
+impl RealmStore {
+    pub fn widgets(&self) -> Result<Vec<Widget>, RealmError> {
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT name, source, prompt, version, updated_at FROM widgets ORDER BY updated_at",
+        )?;
+        let v = st
+            .query_map([], |r| {
+                Ok(Widget {
+                    name: r.get(0)?,
+                    source: r.get(1)?,
+                    prompt: r.get(2)?,
+                    version: r.get(3)?,
+                    updated_at: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(v)
+    }
+
+    /// Create or replace a widget. The previous source is snapshotted first.
+    pub fn apply_widget(
+        &self,
+        name: &str,
+        source: &str,
+        prompt: &str,
+    ) -> Result<Widget, RealmError> {
+        validate_name(name)?;
+        validate_source(source)?;
+        let prompt: String = prompt.chars().take(2000).collect();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let before: Option<String> = tx
+            .query_row("SELECT source FROM widgets WHERE name=?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM widgets", [], |r| r.get(0))?;
+        if before.is_none() && count >= 24 {
+            return Err(RealmError::Invalid(
+                "The desktop holds up to 24 generated widgets — remove one first.".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO mutation_snapshots (widget, before_source, after_source, prompt, created_at) VALUES (?1,?2,?3,?4,?5)",
+            params![name, before, source, prompt, now_ms()],
+        )?;
+        tx.execute(
+            "INSERT INTO widgets (name, source, prompt, version, updated_at) VALUES (?1,?2,?3,1,?4)
+             ON CONFLICT(name) DO UPDATE SET source=excluded.source, prompt=excluded.prompt, version=version+1, updated_at=excluded.updated_at",
+            params![name, source, prompt, now_ms()],
+        )?;
+        let w = tx.query_row(
+            "SELECT name, source, prompt, version, updated_at FROM widgets WHERE name=?1",
+            [name],
+            |r| {
+                Ok(Widget {
+                    name: r.get(0)?,
+                    source: r.get(1)?,
+                    prompt: r.get(2)?,
+                    version: r.get(3)?,
+                    updated_at: r.get(4)?,
+                })
+            },
+        )?;
+        tx.commit()?;
+        Ok(w)
+    }
+
+    /// Remove a widget (itself a revertible mutation).
+    pub fn remove_widget(&self, name: &str) -> Result<(), RealmError> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let before: Option<String> = tx
+            .query_row("SELECT source FROM widgets WHERE name=?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(before) = before else {
+            return Err(RealmError::NotFound(name.into()));
+        };
+        tx.execute(
+            "INSERT INTO mutation_snapshots (widget, before_source, after_source, prompt, created_at) VALUES (?1,?2,NULL,'removed',?3)",
+            params![name, before, now_ms()],
+        )?;
+        tx.execute("DELETE FROM widgets WHERE name=?1", [name])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Undo the most recent applied mutation. Returns the affected widget name.
+    pub fn revert_last_mutation(&self) -> Result<Option<String>, RealmError> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let last: Option<(i64, String, Option<String>)> = tx
+            .query_row(
+                "SELECT id, widget, before_source FROM mutation_snapshots WHERE status='applied' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((id, name, before)) = last else {
+            return Ok(None);
+        };
+        match before {
+            Some(src) => {
+                tx.execute(
+                    "INSERT INTO widgets (name, source, prompt, version, updated_at) VALUES (?1,?2,'restored',1,?3)
+                     ON CONFLICT(name) DO UPDATE SET source=excluded.source, version=version+1, updated_at=excluded.updated_at",
+                    params![name, src, now_ms()],
+                )?;
+            }
+            None => {
+                tx.execute("DELETE FROM widgets WHERE name=?1", [&name])?;
+            }
+        }
+        tx.execute(
+            "UPDATE mutation_snapshots SET status='reverted' WHERE id=?1",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(Some(name))
+    }
+
+    pub fn mutations(&self, limit: u32) -> Result<Vec<Mutation>, RealmError> {
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT id, widget, before_source IS NULL, after_source IS NULL, prompt, status, created_at
+             FROM mutation_snapshots ORDER BY id DESC LIMIT ?1",
+        )?;
+        let v = st
+            .query_map([limit.min(500)], |r| {
+                let created: bool = r.get(2)?;
+                let removed: bool = r.get(3)?;
+                Ok(Mutation {
+                    id: r.get(0)?,
+                    widget: r.get(1)?,
+                    action: if removed {
+                        "removed"
+                    } else if created {
+                        "created"
+                    } else {
+                        "updated"
+                    }
+                    .into(),
+                    prompt: r.get(4)?,
+                    status: r.get(5)?,
+                    created_at: r.get(6)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"import { useState } from "react";
+import { WidgetCard, useAccent } from "@kestrel/widget-sdk";
+
+export default function ProfitToday() {
+  const accent = useAccent();
+  const [n] = useState(42);
+  return <WidgetCard><div style={{ color: accent }}>${n}</div></WidgetCard>;
+}
+"#;
+
+    #[test]
+    fn accepts_a_well_behaved_widget() {
+        validate_source(GOOD).unwrap();
+        validate_name("ProfitToday").unwrap();
+    }
+
+    #[test]
+    fn rejects_escapes_network_and_foreign_imports() {
+        for bad in [
+            "import x from 'lodash';\nexport default () => null",
+            "import 'evil-polyfill';\nexport default () => null",
+            "export default () => { fetch('https://x.y'); return null }",
+            "export default () => { window.parent.postMessage(1,'*'); return null }",
+            "export default () => { window.__TAURI_INTERNALS__.invoke('vault_status'); return null }",
+            "export default () => { eval('1'); return null }",
+            "export default () => { new Function('return 1')(); return null }",
+            "export default () => { localStorage.x = 1; return null }",
+            "export default () => <div dangerouslySetInnerHTML={{__html: x}} />",
+            "const C = () => null;",
+        ] {
+            assert!(validate_source(bad).is_err(), "should reject: {bad}");
+        }
+        for name in ["", "lowercase", "Has Space", "Bad-Dash", "../Evil"] {
+            assert!(validate_name(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn apply_update_remove_and_revert_round_trip() {
+        let s = RealmStore::in_memory().unwrap();
+        let v1 = s
+            .apply_widget("ProfitToday", GOOD, "profit widget")
+            .unwrap();
+        assert_eq!(v1.version, 1);
+        let v2_src = GOOD.replace("42", "43");
+        assert_eq!(
+            s.apply_widget("ProfitToday", &v2_src, "bump")
+                .unwrap()
+                .version,
+            2
+        );
+        s.remove_widget("ProfitToday").unwrap();
+        assert!(s.widgets().unwrap().is_empty());
+
+        // Undo the removal → v2 is back.
+        assert_eq!(
+            s.revert_last_mutation().unwrap().as_deref(),
+            Some("ProfitToday")
+        );
+        assert!(s.widgets().unwrap()[0].source.contains("43"));
+        // Undo the update → v1 is back.
+        s.revert_last_mutation().unwrap();
+        assert!(s.widgets().unwrap()[0].source.contains("42"));
+        // Undo the creation → gone.
+        s.revert_last_mutation().unwrap();
+        assert!(s.widgets().unwrap().is_empty());
+        assert_eq!(
+            s.revert_last_mutation().unwrap(),
+            None,
+            "nothing left to revert"
+        );
+
+        let history = s.mutations(10).unwrap();
+        assert_eq!(history.len(), 3);
+        assert!(history.iter().all(|m| m.status == "reverted"));
+        assert_eq!(history[2].action, "created");
+    }
+
+    #[test]
+    fn invalid_widgets_never_touch_the_db() {
+        let s = RealmStore::in_memory().unwrap();
+        assert!(s
+            .apply_widget("Evil", "export default () => fetch('x')", "")
+            .is_err());
+        assert!(s.widgets().unwrap().is_empty());
+        assert!(s.mutations(10).unwrap().is_empty());
+    }
+}

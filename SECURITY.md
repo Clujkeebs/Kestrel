@@ -8,7 +8,7 @@ Please **do not** open a public issue. Use GitHub's private advisory form:
 **Security → Report a vulnerability** on https://github.com/clujkeebs/kestrel. You'll get an acknowledgement
 within 72 hours. We credit reporters in release notes unless you ask us not to.
 
-## What we guarantee today (Sprint 1)
+## What we guarantee today
 
 | Guarantee | How it's enforced | Tested by |
 | --- | --- | --- |
@@ -20,12 +20,15 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | A crashing app can't take down the desktop | Per-window error boundaries, root safe mode | e2e + manual |
 | Corrupt saved state can't brick boot | Shape-validated rehydration of every persisted store | e2e `corrupted saved state self-heals…` |
 | Markdown can't inject script | Renderer emits React elements only; no raw HTML, only `http(s)`/`mailto` links | `lib.test.tsx` |
+| Agent actions obey the autonomy dial | Deterministic `risk::decide` + hard-deny list in Rust, before any tool runs | `risk::tests`, `agent::tests`, e2e `agent.test.mjs` |
+| Agents stay in your home folder and never overwrite | `files.rs` canonicalized paths, `create_new` writes | `agent::tests::agents_never_overwrite_and_stay_in_home` |
+| Generated widgets can't reach the OS | Rust static validator, then `<iframe sandbox="allow-scripts">` on its own `kwidget://` origin with `default-src 'none'` | `mutator::tests`, e2e hostile widget, verified in the real WebKitGTK app |
 | Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
 
 ## Design rules (from `CLAUDE.md`)
 
 1. Secrets, network, permissions and money live in deterministic Rust (`crates/kestrel-core`), never in JS or in a prompt.
-2. AI-generated UI may only be written to `apps/shell/src/widgets/` and may only import `widget-sdk`.
+2. AI-generated UI is stored as data, validated in Rust, and only ever runs in an opaque-origin sandbox (`kwidget://`).
 3. Tauri capabilities are least-privilege (`apps/shell/src-tauri/capabilities/default.json`).
 4. Every dependency is audited in CI (`cargo-deny`, `pnpm audit`) and updated by Dependabot.
 

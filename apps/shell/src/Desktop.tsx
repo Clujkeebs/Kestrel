@@ -11,7 +11,8 @@ import { WidgetLayer } from "./components/WidgetLayer";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onApproval, onToken, onTool } from "./lib/host";
+import { fetchBootInfo, onApproval, onToken, onTool, onWidgetsChanged } from "./lib/host";
+import { useMutations } from "./stores/mutationStore";
 import { useChat } from "./stores/chatStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
@@ -84,6 +85,8 @@ export function Desktop() {
     void onToken((e) => useChat.getState().handleToken(e)).then(keep);
     void onTool((e) => useChat.getState().handleTool(e)).then(keep);
     void onApproval((e) => useChat.getState().handleApproval(e)).then(keep);
+    void onWidgetsChanged(() => void useMutations.getState().load()).then(keep);
+    void useMutations.getState().load();
     off = () => offs.forEach((u) => u());
     void useVault.getState().refresh();
     return () => {

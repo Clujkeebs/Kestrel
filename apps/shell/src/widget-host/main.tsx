@@ -1,0 +1,118 @@
+/**
+ * Sandbox runtime for generated widgets. Runs inside
+ * <iframe sandbox="allow-scripts"> — an opaque origin with no cookies,
+ * storage, Tauri IPC or access to the shell's DOM. The shell sends the widget
+ * source; we compile it with Sucrase and render it with our own React.
+ */
+import "@tailwindcss/browser";
+import * as React from "react";
+import * as JsxRuntime from "react/jsx-runtime";
+import { createRoot } from "react-dom/client";
+import { transform } from "sucrase";
+import * as sdk from "./sdk";
+import { post, setState } from "./sdk";
+import type { ToFrame } from "./protocol";
+
+// Design tokens so generated Tailwind classes match the OS.
+const tokens = document.createElement("style");
+tokens.setAttribute("type", "text/tailwindcss");
+tokens.textContent = `
+@theme {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --color-surface: #121216; --color-raised: #18181d; --color-line: #1f1f28;
+  --color-ink: #ececef; --color-mute: #9a9aa6; --color-faint: #5d5d69; --color-ghost: #3a3a44;
+  --color-danger: #ff453a; --color-ok: #3ddc97;
+}
+@theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
+:root { --k-accent: #ff5500; color: #ececef; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.k-glass { background: rgb(18 18 22 / 0.78); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06); }
+.k-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #5d5d69; }
+.k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #ececef; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+`;
+document.head.appendChild(tokens);
+
+const MODULES: Record<string, unknown> = {
+  react: React,
+  "react/jsx-runtime": JsxRuntime,
+  "@kestrel/widget-sdk": sdk,
+};
+
+type Loaded = (require: (m: string) => unknown, exports: Record<string, unknown>, module: { exports: Record<string, unknown> }) => void;
+
+function load(source: string): Promise<React.ComponentType> {
+  const { code } = transform(source, { transforms: ["typescript", "jsx", "imports"], jsxRuntime: "automatic", production: true });
+  return new Promise((resolve, reject) => {
+    const w = window as unknown as { __kestrelWidget?: (f: Loaded) => void };
+    w.__kestrelWidget = (factory) => {
+      try {
+        const module = { exports: {} as Record<string, unknown> };
+        factory(
+          (m) => {
+            if (!(m in MODULES)) throw new Error(`Widgets can't import "${m}"`);
+            return MODULES[m];
+          },
+          module.exports,
+          module,
+        );
+        const C = (module.exports.default ?? module.exports) as React.ComponentType;
+        if (typeof C !== "function") throw new Error("The widget must export default a component.");
+        resolve(C);
+      } catch (e) {
+        reject(e);
+      }
+    };
+    // A blob: script keeps 'unsafe-eval' out of the CSP entirely.
+    const url = URL.createObjectURL(
+      new Blob([`window.__kestrelWidget(function(require, exports, module){\n${code}\n});`], { type: "text/javascript" }),
+    );
+    const s = document.createElement("script");
+    s.src = url;
+    s.onerror = () => reject(new Error("The widget failed to load."));
+    s.onload = () => URL.revokeObjectURL(url);
+    document.head.appendChild(s);
+  });
+}
+
+class Guard extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error) {
+    post({ type: "error", message: error.message });
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+const rootEl = document.getElementById("root")!;
+let started = false;
+
+window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
+  if (e.source !== window.parent || !e.data || typeof e.data !== "object") return;
+  const msg = e.data;
+  if (msg.type === "state") return setState(msg.state);
+  if (msg.type !== "init" || started) return;
+  started = true;
+  setState(msg.state);
+  load(msg.source)
+    .then((Component) => {
+      createRoot(rootEl).render(
+        <Guard>
+          <Component />
+        </Guard>,
+      );
+      const report = () => {
+        const r = rootEl.getBoundingClientRect();
+        post({ type: "size", w: Math.ceil(r.width), h: Math.ceil(r.height) });
+      };
+      new ResizeObserver(report).observe(rootEl);
+      requestAnimationFrame(report);
+    })
+    .catch((err: unknown) => post({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+});
+
+window.addEventListener("error", (e) => post({ type: "error", message: e.message }));
+post({ type: "ready" });

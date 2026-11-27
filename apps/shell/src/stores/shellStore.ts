@@ -15,7 +15,9 @@ interface ShellState {
   drawerOpen: boolean;
   /** Text an app wants pre-filled in the AI drawer composer. */
   drawerDraft: string | null;
-  askDrawer: (text: string) => void;
+  /** When true the drawer sends the draft immediately (Spotlight /mutate). */
+  drawerAutoSend: boolean;
+  askDrawer: (text: string, send?: boolean) => void;
   takeDrawerDraft: () => string | null;
   exposeOpen: boolean;
   menu: null | { kind: "kernel" | "realm" | "roi" | "desktop"; x: number; y: number };
@@ -40,7 +42,8 @@ export const useShell = create<ShellState>()((set, get) => ({
   spotlightSeed: "",
   drawerOpen: false,
   drawerDraft: null,
-  askDrawer: (text) => set({ drawerDraft: text, drawerOpen: true }),
+  drawerAutoSend: false,
+  askDrawer: (text, send = false) => set({ drawerDraft: text, drawerOpen: true, drawerAutoSend: send }),
   takeDrawerDraft: () => {
     const d = get().drawerDraft;
     if (d !== null) set({ drawerDraft: null });

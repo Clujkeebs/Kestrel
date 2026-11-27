@@ -4,16 +4,18 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build",
+    "dev": "pnpm build:widget-host && vite",
+    "build": "tsc --noEmit -p . && pnpm build:widget-host && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "vite build && node --test --test-concurrency=1 \"e2e/*.test.mjs\""
+    "e2e": "pnpm build:widget-host && vite build && node --test --test-concurrency=1 \"e2e/*.test.mjs\"",
+    "build:widget-host": "vite build -c vite.widget-host.config.ts --logLevel warn"
   },
   "dependencies": {
     "@kestrel/protocols": "workspace:*",
+    "@tailwindcss/browser": "4.3.5",
     "@tauri-apps/api": "^2.12.5",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",
@@ -21,6 +23,7 @@
     "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sucrase": "3.35.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

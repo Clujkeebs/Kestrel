@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>Kestrel widget sandbox</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" style="display: inline-block"></div>
+    <!-- Classic script on purpose: this page runs in an opaque-origin sandbox, where module scripts fail CORS. -->
+    <script src="/__generated__/widget-host.js"></script>
+  </body>
+</html>

@@ -24,6 +24,7 @@ import { useDocs } from "../stores/docsStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
+import { useMutations } from "../stores/mutationStore";
 
 interface Result {
   id: string;
@@ -49,16 +50,14 @@ function buildResults(query: string): Result[] {
         id: "cmd-mutate",
         group: "Command",
         title: arg ? `Mutate: “${arg}”` : "/mutate <prompt>",
-        sub: "Live Mutation Engine — generates a desktop widget in src/widgets/ · arrives in Sprint 3",
+        sub: arg
+          ? "Kestrel builds it as a sandboxed desktop widget — one click to revert"
+          : "Describe the widget you want, e.g. /mutate today's eBay profit",
         icon: Wand2,
-        run: () =>
-          useShell.getState().toast({
-            tone: "accent",
-            title: "Mutation Engine arrives in Sprint 3",
-            body: arg
-              ? `“${arg}” will be generated as a sandboxed widget with a git snapshot and 1-click revert.`
-              : "Path-confined widget writes with git snapshots and 1-click revert.",
-          }),
+        run: () => {
+          if (arg) useShell.getState().askDrawer(`/mutate ${arg}`, true);
+          else useShell.getState().setSpotlight(true, "/mutate ");
+        },
       });
     }
     return out;
@@ -140,6 +139,15 @@ function buildResults(query: string): Result[] {
       icon: Sparkles,
       keywords: "mutate widget generate build",
       run: () => useShell.getState().setSpotlight(true, "/mutate "),
+    },
+    {
+      id: "act-revert",
+      group: "Actions",
+      title: "Revert last mutation",
+      sub: "Undo the most recent widget change",
+      icon: RotateCcw,
+      keywords: "undo mutation widget rollback",
+      run: () => void useMutations.getState().revertLast(),
     },
     {
       id: "act-memory",

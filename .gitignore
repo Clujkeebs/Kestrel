@@ -10,3 +10,4 @@ apps/shell/src-tauri/gen/
 .env.*
 .claude/worktrees/
 apps/web/.ssr/
+apps/shell/public/__generated__/

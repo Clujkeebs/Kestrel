@@ -217,8 +217,12 @@ export function AiDrawer() {
   const pendingDraft = useShell((s) => s.drawerDraft);
   useEffect(() => {
     if (pendingDraft === null) return;
+    const auto = useShell.getState().drawerAutoSend;
     const d = useShell.getState().takeDrawerDraft();
-    if (d) setDraft(d);
+    if (d && auto) {
+      useShell.setState({ drawerAutoSend: false });
+      sendRef.current(d);
+    } else if (d) setDraft(d);
   }, [pendingDraft]);
   useEffect(() => {
     if (open) {
@@ -253,22 +257,16 @@ export function AiDrawer() {
     const t = text.trim();
     if (!t || streaming) return;
     setDraft("");
-    if (t.startsWith("/mutate")) {
-      const chat = useChat.getState();
-      chat.push(realm.slug, { role: "user", content: t });
-      chat.push(realm.slug, {
-        role: "system",
-        content:
-          "The Live Mutation Engine arrives in Sprint 3 — it will write this as a sandboxed widget in src/widgets/ with a git snapshot and 1-click revert.",
-      });
-      return;
-    }
+    const prompt = t.startsWith("/mutate") ? `Build a desktop widget: ${t.slice(7).trim() || "something useful for this realm"}` : t;
     if (!model) {
       setPicker(true);
       return;
     }
-    void useChat.getState().send(realm.slug, t, { provider: aiProvider, model, realmId: realm.id });
+    void useChat.getState().send(realm.slug, prompt, { provider: aiProvider, model, realmId: realm.id });
   };
+
+  const sendRef = useRef(send);
+  sendRef.current = send;
 
   const stop = () => {
     const id = activeRequestFor(realm.slug);

@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState } from "react";
+import { RotateCcw, Sparkles } from "lucide-react";
+import type { GeneratedWidget } from "@kestrel/protocols";
+import { APPS } from "../apps/registry";
+import type { AppId } from "../apps/types";
+import { openApp } from "../lib/actions";
+import { useChat } from "../stores/chatStore";
+import { useGhostTabs } from "../stores/ghostTabStore";
+import { useMutations } from "../stores/mutationStore";
+import { useActiveRealm } from "../stores/realmStore";
+import { useRoi } from "../stores/roiStore";
+import { useSettings } from "../stores/settingsStore";
+import { useShell } from "../stores/shellStore";
+import type { FromFrame, WidgetState } from "../widget-host/protocol";
+import { widgetHostUrl } from "../lib/host";
+
+/**
+ * Installed builds serve the sandbox from the dedicated kwidget:// origin (Rust-served,
+ * CORS-enabled); dev and the browser preview use the same file from the dev server.
+ */
+let hostUrl: string | null = null;
+const WIDGET_HOST_URL = () => (hostUrl ??= widgetHostUrl());
+
+const MAX_W = 480;
+const MAX_H = 400;
+const READY_TIMEOUT = 8000;
+
+function useWidgetState(): WidgetState {
+  const realm = useActiveRealm();
+  const { accent, clock24, reduceMotion } = useSettings();
+  const agents = useChat((s) => s.activeStreams);
+  const ghostTabs = useGhostTabs((s) => s.sessions.length);
+  const roi = useRoi();
+  return {
+    realm: { name: realm.name, slug: realm.slug, color: realm.accentColor },
+    accent,
+    clock24,
+    reduceMotion,
+    agentStats: { agents, ghostTabs },
+    roi: { savedUsdMonth: roi.savedUsdMonth, efficiencyMultiplier: roi.efficiencyMultiplier, live: roi.live },
+  };
+}
+
+/**
+ * A generated widget in an opaque-origin sandbox. The frame can only talk to
+ * us through a tiny, validated message vocabulary.
+ */
+export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [size, setSize] = useState({ w: 260, h: 120 });
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const state = useWidgetState();
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent<FromFrame>) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const m = e.data;
+      if (!m || typeof m !== "object") return;
+      const win = frame.current.contentWindow;
+      switch (m.type) {
+        case "ready":
+          win?.postMessage({ type: "init", name: widget.name, source: widget.source, state: stateRef.current }, "*");
+          break;
+        case "size":
+          setReady(true);
+          setSize({ w: Math.max(40, Math.min(MAX_W, Number(m.w) || 0)), h: Math.max(24, Math.min(MAX_H, Number(m.h) || 0)) });
+          break;
+        case "error":
+          setError(String(m.message).slice(0, 300));
+          break;
+        case "openApp":
+          if (typeof m.id === "string" && m.id in APPS) openApp(m.id as AppId);
+          break;
+        case "ask":
+          if (typeof m.text === "string") useShell.getState().askDrawer(m.text.slice(0, 2000));
+          break;
+      }
+    };
+    window.addEventListener("message", onMsg);
+    const t = window.setTimeout(() => setReady((r) => (r ? r : (setError("The widget didn't start in time."), false))), READY_TIMEOUT);
+    return () => {
+      window.removeEventListener("message", onMsg);
+      window.clearTimeout(t);
+    };
+  }, [widget.name, widget.source]);
+
+  // Push live OS state into the sandbox.
+  useEffect(() => {
+    if (ready) frame.current?.contentWindow?.postMessage({ type: "state", state }, "*");
+  }, [ready, state]);
+
+  if (error) {
+    return (
+      <div role="alert" className="k-glass w-[280px] rounded-[14px] p-3 text-[12px]">
+        <div className="font-medium text-ink">{widget.name} hit an error</div>
+        <div className="mt-1 line-clamp-3 font-mono text-[11px] text-faint">{error}</div>
+        <div className="mt-2.5 flex gap-1.5">
+          <button
+            className="k-btn !h-7 !text-[11px]"
+            onClick={() =>
+              useShell
+                .getState()
+                .askDrawer(`The desktop widget ${widget.name} fails with: "${error}". Fix it with create_widget (same name).`, true)
+            }
+          >
+            <Sparkles className="size-3" /> Ask Kestrel to fix
+          </button>
+          <button className="k-btn !h-7 !text-[11px]" onClick={() => void useMutations.getState().remove(widget.name)}>
+            <RotateCcw className="size-3" /> Remove
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <iframe
+      ref={frame}
+      title={`${widget.name} widget`}
+      src={WIDGET_HOST_URL()}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      className="block border-0 bg-transparent"
+      style={{ width: size.w, height: size.h, colorScheme: "dark", opacity: ready ? 1 : 0, transition: "opacity 240ms" }}
+    />
+  );
+}

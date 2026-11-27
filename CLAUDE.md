@@ -8,11 +8,11 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 - **Shipped:** desktop shell + window manager · Rust keychain vault · streaming gateway (Anthropic, OpenAI, Google,
   xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
   behind the per-realm **autonomy dial** and a deterministic risk engine · long-term realm memory (FTS5) ·
+  **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert) ·
   real terminal (PTY) · Files app ·
   crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
-- **Next:** Live Mutation Engine (Sprint 3 — design in `docs/SPRINT3-MUTATION.md`: runtime-compiled widgets
-  in a sandboxed iframe), semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a signing key
-  from the owner), Ghost-Tabs. Backlog: `docs/IDEAS.md`.
+- **Next:** Ghost-Tabs (Sprint 4), semantic memory (embeddings on top of FTS5 recall), auto-updater (needs a
+  signing key from the owner), mutation history UI. Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
 ## Monorepo boundaries
@@ -42,9 +42,11 @@ Inside `apps/shell/src`:
 1. **Gated tracks.** The core track (`kestrel-core` + shell) runs sprints in blueprint order; independent tracks
    (web, android, infra) may run in parallel. Nothing merges unless every verification command below is green.
    Commits: `feat(sprint-N): …` for core sprints, `feat(<track>): …` otherwise.
-2. **Mutable UI lives ONLY in `apps/shell/src/widgets/`.** The Live Mutation Engine (Sprint 3) may write nowhere
-   else. Widgets import only from `react` and `../widget-sdk` — never stores, IPC, `@tauri-apps/*` or `lib/`.
-   Every widget is registered in `widgets/registry.ts`.
+2. **Generated UI is data, never shell code.** The Live Mutation Engine stores agent-built widgets in the realm DB
+   (`kestrel-core::mutator`: static validator + snapshots) and renders each in `<iframe sandbox="allow-scripts">`
+   served from the Rust `kwidget://` origin (`public/widget-host.html` + `src/widget-host/`). Generated widgets may
+   import only `react` and `@kestrel/widget-sdk`. Built-in seed widgets live in `apps/shell/src/widgets/` and
+   import only `react` and `../widget-sdk`. Nothing generated is ever written into the shell's source tree.
 3. **Vault, network and security logic live in deterministic Rust (`crates/kestrel-core`).** Never in JS, never in
    `localStorage`, never inside an LLM prompt. The UI may only see `{ hasKey, masked }`. All provider HTTP
    (including Ollama on `localhost:11434`) goes through Rust `reqwest` — no `fetch` to model APIs from the WebView.
@@ -105,3 +107,6 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - Don't initialize input state in an effect after open — it races the user's first keystrokes. Mount fresh instead.
 - e2e: spawn servers in their own process group and kill the group; `npx` leaves orphans that hang the runner.
 - Tauri IPC args are camelCase on the JS side (`providerId`) and snake_case in Rust (`provider_id`).
+- Opaque-origin (sandboxed) iframes can't load module scripts (CORS) and can't use `tauri://` subresources in
+  WebKitGTK. The widget runtime is a classic IIFE (`vite.widget-host.config.ts`) served from `kwidget://`.
+- Playwright `addInitScript` runs in every frame — guard fakes with `if (window.top !== window) return`.

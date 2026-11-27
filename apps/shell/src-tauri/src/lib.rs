@@ -11,6 +11,7 @@ use kestrel_core::agent::{
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::memory::MemoryItem;
+use kestrel_core::mutator::{Mutation, Widget};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
@@ -87,6 +88,11 @@ impl AgentEvents for TauriEvents {
     }
     fn tool(&mut self, event: ToolEvent) {
         self.flush();
+        if event.status == "done"
+            && matches!(event.name.as_str(), "create_widget" | "remove_widget")
+        {
+            let _ = self.app.emit("kestrel:widgets", ());
+        }
         let _ = self.app.emit(
             "kestrel:tool",
             ToolEventOut {
@@ -441,6 +447,52 @@ async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), Stri
 }
 
 #[tauri::command]
+async fn widget_list(state: State<'_, AppState>) -> Result<Vec<Widget>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.widgets())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn widget_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.remove_widget(&name))
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:widgets", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn mutation_revert_last(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let r = state.realms.clone();
+    let name = blocking(move || r.revert_last_mutation())
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:widgets", ());
+    Ok(name)
+}
+
+#[tauri::command]
+async fn mutation_history(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> Result<Vec<Mutation>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.mutations(limit.unwrap_or(50)))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn memory_list(
     state: State<'_, AppState>,
     realm_id: String,
@@ -606,10 +658,38 @@ fn kill_switch_trigger(state: State<'_, AppState>) -> KillResult {
     }
 }
 
+/// CSP for sandboxed widget frames: only our runtime + the widget's own blob, no network.
+const WIDGET_CSP: &str = "default-src 'none'; script-src kwidget: http://kwidget.localhost blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     kestrel_core::system::mark_boot();
     tauri::Builder::default()
+        // The widget sandbox gets its own origin. It serves exactly two files, with
+        // CORS for the opaque-origin iframe and a strict CSP of its own.
+        .register_uri_scheme_protocol("kwidget", |ctx, request| {
+            let path = request.uri().path().to_string();
+            let respond = |status: u16, mime: &str, body: Vec<u8>| {
+                tauri::http::Response::builder()
+                    .status(status)
+                    .header("Content-Type", mime)
+                    .header("Access-Control-Allow-Origin", "*")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", WIDGET_CSP)
+                    .body(body)
+                    .unwrap_or_default()
+            };
+            if !matches!(
+                path.as_str(),
+                "/widget-host.html" | "/__generated__/widget-host.js"
+            ) {
+                return respond(404, "text/plain", b"not found".to_vec());
+            }
+            match ctx.app_handle().asset_resolver().get(path) {
+                Some(asset) => respond(200, &asset.mime_type, asset.bytes),
+                None => respond(404, "text/plain", b"missing asset".to_vec()),
+            }
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let realms = RealmStore::open(&dir.join("kestrel_realms.db"))?;
@@ -654,7 +734,11 @@ pub fn run() {
             memory_list,
             memory_add,
             memory_forget,
-            memory_pin
+            memory_pin,
+            widget_list,
+            widget_remove,
+            mutation_revert_last,
+            mutation_history
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

@@ -268,21 +268,11 @@ export function KestrelShell({ windowId }: AppProps) {
         break;
       }
       case "mutate":
-        print(
-          L(
-            "sys",
-            <span className="text-mute">
-              The Live Mutation Engine arrives in <span className="text-ink">Sprint 3</span>: path-confined writes to{" "}
-              <span className="text-ink">src/widgets/</span>, a git snapshot before every change, and 1-click revert.
-              {rest && (
-                <>
-                  {" "}
-                  Prompt noted: <span className="text-ink">“{rest}”</span>
-                </>
-              )}
-            </span>,
-          ),
-        );
+        if (!rest) print(L("err", "mutate: describe the widget, e.g. mutate a countdown to Friday"));
+        else {
+          useShell.getState().askDrawer(`/mutate ${rest}`, true);
+          print(L("out", <span>Sent to Kestrel — the widget appears on your desktop when it's built.</span>));
+        }
         break;
       case "history":
         print(L("out", <Table rows={history.map((h, i) => [String(i + 1).padStart(3, " "), h])} />));

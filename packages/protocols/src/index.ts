@@ -23,9 +23,11 @@ export const Commands = {
   realmDelete: "realm_delete",
   realmMessages: "realm_messages",
   realmClear: "realm_clear",
-  /** Sprint 3 — mutation engine. */
-  mutationApplyWidget: "mutation_apply_widget",
+  /** Sprint 3 — Live Mutation Engine (widgets are created by the agent's create_widget tool). */
+  widgetList: "widget_list",
+  widgetRemove: "widget_remove",
   mutationRevertLast: "mutation_revert_last",
+  mutationHistory: "mutation_history",
   /** Real terminal sessions. */
   ptySpawn: "pty_spawn",
   ptyWrite: "pty_write",
@@ -56,6 +58,7 @@ export const Events = {
   roiUpdate: "kestrel:roi_update",
   ptyOutput: "kestrel:pty",
   tool: "kestrel:tool",
+  widgetsChanged: "kestrel:widgets",
   approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
 } as const;
@@ -230,4 +233,21 @@ export interface MemoryItem {
   /** "operator" or "agent" */
   source: string;
   updatedAt: number;
+}
+
+export interface GeneratedWidget {
+  name: string;
+  source: string;
+  prompt: string;
+  version: number;
+  updatedAt: number;
+}
+
+export interface Mutation {
+  id: number;
+  widget: string;
+  action: "created" | "updated" | "removed";
+  prompt: string;
+  status: "applied" | "reverted";
+  createdAt: number;
 }

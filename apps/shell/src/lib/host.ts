@@ -6,7 +6,7 @@
  * Every IPC call goes through here so the protocol contract in
  * @kestrel/protocols stays the only vocabulary the UI speaks.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   Commands,
@@ -15,6 +15,8 @@ import {
   type ChatStartArgs,
   type KillSwitchResult,
   type FileListing,
+  type GeneratedWidget,
+  type Mutation,
   type MemoryItem,
   type MemoryKind,
   type FilePlace,
@@ -182,6 +184,28 @@ export const memory = {
   forget: (realmId: string, id: number): Promise<boolean> => call(Commands.memoryForget, { realmId, id }),
   pin: (realmId: string, id: number, pinned: boolean): Promise<boolean> => call(Commands.memoryPin, { realmId, id, pinned }),
 };
+
+export const mutations = {
+  widgets: (): Promise<GeneratedWidget[]> => (inTauri() ? call(Commands.widgetList) : Promise.resolve([])),
+  remove: (name: string): Promise<void> => call(Commands.widgetRemove, { name }),
+  revertLast: (): Promise<string | null> => call(Commands.mutationRevertLast),
+  history: (limit = 50): Promise<Mutation[]> => (inTauri() ? call(Commands.mutationHistory, { limit }) : Promise.resolve([])),
+};
+
+export async function onWidgetsChanged(handler: () => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen(Events.widgetsChanged, () => handler());
+}
+
+/** Installed builds load the widget sandbox from its own Rust-served kwidget:// origin. */
+export function widgetHostUrl(): string {
+  if (!inTauri() || import.meta.env.DEV) return "/widget-host.html";
+  try {
+    return convertFileSrc("widget-host.html", "kwidget");
+  } catch {
+    return "/widget-host.html";
+  }
+}
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */

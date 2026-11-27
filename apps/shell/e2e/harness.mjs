@@ -64,6 +64,8 @@ export const launch = () => chromium.launch();
 
 /** Runs in the page. Mirrors the IPC contract in packages/protocols. */
 function installFakeTauri() {
+  // Only the top-level shell gets the fake; sandboxed widget frames must see a plain browser.
+  if (window.top !== window) return;
   const callbacks = new Map();
   const listeners = new Map(); // event -> Set(callbackId)
   let nextId = 1;
@@ -81,6 +83,7 @@ function installFakeTauri() {
     seq: 0,
   };
   const save = () => sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  save();
   const addMsg = (realmId, m) => {
     (db.messages[realmId] ||= []).push({ id: ++db.seq, at: Date.now(), provider: null, model: null, status: "done", error: null, usage: null, ...m });
     save();
@@ -170,6 +173,25 @@ function installFakeTauri() {
       save();
       return !!m;
     },
+    widget_list: () => db.widgets ?? [],
+    mutation_history: () => (db.mutations ?? []).slice().reverse(),
+    widget_remove: ({ name }) => {
+      const w = (db.widgets ?? []).find((x) => x.name === name);
+      db.mutations.push({ id: ++db.seq, widget: name, action: "removed", prompt: "", status: "applied", createdAt: Date.now(), before: w });
+      db.widgets = db.widgets.filter((x) => x.name !== name);
+      save();
+      emit("kestrel:widgets", null);
+    },
+    mutation_revert_last: () => {
+      const m = [...(db.mutations ?? [])].reverse().find((x) => x.status === "applied");
+      if (!m) return null;
+      m.status = "reverted";
+      db.widgets = db.widgets.filter((x) => x.name !== m.widget);
+      if (m.before) db.widgets.push(m.before);
+      save();
+      emit("kestrel:widgets", null);
+      return m.widget;
+    },
     realm_list: () => db.realms,
     realm_create: ({ name, systemRules, accentColor }) => {
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -198,6 +220,27 @@ function installFakeTauri() {
       log.push(args);
       if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
       addMsg(args.realmId, { role: "user", content: args.text });
+      // Live Mutation Engine path: the agent calls create_widget.
+      if (args.text.startsWith("Build a desktop widget")) {
+        const rid = args.requestId;
+        streams.set(rid, null);
+        const name = "ProfitToday";
+        emit("kestrel:tool", { requestId: rid, callId: "w1", name: "create_widget", summary: "Build desktop widget " + name, risk: "create", status: "running", output: null });
+        setTimeout(() => {
+          db.widgets ||= [];
+          db.mutations ||= [];
+          const before = db.widgets.find((x) => x.name === name);
+          const w = { name, source: window.__fakeWidgetSource, prompt: args.text, version: (before?.version ?? 0) + 1, updatedAt: Date.now() };
+          db.widgets = db.widgets.filter((x) => x.name !== name).concat(w);
+          db.mutations.push({ id: ++db.seq, widget: name, action: before ? "updated" : "created", prompt: args.text, status: "applied", createdAt: Date.now(), before });
+          save();
+          emit("kestrel:tool", { requestId: rid, callId: "w1", name: "create_widget", summary: "Build desktop widget " + name, risk: "create", status: "done", output: "live" });
+          emit("kestrel:widgets", null);
+          emit("kestrel:token", { requestId: rid, delta: "Done — it's on your desktop.", done: false });
+          finish(rid, { usage: { inputTokens: 5, cachedTokens: 0, outputTokens: 5 } });
+        }, 60);
+        return;
+      }
       // Agent path: "run …" asks for approval (unless the realm is on autopilot); "list …" just runs.
       if (/^(run|list) /.test(args.text)) {
         const realm = db.realms.find((r) => r.id === args.realmId);
@@ -295,6 +338,20 @@ function installFakeTauri() {
     },
     "plugin:event|unlisten": ({ event, eventId }) => void listeners.get(event)?.delete(eventId),
   };
+  window.__fakeWidgetSource = [
+    'import { WidgetCard, WidgetLabel, useRealm, askKestrel } from "@kestrel/widget-sdk";',
+    "export default function ProfitToday() {",
+    "  const realm = useRealm();",
+    "  return (",
+    '    <WidgetCard className="w-[220px]">',
+    "      <WidgetLabel>Profit today</WidgetLabel>",
+    '      <div className="text-[28px] font-semibold text-accent tabular-nums">$128.40</div>',
+    '      <div className="text-faint">{realm.name}</div>',
+    '      <button className="k-btn mt-2" onClick={() => askKestrel("Why is profit up today?")}>Ask why</button>',
+    "    </WidgetCard>",
+    "  );",
+    "}",
+  ].join("\n");
   window.isTauri = true;
   window.__fake = { log, streams, keys };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event, id) => listeners.get(event)?.delete(id) };
@@ -306,6 +363,8 @@ function installFakeTauri() {
       return id;
     },
     unregisterCallback: (id) => callbacks.delete(id),
+    // Real Tauri maps this to the kwidget:// origin; in the browser the dev-server path is equivalent.
+    convertFileSrc: (path) => "/" + path,
     invoke: async (cmd, args) => {
       const h = handlers[cmd];
       if (!h) throw `unknown command ${cmd}`;

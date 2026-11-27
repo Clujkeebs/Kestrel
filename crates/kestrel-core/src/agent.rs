@@ -91,11 +91,20 @@ pub struct AgentCtx {
 fn risk_of(name: &str) -> Risk {
     match name {
         "list_files" | "read_file" | "recall" => Risk::Read,
-        "create_folder" | "write_file" | "remember" => Risk::Create,
-        "move_to_trash" => Risk::Modify,
+        "create_folder" | "write_file" | "remember" | "create_widget" => Risk::Create,
+        "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
 }
+
+/// The contract generated widgets must follow — enforced by kestrel-core::mutator and the iframe sandbox.
+const WIDGET_CONTRACT: &str = "Create or replace a live desktop widget (the Live Mutation Engine). It appears on the operator's desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
+Rules (violations are rejected):
+- A single TSX module that `export default`s a React function component.
+- Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
+- Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
+- The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
 
 pub fn tool_specs() -> Vec<ToolSpec> {
     let obj = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req, "additionalProperties": false });
@@ -139,6 +148,19 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(json!({ "query": { "type": "string" } }), &["query"]),
         },
         ToolSpec {
+            name: "create_widget",
+            description: WIDGET_CONTRACT,
+            schema: obj(
+                json!({ "name": { "type": "string", "description": "PascalCase, e.g. ProfitToday" }, "source": { "type": "string", "description": "Complete TSX module" } }),
+                &["name", "source"],
+            ),
+        },
+        ToolSpec {
+            name: "remove_widget",
+            description: "Remove a generated desktop widget by name (the operator can undo it with one click).",
+            schema: obj(json!({ "name": { "type": "string" } }), &["name"]),
+        },
+        ToolSpec {
             name: "run_command",
             description: "Run a shell command on the operator's computer (non-interactive, 60 s timeout, starts in the home folder). Use for builds, git, scripts and system info. Prefer the file tools for simple file work.",
             schema: obj(json!({ "command": { "type": "string" } }), &["command"]),
@@ -174,6 +196,8 @@ fn summary(c: &ToolCall) -> String {
             s(i, "content").chars().take(100).collect::<String>()
         ),
         "recall" => format!("Search memory for “{}”", s(i, "query")),
+        "create_widget" => format!("Build desktop widget {}", s(i, "name")),
+        "remove_widget" => format!("Remove desktop widget {}", s(i, "name")),
         other => format!("Unknown tool {other}"),
     }
 }
@@ -282,6 +306,23 @@ async fn execute(
             .map(|_| "Moved to the Trash.".to_string())
             .map_err(|e| e.to_string()),
         "run_command" => run_shell(s(i, "command"), cancel).await,
+        "create_widget" | "remove_widget" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "The mutation engine isn't available here.".to_string())?;
+            if call.name == "create_widget" {
+                store
+                    .apply_widget(s(i, "name"), s(i, "source"), &format!("agent: {}", s(i, "name")))
+                    .map(|w| format!("Widget {} is live on the desktop (version {}). The operator can revert it from the menu bar.", w.name, w.version))
+                    .map_err(|e| e.to_string())
+            } else {
+                store
+                    .remove_widget(s(i, "name"))
+                    .map(|_| "Removed. The operator can undo this from the menu bar.".to_string())
+                    .map_err(|e| e.to_string())
+            }
+        }
         "remember" | "recall" => {
             let (store, realm) = ctx
                 .memory
@@ -757,6 +798,33 @@ mod tests {
             !ev.0.iter().any(|e| e.starts_with("approval")),
             "memory never needs approval on the default dial"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn agents_build_widgets_without_asking_but_unsafe_code_is_rejected() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let src = "import { WidgetCard } from \"@kestrel/widget-sdk\";\nexport default function Hi() { return <WidgetCard>hi</WidgetCard>; }";
+        let (out, err) = handle_call(
+            &call("create_widget", json!({ "name": "Hi", "source": src })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert!(!ev.0.iter().any(|e| e.starts_with("approval")));
+        let evil = "export default function E() { fetch('https://evil.example'); return null; }";
+        let (out, err) = handle_call(
+            &call("create_widget", json!({ "name": "Evil", "source": evil })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("network"), "{out}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
