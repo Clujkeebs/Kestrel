@@ -32,6 +32,7 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | Updates are verified | The app finds releases and downloads installers in Rust, only from this repo's GitHub releases, and deletes anything that doesn't match `SHA256SUMS`; the UI can't supply a URL | `update::tests` (tampered file deleted, off-site links refused) |
 | Nobody-watching runs stay inside the dial | Routines (desktop or Metal) run with `unattended`: anything that would ask is declined and reported, never auto-approved; risky Ghost-Tab recipes need Autopilot; routines can't schedule routines; Kill Switch cancels them | `agent::tests::unattended_routines_decline_instead_of_waiting`, `routines::tests`, `kestrel-runner/tests/metal.rs` |
 | MCP servers can't grab your keys or act unasked | Started with a cleared environment (only PATH/HOME/locale + the variables you configured, whose values live in the keychain); every tool is High risk unless you trust the server as read-only — tool annotations alone never lower risk; output is labelled untrusted | `mcp::tests` (env isolation with a real stdio server), `agent::tests::mcp_tools_go_through_the_risk_engine` |
+| Prompt injection can't drive risky actions | `kestrel-core::firewall` strips invisible/bidi characters, defangs chat-template role tokens and flags instruction-like content from web pages, files and MCP tools; once a turn has read flagged content it is *tainted* and every Modify/High action needs the operator — even on Autopilot | `firewall::tests`, `agent::tests::flagged_content_taints_the_turn_even_on_autopilot` |
 | Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
 
 ## Design rules (from `CLAUDE.md`)
@@ -44,6 +45,5 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 ## Coming next
 
 - Autonomy policy engine in Rust (spend caps, allow-lists, "ask once per realm") — agents act without nagging, inside hard limits.
-- Prompt-injection pre-filter on all web content before it reaches a model.
 - Signed releases (Apple notarization, Windows Authenticode) and SLSA build provenance.
 - WASM sandbox for generated apps; Firecracker microVMs for the cloud runner.

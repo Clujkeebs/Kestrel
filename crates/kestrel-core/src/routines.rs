@@ -499,6 +499,7 @@ impl RoutineHost {
                     unattended: true,
                     model: Some((r.provider.clone(), r.model.clone())),
                     mcp: self.mcp.clone(),
+                    tainted: Default::default(),
                 };
                 let mut ev = Collect {
                     text: String::new(),

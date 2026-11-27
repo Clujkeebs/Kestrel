@@ -721,6 +721,7 @@ async fn chat_stream_start(
                 unattended: false,
                 model: Some((provider_id.clone(), model.clone())),
                 mcp: Some(mcp.clone()),
+                tainted: Default::default(),
             };
             let r = agent::run(
                 &gateway,
