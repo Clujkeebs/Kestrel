@@ -14,7 +14,7 @@ use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
 use kestrel_core::streams::{valid_request_id, StreamRegistry};
-use kestrel_core::turn::supports_tools;
+use kestrel_core::turn::{is_no_tools_error, supports_tools};
 use kestrel_core::vault::{ProviderStatus, Vault};
 use kestrel_core::{persona, BootInfo, Provider};
 use serde::{Deserialize, Serialize};
@@ -302,7 +302,7 @@ async fn chat_stream_start(
                 approvals,
                 autonomy,
             };
-            agent::run(
+            let r = agent::run(
                 &gateway,
                 p,
                 &req.model,
@@ -314,7 +314,15 @@ async fn chat_stream_start(
                 &mut ev,
             )
             .await
-            .map(|(_, u)| u)
+            .map(|(_, u)| u);
+            match r {
+                // Local models without tool support: answer as a plain chat instead of failing.
+                Err(e) if is_no_tools_error(&e) => {
+                    let mut on_delta = |d: &str| ev.text(d);
+                    gateway.stream(&req, &cred, &cancel, &mut on_delta).await
+                }
+                other => other,
+            }
         } else {
             let mut on_delta = |d: &str| ev.text(d);
             gateway.stream(&req, &cred, &cancel, &mut on_delta).await

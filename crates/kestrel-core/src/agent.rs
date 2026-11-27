@@ -394,7 +394,8 @@ pub async fn run(
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             results.push((call.id.clone(), out, err));
         }
-        messages.extend(tool_results(p, &results));
+        let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
+        messages.extend(tool_results(p, &results, &names));
     }
     let note =
         format!("\n\n_Paused after {MAX_STEPS} tool steps. Say \"continue\" to keep going._");

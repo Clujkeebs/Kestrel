@@ -5,9 +5,10 @@
 An open-source, AI-native, self-modifying operating system shell. A Tauri v2 desktop with a deterministic Rust core.
 Plug in any model and reshape any part of the OS on the fly.
 
-> **Developer preview — Sprint 1.** Real desktop window manager, dock, Spotlight, Terminal, Docs, and an AI drawer
-> that streams live from Claude, GPT, Gemini, Grok or a local Ollama model. Keys live in your OS keychain, never in
-> the UI.
+> **Developer preview.** A real desktop: window manager, dock, Spotlight, a real terminal, Files, Docs, and an AI
+> that can actually *do* things on your computer — read and write files, run commands — with Claude, GPT, Gemini,
+> Grok or a free local Ollama model. You choose how much it may do on its own per realm (the autonomy dial);
+> catastrophic actions are blocked by a deterministic Rust risk engine. Keys live in your OS keychain, never in the UI.
 
 ![Kestrel OS desktop](docs/screenshots/sprint-0-tauri.png)
 
@@ -55,7 +56,7 @@ apps/shell            Tauri v2 + React 19 + Tailwind 4 desktop shell
 apps/shell/src-tauri  Tauri host (IPC wiring only)
 apps/web              kestrel.sh homepage + installers
 apps/android          Android launcher + Car Mode (CarPlay/Android Auto AI boxes)
-crates/kestrel-core   Deterministic Rust core: vault, gateway, streams, persona
+crates/kestrel-core   Deterministic Rust core: vault, gateway, agent + risk engine, realms DB, PTY, files
 packages/protocols    IPC contract shared by Rust and TS
 docs/IDEAS.md         150 ideas, prioritized, with the open-source projects to build on
 ```

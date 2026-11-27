@@ -32,7 +32,15 @@ pub struct Turn {
 }
 
 pub fn supports_tools(p: Provider) -> bool {
-    matches!(p, Provider::Anthropic | Provider::Openai | Provider::Xai)
+    matches!(
+        p,
+        Provider::Anthropic | Provider::Openai | Provider::Xai | Provider::Ollama
+    )
+}
+
+/// Ollama answers this way for models without tool support; we fall back to plain chat.
+pub fn is_no_tools_error(e: &GatewayError) -> bool {
+    matches!(e, GatewayError::Http { message, .. } if message.contains("does not support tools"))
 }
 
 pub fn text_message(role: &str, text: &str) -> Value {
@@ -40,8 +48,17 @@ pub fn text_message(role: &str, text: &str) -> Value {
 }
 
 /// Provider-native message(s) carrying tool results.
-pub fn tool_results(p: Provider, results: &[(String, String, bool)]) -> Vec<Value> {
+pub fn tool_results(
+    p: Provider,
+    results: &[(String, String, bool)],
+    names: &[String],
+) -> Vec<Value> {
     match p {
+        Provider::Ollama => results
+            .iter()
+            .zip(names)
+            .map(|((_, out, _), name)| json!({ "role": "tool", "content": out, "tool_name": name }))
+            .collect(),
         Provider::Anthropic => vec![json!({
             "role": "user",
             "content": results.iter().map(|(id, out, err)| json!({
@@ -103,17 +120,52 @@ impl Gateway {
                     .bearer_auth(Self::key(p, cred)?)
                     .json(&json!({ "model": model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs, "tools": tools }))
             }
+            Provider::Ollama => {
+                let Credential::Endpoint(ep) = cred else {
+                    return Err(GatewayError::MissingKey(p));
+                };
+                let tools: Vec<Value> = tools
+                    .iter()
+                    .map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } }))
+                    .collect();
+                let mut msgs = vec![json!({ "role": "system", "content": system })];
+                msgs.extend(messages.iter().cloned());
+                self.http.post(format!("{ep}/api/chat")).json(
+                    &json!({ "model": model, "stream": true, "messages": msgs, "tools": tools }),
+                )
+            }
             _ => {
                 return Err(GatewayError::BadRequest(format!(
-                    "{p} models can chat, but tools need Claude, GPT or Grok for now."
+                    "{p} models can chat, but tools need Claude, GPT, Grok or Ollama for now."
                 )))
             }
         };
 
         let resp = self.send(p, rb, cred).await?;
         let mut body = resp.bytes_stream();
-        let mut sse = SseParser::default();
         let mut st = TurnState::default();
+        if p == Provider::Ollama {
+            let mut lines = crate::sse::LineBuffer::default();
+            'nd: while let Some(chunk) = body.next().await {
+                let chunk = chunk.map_err(|source| GatewayError::Network {
+                    provider: p,
+                    source,
+                })?;
+                for line in lines.push(&chunk).map_err(|m| GatewayError::Protocol {
+                    provider: p,
+                    message: m,
+                })? {
+                    if st.handle_ollama(&line, on_delta)? {
+                        break 'nd;
+                    }
+                }
+            }
+            if let Some(line) = lines.finish() {
+                st.handle_ollama(&line, on_delta)?;
+            }
+            return st.finish(p);
+        }
+        let mut sse = SseParser::default();
         'read: while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(|source| GatewayError::Network {
                 provider: p,
@@ -137,6 +189,7 @@ impl Gateway {
 
 #[derive(Default)]
 struct TurnState {
+    ollama_calls: Vec<Value>,
     usage: Usage,
     text: String,
     // Anthropic: raw content blocks by index (thinking + signatures preserved verbatim).
@@ -147,6 +200,45 @@ struct TurnState {
 }
 
 impl TurnState {
+    fn handle_ollama(
+        &mut self,
+        line: &str,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<bool, GatewayError> {
+        if line.trim().is_empty() {
+            return Ok(false);
+        }
+        let v: Value = serde_json::from_str(line).map_err(|e| GatewayError::Protocol {
+            provider: Provider::Ollama,
+            message: e.to_string(),
+        })?;
+        if let Some(err) = v.get("error").and_then(Value::as_str) {
+            return Err(GatewayError::Http {
+                provider: Provider::Ollama,
+                status: 400,
+                message: err.to_string(),
+            });
+        }
+        if let Some(t) = v.pointer("/message/content").and_then(Value::as_str) {
+            if !t.is_empty() {
+                self.text.push_str(t);
+                on_delta(t);
+            }
+        }
+        if let Some(calls) = v.pointer("/message/tool_calls").and_then(Value::as_array) {
+            self.ollama_calls.extend(calls.iter().cloned());
+        }
+        if v.get("done").and_then(Value::as_bool) == Some(true) {
+            self.usage.input_tokens = v
+                .get("prompt_eval_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            self.usage.output_tokens = v.get("eval_count").and_then(Value::as_u64).unwrap_or(0);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn handle(
         &mut self,
         p: Provider,
@@ -293,6 +385,45 @@ impl TurnState {
     }
 
     fn finish(self, p: Provider) -> Result<Turn, GatewayError> {
+        if p == Provider::Ollama {
+            let calls = self
+                .ollama_calls
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let args = c
+                        .pointer("/function/arguments")
+                        .cloned()
+                        .unwrap_or(json!({}));
+                    // Some models send arguments as a JSON string instead of an object.
+                    let input = match args {
+                        Value::String(s) => {
+                            serde_json::from_str(&s).unwrap_or(json!({ "_invalid_json": s }))
+                        }
+                        other => other,
+                    };
+                    ToolCall {
+                        id: format!("ollama_{i}"),
+                        name: c
+                            .pointer("/function/name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        input,
+                    }
+                })
+                .collect();
+            let mut msg = json!({ "role": "assistant", "content": self.text });
+            if !self.ollama_calls.is_empty() {
+                msg["tool_calls"] = json!(self.ollama_calls);
+            }
+            return Ok(Turn {
+                assistant: msg,
+                calls,
+                usage: self.usage,
+                text: self.text,
+            });
+        }
         if p == Provider::Anthropic {
             let blocks: Vec<Value> = self.blocks.into_values().collect();
             let calls = blocks
@@ -428,10 +559,38 @@ mod tests {
     #[test]
     fn tool_result_shapes() {
         let r = vec![("tu_1".to_string(), "ok".to_string(), false)];
+        let n = vec!["read_file".to_string()];
         assert_eq!(
-            tool_results(Provider::Anthropic, &r)[0]["content"][0]["type"],
+            tool_results(Provider::Anthropic, &r, &n)[0]["content"][0]["type"],
             "tool_result"
         );
-        assert_eq!(tool_results(Provider::Openai, &r)[0]["role"], "tool");
+        assert_eq!(tool_results(Provider::Openai, &r, &n)[0]["role"], "tool");
+        assert_eq!(
+            tool_results(Provider::Ollama, &r, &n)[0]["tool_name"],
+            "read_file"
+        );
+    }
+
+    #[test]
+    fn ollama_tool_calls_with_object_or_string_arguments() {
+        let mut st = TurnState::default();
+        let mut sink = |_: &str| {};
+        st.handle_ollama(r#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"list_files","arguments":{"path":"Docs"}}}]},"done":false}"#, &mut sink).unwrap();
+        st.handle_ollama(r#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"read_file","arguments":"{\"path\":\"a.md\"}"}}]},"done":false}"#, &mut sink).unwrap();
+        assert!(st.handle_ollama(r#"{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":3,"eval_count":2}"#, &mut sink).unwrap());
+        let t = st.finish(Provider::Ollama).unwrap();
+        assert_eq!(t.calls[0].input, json!({ "path": "Docs" }));
+        assert_eq!(t.calls[1].input, json!({ "path": "a.md" }));
+        assert_eq!(t.assistant["tool_calls"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn detects_models_without_tool_support() {
+        let e = GatewayError::Http {
+            provider: Provider::Ollama,
+            status: 400,
+            message: "registry.ollama.ai/library/gemma does not support tools".into(),
+        };
+        assert!(is_no_tools_error(&e));
     }
 }

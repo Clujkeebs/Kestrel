@@ -5,13 +5,13 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
 
 ## Current state
 
-- **Shipped:** Sprint 0 (desktop shell + window manager), Sprint 1 (Rust keychain vault + streaming gateway for
-  Anthropic, OpenAI, Google, xAI, Ollama), Sprint 2a (Context Realms in SQLite: realm-scoped history assembled in
-  Rust, persistent transcripts, token telemetry), real terminal (PTY + xterm.js), crash isolation, self-healing
-  state, CI, release pipeline, verified installers, kestrel.sh (`apps/web`), Android launcher + Car Mode.
-- **Next on the core track:** Sprint 2b — realm memory (sqlite-vec + local embeddings) and the Autonomy dial /
-  risk engine; then Sprint 3 (Live Mutation Engine). Backlog: `docs/IDEAS.md`.
-- Data lives in the OS app-data dir: `kestrel_realms.db` (SQLite, WAL). Keys live only in the OS keychain.
+- **Shipped:** desktop shell + window manager · Rust keychain vault · streaming gateway (Anthropic, OpenAI, Google,
+  xAI, Ollama) · Context Realms in SQLite (realm-scoped history built in Rust) · **agents with tools** (files + shell)
+  behind the per-realm **autonomy dial** and a deterministic risk engine · real terminal (PTY) · Files app ·
+  crash isolation · CI + release pipeline · verified installers · kestrel.sh · Android launcher + Car Mode.
+- **Next:** realm memory (sqlite-vec + local embeddings), Live Mutation Engine (Sprint 3, runtime-compiled widgets
+  in a sandbox), auto-updater (needs a signing key from the owner), Ghost-Tabs. Backlog: `docs/IDEAS.md`.
+- Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
 ## Monorepo boundaries
 
