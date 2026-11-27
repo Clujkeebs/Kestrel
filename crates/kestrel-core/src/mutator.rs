@@ -59,6 +59,15 @@ pub struct Mutation {
     pub created_at: i64,
 }
 
+/// One change with both sides of its source, for the history viewer.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationDetail {
+    pub mutation: Mutation,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
 pub fn validate_name(name: &str) -> Result<(), RealmError> {
     let ok = !name.is_empty()
         && name.len() <= 40
@@ -246,6 +255,62 @@ impl RealmStore {
         Ok(Some(name))
     }
 
+    pub fn mutation_detail(&self, id: i64) -> Result<MutationDetail, RealmError> {
+        let (before, after): (Option<String>, Option<String>) = self
+            .db()
+            .query_row(
+                "SELECT before_source, after_source FROM mutation_snapshots WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| RealmError::NotFound(format!("change #{id}")))?;
+        let mutation = self
+            .mutations(500)?
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| RealmError::NotFound(format!("change #{id}")))?;
+        Ok(MutationDetail {
+            mutation,
+            before,
+            after,
+        })
+    }
+
+    /// Put a widget back the way it was before change `id`. Recorded as a new
+    /// change, so this undo is itself revertible.
+    pub fn undo_mutation(&self, id: i64) -> Result<String, RealmError> {
+        let d = self.mutation_detail(id)?;
+        let name = d.mutation.widget.clone();
+        let current: Option<String> = self
+            .db()
+            .query_row("SELECT source FROM widgets WHERE name=?1", [&name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let prompt = format!("undo change #{id}");
+        match (d.before, current) {
+            (Some(src), Some(cur)) if src == cur => {
+                return Err(RealmError::Invalid(format!(
+                    "{name} already looks like it did before change #{id}."
+                )))
+            }
+            (Some(src), _) => {
+                self.apply_widget(&name, &src, &prompt)?;
+            }
+            (None, Some(_)) => {
+                self.remove_widget(&name)?;
+                let db = self.db();
+                db.execute(
+                    "UPDATE mutation_snapshots SET prompt=?1 WHERE id=(SELECT MAX(id) FROM mutation_snapshots)",
+                    [&prompt],
+                )?;
+            }
+            (None, None) => return Err(RealmError::Invalid(format!("{name} is already gone."))),
+        }
+        Ok(name)
+    }
+
     pub fn mutations(&self, limit: u32) -> Result<Vec<Mutation>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(
@@ -290,6 +355,47 @@ export default function ProfitToday() {
   return <WidgetCard><div style={{ color: accent }}>${n}</div></WidgetCard>;
 }
 "#;
+
+    #[test]
+    fn history_detail_and_undo_any_change() {
+        let s = RealmStore::in_memory().unwrap();
+        let v2 = GOOD.replace("42", "7");
+        s.apply_widget("ProfitToday", GOOD, "make it").unwrap();
+        s.apply_widget("ProfitToday", &v2, "change number").unwrap();
+        s.apply_widget("Other", GOOD, "another").unwrap();
+        let hist = s.mutations(10).unwrap();
+        let change = hist.iter().find(|m| m.prompt == "change number").unwrap();
+        let d = s.mutation_detail(change.id).unwrap();
+        assert_eq!(d.before.as_deref(), Some(GOOD));
+        assert_eq!(d.after.as_deref(), Some(v2.as_str()));
+        // Undo an older change without touching the newer one to another widget.
+        s.undo_mutation(change.id).unwrap();
+        let w = s.widgets().unwrap();
+        assert_eq!(
+            w.iter().find(|x| x.name == "ProfitToday").unwrap().source,
+            GOOD
+        );
+        assert!(w.iter().any(|x| x.name == "Other"));
+        assert!(
+            s.undo_mutation(change.id).is_err(),
+            "second undo is a no-op error"
+        );
+        // Undo a creation removes it; and the undo itself is revertible.
+        let created = s
+            .mutations(10)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.prompt == "another")
+            .unwrap();
+        s.undo_mutation(created.id).unwrap();
+        assert!(!s.widgets().unwrap().iter().any(|x| x.name == "Other"));
+        assert_eq!(
+            s.mutations(1).unwrap()[0].prompt,
+            format!("undo change #{}", created.id)
+        );
+        assert_eq!(s.revert_last_mutation().unwrap().as_deref(), Some("Other"));
+        assert!(s.widgets().unwrap().iter().any(|x| x.name == "Other"));
+    }
 
     #[test]
     fn accepts_a_well_behaved_widget() {

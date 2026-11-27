@@ -21,6 +21,7 @@ import {
   type GhostStatus,
   type GeneratedWidget,
   type Mutation,
+  type MutationDetail,
   type MemoryItem,
   type MemoryKind,
   type FilePlace,
@@ -196,6 +197,8 @@ export const mutations = {
   remove: (name: string): Promise<void> => call(Commands.widgetRemove, { name }),
   revertLast: (): Promise<string | null> => call(Commands.mutationRevertLast),
   history: (limit = 50): Promise<Mutation[]> => (inTauri() ? call(Commands.mutationHistory, { limit }) : Promise.resolve([])),
+  detail: (id: number): Promise<MutationDetail> => call(Commands.mutationDetail, { id }),
+  undo: (id: number): Promise<string> => call(Commands.mutationUndo, { id }),
 };
 
 export async function onWidgetsChanged(handler: () => void): Promise<UnlistenFn> {

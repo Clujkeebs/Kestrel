@@ -28,6 +28,8 @@ export const Commands = {
   widgetRemove: "widget_remove",
   mutationRevertLast: "mutation_revert_last",
   mutationHistory: "mutation_history",
+  mutationDetail: "mutation_detail",
+  mutationUndo: "mutation_undo",
   /** Real terminal sessions. */
   ptySpawn: "pty_spawn",
   ptyWrite: "pty_write",
@@ -332,4 +334,11 @@ export interface SeedPlan {
   widgets: string[];
   recipes: string[];
   skipped: string[];
+}
+
+/** One widget change with both sides of its source (history viewer). */
+export interface MutationDetail {
+  mutation: Mutation;
+  before: string | null;
+  after: string | null;
 }

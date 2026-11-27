@@ -97,3 +97,44 @@ test("a widget that throws is contained and offers a fix", async () => {
   assert.ok(await page.locator("nav[aria-label=Dock]").isVisible(), "desktop unaffected");
   await context.close();
 });
+
+test("Widget history: diff any change and undo it, even when it isn't the last one", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const v1 = { name: "Clock", source: "export default function Clock() {\n  return <b>v1</b>;\n}", prompt: "make a clock", version: 1, updatedAt: Date.now() };
+    const v2 = { ...v1, source: "export default function Clock() {\n  return <b>v2</b>;\n}", version: 2 };
+    const other = { name: "Notes", source: "export default function Notes() {\n  return <i>n</i>;\n}", prompt: "notes", version: 1, updatedAt: Date.now() };
+    db.widgets = [v2, other];
+    db.mutations = [
+      { id: 101, widget: "Clock", action: "created", prompt: "make a clock", status: "applied", createdAt: Date.now() - 60000, after: v1 },
+      { id: 102, widget: "Clock", action: "updated", prompt: "say v2", status: "applied", createdAt: Date.now() - 30000, before: v1, after: v2 },
+      { id: 103, widget: "Notes", action: "created", prompt: "notes", status: "applied", createdAt: Date.now(), after: other },
+    ];
+    db.seq = 200;
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("widget history");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const list = w.getByRole("list", { name: "Widget history" });
+  await list.getByText("say v2").click();
+  const detail = w.getByTestId("mutation-detail");
+  await detail.waitFor();
+  const d = await detail.innerText();
+  assert.match(d, /−\s+return <b>v1<\/b>;/);
+  assert.match(d, /\+\s+return <b>v2<\/b>;/);
+  await detail.getByRole("button", { name: "Undo this change" }).click();
+  await list.getByText(/undo change #102/).waitFor();
+  const widgets = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).widgets.map((x) => [x.name, x.source.includes("v1")]));
+  assert.deepEqual(widgets.sort(), [["Clock", true], ["Notes", false]], "older change undone; newer Notes untouched");
+  // Undoing the same change twice explains instead of breaking.
+  await list.getByText("say v2").click();
+  await w.getByTestId("mutation-detail").getByRole("button", { name: "Undo this change" }).click();
+  await w.getByText(/already looks like it did before change #102/).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});

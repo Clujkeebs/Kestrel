@@ -12,7 +12,7 @@ use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
 use kestrel_core::ghost::{GhostEvent, GhostManager, Recipe, Step};
 use kestrel_core::memory::MemoryItem;
-use kestrel_core::mutator::{Mutation, Widget};
+use kestrel_core::mutator::{Mutation, MutationDetail, Widget};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{Realm, RealmPatch, RealmStore, Reply, StoredMessage};
 use kestrel_core::risk::Autonomy;
@@ -709,6 +709,29 @@ async fn mutation_revert_last(
 }
 
 #[tauri::command]
+async fn mutation_detail(state: State<'_, AppState>, id: i64) -> Result<MutationDetail, String> {
+    let r = state.realms.clone();
+    blocking(move || r.mutation_detail(id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// Put a widget back the way it was before change `id` (itself revertible).
+#[tauri::command]
+async fn mutation_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<String, String> {
+    let r = state.realms.clone();
+    let name = blocking(move || r.undo_mutation(id))
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:widgets", ());
+    Ok(name)
+}
+
+#[tauri::command]
 async fn mutation_history(
     state: State<'_, AppState>,
     limit: Option<u32>,
@@ -977,6 +1000,8 @@ pub fn run() {
             widget_remove,
             mutation_revert_last,
             mutation_history,
+            mutation_detail,
+            mutation_undo,
             ghost_status,
             ghost_recipes,
             ghost_recipe_delete,

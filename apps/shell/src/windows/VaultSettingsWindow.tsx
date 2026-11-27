@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Brain, Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck, Sprout } from "lucide-react";
+import { Brain, Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck, Sprout, Shapes } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
@@ -14,13 +14,15 @@ import { useShell } from "../stores/shellStore";
 import { useVault } from "../stores/vaultStore";
 import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
+import { WidgetHistoryPane } from "./WidgetHistoryPane";
 
-type Section = "providers" | "realms" | "memory" | "seeds" | "appearance" | "about";
+type Section = "providers" | "realms" | "memory" | "widgets" | "seeds" | "appearance" | "about";
 
 const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "providers", label: "Providers", icon: KeyRound },
   { id: "realms", label: "Realms", icon: Layers },
   { id: "memory", label: "Memory", icon: Brain },
+  { id: "widgets", label: "Widgets", icon: Shapes },
   { id: "seeds", label: "Seeds", icon: Sprout },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "about", label: "About", icon: Info },
@@ -548,6 +550,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
           {section === "providers" && <Providers />}
           {section === "realms" && <Realms />}
           {section === "memory" && <MemoryPane />}
+          {section === "widgets" && <WidgetHistoryPane />}
           {section === "seeds" && <SeedsPane />}
           {section === "appearance" && <Appearance />}
           {section === "about" && <About />}

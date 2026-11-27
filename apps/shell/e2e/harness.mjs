@@ -274,6 +274,26 @@ function installFakeTauri() {
       save();
       emit("kestrel:widgets", null);
     },
+    mutation_detail: ({ id }) => {
+      const m = (db.mutations ?? []).find((x) => x.id === id);
+      if (!m) throw "Not found: change #" + id;
+      const { before, after, ...mutation } = m;
+      return { mutation, before: before?.source ?? null, after: after?.source ?? null };
+    },
+    mutation_undo: ({ id }) => {
+      const m = (db.mutations ?? []).find((x) => x.id === id);
+      if (!m) throw "Not found: change #" + id;
+      const current = (db.widgets ?? []).find((x) => x.name === m.widget);
+      if (m.before && current?.source === m.before.source) throw m.widget + " already looks like it did before change #" + id + ".";
+      if (!m.before && !current) throw m.widget + " is already gone.";
+      db.widgets = db.widgets.filter((x) => x.name !== m.widget);
+      const after = m.before ? { ...m.before, updatedAt: Date.now() } : undefined;
+      if (after) db.widgets.push(after);
+      db.mutations.push({ id: ++db.seq, widget: m.widget, action: after ? (current ? "updated" : "created") : "removed", prompt: "undo change #" + id, status: "applied", createdAt: Date.now(), before: current, after });
+      save();
+      emit("kestrel:widgets", null);
+      return m.widget;
+    },
     mutation_revert_last: () => {
       const m = [...(db.mutations ?? [])].reverse().find((x) => x.status === "applied");
       if (!m) return null;
@@ -324,7 +344,7 @@ function installFakeTauri() {
           const before = db.widgets.find((x) => x.name === name);
           const w = { name, source: window.__fakeWidgetSource, prompt: args.text, version: (before?.version ?? 0) + 1, updatedAt: Date.now() };
           db.widgets = db.widgets.filter((x) => x.name !== name).concat(w);
-          db.mutations.push({ id: ++db.seq, widget: name, action: before ? "updated" : "created", prompt: args.text, status: "applied", createdAt: Date.now(), before });
+          db.mutations.push({ id: ++db.seq, widget: name, action: before ? "updated" : "created", prompt: args.text, status: "applied", createdAt: Date.now(), before, after: w });
           save();
           emit("kestrel:tool", { requestId: rid, callId: "w1", name: "create_widget", summary: "Build desktop widget " + name, risk: "create", status: "done", output: "live" });
           emit("kestrel:widgets", null);
