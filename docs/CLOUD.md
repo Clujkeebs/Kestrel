@@ -4,9 +4,10 @@ No computer? Run Kestrel's engine (`kestrel-runner --serve`) on a small cloud se
 Anyone you share the link with can use it too:
 
 1. **Create an account.** A username and a password. The first account on a server can always be created.
-2. **Add your own model.** Every person uses their own AI account, and the server never has a shared key.
-   Start free with **Kilo Gateway**: make a free account at kilo.ai, copy the API key and paste it in.
-   Free models are listed first. Claude, GPT, Gemini and Grok keys work the same way.
+2. **Chat right away, free.** New accounts start on Kilo Gateway's free models (`kilo-auto/free`), which need no
+   key. Kilo rate-limits keyless use per IP address (about 200 requests an hour), and that limit is shared by
+   everyone on the server. For more, each person adds their own key in **Model**: a Kilo key, or Claude, GPT,
+   Gemini or Grok. The server never has a shared key.
 3. **Chat.** Your agents run on the server, with your own realms, memory and routines that run 24/7.
 
 Each account is isolated: its own realm database, its own file area and its own keys. Keys are encrypted at rest

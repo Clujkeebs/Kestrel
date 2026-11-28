@@ -406,9 +406,18 @@ impl Bridge {
                 };
                 match host.gateway.list_models(p, &cred).await {
                     Ok(mut list) => {
-                        // Free models first: that's where everyone starts.
-                        list.sort_by_key(|m| (!m.ends_with(":free"), m.clone()));
-                        (200, json!({ "models": list }))
+                        let free = |m: &str| m.ends_with(":free") || m.ends_with("/free");
+                        // Without a key only the free models answer, so only offer those.
+                        let keyless = p.free_without_key()
+                            && !vault.status().iter().any(|k| k.provider == p && k.has_key);
+                        if keyless {
+                            list.retain(|m| free(m));
+                        }
+                        // Free models first (Kilo's auto-pick on top): that's where everyone starts.
+                        list.sort_by_key(|m| {
+                            (m != Provider::KILO_FREE_DEFAULT, !free(m), m.clone())
+                        });
+                        (200, json!({ "models": list, "keyless": keyless }))
                     }
                     Err(e) => (400, json!({ "error": e.to_string() })),
                 }
@@ -485,6 +494,7 @@ impl Bridge {
                         json!({ "error": "Pick a model in Settings first.", "needsSetup": true }),
                     );
                 }
+                // Kilo's free models need no key: vault.credential hands back an anonymous one.
                 if !matches!(vault.credential(provider), Ok(Some(_))) {
                     return (
                         400,

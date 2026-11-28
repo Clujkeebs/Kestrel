@@ -10,6 +10,7 @@
 use age::secrecy::ExposeSecret;
 use kestrel_core::files::Files;
 use kestrel_core::gateway::Gateway;
+use kestrel_core::provider::Provider;
 use kestrel_core::realms::{now_ms, random_hex, RealmStore};
 use kestrel_core::routines::{CancellationToken, RoutineHost};
 use kestrel_core::vault::{SecretStore, Vault, VaultError};
@@ -195,11 +196,17 @@ impl Accounts {
     }
 
     fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
+        let provider: String = r.get(2)?;
+        let mut model: String = r.get(3)?;
+        // Nobody needs a key to start: an account that hasn't picked a model chats on Kilo's free one.
+        if model.is_empty() && Provider::parse(&provider).is_some_and(Provider::free_without_key) {
+            model = Provider::KILO_FREE_DEFAULT.to_string();
+        }
         Ok(Account {
             id: r.get(0)?,
             username: r.get(1)?,
-            provider: r.get(2)?,
-            model: r.get(3)?,
+            provider,
+            model,
         })
     }
 
@@ -375,8 +382,15 @@ mod tests {
         sv.set(Provider::Kilo, "kilo-sam-key-0123456789").unwrap();
         let (_, jv) = a.host(&jo.id).unwrap();
         assert!(
-            jv.credential(Provider::Kilo).unwrap().is_none(),
+            jv.status()
+                .iter()
+                .all(|k| k.provider != Provider::Kilo || !k.has_key),
             "jo can't see sam's key"
+        );
+        assert_eq!(
+            jo.model,
+            Provider::KILO_FREE_DEFAULT,
+            "new accounts start on Kilo's free model"
         );
         let raw = std::fs::read(dir.join("users").join(&sam.id).join("keys.age")).unwrap();
         assert!(

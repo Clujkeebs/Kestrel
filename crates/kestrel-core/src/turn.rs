@@ -116,9 +116,7 @@ impl Gateway {
                     .collect();
                 let mut msgs = vec![json!({ "role": "system", "content": system })];
                 msgs.extend(messages.iter().cloned());
-                self.http
-                    .post(format!("{}/chat/completions", self.openai_api(p)))
-                    .bearer_auth(Self::key(p, cred)?)
+                Self::bearer(p, self.http.post(format!("{}/chat/completions", self.openai_api(p))), cred)?
                     .json(&json!({ "model": model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs, "tools": tools }))
             }
             Provider::Ollama => {

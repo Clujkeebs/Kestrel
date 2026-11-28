@@ -259,8 +259,20 @@ impl Gateway {
 
     pub(crate) fn key(provider: Provider, cred: &Credential) -> Result<&str, GatewayError> {
         match cred {
-            Credential::ApiKey(k) => Ok(k.as_str()),
-            Credential::Endpoint(_) => Err(GatewayError::MissingKey(provider)),
+            Credential::ApiKey(k) if !k.is_empty() => Ok(k.as_str()),
+            _ => Err(GatewayError::MissingKey(provider)),
+        }
+    }
+
+    /// Bearer auth for OpenAI-compatible APIs. Kilo's free models need no key, so none is sent.
+    pub(crate) fn bearer(
+        provider: Provider,
+        rb: reqwest::RequestBuilder,
+        cred: &Credential,
+    ) -> Result<reqwest::RequestBuilder, GatewayError> {
+        match cred {
+            Credential::ApiKey(k) if k.is_empty() && provider.free_without_key() => Ok(rb),
+            _ => Ok(rb.bearer_auth(Self::key(provider, cred)?)),
         }
     }
 
@@ -309,9 +321,7 @@ impl Gateway {
                         .iter()
                         .map(|m| json!({ "role": m.role, "content": m.content })),
                 );
-                self.http
-                    .post(format!("{}/chat/completions", self.openai_api(p)))
-                    .bearer_auth(Self::key(p, cred)?)
+                Self::bearer(p, self.http.post(format!("{}/chat/completions", self.openai_api(p))), cred)?
                     .json(&json!({ "model": req.model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs }))
             }
             Provider::Google => {
@@ -575,10 +585,12 @@ impl Gateway {
                 .get(format!("{}/v1/models?limit=100", self.endpoints.anthropic))
                 .header("x-api-key", Self::key(provider, cred)?)
                 .header("anthropic-version", ANTHROPIC_VERSION),
-            Provider::Openai | Provider::Xai | Provider::Kilo => self
-                .http
-                .get(format!("{}/models", self.openai_api(provider)))
-                .bearer_auth(Self::key(provider, cred)?),
+            Provider::Openai | Provider::Xai | Provider::Kilo => Self::bearer(
+                provider,
+                self.http
+                    .get(format!("{}/models", self.openai_api(provider))),
+                cred,
+            )?,
             Provider::Google => self
                 .http
                 .get(format!(

@@ -52,6 +52,15 @@ impl Provider {
         matches!(self, Provider::Ollama)
     }
 
+    /// Kilo Gateway serves its free models without a key (rate-limited per IP), so a new
+    /// user can start before they have any AI account.
+    pub fn free_without_key(self) -> bool {
+        matches!(self, Provider::Kilo)
+    }
+
+    /// The free model a keyless Kilo account starts on: Kilo routes it to a free model.
+    pub const KILO_FREE_DEFAULT: &'static str = "kilo-auto/free";
+
     pub fn parse(s: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|p| p.id() == s)
     }

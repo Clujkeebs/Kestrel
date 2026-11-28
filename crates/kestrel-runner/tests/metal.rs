@@ -165,11 +165,19 @@ async fn mock_kilo() -> String {
                     }
                 }
                 let t = String::from_utf8_lossy(&req).to_string();
-                assert!(
-                    t.to_ascii_lowercase()
-                        .contains("authorization: bearer kilo-users-own-key"),
-                    "the user's own key is used"
-                );
+                let lower = t.to_ascii_lowercase();
+                if lower.contains("authorization:") {
+                    assert!(
+                        lower.contains("authorization: bearer kilo-users-own-key"),
+                        "the user's own key is used"
+                    );
+                } else {
+                    // Keyless: only Kilo's free models answer without a key.
+                    assert!(
+                        t.starts_with("GET /models") || t.contains("\"model\":\"kilo-auto/free\""),
+                        "a keyless request must be for a free model: {t}"
+                    );
+                }
                 let (ctype, body) = if t.starts_with("GET /models") {
                     (
                         "application/json",
@@ -281,11 +289,46 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
     let sam = cookie_of(&head);
     assert!(head.contains("HttpOnly") && head.contains("SameSite=Strict"));
 
-    // Before a key: asking says to set up, and there is no server-wide key to fall back on.
+    // No key at all: a new account chats on Kilo's free model straight away, sending no key.
     let (_, _, me) = http_raw(&addr, get("/v1/me", &sam)).await;
     assert!(
-        me.contains("\"provider\":\"kilo\"") && !me.contains("\"hasKey\":true"),
+        me.contains("\"provider\":\"kilo\"")
+            && me.contains("\"model\":\"kilo-auto/free\"")
+            && !me.contains("\"hasKey\":true"),
         "{me}"
+    );
+    let (_, _, models) = http_raw(&addr, get("/v1/models?provider=kilo", &sam)).await;
+    assert!(
+        models.contains("z-ai/glm-5:free") && !models.contains("openai/gpt-6:paid"),
+        "without a key only free models are offered: {models}"
+    );
+    let (code, _, r) = http_raw(
+        &addr,
+        post(
+            "/v1/ask",
+            Some(&sam),
+            true,
+            r#"{"text":"hi","realmId":"realm_ebay"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    assert!(r.contains("Hi from a free model."), "{r}");
+
+    // Another provider still needs the user's own key: there is no server-wide key.
+    assert_eq!(
+        http_raw(
+            &addr,
+            post(
+                "/v1/settings",
+                Some(&sam),
+                true,
+                r#"{"provider":"openai","model":"gpt-6"}"#
+            )
+        )
+        .await
+        .0,
+        200
     );
     let (_, _, r) = http_raw(
         &addr,

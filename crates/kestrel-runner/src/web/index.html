@@ -89,7 +89,7 @@
     <div class="card stack">
       <div>
         <h2>Your model</h2>
-        <p>Kestrel uses your own AI account. Start free with <strong>Kilo</strong>: make a free account at <span style="color:var(--ink)">kilo.ai</span>, copy your API key and paste it here. Your key is encrypted on this server and only ever sent to that provider.</p>
+        <p>You start on <strong>Kilo's free models</strong>, with no key needed. To use Claude, GPT, Gemini or Grok, or to get higher limits, add your own key. Keys are encrypted on this server and only ever sent to that provider.</p>
       </div>
       <select id="provider" aria-label="Provider">
         <option value="kilo">Kilo Gateway — free models</option>
@@ -146,7 +146,7 @@ function show(view) {
 function setAuthMode(isSignup, allowSignup = true) {
   signup = isSignup;
   $("auth-title").textContent = isSignup ? "Create your account" : "Sign in";
-  $("auth-sub").textContent = isSignup ? "Pick a username and a password (8+ characters). Then you'll add your own model." : "Welcome back.";
+  $("auth-sub").textContent = isSignup ? "Pick a username and a password (8+ characters). You can start chatting right away on a free model, no AI account needed." : "Welcome back.";
   $("auth-go").textContent = isSignup ? "Create account" : "Sign in";
   $("password").autocomplete = isSignup ? "new-password" : "current-password";
   $("auth-switch-text").textContent = isSignup ? "Already have an account?" : "New here?";
@@ -170,7 +170,7 @@ async function loadHistory() {
   const log = $("log");
   log.replaceChildren();
   const msgs = body.messages || [];
-  if (!msgs.length) log.append(el("div", "empty", "Ask anything — your agents run on your own Kestrel with " + (me?.model || "your model") + "."));
+  if (!msgs.length) log.append(el("div", "empty", "Ask anything — your agents run on your own Kestrel with " + (me?.model === "kilo-auto/free" ? "a free model" : me?.model || "your model") + "."));
   for (const m of msgs) log.append(bubble(m));
   log.scrollTop = log.scrollHeight;
 }
@@ -201,15 +201,16 @@ async function loadModels() {
   const sel = $("model");
   const hasKey = (me?.keys || []).some((k) => k.provider === p && k.hasKey);
   const k = (me?.keys || []).find((k) => k.provider === p);
-  $("key-state").textContent = hasKey ? "Key saved (" + (k.masked || "hidden") + "). Paste a new one to replace it." : "No key saved for this provider yet.";
+  const keyless = p === "kilo" && !hasKey;
+  $("key-state").textContent = hasKey ? "Key saved (" + (k.masked || "hidden") + "). Paste a new one to replace it." : keyless ? "No key needed for the free models. Add a Kilo key for paid models or higher limits." : "No key saved for this provider yet.";
   sel.disabled = true;
   $("save-model").disabled = true;
-  if (!hasKey) { sel.replaceChildren(el("option", null, "Add your key to see models")); return; }
+  if (!hasKey && !keyless) { sel.replaceChildren(el("option", null, "Add your key to see models")); return; }
   sel.replaceChildren(el("option", null, "Loading models…"));
   const { body } = await api("/v1/models?provider=" + encodeURIComponent(p));
   const list = body.models || [];
   if (!list.length) { sel.replaceChildren(el("option", null, body.error || "No models found for this key")); return; }
-  sel.replaceChildren(...list.map((m) => { const o = el("option", null, m.endsWith(":free") ? m + "  · free" : m); o.value = m; return o; }));
+  sel.replaceChildren(...list.map((m) => { const o = el("option", null, m === "kilo-auto/free" ? "Auto — best free model" : /[:/]free$/.test(m) ? m + "  · free" : m); o.value = m; return o; }));
   if (me?.provider === p && list.includes(me.model)) sel.value = me.model;
   sel.disabled = false;
   $("save-model").disabled = false;
@@ -238,7 +239,7 @@ async function start() {
   sel.replaceChildren(...realms.map((r) => { const o = el("option", null, r.name); o.value = r.id; return o; }));
   if (!realms.some((r) => r.id === realmId)) realmId = realms[0]?.id || "";
   sel.value = realmId;
-  const ready = me.model && (me.keys || []).some((k) => k.provider === me.provider && k.hasKey);
+  const ready = me.model && (me.provider === "kilo" || (me.keys || []).some((k) => k.provider === me.provider && k.hasKey));
   if (!ready) return openSettings();
   show("chat");
   loadHistory();

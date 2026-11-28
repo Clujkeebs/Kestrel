@@ -305,6 +305,9 @@ impl Vault {
             Some(Credential::Endpoint(
                 v.unwrap_or_else(|| DEFAULT_OLLAMA_ENDPOINT.to_string()),
             ))
+        } else if v.is_none() && provider.free_without_key() {
+            // Kilo's free models answer without a key (rate-limited per IP).
+            Some(Credential::ApiKey(Zeroizing::new(String::new())))
         } else {
             v.map(|s| Credential::ApiKey(Zeroizing::new(s)))
         })
