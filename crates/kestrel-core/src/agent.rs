@@ -135,6 +135,8 @@ fn risk_of(name: &str) -> Risk {
         "save_ghost_tab" => Risk::Create,
         "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
         | "schedule_routine" | "set_appearance" => Risk::Create,
+        // Drafting a rule changes nothing until the operator approves it.
+        "propose_rule" | "list_rules" => Risk::Read,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -148,6 +150,13 @@ Rules (violations are rejected):
 - SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
+
+/// Rule cards: the operator's own limits, compiled from plain words (kestrel-core::rules).
+const RULE_CONTRACT: &str = "Turn a rule the operator states in plain words (\"never trade more than $200 a day on crypto\", \"always ask before deleting\", \"don't message anyone as me\") into a strict rule card. It's saved as a DRAFT: the operator approves it in Settings → Rules; you can never turn a rule on, change or delete one.
+Before calling: if the rule is ambiguous, ask at most two short clarifying questions with clear choices (e.g. \"Does $200 include fees? Yes / No\"), then propose.
+Format: when = action patterns (shell.run, file.read, file.write, file.delete, data.delete, web.browse, web.act, message.send, money.pay, trade.order, os.widget, os.app, os.appearance, memory.save, routine.schedule, mcp.<server>.<tool>, or a prefix like trade.* / mcp.ebay.* / *). realm = only in that realm id (omit for all). require = conditions that must ALL hold: {field, op, value}; fields: amount_usd, venue, domain, url, command, path, recipient, leverage, symbol, or any field the connector tool takes; windows: \"sum_24h:amount_usd\" (24h total including this one), \"count_24h\", \"count_1h\"; ops: eq, ne, lt, lte, gt, gte, in, not_in, contains, starts_with. onViolation = ask | block (what happens if a condition fails; a field the action doesn't carry counts as failing). onMatch = allow | ask | block (what happens when everything holds; omit to let the autonomy dial decide).
+Examples: \"crypto max $200/day, Coinbase only, no leverage\" → {when:[\"trade.*\"], require:[{field:\"venue\",op:\"in\",value:[\"coinbase\"]},{field:\"leverage\",op:\"eq\",value:0},{field:\"sum_24h:amount_usd\",op:\"lte\",value:200}], onViolation:\"block\"}. \"never send messages as me\" → {when:[\"message.send\"], onMatch:\"block\"}. \"listing on eBay is fine without asking\" → {when:[\"mcp.ebay.*\"], onMatch:\"allow\"}.
+Pass 3–5 examples (action + fields) that show where the line is; Kestrel tests the draft on them and returns the results for you to show the operator.";
 
 /// The OS's look and layout, as validated data (kestrel-core::appearance).
 const APPEARANCE_CONTRACT: &str = "Change how Kestrel OS looks and is laid out, live. Send only the fields to change; the change is validated (readable contrast, valid values) and the operator can undo it, so just do it when asked.
@@ -239,6 +248,33 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 }),
                 &["name", "kind", "target", "schedule"],
             ),
+        },
+        ToolSpec {
+            name: "propose_rule".into(),
+            description: RULE_CONTRACT.into(),
+            schema: obj(
+                json!({
+                    "title": { "type": "string", "description": "The rule in the operator's own words, short" },
+                    "rule": {
+                        "type": "object",
+                        "properties": {
+                            "when": { "type": "array", "items": { "type": "string" } },
+                            "realm": { "type": "string" },
+                            "require": { "type": "array", "items": { "type": "object", "properties": { "field": { "type": "string" }, "op": { "type": "string" }, "value": {} }, "required": ["field", "op", "value"] } },
+                            "onViolation": { "type": "string", "enum": ["ask", "block"] },
+                            "onMatch": { "type": "string", "enum": ["allow", "ask", "block"] }
+                        },
+                        "required": ["when"]
+                    },
+                    "examples": { "type": "array", "description": "3–5 sample actions to test it on: {action, fields}", "items": { "type": "object", "properties": { "action": { "type": "string" }, "fields": { "type": "object" } }, "required": ["action"] } }
+                }),
+                &["title", "rule"],
+            ),
+        },
+        ToolSpec {
+            name: "list_rules".into(),
+            description: "List the operator's rule cards (active, off, and drafts waiting for approval) with their plain-language reading.".into(),
+            schema: obj(json!({}), &[]),
         },
         ToolSpec {
             name: "set_appearance".into(),
@@ -352,6 +388,11 @@ fn summary(c: &ToolCall) -> String {
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
         "remove_widget" => format!("Remove desktop widget {}", s(i, "name")),
+        "propose_rule" => format!(
+            "Draft rule card: {}",
+            s(i, "title").chars().take(80).collect::<String>()
+        ),
+        "list_rules" => "Read your rule cards".to_string(),
         "set_appearance" => match s(i, "note") {
             "" => "Change the look of Kestrel".to_string(),
             n => format!(
@@ -576,6 +617,62 @@ async fn execute(
                 }
             }
         }
+        "propose_rule" => {
+            let (store, realm) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Rule cards aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err("Routines can't propose rules.".into());
+            }
+            let rule: crate::rules::Rule =
+                serde_json::from_value(i.get("rule").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("That rule doesn't fit the format: {e}"))?;
+            rule.validate()?;
+            let examples: Vec<crate::rules::Example> =
+                serde_json::from_value(i.get("examples").cloned().unwrap_or(json!([])))
+                    .unwrap_or_default();
+            let tried = store.try_rule(&realm, &rule, &examples);
+            let card = store
+                .propose_rule(s(i, "title"), rule)
+                .map_err(|e| e.to_string())?;
+            let mut out = format!(
+                "Draft rule card saved: \"{}\". It reads: {}\nIt is NOT active yet: the operator approves it in Settings → Rules (or discards it). Tell them that, show the reading and the test results below in plain words, and don't claim it's on.",
+                card.title, card.reads
+            );
+            if !tried.is_empty() {
+                out.push_str("\nTests:");
+                for (e, verdict) in tried {
+                    let v = match verdict {
+                        Some(crate::rules::Effect::Block) => "blocked",
+                        Some(crate::rules::Effect::Ask) => "asks first",
+                        Some(crate::rules::Effect::Allow) => "allowed without asking",
+                        None => "not affected (the autonomy dial decides)",
+                    };
+                    out.push_str(&format!(
+                        "\n- {} {} → {v}",
+                        e.action,
+                        serde_json::Value::Object(e.fields)
+                    ));
+                }
+            }
+            Ok(out)
+        }
+        "list_rules" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Rule cards aren't available here.".to_string())?;
+            let cards = store.rule_cards().map_err(|e| e.to_string())?;
+            if cards.is_empty() {
+                return Ok("No rule cards yet.".into());
+            }
+            Ok(cards
+                .iter()
+                .map(|c| format!("- [{}] {} — {}", c.status, c.title, c.reads))
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
         "set_appearance" => {
             let (store, _) = ctx
                 .memory
@@ -733,10 +830,26 @@ async fn handle_call(
         return (reason, true);
     }
     let tainted = ctx.tainted.load(std::sync::atomic::Ordering::Relaxed);
-    let decision = match decide(risk, ctx.autonomy) {
+    // The operator's rule cards (deterministic, operator-approved) come before the dial.
+    let facts = crate::rules::facts_of(&call.name, &call.input);
+    let card = ctx.memory.as_ref().and_then(|(store, realm)| {
+        let cards = store.rule_cards().ok()?;
+        crate::rules::verdict(&cards, realm, &facts, store.as_ref())
+            .map(|(e, c)| (e, c.title.clone(), c.reads.clone()))
+    });
+    let decision = match (&card, decide(risk, ctx.autonomy)) {
+        (Some((crate::rules::Effect::Block, title, reads)), _) => {
+            Decision::Deny(format!("Blocked by your rule \"{title}\" ({reads}) Don't retry or work around it; tell the operator what the rule stopped."))
+        }
+        (Some((crate::rules::Effect::Ask, _, _)), _) => Decision::Ask,
         // Taint: after reading flagged content, risky steps always go to a human.
-        Decision::Allow if tainted && matches!(risk, Risk::Modify | Risk::High) => Decision::Ask,
-        d => d,
+        (_, Decision::Allow) | (Some((crate::rules::Effect::Allow, _, _)), _)
+            if tainted && matches!(risk, Risk::Modify | Risk::High) =>
+        {
+            Decision::Ask
+        }
+        (Some((crate::rules::Effect::Allow, _, _)), Decision::Ask) => Decision::Allow,
+        (_, d) => d,
     };
     match decision {
         Decision::Deny(reason) => {
@@ -766,7 +879,12 @@ async fn handle_call(
                 approval_id: approval_id.clone(),
                 call_id: call.id.clone(),
                 name: call.name.clone(),
-                summary: summary.clone(),
+                summary: match &card {
+                    Some((crate::rules::Effect::Ask, title, _)) => {
+                        format!("{summary} (your rule: {title})")
+                    }
+                    _ => summary.clone(),
+                },
                 detail: serde_json::to_string_pretty(&call.input).unwrap_or_default(),
                 risk,
             });
@@ -800,7 +918,13 @@ async fn handle_call(
         }
     });
     match &result {
-        Ok(_) => ctx.record(call, &summary, risk, "done", decided),
+        Ok(_) => {
+            ctx.record(call, &summary, risk, "done", decided);
+            // Daily totals and counts in rule cards see what actually ran.
+            if let Some((store, realm)) = &ctx.memory {
+                let _ = store.record_action(realm, &facts);
+            }
+        }
         Err(e) => ctx.record(call, &summary, risk, "error", e),
     }
     match result {
@@ -1127,6 +1251,88 @@ mod tests {
         )
         .await;
         assert!(!err, "{out}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn rule_cards_are_drafted_by_agents_and_enforced_after_approval() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let store = c.memory.as_ref().unwrap().0.clone();
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let (out, err) = handle_call(
+            &call(
+                "propose_rule",
+                json!({
+                    "title": "Never put files in the Trash without asking",
+                    "rule": { "when": ["file.delete"], "onMatch": "ask" },
+                    "examples": [{ "action": "file.delete", "fields": { "path": "a.txt" } }, { "action": "file.read" }]
+                }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert!(
+            out.contains("NOT active")
+                && out.contains("asks first")
+                && out.contains("not affected"),
+            "{out}"
+        );
+        // A draft changes nothing: autopilot trashes right away.
+        let (out, err) = handle_call(
+            &call("move_to_trash", json!({ "path": "a.txt" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        std::fs::write(dir.join("a.txt"), "again").unwrap();
+
+        // The operator approves it: now even autopilot asks first.
+        let card = store.rule_cards().unwrap().remove(0);
+        store.set_rule_status(&card.id, "active").unwrap();
+        let approvals = c.approvals.clone();
+        let decline = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            approvals.respond("ap_c_move_to_trash", false);
+        });
+        ev.0.clear();
+        let (out, err) = handle_call(
+            &call("move_to_trash", json!({ "path": "a.txt" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        decline.await.unwrap();
+        assert!(err && out.contains("declined"), "{out}");
+        assert!(
+            ev.0.contains(&"approval:move_to_trash".to_string()),
+            "{:?}",
+            ev.0
+        );
+        assert!(dir.join("a.txt").exists());
+
+        // A block card stops a shell command even on autopilot, and says which rule did it.
+        let no_shell: crate::rules::Rule =
+            serde_json::from_value(json!({ "when": ["shell.run"], "onMatch": "block" })).unwrap();
+        let card = store.propose_rule("No shell commands", no_shell).unwrap();
+        store.set_rule_status(&card.id, "active").unwrap();
+        let (out, err) = handle_call(
+            &call("run_command", json!({ "command": "echo hi" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(
+            err && out.contains("Blocked by your rule \"No shell commands\""),
+            "{out}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

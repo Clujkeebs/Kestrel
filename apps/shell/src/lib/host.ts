@@ -15,6 +15,7 @@ import {
   Events,
   type Appearance,
   type AppearanceChange,
+  type RuleCard,
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
@@ -362,6 +363,18 @@ export const forge = {
 
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
   return on<{ open: boolean }>(Events.apps, handler);
+}
+
+/** Rule cards. Agents can only draft them; activating, pausing and deleting happen here. */
+export const rulesApi = {
+  list: (): Promise<RuleCard[]> => call(Commands.rulesList),
+  setStatus: (id: string, status: "active" | "off"): Promise<void> => call(Commands.rulesSetStatus, { id, status }),
+  remove: (id: string): Promise<boolean> => call(Commands.rulesDelete, { id }),
+  setSpending: (usdPerDay: number | null): Promise<void> => call(Commands.rulesSetSpending, { usdPerDay }),
+};
+
+export async function onRules(handler: () => void): Promise<UnlistenFn> {
+  return on(Events.rules, () => handler());
 }
 
 /** The OS's look and layout (validated in Rust; agents change it with set_appearance). */

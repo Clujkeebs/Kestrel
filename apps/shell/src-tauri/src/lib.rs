@@ -122,6 +122,9 @@ impl AgentEvents for TauriEvents {
         if event.status == "done" && event.name == "set_appearance" {
             let _ = self.app.emit("kestrel:appearance", ());
         }
+        if event.status == "done" && event.name == "propose_rule" {
+            let _ = self.app.emit("kestrel:rules", ());
+        }
         if event.status == "done" && event.name == "create_app" {
             // The shell opens the most recently forged app.
             let _ = self
@@ -1183,6 +1186,48 @@ async fn ghost_recipe_save(
 }
 
 #[tauri::command]
+async fn rules_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::rules::RuleCard>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.rule_cards())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+/// Only the operator, from the UI, activates or pauses a card (agents can only draft).
+#[tauri::command]
+async fn rules_set_status(
+    state: State<'_, AppState>,
+    id: String,
+    status: String,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_rule_status(&id, &status))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rules_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_rule(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rules_set_spending(
+    state: State<'_, AppState>,
+    usd_per_day: Option<f64>,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_spending_limit(usd_per_day))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn appearance_get(
     state: State<'_, AppState>,
 ) -> Result<kestrel_core::appearance::Appearance, String> {
@@ -1841,6 +1886,10 @@ pub fn run() {
             ghost_remote_frame,
             docs_list,
             appearance_get,
+            rules_list,
+            rules_set_status,
+            rules_delete,
+            rules_set_spending,
             appearance_set,
             appearance_undo,
             appearance_history,

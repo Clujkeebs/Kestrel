@@ -504,6 +504,39 @@ function installFakeTauri() {
       emit("kestrel:widgets", null);
       return m.widget;
     },
+    // Rule cards: drafts come from agents; only these calls (the operator's UI) activate them.
+    rules_list: () => db.rules ?? [],
+    rules_set_status: ({ id, status }) => {
+      if (!["active", "off"].includes(status)) throw "Status is active or off.";
+      const c = (db.rules ?? []).find((r) => r.id === id);
+      if (!c) throw "That rule card doesn't exist.";
+      c.status = status;
+      save();
+    },
+    rules_delete: ({ id }) => {
+      const before = (db.rules ?? []).length;
+      db.rules = (db.rules ?? []).filter((r) => r.id !== id);
+      save();
+      return db.rules.length < before;
+    },
+    rules_set_spending: ({ usdPerDay }) => {
+      db.rules = (db.rules ?? []).filter((r) => r.id !== "sys_spend");
+      if (usdPerDay !== null)
+        db.rules.push({
+          id: "sys_spend",
+          title: `Spend up to $${usdPerDay} a day without asking`,
+          status: "active",
+          reads: `For money.*, trade.*: only if the 24h total is at most ${usdPerDay}; otherwise ask you first.`,
+          createdAt: Date.now(),
+          rule: { when: ["money.*", "trade.*"], require: [{ field: "sum_24h:amount_usd", op: "lte", value: usdPerDay }], onViolation: "ask" },
+        });
+      save();
+    },
+    __draft_rule: ({ title, reads, rule }) => {
+      db.rules = [...(db.rules ?? []), { id: "rule_" + Math.random().toString(16).slice(2, 8), title, reads, rule, status: "draft", createdAt: Date.now() }];
+      save();
+      emit("kestrel:rules", null);
+    },
     // Appearance: a subset of kestrel-core::appearance's rules (presets, enums, ranges) + history.
     appearance_get: () => (db.looks ?? []).at(-1)?.look ?? LOOK_DEFAULT,
     appearance_set: ({ patch, note }) => {

@@ -53,6 +53,11 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** Rule cards: the operator's limits (kestrel-core::rules). Only the operator activates them. */
+  rulesList: "rules_list",
+  rulesSetStatus: "rules_set_status",
+  rulesDelete: "rules_delete",
+  rulesSetSpending: "rules_set_spending",
   /** The OS's look and layout as validated data (kestrel-core::appearance). */
   appearanceGet: "appearance_get",
   appearanceSet: "appearance_set",
@@ -133,6 +138,8 @@ export const Events = {
   /** A sync round finished (manual or the 5-minute background timer). */
   sync: "kestrel:sync",
   ghost: "kestrel:ghost",
+  /** An agent proposed a rule card (a draft waiting for approval): reload rules_list. */
+  rules: "kestrel:rules",
   /** The look changed (an agent used set_appearance): reload it with appearance_get. */
   appearance: "kestrel:appearance",
   approval: "kestrel:approval",
@@ -381,6 +388,22 @@ export type GhostRemoteInput =
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
   | { kind: "navigate"; url: string };
+
+/** One rule card. `reads` is Kestrel's deterministic plain-language reading of `rule`. */
+export interface RuleCard {
+  id: string;
+  title: string;
+  status: "draft" | "active" | "off";
+  reads: string;
+  createdAt: number;
+  rule: {
+    when: string[];
+    realm?: string | null;
+    require: { field: string; op: string; value: unknown }[];
+    onViolation: "ask" | "block";
+    onMatch?: "allow" | "ask" | "block" | null;
+  };
+}
 
 export type AppearanceFont = "kestrel" | "system" | "serif" | "rounded" | "mono";
 

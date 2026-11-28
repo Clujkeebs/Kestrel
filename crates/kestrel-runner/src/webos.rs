@@ -164,6 +164,9 @@ impl AgentEvents for WebEvents {
         if event.status == "done" && event.name == "set_appearance" {
             self.os.emit("kestrel:appearance", ());
         }
+        if event.status == "done" && event.name == "propose_rule" {
+            self.os.emit("kestrel:rules", ());
+        }
         if event.status == "done" && event.name == "create_app" {
             self.os.emit("kestrel:apps", json!({ "open": true }));
         }
@@ -494,6 +497,21 @@ impl UserOs {
                 Ok(Value::Null)
             }
             "files_open" => Err("Opening a file in another app isn't possible from a browser. Use the preview in Files.".into()),
+
+            // ── Rule cards (only the operator activates them) ────────────
+            "rules_list" => db!(|r: &RealmStore| r.rule_cards()),
+            "rules_set_status" => {
+                let (id, status): (String, String) = (arg(&a, "id")?, arg(&a, "status")?);
+                db!(move |r: &RealmStore| r.set_rule_status(&id, &status))
+            }
+            "rules_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete_rule(&id))
+            }
+            "rules_set_spending" => {
+                let usd: Option<f64> = arg(&a, "usdPerDay")?;
+                db!(move |r: &RealmStore| r.set_spending_limit(usd))
+            }
 
             // ── Appearance ───────────────────────────────────────────────
             "appearance_get" => db!(|r: &RealmStore| r.appearance()),

@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Brain,
+  CornerDownLeft,
   File,
+  FilePlus2,
   Folder,
   Hammer,
-  MessageSquare,
-  CornerDownLeft,
-  FilePlus2,
-  LayoutGrid,
   Layers,
+  LayoutGrid,
+  MessageSquare,
   Palette,
   PanelRight,
   Power,
   RotateCcw,
   Search,
+  Shield,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -140,6 +141,15 @@ function buildResults(query: string): Result[] {
         useDocs.getState().create();
         openApp("docs");
       },
+    },
+    {
+      id: "act-rules",
+      group: "Actions",
+      title: "Rules & Limits",
+      sub: "Your rule cards, drafts waiting for approval, and the spending limit",
+      icon: Shield,
+      keywords: "rules limits permissions spending allow block approve guard",
+      run: () => openApp("vault", { section: "rules" }),
     },
     {
       id: "act-look",

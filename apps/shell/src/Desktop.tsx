@@ -13,7 +13,19 @@ import { needsOnboarding } from "./windows/SetupAssistant";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onAppearance, onApps, onApproval, onGhost, onSync, onToken, onUpdate, onTool, onWidgetsChanged } from "./lib/host";
+import {
+  fetchBootInfo,
+  onAppearance,
+  onRules,
+  onApps,
+  onApproval,
+  onGhost,
+  onSync,
+  onToken,
+  onUpdate,
+  onTool,
+  onWidgetsChanged,
+} from "./lib/host";
 import { useGhostTabs } from "./stores/ghostTabStore";
 import { useMutations } from "./stores/mutationStore";
 import { openForged, useForge } from "./stores/forgeStore";
@@ -101,6 +113,12 @@ export function Desktop() {
     void onGhost((e) => useGhostTabs.getState().handle(e)).then(keep);
     // An agent restyled the OS (set_appearance): load the validated look and apply it.
     void onAppearance(() => void useAppearance.getState().load()).then(keep);
+    // An agent drafted a rule card: it does nothing until the operator approves it.
+    void onRules(() =>
+      useShell
+        .getState()
+        .toast({ title: "A rule card is waiting for you", body: "Settings → Rules: approve or discard it", tone: "accent" }),
+    ).then(keep);
     void useAppearance.getState().load();
     // Background sync (every 5 min) can bring in realms from other devices.
     void onSync((o) => {

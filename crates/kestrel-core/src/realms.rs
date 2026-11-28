@@ -349,6 +349,21 @@ const MIGRATIONS: &[&str] = &[
         note TEXT NOT NULL,
         created_at INTEGER NOT NULL
      );",
+    // v17: rule cards (operator-approved limits) and the ledger their windows count.
+    "CREATE TABLE rule_cards (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+     );
+     CREATE TABLE rules_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        realm_id TEXT NOT NULL,
+        actions TEXT NOT NULL,
+        fields TEXT NOT NULL,
+        at INTEGER NOT NULL
+     );
+     CREATE INDEX idx_rules_ledger ON rules_ledger(realm_id, at);",
 ];
 
 type RealmSeed = (
