@@ -66,6 +66,13 @@ impl Reply {
 
 const SESSION_DAYS: i64 = 30;
 const WEB_APP: &str = include_str!("web/index.html");
+// Kestrel's own typefaces (Inter / JetBrains Mono forks, OFL), the same files the desktop ships.
+const FONT_SANS: &[u8] =
+    include_bytes!("../../../apps/shell/src/assets/fonts/KestrelSans-Variable.woff2");
+const FONT_SANS_EXT: &[u8] =
+    include_bytes!("../../../apps/shell/src/assets/fonts/KestrelSans-Variable-ext.woff2");
+const FONT_MONO: &[u8] =
+    include_bytes!("../../../apps/shell/src/assets/fonts/KestrelMono-Variable.woff2");
 
 /// Parse one HTTP/1.1 request with hard limits. `Err` carries the status to send.
 pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'static str)> {
@@ -177,8 +184,14 @@ async fn respond(sock: &mut TcpStream, r: Reply) {
         .set_cookie
         .map(|c| format!("set-cookie: {c}\r\n"))
         .unwrap_or_default();
+    // Fonts never change for a build; everything else is personal and never cached.
+    let cache = if r.content_type.starts_with("font/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-store"
+    };
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: no-store\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\nx-frame-options: DENY\r\ncontent-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'\r\n{cookie}connection: close\r\n\r\n",
+        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: {cache}\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\nx-frame-options: DENY\r\ncontent-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'\r\n{cookie}connection: close\r\n\r\n",
         r.status,
         r.content_type,
         r.body.len()
@@ -273,6 +286,20 @@ impl Bridge {
                     body: WEB_APP.as_bytes().to_vec(),
                     set_cookie: None,
                 }
+            }
+            ("GET", path) if path.starts_with("/fonts/") => {
+                let body: &'static [u8] = match path {
+                    "/fonts/KestrelSans-Variable.woff2" => FONT_SANS,
+                    "/fonts/KestrelSans-Variable-ext.woff2" => FONT_SANS_EXT,
+                    "/fonts/KestrelMono-Variable.woff2" => FONT_MONO,
+                    _ => return Reply::json(404, json!({ "error": "Not found." })),
+                };
+                return Reply {
+                    status: 200,
+                    content_type: "font/woff2",
+                    body: body.to_vec(),
+                    set_cookie: None,
+                };
             }
             ("GET", "/v1/server") => {
                 let n = self.accounts.count();

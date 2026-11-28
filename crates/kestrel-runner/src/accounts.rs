@@ -32,12 +32,15 @@ pub struct Account {
     pub model: String,
 }
 
+/// A username or an email address: 2–254 characters, no spaces or control characters.
+/// (Emails aren't verified: the server never sends mail. They're just a name you'll remember.)
 pub fn valid_username(u: &str) -> bool {
-    (2..=32).contains(&u.len())
-        && u.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-        && u.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+    (2..=254).contains(&u.chars().count())
+        && !u.chars().any(|c| c.is_whitespace() || c.is_control())
 }
+
+/// The longest password accepted: generous, but it bounds the work a sign-in can cost.
+pub const MAX_PASSWORD: usize = 1024;
 
 fn hash_password(pw: &str) -> Result<String, String> {
     use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
@@ -235,12 +238,17 @@ impl Accounts {
     pub fn sign_up(&self, username: &str, password: &str) -> Result<Account, String> {
         let username = username.trim();
         if !valid_username(username) {
-            return Err("Usernames are 2–32 letters, digits, dots, dashes or underscores.".into());
+            return Err("Use your email or a username (at least 2 characters, no spaces).".into());
         }
-        if password.chars().count() < MIN_PASSWORD {
+        // Any character is allowed in a password: symbols, spaces, emoji, any language.
+        let len = password.chars().count();
+        if len < MIN_PASSWORD {
             return Err(format!(
                 "Use a password of at least {MIN_PASSWORD} characters."
             ));
+        }
+        if len > MAX_PASSWORD {
+            return Err(format!("Passwords can be up to {MAX_PASSWORD} characters."));
         }
         let n = self.count();
         if n > 0 && !self.open_signup {
@@ -376,6 +384,17 @@ mod tests {
         assert!(a.sign_in("sam", "wrong password").is_none());
         assert_eq!(a.sign_in("sam", "correct horse").unwrap().id, sam.id);
         let jo = a.sign_up("jo", "another secret").unwrap();
+        // Emails work as usernames, case-insensitively, and passwords take any character.
+        let pw = "p@ss wörd \"quoted\" \\ 🔑 <tag> ' ; -- ünïcødé";
+        let mail = a.sign_up("Someone.Name+kestrel@aol.com", pw).unwrap();
+        assert_eq!(
+            a.sign_in("someone.name+kestrel@AOL.com", pw).unwrap().id,
+            mail.id
+        );
+        assert!(a
+            .sign_in("someone.name+kestrel@aol.com", "p@ss wörd")
+            .is_none());
+        assert!(a.sign_up("has space", "long enough pw").is_err());
 
         // Keys are per account and encrypted on disk.
         let (_, sv) = a.host(&sam.id).unwrap();

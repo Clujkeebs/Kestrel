@@ -238,7 +238,7 @@ fun SettingsScreen(
                         KTextField(
                             value = username,
                             onValueChange = { username = it },
-                            placeholder = "Username",
+                            placeholder = "Email or username",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                             onSubmit = {  },
                             modifier = Modifier.fillMaxWidth(),

@@ -37,7 +37,7 @@ object MetalClient {
     }
 
     fun credentialsProblem(username: String, password: String): String? = when {
-        username.trim().length < 2 -> "Enter your Kestrel username."
+        username.trim().length < 2 -> "Enter your email or Kestrel username."
         password.length < 8 -> "Passwords are at least 8 characters."
         else -> null
     }

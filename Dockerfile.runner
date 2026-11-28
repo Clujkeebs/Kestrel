@@ -7,6 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libdbus-1-dev p
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+# The web client serves the same Kestrel typefaces as the desktop.
+COPY apps/shell/src/assets/fonts ./apps/shell/src/assets/fonts
 # The desktop host isn't needed on a server: drop it from the workspace for this build.
 RUN sed -i 's#, "apps/shell/src-tauri"##' Cargo.toml && cargo build --release -p kestrel-runner
 
