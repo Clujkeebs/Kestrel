@@ -53,6 +53,9 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** Remote control of a sign-in/recording window running headless (on a server). */
+  ghostRemoteFrame: "ghost_remote_frame",
+  ghostRemoteInput: "ghost_remote_input",
   /** App Forge (Sprint 7): generated mini-apps, sandboxed, with brokered storage. */
   forgeList: "forge_list",
   forgeUndo: "forge_undo",
@@ -347,6 +350,26 @@ export interface GhostEvent {
   frame: string | null;
   detail: string | null;
 }
+
+/** A snapshot of a remote (headless) browser window: JPEG + where it is. */
+export interface GhostRemoteFrame {
+  /** JPEG, base64. */
+  frame: string;
+  url: string;
+  title: string;
+  /** Viewport in CSS pixels; taps are sent in these coordinates. */
+  width: number;
+  height: number;
+}
+
+/** One operator input for a remote browser window. */
+export type GhostRemoteInput =
+  | { kind: "click"; x: number; y: number }
+  | { kind: "type"; text: string }
+  | { kind: "key"; key: "Enter" | "Tab" | "Escape" | "Backspace" | "ArrowDown" | "ArrowUp" }
+  | { kind: "scroll"; dy: number }
+  | { kind: "back" }
+  | { kind: "navigate"; url: string };
 
 export interface GhostStatus {
   browser: string | null;

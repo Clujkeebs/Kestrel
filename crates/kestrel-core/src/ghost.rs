@@ -551,6 +551,31 @@ pub fn push_recorded(steps: &mut Vec<Step>, step: Step) {
     steps.push(step);
 }
 
+/// What the remote viewer shows: the current page as a JPEG plus where it is.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFrame {
+    /// JPEG, base64.
+    pub frame: String,
+    pub url: String,
+    pub title: String,
+    /// The page's viewport in CSS pixels: taps are sent in these coordinates.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One operator input for a remote browser window.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RemoteInput {
+    Click { x: f64, y: f64 },
+    Type { text: String },
+    Key { key: String },
+    Scroll { dy: f64 },
+    Back,
+    Navigate { url: String },
+}
+
 struct Recording {
     browser: Arc<Browser>,
     page: Page,
@@ -764,6 +789,97 @@ impl GhostManager {
 
     pub fn active(&self) -> usize {
         self.lock().len()
+    }
+
+    /// A snapshot of the open sign-in/recording window, for remote control when the
+    /// browser runs on a server (headless) and the operator is on a phone or tablet.
+    pub async fn remote_frame(&self, realm_id: &str) -> Result<RemoteFrame, String> {
+        let recs = self.recordings.lock().await;
+        let rec = recs
+            .get(realm_id)
+            .ok_or("No sign-in or recording window is open for this realm.")?;
+        let page = &rec.page;
+        let info = page
+            .eval("({u: location.href, t: document.title, w: innerWidth, h: innerHeight})")
+            .await
+            .unwrap_or(Value::Null);
+        Ok(RemoteFrame {
+            frame: page.screenshot_jpeg().await?,
+            url: info.get("u").and_then(Value::as_str).unwrap_or("").into(),
+            title: info.get("t").and_then(Value::as_str).unwrap_or("").into(),
+            width: info.get("w").and_then(Value::as_u64).unwrap_or(1280) as u32,
+            height: info.get("h").and_then(Value::as_u64).unwrap_or(800) as u32,
+        })
+    }
+
+    /// Send one operator input (a tap, typed text, a key, a scroll, back, or a new
+    /// address) to the open window. These are real input events, so recording mode
+    /// captures them as steps just like clicks in a visible window.
+    pub async fn remote_input(&self, realm_id: &str, input: RemoteInput) -> Result<(), String> {
+        let recs = self.recordings.lock().await;
+        let page = &recs
+            .get(realm_id)
+            .ok_or("No sign-in or recording window is open for this realm.")?
+            .page;
+        match input {
+            RemoteInput::Click { x, y } => {
+                if !(x.is_finite() && y.is_finite()) || x < 0.0 || y < 0.0 {
+                    return Err("Bad tap position.".into());
+                }
+                page.cmd(
+                    "Input.dispatchMouseEvent",
+                    json!({ "type": "mouseMoved", "x": x, "y": y }),
+                )
+                .await?;
+                for t in ["mousePressed", "mouseReleased"] {
+                    page.cmd(
+                        "Input.dispatchMouseEvent",
+                        json!({ "type": t, "x": x, "y": y, "button": "left", "clickCount": 1 }),
+                    )
+                    .await?;
+                }
+                Ok(())
+            }
+            RemoteInput::Type { text } => {
+                if text.chars().count() > 2000 {
+                    return Err("That's too much text to type at once.".into());
+                }
+                page.insert_text(&text).await
+            }
+            RemoteInput::Key { key } => {
+                if key == "Backspace" {
+                    for t in ["keyDown", "keyUp"] {
+                        page.cmd(
+                            "Input.dispatchKeyEvent",
+                            json!({ "type": t, "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8 }),
+                        )
+                        .await?;
+                    }
+                    Ok(())
+                } else {
+                    page.press(&key).await
+                }
+            }
+            RemoteInput::Scroll { dy } => {
+                let dy = dy.clamp(-4000.0, 4000.0);
+                page.cmd(
+                    "Input.dispatchMouseEvent",
+                    json!({ "type": "mouseWheel", "x": 640, "y": 400, "deltaX": 0, "deltaY": dy }),
+                )
+                .await
+                .map(|_| ())
+            }
+            RemoteInput::Back => page.eval("history.back()").await.map(|_| ()),
+            RemoteInput::Navigate { url } => {
+                let u = check_url(&url)?;
+                page.navigate(u.as_str()).await
+            }
+        }
+    }
+
+    /// True when this realm has a sign-in or recording window open.
+    pub async fn has_window(&self, realm_id: &str) -> bool {
+        self.recordings.lock().await.contains_key(realm_id)
     }
 
     pub fn stop(&self, id: &str) -> bool {
@@ -1287,6 +1403,86 @@ mod tests {
             .unwrap()
             .iter()
             .any(|e| e.status == "done" && e.id == "rec_realm_test"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A headless window driven remotely (taps and typing from a phone) records real steps.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remote_control_drives_a_headless_window() {
+        if find_browser().is_none() {
+            eprintln!("no browser — skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kestrel-remote-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.html");
+        std::fs::write(&file, r#"<html><head><title>Remote</title></head><body style="margin:0">
+            <input name="q" style="position:absolute;left:0;top:0;width:300px;height:40px">
+            <button id="go" style="position:absolute;left:0;top:100px;width:200px;height:60px" onclick="document.title='clicked:'+document.querySelector('input').value">Go</button>
+            </body></html>"#).unwrap();
+        let gm = GhostManager::new(dir.join("profiles"), Arc::new(|_| {}));
+        assert!(
+            gm.remote_frame("realm_test").await.is_err(),
+            "no window yet"
+        );
+        gm.open_window_unchecked(
+            "realm_test",
+            &format!("file://{}", file.display()),
+            true,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(gm.has_window("realm_test").await);
+        let f = gm.remote_frame("realm_test").await.unwrap();
+        assert!(
+            f.frame.len() > 100 && f.width > 0 && f.title == "Remote",
+            "{}",
+            f.title
+        );
+        gm.remote_input("realm_test", RemoteInput::Click { x: 50.0, y: 20.0 })
+            .await
+            .unwrap();
+        gm.remote_input(
+            "realm_test",
+            RemoteInput::Type {
+                text: "pikachu".into(),
+            },
+        )
+        .await
+        .unwrap();
+        gm.remote_input(
+            "realm_test",
+            RemoteInput::Key {
+                key: "Backspace".into(),
+            },
+        )
+        .await
+        .unwrap();
+        gm.remote_input("realm_test", RemoteInput::Click { x: 100.0, y: 130.0 })
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let f = gm.remote_frame("realm_test").await.unwrap();
+        assert_eq!(f.title, "clicked:pikach", "taps and typing reach the page");
+        assert!(
+            gm.remote_input(
+                "realm_test",
+                RemoteInput::Navigate {
+                    url: "http://127.0.0.1/".into()
+                }
+            )
+            .await
+            .is_err(),
+            "local addresses stay blocked"
+        );
+        let steps = gm.close_window("realm_test").await.unwrap();
+        assert!(
+            steps
+                .iter()
+                .any(|s| matches!(s, Step::Click { selector } if selector == "#go")),
+            "{steps:?}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

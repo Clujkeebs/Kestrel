@@ -20,6 +20,8 @@ import {
   type ForgedApp,
   type GhostEvent,
   type GhostRecipe,
+  type GhostRemoteFrame,
+  type GhostRemoteInput,
   type GhostStep,
   type GhostStatus,
   type GeneratedWidget,
@@ -312,6 +314,10 @@ export const ghost = {
   closeWindow: (realmId: string): Promise<GhostStep[]> => call(Commands.ghostWindowClose, { realmId }),
   save: (realmId: string, name: string, description: string, inputs: string[], steps: GhostStep[]): Promise<GhostRecipe> =>
     call(Commands.ghostRecipeSave, { realmId, name, description, inputs, steps }),
+  /** The open sign-in/recording window as a snapshot (browser running headless on a server). */
+  remoteFrame: (realmId: string): Promise<GhostRemoteFrame> => call(Commands.ghostRemoteFrame, { realmId }),
+  /** A tap, typed text, key, scroll, back or new address for that window. */
+  remoteInput: (realmId: string, input: GhostRemoteInput): Promise<void> => call(Commands.ghostRemoteInput, { realmId, input }),
 };
 
 /** `.seed` files: shareable setups. Export scrubs secrets/PII in Rust; import never overwrites. */

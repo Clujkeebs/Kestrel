@@ -1180,6 +1180,23 @@ async fn ghost_recipe_save(
 }
 
 #[tauri::command]
+async fn ghost_remote_frame(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<kestrel_core::ghost::RemoteFrame, String> {
+    state.ghost.remote_frame(&realm_id).await
+}
+
+#[tauri::command]
+async fn ghost_remote_input(
+    state: State<'_, AppState>,
+    realm_id: String,
+    input: kestrel_core::ghost::RemoteInput,
+) -> Result<(), String> {
+    state.ghost.remote_input(&realm_id, input).await
+}
+
+#[tauri::command]
 fn ghost_stop(state: State<'_, AppState>, id: String) -> bool {
     state.ghost.stop(&id)
 }
@@ -1744,6 +1761,8 @@ pub fn run() {
             ghost_window_open,
             ghost_window_close,
             ghost_recipe_save,
+            ghost_remote_frame,
+            ghost_remote_input,
             seed_export,
             seed_preview,
             seed_import,

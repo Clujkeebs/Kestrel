@@ -16,6 +16,7 @@ use kestrel_core::agent::{
 use kestrel_core::embed::{default_model, EmbedConfig};
 use kestrel_core::files::Files;
 use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
+use kestrel_core::ghost::{GhostEvent, GhostManager, Step};
 use kestrel_core::mcp::{McpHub, McpServerConfig, McpServerStatus};
 use kestrel_core::pty::PtyManager;
 use kestrel_core::realms::{RealmPatch, RealmStore, Reply};
@@ -51,6 +52,8 @@ pub struct UserOs {
     streams: Arc<StreamRegistry>,
     pty: Option<Arc<PtyManager>>,
     mcp: Option<Arc<McpHub>>,
+    /// Ghost-Tabs: a headless browser on the server, driven remotely (owner only).
+    ghost: Option<Arc<GhostManager>>,
     file_index: Option<Arc<FileIndex>>,
     routine_cancel: Mutex<CancellationToken>,
     server_cancel: CancellationToken,
@@ -187,7 +190,7 @@ const NO_SYNC: &str =
 const NO_UPDATE: &str =
     "The server's owner updates this Kestrel; there's nothing to install from the browser.";
 const NO_GHOST: &str =
-    "Ghost-Tabs need a browser installed on the server, and this server doesn't have one yet.";
+    "Ghost-Tabs on this server are for its owner, and need a browser installed on the server.";
 const OWNER_ONLY: &str =
     "Only the owner of this Kestrel server can do that — it runs programs on the server itself.";
 
@@ -199,7 +202,22 @@ impl UserOs {
         files: Option<Arc<Files>>,
         owner: bool,
         server_cancel: CancellationToken,
+        private_dir: std::path::PathBuf,
     ) -> Arc<Self> {
+        let events = broadcast::channel(1024).0;
+        // Browser profiles (with saved logins) live outside the Files area, so the agent's
+        // file tools can never read them. Only the owner gets a browser on the server.
+        let ghost = (owner && GhostManager::browser_path().is_some()).then(|| {
+            let tx: broadcast::Sender<(String, String)> = events.clone();
+            Arc::new(GhostManager::new(
+                private_dir.join("ghost-profiles"),
+                Arc::new(move |ev: GhostEvent| {
+                    if let Ok(p) = serde_json::to_string(&ev) {
+                        let _ = tx.send(("kestrel:ghost".into(), p));
+                    }
+                }),
+            ))
+        });
         let file_index = files
             .as_ref()
             .map(|f| Arc::new(FileIndex::new(f.root().to_path_buf())));
@@ -213,10 +231,11 @@ impl UserOs {
             streams: Arc::new(StreamRegistry::default()),
             pty: owner.then(|| Arc::new(PtyManager::default())),
             mcp: owner.then(|| Arc::new(McpHub::new())),
+            ghost,
             file_index,
             routine_cancel: Mutex::new(server_cancel.child_token()),
             server_cancel,
-            events: broadcast::channel(1024).0,
+            events,
         });
         if let Some(idx) = os.file_index.clone() {
             std::thread::spawn(move || idx.rebuild());
@@ -259,7 +278,7 @@ impl UserOs {
             store: self.store.clone(),
             vault: self.vault.clone(),
             gateway: self.gateway.clone(),
-            ghost: None,
+            ghost: self.ghost.clone(),
             files: self.files.clone(),
             mcp: self.mcp.clone(),
             allow_shell: self.owner,
@@ -369,7 +388,11 @@ impl UserOs {
                 if let Some(p) = &self.pty {
                     p.kill_all();
                 }
-                Ok(json!({ "streamsCancelled": streams }))
+                let ghosts = match &self.ghost {
+                    Some(g) => g.stop_all().await,
+                    None => 0,
+                };
+                Ok(json!({ "streamsCancelled": streams + ghosts }))
             }
 
             // ── Terminal (owner only) ────────────────────────────────────
@@ -699,7 +722,10 @@ impl UserOs {
             }
 
             // ── Not on a server, said honestly ───────────────────────────
-            "ghost_status" => Ok(json!({ "browser": null, "active": 0 })),
+            "ghost_status" => Ok(match &self.ghost {
+                Some(g) => json!({ "browser": GhostManager::browser_path(), "active": g.active() }),
+                None => json!({ "browser": null, "active": 0 }),
+            }),
             "ghost_recipes" => {
                 let id: String = arg(&a, "realmId")?;
                 db!(move |r: &RealmStore| r.recipes(&id))
@@ -708,9 +734,67 @@ impl UserOs {
                 let (id, n): (String, String) = (arg(&a, "realmId")?, arg(&a, "name")?);
                 db!(move |r: &RealmStore| r.delete_recipe(&id, &n))
             }
-            "ghost_stop" => Ok(json!(false)),
-            "ghost_run" | "ghost_browse" | "ghost_window_open" | "ghost_window_close" | "ghost_recipe_save" => {
-                Err(NO_GHOST.into())
+            "ghost_stop" => to_value(
+                self.ghost
+                    .as_ref()
+                    .is_some_and(|g| g.stop(&arg::<String>(&a, "id").unwrap_or_default())),
+            ),
+            "ghost_run" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                let (realm, name, inputs): (String, String, std::collections::HashMap<String, String>) =
+                    (arg(&a, "realmId")?, arg(&a, "name")?, arg(&a, "inputs")?);
+                let (rr, rid, n) = (r.clone(), realm.clone(), name.clone());
+                let recipe = blocking(move || rr.recipe(&rid, &n))
+                    .await?
+                    .map_err(s)?
+                    .ok_or_else(|| format!("No Ghost-Tab named '{name}'."))?;
+                g.run_recipe(&realm, &recipe, &inputs, None).await
+            }
+            "ghost_browse" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                g.browse(&arg::<String>(&a, "realmId")?, &arg::<String>(&a, "url")?, None)
+                    .await
+            }
+            // A server has no screen: the window runs headless and the shell shows it
+            // through ghost_remote_frame / ghost_remote_input.
+            "ghost_window_open" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                g.open_window(
+                    &arg::<String>(&a, "realmId")?,
+                    &arg::<String>(&a, "url")?,
+                    arg(&a, "record")?,
+                    true,
+                )
+                .await?;
+                Ok(Value::Null)
+            }
+            "ghost_window_close" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                to_value(g.close_window(&arg::<String>(&a, "realmId")?).await?)
+            }
+            "ghost_remote_frame" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                to_value(g.remote_frame(&arg::<String>(&a, "realmId")?).await?)
+            }
+            "ghost_remote_input" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                g.remote_input(&arg::<String>(&a, "realmId")?, arg(&a, "input")?)
+                    .await?;
+                Ok(Value::Null)
+            }
+            "ghost_recipe_save" => {
+                let (realm, name, desc, inputs, steps): (String, String, String, Vec<String>, Vec<Step>) = (
+                    arg(&a, "realmId")?,
+                    arg(&a, "name")?,
+                    arg(&a, "description")?,
+                    arg(&a, "inputs")?,
+                    arg(&a, "steps")?,
+                );
+                db!(move |r: &RealmStore| {
+                    let props: serde_json::Map<String, Value> =
+                        inputs.into_iter().map(|n| (n, json!({ "type": "string" }))).collect();
+                    r.save_recipe(&realm, &name, &desc, &json!({ "type": "object", "properties": props }), &steps)
+                })
             }
             "sync_status" | "sync_set_folder" | "sync_set_passphrase" | "sync_forget_passphrase" | "sync_now" => {
                 Err(NO_SYNC.into())
@@ -797,7 +881,7 @@ impl UserOs {
                 let ctx = AgentCtx {
                     files: os.files.clone(),
                     memory: Some((os.store.clone(), realm.id.clone())),
-                    ghost: None,
+                    ghost: os.ghost.clone(),
                     approvals: os.approvals.clone(),
                     autonomy,
                     unattended: false,

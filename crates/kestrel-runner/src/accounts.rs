@@ -188,6 +188,11 @@ impl Accounts {
         })
     }
 
+    /// The account's private folder (not visible to the agent's file tools, which see `files/`).
+    pub fn user_dir(&self, id: &str) -> PathBuf {
+        self.dir.join("users").join(id)
+    }
+
     pub fn gateway(&self) -> Arc<Gateway> {
         self.gateway.clone()
     }

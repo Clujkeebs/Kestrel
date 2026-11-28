@@ -293,6 +293,7 @@ impl Bridge {
             host.files.clone(),
             owner,
             self.accounts.cancel_token(),
+            self.accounts.user_dir(acct_id),
         );
         Ok(self
             .oses
