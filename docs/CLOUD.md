@@ -8,7 +8,7 @@ Anyone you share the link with can use it too:
    key. Kilo rate-limits keyless use per IP address (about 200 requests an hour), and that limit is shared by
    everyone on the server. For more, each person adds their own key in **Model**: a Kilo key, or Claude, GPT,
    Gemini or Grok. The server never has a shared key.
-3. **Chat.** Your agents run on the server, with your own realms, memory and routines that run 24/7.
+3. **Keep going.** Your agents run on the server, with your own realms, memory and routines that run 24/7.
 
 Each account is isolated: its own realm database, its own file area and its own keys. Keys are encrypted at rest
 with the server's private key in `/data/master.key`. The agent has no shell on a shared server, and nothing that
