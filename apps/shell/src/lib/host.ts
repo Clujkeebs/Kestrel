@@ -113,23 +113,58 @@ async function serverCall<T>(cmd: string, args?: Record<string, unknown>): Promi
 type Handler = (payload: unknown) => void;
 const serverListeners = new Map<string, Set<Handler>>();
 let source: EventSource | null = null;
+/** Resolves once `source` is connected: events sent before that are gone for good. */
+let sourceOpen: Promise<void> = Promise.resolve();
+
+function attach(es: EventSource, event: string, listeners: Set<Handler>) {
+  es.addEventListener(event, (e) => {
+    let data: unknown = null;
+    try {
+      data = JSON.parse((e as MessageEvent<string>).data);
+    } catch {
+      return;
+    }
+    for (const h of listeners) h(data);
+  });
+}
+
+/**
+ * (Re)open the event stream. A stream refused before sign-in (401) is closed for good by
+ * the browser, so we reopen it ourselves — otherwise Terminal output, chat tokens and
+ * approvals would go silent until a reload.
+ */
+function openSource(): EventSource {
+  const es = new EventSource("/v1/events", { withCredentials: true });
+  sourceOpen = new Promise<void>((resolve) => {
+    es.addEventListener("open", () => resolve(), { once: true });
+    // Don't hang callers forever on a server that's down; they'll see errors elsewhere.
+    window.setTimeout(resolve, 8000);
+  });
+  for (const [event, listeners] of serverListeners) attach(es, event, listeners);
+  es.onerror = () => {
+    if (es.readyState !== EventSource.CLOSED || source !== es) return;
+    source = null;
+    window.setTimeout(() => {
+      if (!source && serverListeners.size) source = openSource();
+    }, 1500);
+  };
+  return es;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("kestrel:signed-in", () => {
+    source?.close();
+    source = serverListeners.size ? openSource() : null;
+  });
+}
 
 function serverListen<T>(event: string, handler: (payload: T) => void): UnlistenFn {
-  if (!source) source = new EventSource("/v1/events", { withCredentials: true });
+  if (!source) source = openSource();
   let set = serverListeners.get(event);
   if (!set) {
     set = new Set();
     serverListeners.set(event, set);
-    const listeners = set;
-    source.addEventListener(event, (e) => {
-      let data: unknown = null;
-      try {
-        data = JSON.parse((e as MessageEvent<string>).data);
-      } catch {
-        return;
-      }
-      for (const h of listeners) h(data);
-    });
+    attach(source, event, set);
   }
   const h = handler as Handler;
   set.add(h);
@@ -140,7 +175,13 @@ function serverListen<T>(event: string, handler: (payload: T) => void): Unlisten
 
 /** Subscribe to a host event (Tauri event or server SSE). */
 async function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
-  if (inServer()) return serverListen<T>(event, handler);
+  if (inServer()) {
+    const off = serverListen<T>(event, handler);
+    // Callers start work right after listening (a shell prints its prompt at once):
+    // make sure the stream is live first.
+    await sourceOpen;
+    return off;
+  }
   if (!inTauri()) return () => {};
   return listen<T>(event, (e) => handler(e.payload));
 }

@@ -13,14 +13,14 @@ after(async () => {
   server?.kill();
 });
 
-test("App Forge: describe → the agent forges a sandboxed app with saved data that survives a reload", async () => {
+test("My Apps: describe → the agent builds a sandboxed app with saved data that survives a reload", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.keyboard.press("Control+Shift+k");
-  await page.keyboard.type("app forge");
+  await page.keyboard.type("my apps");
   await page.keyboard.press("Enter");
-  const forgeWin = page.locator('[role=dialog][aria-label="App Forge"]');
+  const forgeWin = page.locator('[role=dialog][aria-label="My Apps"]');
   await forgeWin.getByLabel("Describe an app").fill("a tally counter");
-  await forgeWin.getByRole("button", { name: "Forge it" }).click();
+  await forgeWin.getByRole("button", { name: "Build it" }).click();
 
   // The agent's create_app opens the app in its own window, running in the sandbox.
   const appWin = page.locator('[role=dialog][aria-label="Tally"]');
@@ -59,19 +59,19 @@ test("App Forge: describe → the agent forges a sandboxed app with saved data t
   await again.getByTestId("count").waitFor({ timeout: 8000 });
   assert.equal(await again.getByTestId("count").innerText(), "2");
 
-  // Listed in App Forge and Spotlight; remove asks once, then removes app + data.
+  // Listed in My Apps and Spotlight; remove asks once, then removes app + data.
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("tally");
   await page.waitForTimeout(200);
-  assert.match(await page.locator('[role=dialog][aria-label="Spotlight"]').innerText(), /Tally[\s\S]*Count anything · forged/);
+  assert.match(await page.locator('[role=dialog][aria-label="Spotlight"]').innerText(), /Tally[\s\S]*Count anything · your app/);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+k");
-  await page.keyboard.type("app forge");
+  await page.keyboard.type("my apps");
   await page.keyboard.press("Enter");
-  const fw = page.locator('[role=dialog][aria-label="App Forge"]');
+  const fw = page.locator('[role=dialog][aria-label="My Apps"]');
   await fw.getByRole("button", { name: "Remove Tally" }).click();
   await fw.getByText("Remove app + its data?").click();
-  await fw.getByText("Nothing forged yet.").waitFor();
+  await fw.getByText("No apps yet. Describe one above.").waitFor();
   assert.match(await page.locator('[role=dialog][aria-label="Tally"]').innerText(), /isn't installed any more/);
   assert.deepEqual(errors, []);
   await context.close();

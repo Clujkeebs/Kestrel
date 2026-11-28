@@ -218,14 +218,22 @@ impl Vault {
         self.store.delete(SYNC_ACCOUNT)
     }
 
-    /// Every stored API key (not endpoints), for the agent's secret guard. Stays in Rust.
+    /// Every stored API key (not endpoints), password and card number, for the agent's
+    /// secret guard. Stays in Rust.
     pub fn secret_values(&self) -> Vec<Zeroizing<String>> {
-        Provider::ALL
+        let mut out: Vec<Zeroizing<String>> = Provider::ALL
             .into_iter()
             .filter(|p| !p.uses_endpoint())
             .filter_map(|p| self.store.get(&account(p)).ok().flatten())
             .map(Zeroizing::new)
-            .collect()
+            .collect();
+        out.extend(self.wallet_secret_values());
+        out
+    }
+
+    /// The backing store, for other vault sections in this crate (the wallet).
+    pub(crate) fn store(&self) -> &dyn SecretStore {
+        self.store.as_ref()
     }
 
     /// Environment secrets for MCP servers, one keychain entry per variable.

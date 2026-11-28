@@ -346,7 +346,7 @@ function installFakeTauri() {
       save();
       return handlers.memory_semantic_status({ realmId });
     },
-    // App Forge — mirrors kestrel-core::forge.
+    // My Apps — mirrors kestrel-core::forge.
     forge_list: () => (db.apps ?? []).slice().sort((a, b) => b.updatedAt - a.updatedAt).map(({ previous, ...a }) => ({ ...a, canUndo: !!previous })),
     forge_undo: ({ name }) => {
       const a = (db.apps ?? []).find((x) => x.name === name);
@@ -635,11 +635,11 @@ function installFakeTauri() {
       log.push(args);
       if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
       addMsg(args.realmId, { role: "user", content: args.text });
-      // App Forge path: the agent calls create_app.
-      if (args.text.startsWith("Forge an app with create_app")) {
+      // My Apps path: the agent calls create_app.
+      if (args.text.startsWith("Build an app with create_app")) {
         const rid = args.requestId;
         streams.set(rid, null);
-        emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Forge app Tally", risk: "create", status: "running", output: null });
+        emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Build app Tally", risk: "create", status: "running", output: null });
         setTimeout(() => {
           db.apps ||= [];
           const before = db.apps.find((x) => x.name === "Tally");
@@ -659,7 +659,7 @@ function installFakeTauri() {
           const a = { name: "Tally", title: "Tally", blurb: "Count anything", source, prompt: args.text, version: (before?.version ?? 0) + 1, updatedAt: Date.now(), previous: before?.source };
           db.apps = db.apps.filter((x) => x.name !== "Tally").concat(a);
           save();
-          emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Forge app Tally", risk: "create", status: "done", output: "ready" });
+          emit("kestrel:tool", { requestId: rid, callId: "a1", name: "create_app", summary: "Build app Tally", risk: "create", status: "done", output: "ready" });
           emit("kestrel:apps", { open: true });
           emit("kestrel:token", { requestId: rid, delta: "Tally is open in its own window.", done: false });
           finish(rid, { usage: { inputTokens: 5, cachedTokens: 0, outputTokens: 5 } });

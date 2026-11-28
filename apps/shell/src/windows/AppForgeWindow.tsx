@@ -27,7 +27,7 @@ export function AppForgeWindow() {
     useShell
       .getState()
       .askDrawer(
-        `Forge an app with create_app: ${t}. Make it genuinely useful, persist the operator's data with useAppStorage, and start empty.`,
+        `Build an app with create_app: ${t}. Make it genuinely useful, persist the operator's data with useAppStorage, and start empty.`,
         true,
       );
     setDraft("");
@@ -47,7 +47,7 @@ export function AppForgeWindow() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-white/[0.06] px-6 pt-5 pb-4">
         <div className="mb-1 flex items-center gap-2 text-[15px] font-semibold tracking-[-0.01em] text-ink">
-          <Hammer className="size-4 text-accent" strokeWidth={1.75} /> App Forge
+          <Hammer className="size-4 text-accent" strokeWidth={1.75} /> My Apps
         </div>
         <p className="mb-3 max-w-[560px] text-[12px] leading-relaxed text-mute">
           Describe a tool and Kestrel builds it as a real app with its own window and saved data. Apps run in the same locked sandbox as
@@ -70,11 +70,13 @@ export function AppForgeWindow() {
             maxLength={1500}
           />
           <button type="submit" className="k-btn k-btn-accent shrink-0" disabled={!draft.trim()}>
-            Forge it
+            Build it
           </button>
         </form>
         {!desktop ? (
-          <p className="mt-2 text-[11.5px] text-faint">Forging needs the desktop app — apps are stored in kestrel-core's realm database.</p>
+          <p className="mt-2 text-[11.5px] text-faint">
+            Building apps needs Kestrel behind this page — open it on your server or the desktop app.
+          </p>
         ) : (
           !hasModel && (
             <p className="mt-2 text-[11.5px] text-faint">
@@ -97,9 +99,9 @@ export function AppForgeWindow() {
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="k-label mb-2">Your apps</div>
         {apps.length === 0 ? (
-          <p className="text-[12.5px] text-faint">Nothing forged yet.</p>
+          <p className="text-[12.5px] text-faint">No apps yet. Describe one above.</p>
         ) : (
-          <ul className="space-y-1" aria-label="Forged apps">
+          <ul className="space-y-1" aria-label="Your apps">
             {apps.map((a) => (
               <li key={a.name} className="group flex items-center gap-3 rounded-[10px] px-3 py-2 hover:bg-white/[0.035]">
                 <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-accent/10 text-accent">

@@ -94,6 +94,10 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - Glass: `.k-glass`, `.k-glass-strong`; shadows: `.k-shadow-window`, `.k-shadow-pop`; inputs `.k-input`, buttons `.k-btn`.
 - It is an OS, not a dashboard: no page scroll, no default scrollbars, no purple/blue AI gradients, no lorem ipsum,
   no fake data. Unbuilt features say honestly which sprint ships them.
+- **No generic AI wording.** Banned in UI text and agent output: forge, unleash, seamless, supercharge, magic,
+  AI-powered/AI-native, empower, elevate, cutting-edge, next-gen, delve, effortless, leverage, robust, world-class,
+  sparkle/rocket emoji. `src/__tests__/no-generic.test.ts` fails the build on any of them; the persona bans them for
+  agents. Add words to the list; never add exceptions. Name things with plain nouns ("My Apps", "Browser").
 
 ## How Kestrel's agents behave (persona lives in `crates/kestrel-core/src/persona.rs`)
 

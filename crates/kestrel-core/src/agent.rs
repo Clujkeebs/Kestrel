@@ -172,7 +172,7 @@ Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loa
 For anything beyond these (a new panel, a dashboard, a tool), build a widget or a Forge app instead.";
 
 /// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
-const APP_CONTRACT: &str = "Forge a mini-app (App Forge). It opens in its own Kestrel window right away and is listed in App Forge and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it.
+const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it.
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default).
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
@@ -404,7 +404,7 @@ fn summary(c: &ToolCall) -> String {
         ),
         "recall" => format!("Search memory for “{}”", s(i, "query")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
-        "create_app" => format!("Forge app {}", s(i, "title")),
+        "create_app" => format!("Build app {}", s(i, "title")),
         "schedule_routine" => format!(
             "Schedule routine {} ({})",
             s(i, "name"),
@@ -849,10 +849,10 @@ async fn execute(
             let (store, _) = ctx
                 .memory
                 .clone()
-                .ok_or_else(|| "App Forge isn't available here.".to_string())?;
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
             store
                 .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), s(i, "source"), &format!("agent: {}", s(i, "title")))
-                .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in App Forge.", a.title, a.version))
+                .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in My Apps.", a.title, a.version))
                 .map_err(|e| e.to_string())
         }
         "remember" | "recall" => {

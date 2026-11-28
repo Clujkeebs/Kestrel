@@ -85,7 +85,7 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
         <div>
           <Hammer className="mx-auto mb-3 size-6 text-faint" strokeWidth={1.5} />
           <div className="text-[13px] text-ink">{name || "This app"} isn't installed any more.</div>
-          <div className="mt-1 text-[12px] text-mute">It may have been removed in App Forge.</div>
+          <div className="mt-1 text-[12px] text-mute">It may have been removed in My Apps.</div>
         </div>
       </div>
     );
@@ -112,7 +112,7 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
             onClick={() =>
               useShell
                 .getState()
-                .askDrawer(`The forged app ${app.name} ("${app.title}") fails with: "${error}". Fix it with create_app (same name).`, true)
+                .askDrawer(`The app ${app.name} ("${app.title}") fails with: "${error}". Fix it with create_app (same name).`, true)
             }
           >
             <Sparkles className="size-3" /> Ask Kestrel to fix

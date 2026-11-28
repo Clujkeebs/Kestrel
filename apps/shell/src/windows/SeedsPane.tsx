@@ -109,7 +109,7 @@ export function SeedsPane() {
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Seeds</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
-          A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — realms and their rules, widgets, forged
+          A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — realms and their rules, widgets, built
           apps, Ghost-Tab recipes, your agent team, rule cards and accent. Share it, or start a new machine from it.
         </p>
       </header>

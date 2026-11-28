@@ -16,6 +16,21 @@ import { serverMe } from "../lib/server";
  * Linux shell on that server. Everyone else (and the browser preview) gets the
  * built-in Kestrel command shell.
  */
+const TOUCH_KEYS: [string, string][] = [
+  ["Esc", "\x1b"],
+  ["Tab", "\t"],
+  ["Ctrl", ""],
+  ["^C", "\x03"],
+  ["↑", "\x1b[A"],
+  ["↓", "\x1b[B"],
+  ["←", "\x1b[D"],
+  ["→", "\x1b[C"],
+  ["|", "|"],
+  ["~", "~"],
+  ["/", "/"],
+  ["-", "-"],
+];
+
 export function TerminalWindow(props: AppProps) {
   const real = inTauri() || (inServer() && !!serverMe()?.owner);
   return real ? <RealTerminal {...props} /> : <KestrelShell {...props} />;
@@ -52,6 +67,11 @@ function RealTerminal({ windowId }: AppProps) {
   const accent = useSettings((s) => s.accent);
   const termRef = useRef<Terminal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sendRef = useRef<((data: string) => void) | null>(null);
+  const ctrlRef = useRef(false);
+  const [ctrl, setCtrl] = useState(false);
+  // iPad / phone keyboards have no Esc, Tab, Ctrl or arrows: show them as buttons.
+  const [touch] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
 
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = theme(accent);
@@ -124,9 +144,19 @@ function RealTerminal({ windowId }: AppProps) {
       await start();
     })();
 
-    const input = term.onData((data) => {
+    const send = (data: string) => {
       if (exited) return void start();
       if (id !== null) void ptyWrite(id, data).catch(() => {});
+    };
+    sendRef.current = send;
+    const input = term.onData((data) => {
+      // Sticky Ctrl from the touch key bar: the next letter becomes a control code.
+      if (ctrlRef.current && data.length === 1 && /[a-z@[\\\]^_]/i.test(data)) {
+        ctrlRef.current = false;
+        setCtrl(false);
+        return send(String.fromCharCode(data.toUpperCase().charCodeAt(0) & 0x1f));
+      }
+      send(data);
     });
     const title = term.onTitleChange((t) => t && useWindows.getState().setTitle(windowId, t.slice(0, 80)));
 
@@ -158,9 +188,37 @@ function RealTerminal({ windowId }: AppProps) {
     };
   }, [windowId]);
 
+  const key = (data: string) => {
+    sendRef.current?.(data);
+    termRef.current?.focus();
+  };
   return (
-    <div className="relative h-full bg-[#09090b]/85 px-3 pt-2 pb-1" onMouseDown={() => termRef.current?.focus()}>
-      <div ref={host} className="h-full w-full" />
+    <div className="relative flex h-full flex-col bg-[#09090b]/85 px-3 pt-2 pb-1" onMouseDown={() => termRef.current?.focus()}>
+      <div ref={host} className="min-h-0 w-full flex-1" />
+      {touch && (
+        <div
+          className="flex shrink-0 gap-1 overflow-x-auto pt-1.5 pb-0.5"
+          aria-label="Terminal keys"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {TOUCH_KEYS.map(([label, data]) => (
+            <button
+              key={label}
+              className={`k-btn !h-8 shrink-0 !px-2.5 font-mono !text-[12px] ${label === "Ctrl" && ctrl ? "k-btn-accent" : ""}`}
+              aria-label={label}
+              onClick={() => {
+                if (label === "Ctrl") {
+                  ctrlRef.current = !ctrlRef.current;
+                  setCtrl(ctrlRef.current);
+                  termRef.current?.focus();
+                } else key(data);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {error && (
         <div className="absolute inset-x-3 bottom-3 rounded-[9px] bg-danger/12 px-3 py-2 text-[12px] text-ink shadow-[inset_0_0_0_1px_rgb(255_69_58/0.3)]">
           {error}

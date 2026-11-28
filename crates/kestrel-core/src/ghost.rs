@@ -579,6 +579,8 @@ pub enum RemoteInput {
 struct Recording {
     browser: Arc<Browser>,
     page: Page,
+    /// Recording a recipe (vs. a plain browsing / sign-in window).
+    record: bool,
     steps: Arc<Mutex<Vec<Step>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -627,8 +629,18 @@ impl GhostManager {
     }
 
     async fn browser(&self, realm_id: &str) -> Result<Arc<Browser>, String> {
-        if self.recordings.lock().await.contains_key(realm_id) {
-            return Err("A sign-in or recording window is open for this realm — finish it in Ghost-Tab Studio first.".into());
+        if let Some(rec) = self.recordings.lock().await.get(realm_id) {
+            // An open Browser window shares its browser: background tabs open next to it,
+            // with the same signed-in sessions. Only a recipe recording needs it alone.
+            if rec.record {
+                return Err(
+                    "A recording is running for this realm — finish it in Ghost-Tab Studio first."
+                        .into(),
+                );
+            }
+            if rec.browser.is_alive().await {
+                return Ok(rec.browser.clone());
+            }
         }
         let mut map = self.browsers.lock().await;
         if let Some(b) = map.get(realm_id) {
@@ -753,6 +765,7 @@ impl GhostManager {
             Recording {
                 browser,
                 page,
+                record,
                 steps,
                 task,
             },
@@ -810,6 +823,122 @@ impl GhostManager {
             width: info.get("w").and_then(Value::as_u64).unwrap_or(1280) as u32,
             height: info.get("h").and_then(Value::as_u64).unwrap_or(800) as u32,
         })
+    }
+
+    /// Type a saved login into the open window's page. Only on the login's own site
+    /// ([`crate::wallet::site_matches`]), never while recording (the recipe would keep the
+    /// password), and the values go straight from Rust into the page's fields.
+    /// Returns the site's host and what was filled ("username", "password").
+    pub async fn fill_login(
+        &self,
+        realm_id: &str,
+        saved_site: &str,
+        username: &str,
+        password: &str,
+    ) -> Result<(String, Vec<String>), String> {
+        let recs = self.recordings.lock().await;
+        let rec = recs
+            .get(realm_id)
+            .ok_or("Open the site in the Browser first, then fill.")?;
+        if rec.record {
+            return Err(
+                "Stop recording before filling a saved password — the recipe would keep it.".into(),
+            );
+        }
+        let href = rec
+            .page
+            .eval("location.href")
+            .await?
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if !crate::wallet::site_matches(saved_site, &href) {
+            return Err(format!(
+                "This login is for {saved_site}, but the page is {}. Kestrel only fills a password on its own site.",
+                reqwest::Url::parse(&href).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(href)
+            ));
+        }
+        let call = format!(
+            "({FILL_LOGIN_JS})({}, {})",
+            serde_json::to_string(username).unwrap_or_default(),
+            serde_json::to_string(password).unwrap_or_default()
+        );
+        let call = zeroize::Zeroizing::new(call);
+        let filled: Vec<String> =
+            serde_json::from_value(rec.page.eval(&call).await?).unwrap_or_default();
+        if filled.is_empty() {
+            return Err("There's no sign-in field on this page yet. Open the site's sign-in page, then fill.".into());
+        }
+        let host = reqwest::Url::parse(&href)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default();
+        Ok((host, filled))
+    }
+
+    /// Type a saved card into the open window's checkout. The caller has the operator's
+    /// yes (a tap in the Browser, or an approved agent request). Returns the page host and
+    /// the fields filled.
+    pub async fn fill_card(
+        &self,
+        realm_id: &str,
+        card: &crate::wallet::WalletSecret,
+    ) -> Result<(String, Vec<String>), String> {
+        let crate::wallet::WalletSecret::Card {
+            name,
+            number,
+            exp_month,
+            exp_year,
+            cvc,
+            zip,
+        } = card
+        else {
+            return Err("That isn't a card.".into());
+        };
+        let recs = self.recordings.lock().await;
+        let rec = recs
+            .get(realm_id)
+            .ok_or("Open the checkout page in the Browser first, then fill.")?;
+        if rec.record {
+            return Err("Stop recording before filling a card — the recipe would keep it.".into());
+        }
+        let href = rec
+            .page
+            .eval("location.href")
+            .await?
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if !href.starts_with("https://") {
+            return Err("Cards only fill on https pages.".into());
+        }
+        let data = zeroize::Zeroizing::new(
+            json!({
+                "name": name, "number": number, "month": exp_month, "year": exp_year,
+                "cvc": cvc, "zip": zip,
+            })
+            .to_string(),
+        );
+        let call = zeroize::Zeroizing::new(format!("({FILL_CARD_JS})({})", data.as_str()));
+        let r = rec.page.eval(&call).await?;
+        let filled: Vec<String> = r
+            .get("filled")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        let frames = r.get("frames").and_then(Value::as_u64).unwrap_or(0);
+        let host = reqwest::Url::parse(&href)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default();
+        if !filled.iter().any(|f| f == "number") {
+            return Err(if frames > 0 {
+                "This checkout keeps the card fields in a protected frame from its payment company, which Kestrel can't type into yet. Tap the card field and use Type instead.".into()
+            } else {
+                "There's no card field on this page yet. Go to the payment step, then fill.".into()
+            });
+        }
+        Ok((host, filled))
     }
 
     /// Send one operator input (a tap, typed text, a key, a scroll, back, or a new
@@ -1486,3 +1615,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// Fills a username/password form. Sets values the way typing would (so React and
+/// friends see them) and returns which fields it filled. Values are arguments, never logged.
+const FILL_LOGIN_JS: &str = r#"function (user, pass) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+  const textish = (i) => /^(email|text|tel|)$/.test(i.getAttribute('type') || '');
+  const inputs = [...document.querySelectorAll('input')].filter(vis);
+  const pw = inputs.find((i) => i.type === 'password');
+  let u = inputs.find((i) => /username|email/.test(i.autocomplete || ''));
+  if (!u && pw) { const before = inputs.slice(0, inputs.indexOf(pw)).filter(textish); u = before[before.length - 1]; }
+  if (!u) u = inputs.find((i) => textish(i) && /user|email|login|account|phone|identifier/i.test(
+    [i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' ')));
+  const filled = [];
+  if (u && user) { set(u, user); filled.push('username'); }
+  if (pw && pass) { set(pw, pass); filled.push('password'); }
+  return filled;
+}"#;
+
+/// Fills a card form found by autocomplete hints (cc-number, cc-exp, …), falling back
+/// to field names. Returns `{filled, frames}`; `frames` counts cross-site iframes, where
+/// payment companies often keep the card fields.
+const FILL_CARD_JS: &str = r#"function (c) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled; };
+  const setIn = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); };
+  const setSel = (el, wants) => { const o = [...el.options].find((o) => wants.includes(o.value) || wants.includes(o.text.trim()));
+    if (!o) return false; el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+  const fields = [...document.querySelectorAll('input, select')].filter(vis);
+  const hint = (el) => [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
+  const find = (ac, re) => fields.find((f) => (f.autocomplete || '').toLowerCase() === ac) || fields.find((f) => re.test(hint(f)));
+  const mm = String(c.month).padStart(2, '0'), yy = String(c.year % 100).padStart(2, '0'), yyyy = String(c.year);
+  const filled = [];
+  const put = (el, v, label, wants) => { if (!el) return; if (el.tagName === 'SELECT') { if (setSel(el, wants || [v])) filled.push(label); } else { setIn(el, v); filled.push(label); } };
+  put(find('cc-number', /card.?num|cardnumber|ccnum|card_number|\bcc\b.*num/), c.number, 'number');
+  put(find('cc-name', /name.?on.?card|card.?holder|cc.?name/), c.name, 'name');
+  const exp = find('cc-exp', /\bexp(iry|iration)?\b(?!.*(month|year|mm|yy))|mm.?\/.?yy/);
+  if (exp && exp.tagName !== 'SELECT') put(exp, mm + '/' + yy, 'expiry');
+  else {
+    put(find('cc-exp-month', /exp.*(month|mm)|card.?month/), mm, 'expiry month', [mm, String(c.month)]);
+    put(find('cc-exp-year', /exp.*(year|yy)|card.?year/), yyyy, 'expiry year', [yyyy, yy]);
+  }
+  put(find('cc-csc', /cvc|cvv|csc|security.?code|card.?code/), c.cvc, 'security code');
+  if (c.zip) put(find('postal-code', /zip|postal/), c.zip, 'zip');
+  const frames = [...document.querySelectorAll('iframe')].filter((f) => { try { return !f.contentDocument; } catch { return true; } }).length;
+  return { filled, frames };
+}"#;

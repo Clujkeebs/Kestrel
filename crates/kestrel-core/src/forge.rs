@@ -96,7 +96,7 @@ impl RealmStore {
             let n: i64 = db.query_row("SELECT COUNT(*) FROM forged_apps", [], |r| r.get(0))?;
             if n >= MAX_APPS {
                 return Err(RealmError::Invalid(format!(
-                    "App Forge holds up to {MAX_APPS} apps — remove one first."
+                    "My Apps holds up to {MAX_APPS} apps — remove one first."
                 )));
             }
         }

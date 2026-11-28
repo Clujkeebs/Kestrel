@@ -13,7 +13,7 @@ export interface Doc {
 
 const WELCOME = `# Welcome to Kestrel OS
 
-An AI-native desktop: real windows, real files, real terminals — and agents that work for you inside hard, deterministic limits.
+A computer that does the work: real windows, files, a terminal and a browser — and agents that act for you inside limits you set.
 
 ## Fly it
 
@@ -25,9 +25,9 @@ An AI-native desktop: real windows, real files, real terminals — and agents th
 
 ## First five minutes
 
-1. **Vault & Settings → Providers** — add a key (or point at Ollama for free, local models). Keys go straight to your OS keychain.
+1. You start on Kilo's free models — no key needed. Add your own key any time in **Vault & Settings → Providers**.
 2. Ask the drawer something real: *"what's in my Downloads folder?"*
-3. **/mutate** a widget onto your desktop, or describe a tool in **App Forge**.
+3. Ask for a widget on your desktop, or describe a tool in **My Apps** and it gets built.
 4. Teach a web routine once in **Ghost-Tab Studio → Record**, then put it on a schedule in **Routines**.
 5. **Settings → Sync** keeps your other machines (and kestrel-runner on Metal) in step, end-to-end encrypted.
 
@@ -35,7 +35,7 @@ An AI-native desktop: real windows, real files, real terminals — and agents th
 
 Each realm has an autonomy setting: *ask always*, *ask for risky* (default) or *autopilot*. Reading and creating just happen; deleting, sending and anything irreversible asks first. The **Kill Switch** in the menu bar stops every agent, stream and routine at once.
 
-> Stop renting apps. Mutate your OS.
+> Stop renting apps. Ask for the one you need.
 `;
 
 const NOTES = `# Field notes

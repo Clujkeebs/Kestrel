@@ -37,7 +37,16 @@ pub struct Browser {
 fn running_as_root() -> bool {
     #[cfg(unix)]
     {
-        std::env::var("USER").map(|u| u == "root").unwrap_or(false)
+        // The real uid, not $HOME/$USER: a server may give root a different home folder.
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("Uid:"))
+                    .map(|l| l.split_whitespace().nth(2) == Some("0"))
+            })
+            .unwrap_or(false)
+            || std::env::var("USER").map(|u| u == "root").unwrap_or(false)
             || std::env::var("HOME").map(|h| h == "/root").unwrap_or(false)
     }
     #[cfg(not(unix))]
@@ -58,6 +67,12 @@ impl Browser {
             .map_err(|e| format!("profile dir: {e}"))?;
         let port_file = profile.join("DevToolsActivePort");
         let _ = tokio::fs::remove_file(&port_file).await;
+        // Kestrel runs at most one browser per profile, so a leftover lock is always stale —
+        // typically from before a restart, where the container's hostname changed and
+        // Chromium would otherwise refuse the profile ("in use on another computer").
+        for f in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {
+            let _ = tokio::fs::remove_file(profile.join(f)).await;
+        }
         let mut cmd = Command::new(exe);
         cmd.arg("--remote-debugging-port=0")
             .arg(format!("--user-data-dir={}", profile.display()))

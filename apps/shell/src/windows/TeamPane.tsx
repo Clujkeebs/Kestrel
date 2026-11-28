@@ -10,7 +10,7 @@ const GROUPS: { id: ToolGroup; label: string; hint: string }[] = [
   { id: "files", label: "Files", hint: "Read and write your files" },
   { id: "memory", label: "Memory", hint: "Remember and recall" },
   { id: "connectors", label: "Connectors", hint: "Your MCP servers" },
-  { id: "build", label: "Build", hint: "Widgets and Forge apps" },
+  { id: "build", label: "Build", hint: "Widgets and apps" },
   { id: "routines", label: "Routines", hint: "Schedule work" },
   { id: "rules", label: "Rules", hint: "Draft rule cards" },
   { id: "look", label: "Look", hint: "Change the appearance" },

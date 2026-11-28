@@ -46,6 +46,8 @@ export async function signIn(username: string, password: string, create: boolean
   const r = await api<{ ok?: boolean }>(create ? "/v1/signup" : "/v1/login", { username: username.trim(), password });
   if (r.status !== 200) return r.body.error ?? "Couldn't sign in.";
   await loadMe();
+  // Live events (Terminal output, chat, approvals) reconnect with the new session.
+  window.dispatchEvent(new Event("kestrel:signed-in"));
   return null;
 }
 

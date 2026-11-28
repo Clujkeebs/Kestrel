@@ -5,7 +5,7 @@ import { DocsWindow } from "../windows/DocsWindow";
 import { FilesWindow } from "../windows/FilesWindow";
 import { GhostTabStudio } from "../windows/GhostTabStudio";
 import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
-import { PendingInstallWindow } from "../windows/PendingInstallWindow";
+import { BrowserWindow } from "../windows/BrowserWindow";
 import { AppForgeWindow } from "../windows/AppForgeWindow";
 import { ForgedAppWindow } from "../windows/ForgedAppWindow";
 import { RoutinesWindow } from "../windows/RoutinesWindow";
@@ -85,8 +85,8 @@ export const APPS: Record<AppId, AppDef> = {
   },
   "app-forge": {
     id: "app-forge",
-    name: "App Forge",
-    blurb: "Describe a tool — Kestrel forges it into a sandboxed app",
+    name: "My Apps",
+    blurb: "Describe a tool and Kestrel builds it as an app with its own window",
     icon: Hammer,
     component: AppForgeWindow,
     size: { w: 760, h: 520 },
@@ -107,8 +107,8 @@ export const APPS: Record<AppId, AppDef> = {
   },
   forged: {
     id: "forged",
-    name: "Forged app",
-    blurb: "A forged app",
+    name: "App",
+    blurb: "An app you asked Kestrel to build",
     icon: Hammer,
     component: ForgedAppWindow,
     size: { w: 640, h: 480 },
@@ -119,14 +119,13 @@ export const APPS: Record<AppId, AppDef> = {
   browser: {
     id: "browser",
     name: "Browser",
-    blurb: "Your own browser, agent-docked",
+    blurb: "A real browser. Sign in once; your agents use the same sessions",
     icon: Globe,
-    component: PendingInstallWindow,
-    size: { w: 560, h: 420 },
-    minSize: { w: 420, h: 320 },
+    component: BrowserWindow,
+    size: { w: 960, h: 600 },
+    minSize: { w: 420, h: 360 },
     singleton: true,
-    arrivesIn: "after Sprint 7",
-    keywords: ["web", "chromium", "tabs"],
+    keywords: ["web", "chromium", "tabs", "internet", "website", "sign in", "login"],
   },
   vault: {
     id: "vault",
