@@ -23,11 +23,13 @@ import { AUTONOMY } from "../lib/autonomy";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
 import { fetchBootInfo, hasHost, inServer, MOD } from "../lib/host";
 import { AccountPane } from "./AccountPane";
+import { LookPane } from "./LookPane";
 import { formatUptime } from "../lib/time";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useVault } from "../stores/vaultStore";
+import { useAppearance } from "../stores/appearanceStore";
 import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
 import { SyncPane } from "./SyncPane";
@@ -439,8 +441,9 @@ function Appearance() {
     <>
       <SectionHeader
         title="Appearance"
-        sub="One physical accent on a monochrome canvas. It pulses with live agent heartbeats across the whole OS."
+        sub="Make Kestrel yours: describe a look and Kestrel applies it, or set it by hand. Every change follows your account and can be undone."
       />
+      <LookPane />
       <div className="k-label mb-2.5">Accent</div>
       <div className="mb-3 flex flex-wrap gap-2.5">
         {ACCENT_PRESETS.map((p) => {
@@ -448,7 +451,9 @@ function Appearance() {
           return (
             <button
               key={p.hex}
-              onClick={() => s.setAccent(p.hex)}
+              onClick={() =>
+                hasHost() ? void useAppearance.getState().change({ accent: p.hex }, `Accent: ${p.name}`) : s.setAccent(p.hex)
+              }
               className={`group flex items-center gap-2.5 rounded-[10px] py-2 pr-3.5 pl-2.5 transition-colors ${
                 on
                   ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]"
@@ -476,7 +481,8 @@ function Appearance() {
           onChange={(e) => {
             setHex(e.target.value);
             const n = normalizeHex(e.target.value);
-            if (n) s.setAccent(n);
+            if (n && hasHost()) void useAppearance.getState().change({ accent: n.toUpperCase() }, "Custom accent");
+            else if (n) s.setAccent(n);
           }}
           spellCheck={false}
           aria-label="Custom accent hex"

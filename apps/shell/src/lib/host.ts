@@ -13,6 +13,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   Commands,
   Events,
+  type Appearance,
+  type AppearanceChange,
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
@@ -53,6 +55,7 @@ import {
   type SeedPlan,
   type SyncInfo,
   type SyncOutcome,
+  type StoredDoc,
   type StoredMessage,
   type ProviderId,
   type TokenEvent,
@@ -360,6 +363,25 @@ export const forge = {
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
   return on<{ open: boolean }>(Events.apps, handler);
 }
+
+/** The OS's look and layout (validated in Rust; agents change it with set_appearance). */
+export const appearanceApi = {
+  get: (): Promise<Appearance> => call(Commands.appearanceGet),
+  set: (patch: Partial<Appearance>, note?: string): Promise<Appearance> => call(Commands.appearanceSet, { patch, note: note ?? null }),
+  undo: (): Promise<Appearance> => call(Commands.appearanceUndo),
+  history: (): Promise<AppearanceChange[]> => call(Commands.appearanceHistory),
+};
+
+export async function onAppearance(handler: () => void): Promise<UnlistenFn> {
+  return on(Events.appearance, () => handler());
+}
+
+/** Docs app documents, stored in kestrel-core (follows the account across devices). */
+export const docsApi = {
+  list: (): Promise<StoredDoc[]> => call(Commands.docsList),
+  save: (id: string, body: string): Promise<StoredDoc> => call(Commands.docsSave, { id, body }),
+  remove: (id: string): Promise<boolean> => call(Commands.docsDelete, { id }),
+};
 
 /** Realm token budgets. */
 export const budget = {

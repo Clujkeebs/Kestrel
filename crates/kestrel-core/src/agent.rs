@@ -134,7 +134,7 @@ fn risk_of(name: &str) -> Risk {
         "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" => Risk::Read,
         "save_ghost_tab" => Risk::Create,
         "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
-        | "schedule_routine" => Risk::Create,
+        | "schedule_routine" | "set_appearance" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -148,6 +148,11 @@ Rules (violations are rejected):
 - SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
+
+/// The OS's look and layout, as validated data (kestrel-core::appearance).
+const APPEARANCE_CONTRACT: &str = "Change how Kestrel OS looks and is laid out, live. Send only the fields to change; the change is validated (readable contrast, valid values) and the operator can undo it, so just do it when asked.
+Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loads that preset's colors), colors {wall, surface, raised, ink, mute, faint} as #RRGGBB (dark backgrounds only for now; text must stay readable), accent (#RRGGBB, the one highlight color), font (kestrel | system | serif | rounded | mono), fontScale (0.85–1.3), radius (window corners, 0–28 px), density (compact | comfortable | roomy), glass (0 solid – 1 most translucent), wallpaper (glow | contours | solid | grid), chat (drawer = slides over | pinned = AI chat always open at the side), dock (bottom | hidden).
+For anything beyond these (a new panel, a dashboard, a tool), build a widget or a Forge app instead.";
 
 /// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
 const APP_CONTRACT: &str = "Forge a mini-app (App Forge). It opens in its own Kestrel window right away and is listed in App Forge and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it.
@@ -233,6 +238,17 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }
                 }),
                 &["name", "kind", "target", "schedule"],
+            ),
+        },
+        ToolSpec {
+            name: "set_appearance".into(),
+            description: APPEARANCE_CONTRACT.into(),
+            schema: obj(
+                json!({
+                    "patch": { "type": "object", "description": "Only the fields to change, e.g. {\"palette\":\"forest\",\"font\":\"rounded\"}" },
+                    "note": { "type": "string", "description": "Short description of the change, shown in the undo history" }
+                }),
+                &["patch"],
             ),
         },
         ToolSpec {
@@ -336,6 +352,13 @@ fn summary(c: &ToolCall) -> String {
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
         "remove_widget" => format!("Remove desktop widget {}", s(i, "name")),
+        "set_appearance" => match s(i, "note") {
+            "" => "Change the look of Kestrel".to_string(),
+            n => format!(
+                "Change the look: {}",
+                n.chars().take(80).collect::<String>()
+            ),
+        },
         other => match crate::mcp::split_tool_name(other) {
             Some((server, tool)) => format!("MCP {server}: {tool}"),
             None => format!("Unknown tool {other}"),
@@ -552,6 +575,22 @@ async fn execute(
                     }
                 }
             }
+        }
+        "set_appearance" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Appearance changes aren't available here.".to_string())?;
+            let patch = i.get("patch").cloned().unwrap_or(Value::Null);
+            store
+                .set_appearance(&patch, s(i, "note"))
+                .map(|a| {
+                    format!(
+                        "Done: the new look is live (palette {}, accent {}, font {}, chat {}). The operator can undo it in Settings → Appearance.",
+                        a.palette, a.accent, a.font, a.chat
+                    )
+                })
+                .map_err(|e| e.to_string())
         }
         "create_widget" | "remove_widget" => {
             let (store, _) = ctx

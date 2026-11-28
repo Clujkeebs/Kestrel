@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Ban, Check, ChevronDown, CircleAlert, Copy, Hand, LoaderCircle, ShieldCheck, Square, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  Ban,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Copy,
+  Hand,
+  LoaderCircle,
+  Pin,
+  PinOff,
+  ShieldCheck,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
 import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
@@ -9,6 +24,7 @@ import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
+import { useAppearance } from "../stores/appearanceStore";
 import { useVault } from "../stores/vaultStore";
 
 const PROVIDER_LABEL: Record<ProviderId, string> = {
@@ -200,7 +216,9 @@ function AssistantBubble({ m }: { m: ChatMessage }) {
 }
 
 export function AiDrawer() {
-  const open = useShell((s) => s.drawerOpen);
+  // Pinned (Appearance → chat: pinned): always open at the side, windows make room for it.
+  const pinned = useAppearance((s) => s.appearance.chat === "pinned");
+  const open = useShell((s) => s.drawerOpen) || pinned;
   const realm = useActiveRealm();
   const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
   const approvals = useChat((s) => s.approvals);
@@ -281,7 +299,10 @@ export function AiDrawer() {
     <aside
       aria-label="AI Drawer"
       aria-hidden={!open}
-      className="k-glass-strong absolute top-[38px] right-2 bottom-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)]"
+      data-pinned={pinned || undefined}
+      className={`k-glass-strong absolute right-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)] ${
+        pinned ? "top-[38px] bottom-2 z-[8000]" : "top-[38px] bottom-2"
+      }`}
       style={{
         transform: open ? "none" : "translateX(calc(100% + 16px))",
         visibility: open ? "visible" : "hidden",
@@ -311,12 +332,26 @@ export function AiDrawer() {
           </button>
         )}
         <button
-          aria-label="Close drawer"
-          onClick={() => useShell.getState().setDrawer(false)}
-          className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-white/[0.07] hover:text-ink"
+          aria-label={pinned ? "Unpin chat from the side" : "Pin chat to the side"}
+          title={pinned ? "Unpin: slide the chat away again" : "Pin: keep the chat open at the side"}
+          onClick={() =>
+            void useAppearance
+              .getState()
+              .change({ chat: pinned ? "drawer" : "pinned" }, pinned ? "Unpinned the chat" : "Pinned the chat to the side")
+          }
+          className={`grid size-7 place-items-center rounded-[7px] transition-colors hover:bg-white/[0.07] hover:text-ink ${pinned ? "text-accent" : "text-faint"}`}
         >
-          <X className="size-4" />
+          {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
         </button>
+        {!pinned && (
+          <button
+            aria-label="Close drawer"
+            onClick={() => useShell.getState().setDrawer(false)}
+            className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-white/[0.07] hover:text-ink"
+          >
+            <X className="size-4" />
+          </button>
+        )}
       </div>
 
       {/* Transcript */}

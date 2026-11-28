@@ -23,8 +23,9 @@ import type { AppId } from "../apps/types";
 import { openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/actions";
 import { ACCENT_PRESETS } from "../lib/color";
 import { fuzzyScore } from "../lib/fuzzy";
-import { MOD } from "../lib/host";
+import { hasHost, MOD } from "../lib/host";
 import { useDocs } from "../stores/docsStore";
+import { useAppearance } from "../stores/appearanceStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
@@ -141,6 +142,15 @@ function buildResults(query: string): Result[] {
       },
     },
     {
+      id: "act-look",
+      group: "Actions",
+      title: "Change the Look",
+      sub: "Palette, font, text size, corners, wallpaper, pinned chat — or describe it",
+      icon: Palette,
+      keywords: "appearance theme look style font colors layout customize",
+      run: () => openApp("vault", { section: "appearance" }),
+    },
+    {
       id: "act-accent",
       group: "Actions",
       title: "Cycle Accent Color",
@@ -149,7 +159,9 @@ function buildResults(query: string): Result[] {
       keywords: "theme color appearance",
       run: () => {
         const i = ACCENT_PRESETS.findIndex((p) => p.hex === accent.toUpperCase());
-        useSettings.getState().setAccent(ACCENT_PRESETS[(i + 1) % ACCENT_PRESETS.length]!.hex);
+        const next = ACCENT_PRESETS[(i + 1) % ACCENT_PRESETS.length]!;
+        if (hasHost()) void useAppearance.getState().change({ accent: next.hex }, `Accent: ${next.name}`);
+        else useSettings.getState().setAccent(next.hex);
       },
     },
     {

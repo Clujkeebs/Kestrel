@@ -10,11 +10,22 @@ export interface Rect {
   h: number;
 }
 
-export const viewport = () => ({ w: window.innerWidth, h: window.innerHeight });
+/** Space other chrome takes from the window area: a pinned side chat, and whether the dock shows. */
+let insets = { right: 0, dock: true };
+/** Returns true when the window area changed. */
+export function setLayoutInsets(next: { right: number; dock: boolean }): boolean {
+  const changed = next.right !== insets.right || next.dock !== insets.dock;
+  insets = next;
+  return changed;
+}
+const dockReserve = () => (insets.dock ? DOCK_RESERVE : EDGE);
+
+/** The area windows live in (the screen minus a pinned side chat). */
+export const viewport = () => ({ w: Math.max(320, window.innerWidth - insets.right), h: window.innerHeight });
 
 export function maximizedRect(): Rect {
   const { w, h } = viewport();
-  return { x: EDGE, y: MENU_H + EDGE, w: w - EDGE * 2, h: h - MENU_H - EDGE - DOCK_RESERVE };
+  return { x: EDGE, y: MENU_H + EDGE, w: w - EDGE * 2, h: h - MENU_H - EDGE - dockReserve() };
 }
 
 export function snapRect(side: "left" | "right"): Rect {

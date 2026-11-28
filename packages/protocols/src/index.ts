@@ -53,6 +53,15 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** The OS's look and layout as validated data (kestrel-core::appearance). */
+  appearanceGet: "appearance_get",
+  appearanceSet: "appearance_set",
+  appearanceUndo: "appearance_undo",
+  appearanceHistory: "appearance_history",
+  /** Docs app: documents stored in kestrel-core, so they follow the account. */
+  docsList: "docs_list",
+  docsSave: "docs_save",
+  docsDelete: "docs_delete",
   /** Remote control of a sign-in/recording window running headless (on a server). */
   ghostRemoteFrame: "ghost_remote_frame",
   ghostRemoteInput: "ghost_remote_input",
@@ -124,6 +133,8 @@ export const Events = {
   /** A sync round finished (manual or the 5-minute background timer). */
   sync: "kestrel:sync",
   ghost: "kestrel:ghost",
+  /** The look changed (an agent used set_appearance): reload it with appearance_get. */
+  appearance: "kestrel:appearance",
   approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
 } as const;
@@ -370,6 +381,37 @@ export type GhostRemoteInput =
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
   | { kind: "navigate"; url: string };
+
+export type AppearanceFont = "kestrel" | "system" | "serif" | "rounded" | "mono";
+
+/** How the OS looks and is laid out. Validated in Rust (contrast, ranges) before it applies. */
+export interface Appearance {
+  palette: string;
+  colors: { wall: string; surface: string; raised: string; ink: string; mute: string; faint: string };
+  accent: string;
+  font: AppearanceFont;
+  fontScale: number;
+  radius: number;
+  density: "compact" | "comfortable" | "roomy";
+  glass: number;
+  wallpaper: "glow" | "contours" | "solid" | "grid";
+  chat: "drawer" | "pinned";
+  dock: "bottom" | "hidden";
+}
+
+export interface AppearanceChange {
+  id: number;
+  note: string;
+  createdAt: number;
+}
+
+/** A Docs app document (Markdown). The title is derived from the first line. */
+export interface StoredDoc {
+  id: string;
+  title: string;
+  body: string;
+  updatedAt: number;
+}
 
 export interface GhostStatus {
   browser: string | null;

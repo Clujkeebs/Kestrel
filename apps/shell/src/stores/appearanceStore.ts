@@ -1,0 +1,128 @@
+import { create } from "zustand";
+import type { Appearance, AppearanceChange } from "@kestrel/protocols";
+import { appearanceApi, hasHost } from "../lib/host";
+import { setLayoutInsets } from "../lib/layout";
+import { useSettings } from "./settingsStore";
+import { useWindows } from "./windowStore";
+
+/**
+ * The OS's look and layout. kestrel-core owns and validates it (contrast, ranges); this
+ * store only mirrors what Rust accepted and applies it as CSS variables. Agents change it
+ * with the `set_appearance` tool; the operator changes it in Settings → Appearance.
+ */
+export const DEFAULT_APPEARANCE: Appearance = {
+  palette: "obsidian",
+  colors: { wall: "#070709", surface: "#121216", raised: "#18181d", ink: "#ececef", mute: "#9a9aa6", faint: "#5d5d69" },
+  accent: "#FF5500",
+  font: "kestrel",
+  fontScale: 1,
+  radius: 12,
+  density: "comfortable",
+  glass: 0.8,
+  wallpaper: "contours",
+  chat: "drawer",
+  dock: "bottom",
+};
+
+export const PALETTES = ["obsidian", "graphite", "midnight", "forest", "ember", "slate"] as const;
+
+const FONT_STACKS: Record<Appearance["font"], string> = {
+  kestrel: '"Kestrel Sans", ui-sans-serif, system-ui, sans-serif',
+  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, ui-sans-serif, sans-serif',
+  serif: 'ui-serif, "New York", "Iowan Old Style", Georgia, "Times New Roman", serif',
+  rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Kestrel Sans", sans-serif',
+  mono: '"Kestrel Mono", ui-monospace, "SF Mono", Menlo, monospace',
+};
+
+const DENSITY: Record<Appearance["density"], number> = { compact: 0.92, comfortable: 1, roomy: 1.08 };
+
+/** Width the pinned chat takes from the desktop (drawer width + its margin). */
+export const PINNED_CHAT_W = 428;
+
+const hexToRgb = (h: string) => {
+  const n = parseInt(h.slice(1), 16);
+  return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
+};
+
+/** Push a validated look into CSS custom properties (and the window-layout insets). */
+export function applyAppearance(a: Appearance) {
+  const root = document.documentElement;
+  const set = (k: string, v: string) => root.style.setProperty(k, v);
+  set("--color-wall", a.colors.wall);
+  set("--color-canvas", a.colors.wall);
+  set("--color-surface", a.colors.surface);
+  set("--color-raised", a.colors.raised);
+  set("--color-ink", a.colors.ink);
+  set("--color-mute", a.colors.mute);
+  set("--color-faint", a.colors.faint);
+  set("--font-sans", FONT_STACKS[a.font] ?? FONT_STACKS.kestrel);
+  set("--k-win-radius", `${a.radius}px`);
+  set("--k-win-bg", `rgb(${hexToRgb(a.colors.surface)} / ${(0.98 - a.glass * 0.2).toFixed(2)})`);
+  set("--k-win-blur", `blur(${Math.round(a.glass * 45)}px) saturate(${100 + Math.round(a.glass * 60)}%)`);
+  set("--k-content-zoom", String(+(a.fontScale * DENSITY[a.density]).toFixed(3)));
+  root.dataset.wallpaper = a.wallpaper;
+  const right = a.chat === "pinned" ? PINNED_CHAT_W : 0;
+  set("--k-right-inset", `${right}px`);
+  const changed = setLayoutInsets({ right, dock: a.dock !== "hidden" });
+  // Windows make room for a pinned chat (and take the space back when it's unpinned).
+  if (changed) useWindows.getState().fitToScreen();
+  if (useSettings.getState().accent.toUpperCase() !== a.accent.toUpperCase()) useSettings.getState().setAccent(a.accent);
+}
+
+interface AppearanceState {
+  appearance: Appearance;
+  history: AppearanceChange[];
+  error: string | null;
+  loaded: boolean;
+  load: () => Promise<void>;
+  change: (patch: Partial<Appearance>, note?: string) => Promise<boolean>;
+  undo: () => Promise<void>;
+}
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export const useAppearance = create<AppearanceState>()((set, get) => ({
+  appearance: DEFAULT_APPEARANCE,
+  history: [],
+  error: null,
+  loaded: false,
+  load: async () => {
+    if (!hasHost()) {
+      applyAppearance(get().appearance);
+      return;
+    }
+    try {
+      const [appearance, history] = await Promise.all([appearanceApi.get(), appearanceApi.history()]);
+      set({ appearance, history, error: null, loaded: true });
+      applyAppearance(appearance);
+    } catch (e) {
+      set({ error: msg(e) });
+    }
+  },
+  change: async (patch, note) => {
+    if (!hasHost()) {
+      set({ error: "Changing the look needs the Kestrel app or a Kestrel server — this is the browser preview." });
+      return false;
+    }
+    try {
+      const appearance = await appearanceApi.set(patch, note ?? "Changed in Settings");
+      set({ appearance, error: null });
+      applyAppearance(appearance);
+      void appearanceApi.history().then((history) => set({ history }));
+      return true;
+    } catch (e) {
+      set({ error: msg(e) });
+      return false;
+    }
+  },
+  undo: async () => {
+    try {
+      const appearance = await appearanceApi.undo();
+      set({ appearance, error: null });
+      applyAppearance(appearance);
+      void appearanceApi.history().then((history) => set({ history }));
+    } catch (e) {
+      set({ error: msg(e) });
+    }
+  },
+}));

@@ -161,6 +161,9 @@ impl AgentEvents for WebEvents {
         {
             self.os.emit("kestrel:widgets", ());
         }
+        if event.status == "done" && event.name == "set_appearance" {
+            self.os.emit("kestrel:appearance", ());
+        }
         if event.status == "done" && event.name == "create_app" {
             self.os.emit("kestrel:apps", json!({ "open": true }));
         }
@@ -491,6 +494,32 @@ impl UserOs {
                 Ok(Value::Null)
             }
             "files_open" => Err("Opening a file in another app isn't possible from a browser. Use the preview in Files.".into()),
+
+            // ── Appearance ───────────────────────────────────────────────
+            "appearance_get" => db!(|r: &RealmStore| r.appearance()),
+            "appearance_set" => {
+                let (patch, note): (Value, Option<String>) = (arg(&a, "patch")?, arg(&a, "note")?);
+                let out = db!(move |r: &RealmStore| r.set_appearance(&patch, note.as_deref().unwrap_or("")));
+                self.emit("kestrel:appearance", ());
+                out
+            }
+            "appearance_undo" => {
+                let out = db!(|r: &RealmStore| r.undo_appearance());
+                self.emit("kestrel:appearance", ());
+                out
+            }
+            "appearance_history" => db!(|r: &RealmStore| r.appearance_history()),
+
+            // ── Docs ─────────────────────────────────────────────────────
+            "docs_list" => db!(|r: &RealmStore| r.docs()),
+            "docs_save" => {
+                let (id, body): (String, String) = (arg(&a, "id")?, arg(&a, "body")?);
+                db!(move |r: &RealmStore| r.save_doc(&id, &body))
+            }
+            "docs_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete_doc(&id))
+            }
 
             // ── Memory ───────────────────────────────────────────────────
             "memory_list" => {

@@ -119,6 +119,9 @@ impl AgentEvents for TauriEvents {
         {
             let _ = self.app.emit("kestrel:widgets", ());
         }
+        if event.status == "done" && event.name == "set_appearance" {
+            let _ = self.app.emit("kestrel:appearance", ());
+        }
         if event.status == "done" && event.name == "create_app" {
             // The shell opens the most recently forged app.
             let _ = self
@@ -1180,6 +1183,80 @@ async fn ghost_recipe_save(
 }
 
 #[tauri::command]
+async fn appearance_get(
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::appearance::Appearance, String> {
+    let r = state.realms.clone();
+    blocking(move || r.appearance())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn appearance_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+    note: Option<String>,
+) -> Result<kestrel_core::appearance::Appearance, String> {
+    let r = state.realms.clone();
+    let out = blocking(move || r.set_appearance(&patch, note.as_deref().unwrap_or("")))
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:appearance", ());
+    Ok(out)
+}
+
+#[tauri::command]
+async fn appearance_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::appearance::Appearance, String> {
+    let r = state.realms.clone();
+    let out = blocking(move || r.undo_appearance())
+        .await?
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel:appearance", ());
+    Ok(out)
+}
+
+#[tauri::command]
+async fn appearance_history(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::appearance::AppearanceChange>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.appearance_history())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn docs_list(state: State<'_, AppState>) -> Result<Vec<kestrel_core::docs::Doc>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.docs()).await?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn docs_save(
+    state: State<'_, AppState>,
+    id: String,
+    body: String,
+) -> Result<kestrel_core::docs::Doc, String> {
+    let r = state.realms.clone();
+    blocking(move || r.save_doc(&id, &body))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn docs_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_doc(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn ghost_remote_frame(
     state: State<'_, AppState>,
     realm_id: String,
@@ -1762,6 +1839,13 @@ pub fn run() {
             ghost_window_close,
             ghost_recipe_save,
             ghost_remote_frame,
+            docs_list,
+            appearance_get,
+            appearance_set,
+            appearance_undo,
+            appearance_history,
+            docs_save,
+            docs_delete,
             ghost_remote_input,
             seed_export,
             seed_preview,

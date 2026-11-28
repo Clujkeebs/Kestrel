@@ -13,11 +13,13 @@ import { needsOnboarding } from "./windows/SetupAssistant";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
-import { fetchBootInfo, onApps, onApproval, onGhost, onSync, onToken, onUpdate, onTool, onWidgetsChanged } from "./lib/host";
+import { fetchBootInfo, onAppearance, onApps, onApproval, onGhost, onSync, onToken, onUpdate, onTool, onWidgetsChanged } from "./lib/host";
 import { useGhostTabs } from "./stores/ghostTabStore";
 import { useMutations } from "./stores/mutationStore";
 import { openForged, useForge } from "./stores/forgeStore";
 import { useChat } from "./stores/chatStore";
+import { useDocs } from "./stores/docsStore";
+import { useAppearance } from "./stores/appearanceStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
 import { useActiveRealm, useRealms } from "./stores/realmStore";
@@ -59,6 +61,7 @@ function BootVeil() {
 }
 
 export function Desktop() {
+  const dockShown = useAppearance((s) => s.appearance.dock !== "hidden");
   useEffect(markHealthy, []);
   // First run: the Setup Assistant opens once, on top of everything.
   useEffect(() => {
@@ -96,6 +99,9 @@ export function Desktop() {
     void onApproval((e) => useChat.getState().handleApproval(e)).then(keep);
     void onWidgetsChanged(() => void useMutations.getState().load()).then(keep);
     void onGhost((e) => useGhostTabs.getState().handle(e)).then(keep);
+    // An agent restyled the OS (set_appearance): load the validated look and apply it.
+    void onAppearance(() => void useAppearance.getState().load()).then(keep);
+    void useAppearance.getState().load();
     // Background sync (every 5 min) can bring in realms from other devices.
     void onSync((o) => {
       if (o.merged.realms || o.merged.deleted) void useRealms.getState().syncFromCore();
@@ -130,6 +136,7 @@ export function Desktop() {
   const activeRealm = useActiveRealm();
   useEffect(() => {
     void useRealms.getState().syncFromCore();
+    void useDocs.getState().syncFromCore();
   }, []);
   useEffect(() => {
     void useChat.getState().loadHistory(activeRealm.slug, activeRealm.id);
@@ -171,7 +178,7 @@ export function Desktop() {
       {inSafeMode() ? <SafeModeBanner /> : <WidgetLayer />}
       <WindowManager />
       <MenuBar />
-      <Dock />
+      {dockShown && <Dock />}
       <AiDrawer />
       <Toasts />
       <SpotlightPalette />

@@ -1,0 +1,35 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { launch, openPage, startServer } from "./harness.mjs";
+
+let server;
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+test("Docs are saved to kestrel-core and come back after the browser forgets them", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  const docs = page.locator('[role=dialog][aria-label*="Docs"]');
+  await docs.locator('button[title="New doc"]').first().click();
+  await docs.getByLabel("Document source").fill("# Restock plan\n\nOrder 40 sleeves");
+  await page.waitForTimeout(900); // debounced write-through
+  assert.match(await docs.getByTestId("docs-saved").innerText(), /Saved on this computer/);
+
+  const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).docs.map((d) => d.title));
+  assert.ok(stored.includes("Restock plan"), JSON.stringify(stored));
+  assert.ok(stored.some((t) => /Welcome to Kestrel/.test(t)), "the browser's first docs are uploaded on first run");
+
+  // The browser's own copy is gone (a new device): the doc still comes back from the core.
+  await page.evaluate(() => localStorage.removeItem("kestrel.docs"));
+  await page.reload();
+  await page.waitForTimeout(1500);
+  assert.match(await docs.innerText(), /Restock plan/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

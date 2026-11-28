@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { Maximize2, Minimize2, Minus, Sparkles, X } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { anchorCenter } from "../lib/anchors";
 import { clampRect, maximizedRect, MENU_H, snapRect, type Rect } from "../lib/layout";
@@ -195,7 +195,8 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
   }
 
   const hidden = phase === "hidden";
-  const radius = win.mode === "normal" ? 12 : 10;
+  // Corner radius and glass come from the account's Appearance (CSS variables set in Rust-validated ranges).
+  const radius = win.mode === "normal" ? "var(--k-win-radius, 12px)" : 10;
 
   return (
     <div
@@ -238,9 +239,9 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
         className={`absolute inset-0 flex flex-col overflow-hidden ${focused ? "k-shadow-window" : "k-shadow-window-idle"}`}
         style={{
           borderRadius: radius,
-          background: "rgb(18 18 22 / 0.82)",
-          backdropFilter: "blur(36px) saturate(150%)",
-          WebkitBackdropFilter: "blur(36px) saturate(150%)",
+          background: "var(--k-win-bg, rgb(18 18 22 / 0.82))",
+          backdropFilter: "var(--k-win-blur, blur(36px) saturate(150%))",
+          WebkitBackdropFilter: "var(--k-win-blur, blur(36px) saturate(150%))",
         }}
       >
         {/* Title bar */}
@@ -253,7 +254,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
             if ((e.target as HTMLElement).closest("[data-nodrag]") || exposeRect) return;
             animateModeChange(() => toggleMaximize(id));
           }}
-          className="relative flex h-[38px] shrink-0 items-center border-b border-white/[0.06] bg-[#121216]/85 px-3.5"
+          className="relative flex h-[38px] shrink-0 items-center border-b border-white/[0.06] bg-surface/85 px-3.5"
         >
           <div data-nodrag className="group/ctl flex w-[64px] items-center gap-[7px]">
             <WinDot label="Close" kind="close" focused={focused} onClick={() => close(id)} />
@@ -271,18 +272,38 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
               {win.title}
             </span>
           </div>
-          <div className="w-[64px]" />
+          <div className="flex w-[64px] justify-end">
+            <button
+              data-nodrag
+              aria-label={`Make ${win.title} better`}
+              title="Make this better: tell Kestrel what to change"
+              onClick={() => useShell.getState().askDrawer(`Make my ${win.title} better: `)}
+              className={`grid size-[22px] place-items-center rounded-[6px] transition-colors hover:bg-white/[0.08] hover:text-accent ${focused ? "text-faint" : "text-ghost"}`}
+            >
+              <Sparkles className="size-[13px]" strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
-        <div className={`relative min-h-0 flex-1 ${exposeRect ? "pointer-events-none" : ""}`}>
-          {AppBody ? (
-            <ErrorBoundary
-              fallback={(error, reset) => <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => close(id)} />}
-            >
-              <AppBody windowId={id} props={win.props} />
-            </ErrorBoundary>
-          ) : null}
+        <div className={`relative min-h-0 flex-1 overflow-hidden ${exposeRect ? "pointer-events-none" : ""}`}>
+          {/* Text size + density from Appearance: zoom the content, keep it filling the window. */}
+          <div
+            className="absolute top-0 left-0"
+            style={{
+              zoom: "var(--k-content-zoom, 1)",
+              width: "calc(100% / var(--k-content-zoom, 1))",
+              height: "calc(100% / var(--k-content-zoom, 1))",
+            }}
+          >
+            {AppBody ? (
+              <ErrorBoundary
+                fallback={(error, reset) => <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => close(id)} />}
+              >
+                <AppBody windowId={id} props={win.props} />
+              </ErrorBoundary>
+            ) : null}
+          </div>
         </div>
 
         {/* 1px inner stroke above content */}

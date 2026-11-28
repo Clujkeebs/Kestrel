@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { safeMerge } from "../lib/persistSafe";
 import { uid } from "../lib/time";
-import { hasHost, MOD } from "../lib/host";
+import { docsApi, hasHost, MOD } from "../lib/host";
 
 export interface Doc {
   id: string;
@@ -53,6 +53,10 @@ vault.set(Provider::Anthropic, key)?;
 interface DocsState {
   docs: Doc[];
   activeId: string;
+  /** Last save problem (shown in Docs), or null. */
+  error: string | null;
+  /** Load docs from kestrel-core; the first time, upload what this browser has. */
+  syncFromCore: () => Promise<void>;
   create: () => string;
   update: (id: string, body: string) => void;
   remove: (id: string) => void;
@@ -74,29 +78,75 @@ const seed: Doc[] = [
   ...(hasHost() ? [] : [{ id: "doc_notes", title: titleOf(NOTES), body: NOTES, updatedAt: Date.now() - 1000 * 60 * 42 }]),
 ];
 
-/** Docs are saved locally as you type. */
+const saveTimers = new Map<string, number>();
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Docs are saved as you type: into kestrel-core when there is a host (desktop app or
+ * Kestrel server, so they follow the account), and in this browser as a cache.
+ */
 export const useDocs = create<DocsState>()(
   persist(
-    (set, get) => ({
-      docs: seed,
-      activeId: seed[0]!.id,
-      create: () => {
-        const id = uid("doc_");
-        const body = "# Untitled\n\n";
-        set((s) => ({ docs: [{ id, title: "Untitled", body, updatedAt: Date.now() }, ...s.docs], activeId: id }));
-        return id;
-      },
-      update: (id, body) =>
-        set((s) => ({ docs: s.docs.map((d) => (d.id === id ? { ...d, body, title: titleOf(body), updatedAt: Date.now() } : d)) })),
-      remove: (id) => {
-        const docs = get().docs.filter((d) => d.id !== id);
-        set({ docs, activeId: get().activeId === id ? (docs[0]?.id ?? "") : get().activeId });
-      },
-      setActive: (activeId) => set({ activeId }),
-    }),
+    (set, get) => {
+      const persistDoc = (id: string) => {
+        if (!hasHost()) return;
+        window.clearTimeout(saveTimers.get(id));
+        saveTimers.set(
+          id,
+          window.setTimeout(() => {
+            const d = get().docs.find((x) => x.id === id);
+            if (d)
+              void docsApi
+                .save(d.id, d.body)
+                .then(() => set({ error: null }))
+                .catch((e) => set({ error: msg(e) }));
+          }, 500),
+        );
+      };
+      return {
+        docs: seed,
+        activeId: seed[0]!.id,
+        error: null,
+        syncFromCore: async () => {
+          if (!hasHost()) return;
+          try {
+            const stored = await docsApi.list();
+            if (stored.length === 0) {
+              // First run on this account: keep what this browser has.
+              for (const d of get().docs) await docsApi.save(d.id, d.body);
+              set({ error: null });
+              return;
+            }
+            const docs = stored.map((d) => ({ id: d.id, title: d.title, body: d.body, updatedAt: d.updatedAt }));
+            set((s) => ({ docs, error: null, activeId: docs.some((d) => d.id === s.activeId) ? s.activeId : (docs[0]?.id ?? "") }));
+          } catch (e) {
+            set({ error: msg(e) });
+          }
+        },
+        create: () => {
+          const id = uid("doc_");
+          const body = "# Untitled\n\n";
+          set((s) => ({ docs: [{ id, title: "Untitled", body, updatedAt: Date.now() }, ...s.docs], activeId: id }));
+          persistDoc(id);
+          return id;
+        },
+        update: (id, body) => {
+          set((s) => ({ docs: s.docs.map((d) => (d.id === id ? { ...d, body, title: titleOf(body), updatedAt: Date.now() } : d)) }));
+          persistDoc(id);
+        },
+        remove: (id) => {
+          const docs = get().docs.filter((d) => d.id !== id);
+          set({ docs, activeId: get().activeId === id ? (docs[0]?.id ?? "") : get().activeId });
+          window.clearTimeout(saveTimers.get(id));
+          if (hasHost()) void docsApi.remove(id).catch((e) => set({ error: msg(e) }));
+        },
+        setActive: (activeId) => set({ activeId }),
+      };
+    },
     {
       name: "kestrel.docs",
       version: 1,
+      partialize: (s) => ({ docs: s.docs, activeId: s.activeId }),
       merge: (persisted, current) => {
         const m = safeMerge(persisted, current);
         const docs = m.docs.filter((d) => d && typeof d.id === "string" && typeof d.body === "string" && typeof d.title === "string");

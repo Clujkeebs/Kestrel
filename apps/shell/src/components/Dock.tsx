@@ -150,7 +150,8 @@ export function Dock() {
       aria-label="Dock"
       onMouseMove={(e) => onMove(e.clientX)}
       onMouseLeave={() => setScales({})}
-      className="k-glass k-shadow-pop absolute bottom-3 left-1/2 z-[9000] flex h-[62px] items-end gap-[7px] rounded-[20px] px-[9px] pb-[8px]"
+      // Centered in the window area: a pinned side chat takes the right edge.
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex h-[62px] items-end gap-[7px] rounded-[20px] px-[9px] pb-[8px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       {DOCK_ORDER.map(appTile)}

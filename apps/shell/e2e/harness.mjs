@@ -98,6 +98,27 @@ function installFakeTauri() {
     (db.messages[realmId] ||= []).push({ id: ++db.seq, at: Date.now(), provider: null, model: null, status: "done", error: null, usage: null, ...m });
     save();
   };
+  const LOOK_PRESETS = {
+    obsidian: { wall: "#070709", surface: "#121216", raised: "#18181d", ink: "#ececef", mute: "#9a9aa6", faint: "#5d5d69" },
+    graphite: { wall: "#0e0f11", surface: "#17191c", raised: "#1e2125", ink: "#e9ebee", mute: "#9aa1aa", faint: "#5f666f" },
+    midnight: { wall: "#060a12", surface: "#0e1522", raised: "#141d2d", ink: "#e6ecf5", mute: "#93a1b8", faint: "#56647b" },
+    forest: { wall: "#060b08", surface: "#0f1712", raised: "#152019", ink: "#e5efe8", mute: "#93a89a", faint: "#56695c" },
+    ember: { wall: "#0c0807", surface: "#171110", raised: "#1f1715", ink: "#f1e9e6", mute: "#ab9a94", faint: "#6b5a55" },
+    slate: { wall: "#0b0c10", surface: "#15171d", raised: "#1c1f27", ink: "#e8e9ef", mute: "#9a9daa", faint: "#5d606d" },
+  };
+  const LOOK_DEFAULT = {
+    palette: "obsidian",
+    colors: { ...LOOK_PRESETS.obsidian },
+    accent: "#FF5500",
+    font: "kestrel",
+    fontScale: 1,
+    radius: 12,
+    density: "comfortable",
+    glass: 0.8,
+    wallpaper: "contours",
+    chat: "drawer",
+    dock: "bottom",
+  };
   const ptyLine = new Map();
   const fs = {
     "/home/op": { dir: true },
@@ -482,6 +503,57 @@ function installFakeTauri() {
       save();
       emit("kestrel:widgets", null);
       return m.widget;
+    },
+    // Appearance: a subset of kestrel-core::appearance's rules (presets, enums, ranges) + history.
+    appearance_get: () => (db.looks ?? []).at(-1)?.look ?? LOOK_DEFAULT,
+    appearance_set: ({ patch, note }) => {
+      const cur = structuredClone((db.looks ?? []).at(-1)?.look ?? LOOK_DEFAULT);
+      if (patch.palette && patch.palette !== "custom") {
+        if (!LOOK_PRESETS[patch.palette]) throw `Unknown palette "${patch.palette}".`;
+        cur.colors = { ...LOOK_PRESETS[patch.palette] };
+      }
+      for (const [k, v] of Object.entries(patch)) {
+        if (!(k in cur)) throw `Unknown appearance field "${k}".`;
+        if (k === "colors") Object.assign(cur.colors, v);
+        else cur[k] = v;
+      }
+      const one = (k, list) => {
+        if (!list.includes(cur[k])) throw `${k} must be one of: ${list.join(", ")}.`;
+      };
+      one("font", ["kestrel", "system", "serif", "rounded", "mono"]);
+      one("density", ["compact", "comfortable", "roomy"]);
+      one("wallpaper", ["glow", "contours", "solid", "grid"]);
+      one("chat", ["drawer", "pinned"]);
+      one("dock", ["bottom", "hidden"]);
+      if (cur.radius > 28 || cur.radius < 0) throw "radius must be 0–28 px.";
+      if (!/^#[0-9a-fA-F]{6}$/.test(cur.accent)) throw "accent must be a #RRGGBB color.";
+      db.looks = [...(db.looks ?? []), { id: (db.lookSeq = (db.lookSeq ?? 0) + 1), note: note || "Changed the look", createdAt: Date.now(), look: cur }];
+      save();
+      return cur;
+    },
+    appearance_undo: () => {
+      db.looks = (db.looks ?? []).slice(0, -1);
+      save();
+      return db.looks.at(-1)?.look ?? LOOK_DEFAULT;
+    },
+    appearance_history: () => [...(db.looks ?? [])].reverse().map(({ id, note, createdAt }) => ({ id, note, createdAt })),
+    // Docs: same rules as kestrel-core::docs (title from the first non-empty line, 1 MB cap).
+    docs_list: () => [...(db.docs ?? [])].sort((a, b) => b.updatedAt - a.updatedAt),
+    docs_save: ({ id, body }) => {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw "Bad document id.";
+      if (body.length > 1_000_000) throw "That document is too large (1 MB max).";
+      const line = body.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+      const title = (line.replace(/^#+/, "").trim() || "Untitled").slice(0, 60);
+      const doc = { id, title, body, updatedAt: Date.now() };
+      db.docs = [...(db.docs ?? []).filter((d) => d.id !== id), doc];
+      save();
+      return doc;
+    },
+    docs_delete: ({ id }) => {
+      const before = (db.docs ?? []).length;
+      db.docs = (db.docs ?? []).filter((d) => d.id !== id);
+      save();
+      return db.docs.length < before;
     },
     realm_list: () => db.realms,
     realm_create: ({ name, systemRules, accentColor }) => {

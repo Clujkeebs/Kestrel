@@ -335,6 +335,20 @@ const MIGRATIONS: &[&str] = &[
         monthly_tokens INTEGER NOT NULL DEFAULT 0
      );
      CREATE INDEX IF NOT EXISTS idx_telemetry_realm_time ON token_telemetry(realm_id, timestamp);",
+    // v15: Docs live in the database, so they follow the account to every device.
+    "CREATE TABLE docs (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+     );",
+    // v16: the OS's look and layout as validated data, with history for undo.
+    "CREATE TABLE appearance_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        json TEXT NOT NULL,
+        note TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+     );",
 ];
 
 type RealmSeed = (

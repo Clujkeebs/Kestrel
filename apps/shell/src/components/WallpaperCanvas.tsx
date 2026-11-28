@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { useSettings } from "../stores/settingsStore";
+import { useAppearance } from "../stores/appearanceStore";
 
 /** Topographic "altitude" contours — deterministic, generated once. */
 function contourPaths(cx: number, cy: number, rings: number, step: number, seed: number) {
@@ -30,7 +31,12 @@ const GRAIN =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")";
 
 function WallpaperCanvasImpl() {
-  const { grain, contours, glow } = useSettings();
+  const settings = useSettings();
+  // Appearance (per account) picks the style; per-device settings fine-tune it.
+  const style = useAppearance((s) => s.appearance.wallpaper);
+  const grain = settings.grain && style !== "solid";
+  const contours = settings.contours && style === "contours";
+  const glow = style === "solid" ? 0 : style === "glow" ? Math.max(settings.glow, 0.85) : settings.glow;
   const paths = useMemo(() => [...contourPaths(1180, 360, 22, 44, 0.7), ...contourPaths(260, 900, 9, 38, 2.1)], []);
 
   return (
@@ -76,6 +82,17 @@ function WallpaperCanvasImpl() {
             ))}
           </g>
         </svg>
+      )}
+      {style === "grid" && (
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.045) 1px, transparent 1px)",
+            backgroundSize: "48px 48px",
+            maskImage: "radial-gradient(120% 90% at 50% 30%, black 40%, transparent 85%)",
+          }}
+        />
       )}
       {/* Vignette */}
       <div

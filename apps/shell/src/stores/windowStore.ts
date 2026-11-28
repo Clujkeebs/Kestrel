@@ -60,6 +60,8 @@ interface WindowState {
   setTitle: (id: string, title: string) => void;
   closeAll: () => void;
   markSeeded: () => void;
+  /** Re-fit every window to the current window area (after a pinned chat or the dock changes). */
+  fitToScreen: () => void;
 }
 
 const CLOSE_MS = 170;
@@ -157,6 +159,23 @@ export const useWindows = create<WindowState>()(
                   ? snapRect("right")
                   : clampRect(restore ?? w);
           return { windows: { ...s.windows, [id]: { ...w, ...rect, mode, restore: mode === "normal" ? undefined : restore } } };
+        }),
+
+      fitToScreen: () =>
+        set((s) => {
+          const { w: vw } = viewport();
+          const edge = 8;
+          const next: Record<string, OSWin> = {};
+          for (const [id, w] of Object.entries(s.windows)) {
+            if (w.mode === "maximized") next[id] = { ...w, ...maximizedRect() };
+            else if (w.mode === "snap-left") next[id] = { ...w, ...snapRect("left") };
+            else if (w.mode === "snap-right") next[id] = { ...w, ...snapRect("right") };
+            else {
+              const width = Math.min(w.w, vw - edge * 2);
+              next[id] = { ...w, w: width, x: Math.min(Math.max(edge, w.x), vw - edge - width) };
+            }
+          }
+          return { windows: next };
         }),
 
       toggleMaximize: (id) => {

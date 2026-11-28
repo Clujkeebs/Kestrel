@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Columns2, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import type { AppProps } from "../apps/types";
 import { Markdown } from "../lib/markdown";
+import { hasHost, inServer } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
@@ -9,7 +10,7 @@ import { useWindows } from "../stores/windowStore";
 type Mode = "write" | "split" | "read";
 
 export function DocsWindow({ windowId }: AppProps) {
-  const { docs, activeId, create, update, remove, setActive } = useDocs();
+  const { docs, activeId, create, update, remove, setActive, error: saveError } = useDocs();
   const [mode, setMode] = useState<Mode>("split");
   const [query, setQuery] = useState("");
   const [, tick] = useState(0);
@@ -156,9 +157,11 @@ export function DocsWindow({ windowId }: AppProps) {
           <span>
             {words.toLocaleString()} words · {(doc?.body.length ?? 0).toLocaleString()} chars
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-ok/80" />
-            Saved locally · {doc ? relativeTime(doc.updatedAt) : "—"}
+          <span className="flex items-center gap-1.5" data-testid="docs-saved">
+            <span className={`size-1.5 rounded-full ${saveError ? "bg-danger" : "bg-ok/80"}`} />
+            {saveError
+              ? `Not saved: ${saveError}`
+              : `${inServer() ? "Saved to your account" : hasHost() ? "Saved on this computer" : "Saved in this browser"} · ${doc ? relativeTime(doc.updatedAt) : "—"}`}
           </span>
         </footer>
       </section>

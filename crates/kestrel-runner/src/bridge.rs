@@ -435,11 +435,8 @@ impl Bridge {
                 r.frameable = true;
                 return r;
             }
-            ("GET", path)
-                if path.starts_with("/assets/")
-                    || path.starts_with("/__generated__/")
-                    || path == "/kestrel.svg" =>
-            {
+            // The shell's other built files: hashed assets, the widget runtime, icons, manifest.
+            ("GET", path) if path != "/index.html" && shell_file(path).is_some() => {
                 return match shell_file(path) {
                     Some((t, b)) => {
                         let mut r = Reply::bytes(200, t, b.to_vec());

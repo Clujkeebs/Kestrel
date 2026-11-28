@@ -16,6 +16,7 @@ fn mime(path: &str) -> &'static str {
         "webp" => "image/webp",
         "ico" => "image/x-icon",
         "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
         "txt" | "md" => "text/plain; charset=utf-8",
