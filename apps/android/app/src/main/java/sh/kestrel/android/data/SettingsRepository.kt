@@ -18,7 +18,10 @@ import java.io.IOException
 /** Everything the launcher persists. Stored only on this device; never sent anywhere. */
 data class LauncherSettings(
     val accent: Accent = Accent.SignalOrange,
+    /** Your kestrel-runner phone bridge, e.g. https://homeserver.tail1234.ts.net */
     val gatewayUrl: String = "",
+    /** The bridge token, AES-GCM sealed by an Android Keystore key (see TokenVault). */
+    val metalTokenSealed: String = "",
     val startInCarMode: Boolean = false,
     val carNightMode: Boolean = false,
     val dock: List<String> = emptyList(),
@@ -59,6 +62,7 @@ class SettingsRepository(context: Context) {
     private object Keys {
         val accent = stringPreferencesKey("accent")
         val gatewayUrl = stringPreferencesKey("gateway_url")
+        val metalToken = stringPreferencesKey("metal_token_sealed")
         val startInCar = booleanPreferencesKey("start_in_car_mode")
         val carNight = booleanPreferencesKey("car_night_mode")
         val dock = stringPreferencesKey("dock")
@@ -71,6 +75,7 @@ class SettingsRepository(context: Context) {
             LauncherSettings(
                 accent = Accent.fromId(p[Keys.accent]),
                 gatewayUrl = p[Keys.gatewayUrl].orEmpty(),
+                metalTokenSealed = p[Keys.metalToken].orEmpty(),
                 startInCarMode = p[Keys.startInCar] ?: false,
                 carNightMode = p[Keys.carNight] ?: false,
                 dock = p[Keys.dock].orEmpty().split('\n').filter { it.isNotBlank() },
@@ -81,6 +86,7 @@ class SettingsRepository(context: Context) {
 
     suspend fun setAccent(accent: Accent) = safeEdit { it[Keys.accent] = accent.id }
     suspend fun setGatewayUrl(url: String) = safeEdit { it[Keys.gatewayUrl] = url.trim() }
+    suspend fun setMetalTokenSealed(sealed: String) = safeEdit { it[Keys.metalToken] = sealed }
     suspend fun setStartInCarMode(on: Boolean) = safeEdit { it[Keys.startInCar] = on }
     suspend fun setCarNightMode(on: Boolean) = safeEdit { it[Keys.carNight] = on }
 

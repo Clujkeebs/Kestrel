@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import sh.kestrel.android.ui.components.KToggle
 import sh.kestrel.android.ui.components.SectionLabel
 import sh.kestrel.android.ui.components.kCard
 import sh.kestrel.android.ui.theme.Accent
+import sh.kestrel.android.metal.MetalClient
 import sh.kestrel.android.ui.theme.KType
 import sh.kestrel.android.ui.theme.LocalPalette
 
@@ -79,6 +81,7 @@ fun SettingsScreen(
     voice: VoiceStatus,
     onAccent: (Accent) -> Unit,
     onGatewayUrl: (String) -> Unit,
+    onMetalToken: (String) -> Unit,
     onStartInCar: (Boolean) -> Unit,
     onCarNight: (Boolean) -> Unit,
     onSetDefaultLauncher: () -> Unit,
@@ -89,9 +92,11 @@ fun SettingsScreen(
 ) {
     val p = LocalPalette.current
     var url by rememberSaveable { mutableStateOf(settings.gatewayUrl) }
+    // Never saved across process death: the token only lives in this field until it's sealed.
+    var token by remember { mutableStateOf("") }
     var urlTouched by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(settings.gatewayUrl) { if (!urlTouched) url = settings.gatewayUrl }
-    val urlProblem = GatewayUrl.problem(url)
+    val urlProblem = if (url.isBlank()) null else MetalClient.urlProblem(url)
 
     Column(
         Modifier
@@ -172,9 +177,9 @@ fun SettingsScreen(
                 KButton("Clear command history", onClearHistory)
             }
 
-            Section("Cloud gateway") {
+            Section("Kestrel Metal") {
                 BasicText(
-                    "Stored on this device only and not used yet: the connection to your 24/7 Kestrel Cloud VM ships with the cloud runner. This build has no network permission.",
+                    "Send anything that isn't a local command to your own kestrel-runner (`kestrel-runner --serve`), reached over your tailnet or HTTPS. Nothing goes to anyone else. Risky actions are never approved from the phone — they come back as \"needs you\".",
                     style = KType.small.copy(color = p.mute),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -189,7 +194,7 @@ fun SettingsScreen(
                     KTextField(
                         value = url,
                         onValueChange = { url = it; urlTouched = true },
-                        placeholder = "https://your-vm.example",
+                        placeholder = "https://homeserver.tailnet.ts.net",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                         onSubmit = { if (GatewayUrl.problem(url) == null) { onGatewayUrl(url); urlTouched = false } },
                         modifier = Modifier.fillMaxWidth(),
@@ -212,6 +217,39 @@ fun SettingsScreen(
                         enabled = urlProblem == null && url.trim() != settings.gatewayUrl,
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .kCard(radius = 14.dp)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    KTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        placeholder = if (settings.metalTokenSealed.isBlank()) "Token from `kestrel-runner pair`" else "Token saved (encrypted) — paste a new one to replace it",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                        onSubmit = { if (MetalClient.tokenProblem(token) == null) { onMetalToken(token); token = "" } },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val tp = if (token.isBlank()) null else MetalClient.tokenProblem(token)
+                    BasicText(
+                        when {
+                            tp != null -> tp
+                            settings.metalTokenSealed.isNotBlank() && token.isBlank() -> "Token saved, encrypted with this device's keystore."
+                            else -> "No token saved."
+                        },
+                        style = KType.small.copy(color = if (tp != null) p.danger else p.faint),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (settings.metalTokenSealed.isNotBlank() && token.isBlank()) KButton("Forget", { onMetalToken("") })
+                    else KButton("Save", { onMetalToken(token); token = "" }, enabled = token.isNotBlank() && tp == null)
+                }
             }
 
             Section("About") {
@@ -219,7 +257,7 @@ fun SettingsScreen(
                 BasicText("Tier 1 launcher · ${BuildConfig.APPLICATION_ID}", style = KType.small.copy(color = p.mute))
                 Spacer(Modifier.height(6.dp))
                 BasicText(
-                    "No analytics, no trackers, no Google Play Services, no network access. Settings and command history never leave this device.",
+                    "No analytics, no trackers, no Google Play Services. The only network traffic is to the Kestrel Metal you connect, and only when you send it a command.",
                     style = KType.small.copy(color = p.mute),
                 )
                 Spacer(Modifier.height(6.dp))

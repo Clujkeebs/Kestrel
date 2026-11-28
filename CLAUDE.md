@@ -11,7 +11,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   **Live Mutation Engine** (agent-built widgets in a `kwidget://` sandbox, 1-click revert, history with diffs + undo any change) ·
   **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·
   real terminal (PTY) · Files app · Spotlight search (files, realm chats + memory) · **encrypted folder sync** (`kestrel-core::sync`: age-encrypted per-device snapshots, LWW + tombstone merge) ·
-  **Routines** (scheduled recipes/prompts; unattended runs decline anything that asks) + **Metal** (`crates/kestrel-runner`, `docs/METAL.md`) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
+  **Routines** (scheduled recipes/prompts; unattended runs decline anything that asks) + **Metal** (`crates/kestrel-runner`, `docs/METAL.md`, phone bridge → Android) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
   crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.
 - **Next:** Sync transport without a shared folder (P2P via iroh), signed in-place updates (needs a signing key from
   the owner; verified-download updates already ship). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.

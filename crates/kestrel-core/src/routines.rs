@@ -442,6 +442,105 @@ impl RoutineHost {
         out
     }
 
+    /// One unattended agent turn in a realm (routines, the phone bridge).
+    /// Anything that would need approval is declined and reported as "needs you".
+    /// Returns ("ok" | "needs_you", reply). Both sides land in the realm's history.
+    pub async fn ask(
+        &self,
+        realm_id: &str,
+        p: Provider,
+        model: &str,
+        prompt: &str,
+        context: &str,
+        history_label: &str,
+    ) -> Result<(String, String), String> {
+        let realm = self.store.get(realm_id).map_err(|e| e.to_string())?;
+        let cred = self
+            .vault
+            .credential(p)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("No {p} key on this runner."))?;
+        let budget_left = match self.store.budget_left(realm_id, p) {
+            Ok(b) => b,
+            Err(why) => return Ok(("needs_you".into(), why)),
+        };
+        let mut system = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
+        system.push_str("\n\n");
+        system.push_str(context);
+        let user = match self.store.memory_context(realm_id, prompt).ok().flatten() {
+            Some(m) => format!("{m}\n\n{prompt}"),
+            None => prompt.to_string(),
+        };
+        let ctx = AgentCtx {
+            files: self.files.clone(),
+            memory: Some((self.store.clone(), realm_id.to_string())),
+            ghost: self.ghost.clone(),
+            approvals: Arc::new(ApprovalRegistry::default()),
+            autonomy: Autonomy::parse(&realm.autonomy).unwrap_or_default(),
+            unattended: true,
+            model: Some((p.id().to_string(), model.to_string())),
+            mcp: self.mcp.clone(),
+            tainted: Default::default(),
+            secrets: self.vault.secret_values(),
+            budget_left,
+        };
+        let mut ev = Collect {
+            text: String::new(),
+            needs_you: 0,
+        };
+        let history = vec![ChatMessage {
+            role: Role::User,
+            content: user,
+        }];
+        let res = agent::run(
+            &self.gateway,
+            p,
+            model,
+            &system,
+            history,
+            &cred,
+            &self.cancel,
+            &ctx,
+            &mut ev,
+        )
+        .await;
+        let _ = self.store.append_user(realm_id, history_label);
+        match res {
+            Ok((_, usage)) => {
+                let _ = self.store.append_reply(
+                    realm_id,
+                    Reply {
+                        content: &ev.text,
+                        provider: p.id(),
+                        model,
+                        status: "done",
+                        error: None,
+                        usage: Some(usage),
+                    },
+                );
+                Ok((
+                    if ev.needs_you > 0 { "needs_you" } else { "ok" }.into(),
+                    ev.text,
+                ))
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                let _ = self.store.append_reply(
+                    realm_id,
+                    Reply {
+                        content: &ev.text,
+                        provider: p.id(),
+                        model,
+                        status: "error",
+                        error: Some(&msg),
+                        usage: None,
+                    },
+                );
+                Err(msg)
+            }
+        }
+    }
+
     async fn run_one(&self, r: &Routine) -> Result<(String, String), String> {
         let realm = self.store.get(&r.realm_id).map_err(|e| e.to_string())?;
         match r.kind.as_str() {
@@ -469,102 +568,20 @@ impl RoutineHost {
             }
             "prompt" => {
                 let p = Provider::parse(&r.provider).ok_or("Unknown provider.")?;
-                let cred = self
-                    .vault
-                    .credential(p)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| format!("No {p} key on this runner."))?;
-                let budget_left = match self.store.budget_left(&r.realm_id, p) {
-                    Ok(b) => b,
-                    Err(why) => return Ok(("needs_you".into(), why)),
-                };
-                let when = Local::now().format("%A %Y-%m-%d %H:%M");
-                let mut system =
-                    persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
-                system.push_str(&format!(
-                    "\n\nThis is the scheduled routine \"{}\", running unattended at {when}. Nobody is watching: do the task with your tools, then reply with a short report. Actions that need approval will be declined automatically — list them under \"Needs you\". Save durable findings with remember.",
-                    r.name
-                ));
-                let memory = self
-                    .store
-                    .memory_context(&r.realm_id, &r.target)
-                    .ok()
-                    .flatten();
-                let user = match memory {
-                    Some(m) => format!("{m}\n\n{}", r.target),
-                    None => r.target.clone(),
-                };
-                let ctx = AgentCtx {
-                    files: self.files.clone(),
-                    memory: Some((self.store.clone(), r.realm_id.clone())),
-                    ghost: self.ghost.clone(),
-                    approvals: Arc::new(ApprovalRegistry::default()),
-                    autonomy: Autonomy::parse(&realm.autonomy).unwrap_or_default(),
-                    unattended: true,
-                    model: Some((r.provider.clone(), r.model.clone())),
-                    mcp: self.mcp.clone(),
-                    tainted: Default::default(),
-                    secrets: self.vault.secret_values(),
-                    budget_left,
-                };
-                let mut ev = Collect {
-                    text: String::new(),
-                    needs_you: 0,
-                };
-                let history = vec![ChatMessage {
-                    role: Role::User,
-                    content: user,
-                }];
-                let res = agent::run(
-                    &self.gateway,
+                let context = format!(
+                    "This is the scheduled routine \"{}\", running unattended at {}. Nobody is watching: do the task with your tools, then reply with a short report. Actions that need approval will be declined automatically — list them under \"Needs you\". Save durable findings with remember.",
+                    r.name,
+                    Local::now().format("%A %Y-%m-%d %H:%M")
+                );
+                self.ask(
+                    &r.realm_id,
                     p,
                     &r.model,
-                    &system,
-                    history,
-                    &cred,
-                    &self.cancel,
-                    &ctx,
-                    &mut ev,
-                )
-                .await;
-                let _ = self.store.append_user(
-                    &r.realm_id,
+                    &r.target,
+                    &context,
                     &format!("⏱ Routine · {} — {}", r.name, r.target),
-                );
-                match res {
-                    Ok((_, usage)) => {
-                        let _ = self.store.append_reply(
-                            &r.realm_id,
-                            Reply {
-                                content: &ev.text,
-                                provider: p.id(),
-                                model: &r.model,
-                                status: "done",
-                                error: None,
-                                usage: Some(usage),
-                            },
-                        );
-                        Ok((
-                            if ev.needs_you > 0 { "needs_you" } else { "ok" }.into(),
-                            ev.text,
-                        ))
-                    }
-                    Err(e) => {
-                        let msg = e.to_string();
-                        let _ = self.store.append_reply(
-                            &r.realm_id,
-                            Reply {
-                                content: &ev.text,
-                                provider: p.id(),
-                                model: &r.model,
-                                status: "error",
-                                error: Some(&msg),
-                                usage: None,
-                            },
-                        );
-                        Err(msg)
-                    }
-                }
+                )
+                .await
             }
             other => Err(format!("Unknown routine kind {other}.")),
         }

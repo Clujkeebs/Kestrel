@@ -13,6 +13,8 @@
 //! Environment: KESTREL_SYNC_PASSPHRASE (or --passphrase-file), and any of
 //! ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY, OLLAMA_HOST.
 
+mod bridge;
+
 use kestrel_core::files::Files;
 use kestrel_core::gateway::Gateway;
 use kestrel_core::ghost::GhostManager;
@@ -67,6 +69,9 @@ impl SecretStore for EnvStore {
 
 struct Args {
     status: bool,
+    pair: bool,
+    /// Phone bridge listen address (off unless given).
+    serve: Option<std::net::SocketAddr>,
     once: bool,
     sync: PathBuf,
     data: PathBuf,
@@ -78,13 +83,14 @@ fn usage() -> ! {
     eprintln!(
         "kestrel-runner — run your Metal routines 24/7 from an encrypted sync folder
 
-usage: kestrel-runner [status] --sync <folder> [--once] [--data <dir>] [--interval <seconds>] [--passphrase-file <file>]
+usage: kestrel-runner [status|pair] --sync <folder> [--once] [--serve <addr:port>] [--data <dir>] [--interval <seconds>] [--passphrase-file <file>]
 
   --sync <folder>          the same folder your desktop syncs to (Settings → Sync)
   --once                   do one sync + run round and exit (for cron / systemd timers)
   --data <dir>             runner database (default: ~/.local/share/kestrel-runner)
   --interval <seconds>     loop period, default 60
   --passphrase-file <f>    read the sync passphrase from a file (else KESTREL_SYNC_PASSPHRASE)
+  --serve <addr:port>      phone bridge (e.g. 127.0.0.1:7171); pair a phone with `kestrel-runner pair`
 
 keys: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY, OLLAMA_HOST"
     );
@@ -93,11 +99,19 @@ keys: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY, OLLAMA_HOS
 
 fn parse() -> Args {
     let mut it = std::env::args().skip(1).peekable();
-    let mut status = false;
-    if it.peek().map(String::as_str) == Some("status") {
-        status = true;
-        it.next();
+    let (mut status, mut pair) = (false, false);
+    match it.peek().map(String::as_str) {
+        Some("status") => {
+            status = true;
+            it.next();
+        }
+        Some("pair") => {
+            pair = true;
+            it.next();
+        }
+        _ => {}
     }
+    let mut serve = None;
     let (mut sync, mut data, mut pass_file, mut once, mut interval) = (None, None, None, false, 60);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -105,6 +119,13 @@ fn parse() -> Args {
             "--data" => data = it.next().map(PathBuf::from),
             "--passphrase-file" => pass_file = it.next().map(PathBuf::from),
             "--once" => once = true,
+            "--serve" => {
+                serve = it.next().and_then(|v| v.parse().ok());
+                if serve.is_none() {
+                    eprintln!("--serve needs an address like 127.0.0.1:7171");
+                    std::process::exit(2);
+                }
+            }
             "--interval" => interval = it.next().and_then(|v| v.parse().ok()).unwrap_or(60).max(15),
             "-h" | "--help" => usage(),
             other => {
@@ -133,11 +154,33 @@ fn parse() -> Args {
     });
     Args {
         status,
+        pair,
+        serve,
         once,
         sync,
         data,
         passphrase,
         interval,
+    }
+}
+
+/// Write a secret file readable only by this user.
+fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(contents.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, contents)
     }
 }
 
@@ -168,6 +211,22 @@ async fn main() {
             .map_err(|e| e.to_string())
             .and_then(|r| r.map_err(|e| e.to_string()))
     };
+
+    let token_path = args.data.join("phone-token");
+    if args.pair {
+        let t = bridge::new_token();
+        if let Some(dir) = token_path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = write_private(&token_path, &t) {
+            eprintln!("can't write {}: {e}", token_path.display());
+            std::process::exit(1);
+        }
+        println!("Phone bridge token (shown once — any older token stops working):\n\n  {t}\n");
+        println!("In the Kestrel Android app: Settings → Kestrel Metal → paste your runner's URL and this token.");
+        println!("Start the bridge with --serve 127.0.0.1:7171 and reach it via Tailscale (`tailscale serve`) or a TLS proxy.");
+        return;
+    }
 
     if args.status {
         match sync_round(store.clone(), args.sync.clone(), args.passphrase.clone()).await {
@@ -230,6 +289,37 @@ async fn main() {
             .as_deref()
             .unwrap_or("none (Ghost-Tab routines will report it)")
     ));
+    if let Some(addr) = args.serve {
+        let token = match std::fs::read_to_string(&token_path) {
+            Ok(t) if t.trim().len() >= 32 => zeroize::Zeroizing::new(t.trim().to_string()),
+            _ => {
+                eprintln!(
+                    "No phone token yet — run `kestrel-runner pair --sync {}` first.",
+                    args.sync.display()
+                );
+                std::process::exit(2);
+            }
+        };
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => {
+                if !addr.ip().is_loopback() {
+                    log(format!("phone bridge on {addr} — NOT loopback: make sure only your tailnet/VPN can reach it"));
+                } else {
+                    log(format!("phone bridge on {addr}"));
+                }
+                let b = std::sync::Arc::new(bridge::Bridge {
+                    host: host.clone(),
+                    token,
+                    busy: tokio::sync::Semaphore::new(1),
+                });
+                tokio::spawn(b.serve(l));
+            }
+            Err(e) => {
+                eprintln!("can't listen on {addr}: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     {
         let c = cancel.clone();
         tokio::spawn(async move {

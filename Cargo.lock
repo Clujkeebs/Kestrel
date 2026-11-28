@@ -2815,6 +2815,7 @@ version = "0.0.1"
 dependencies = [
  "dirs",
  "kestrel-core",
+ "serde_json",
  "tokio",
  "tokio-util",
  "zeroize",

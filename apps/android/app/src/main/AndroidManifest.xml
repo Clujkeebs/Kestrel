@@ -11,8 +11,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- No INTERNET permission: nothing in Tier 1 talks to the network. The cloud gateway
-         URL is only stored locally until the gateway ships. -->
+    <!-- Only used to reach the Kestrel Metal runner you configure (Settings → Kestrel Metal),
+         and only when you send it a command. Plain http is refused in code except to
+         loopback, LAN and tailnet addresses (MetalClient.urlProblem). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature
         android:name="android.hardware.microphone"
@@ -29,6 +31,7 @@
     </queries>
 
     <application
+        android:networkSecurityConfig="@xml/network_security_config"
         android:name=".KestrelApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

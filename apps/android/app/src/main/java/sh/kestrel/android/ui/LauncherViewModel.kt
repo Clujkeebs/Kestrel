@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import sh.kestrel.android.metal.MetalClient
+import sh.kestrel.android.metal.TokenVault
 import sh.kestrel.android.KestrelApp
 import sh.kestrel.android.command.Command
 import sh.kestrel.android.command.CommandParser
@@ -28,7 +32,7 @@ import sh.kestrel.android.ui.theme.Accent
 enum class Screen { Home, Settings, Car }
 
 /** The honest answer for anything that isn't a local command. */
-const val CLOUD_NOT_CONNECTED = "Cloud gateway not connected yet — this will run on your 24/7 Kestrel Cloud VM."
+const val CLOUD_NOT_CONNECTED = "Connect your Kestrel Metal in Settings to send this to your agents."
 
 data class Status(val outcome: Outcome, val title: String, val body: String, val stamp: Long = System.nanoTime())
 
@@ -138,6 +142,13 @@ class LauncherViewModel(application: Application, private val saved: SavedStateH
 
     fun setAccent(a: Accent) = viewModelScope.launch { settingsRepo.setAccent(a) }
     fun setGatewayUrl(u: String) = viewModelScope.launch { settingsRepo.setGatewayUrl(u) }
+
+    /** Seal the bridge token with the Keystore before it touches storage; blank forgets it. */
+    fun setMetalToken(t: String) = viewModelScope.launch {
+        val sealed = if (t.isBlank()) "" else withContext(Dispatchers.Default) { runCatching { TokenVault.seal(t.trim()) }.getOrDefault("") }
+        settingsRepo.setMetalTokenSealed(sealed)
+        if (t.isNotBlank() && sealed.isEmpty()) showStatus(Outcome.Failed, "Couldn't secure the token", "This device's keystore refused it. Nothing was saved.")
+    }
     fun setStartInCarMode(on: Boolean) = viewModelScope.launch { settingsRepo.setStartInCarMode(on) }
     fun setCarNightMode(on: Boolean) = viewModelScope.launch { settingsRepo.setCarNightMode(on) }
     fun clearHistory() = viewModelScope.launch { settingsRepo.clearHistory() }
@@ -216,12 +227,12 @@ class LauncherViewModel(application: Application, private val saved: SavedStateH
             }
             is Command.Cloud -> {
                 val url = settings.value?.gatewayUrl.orEmpty()
-                val body = if (url.isBlank()) {
-                    "Kept in your local command history. Nothing was sent anywhere."
+                val sealed = settings.value?.metalTokenSealed.orEmpty()
+                if (url.isBlank() || sealed.isBlank()) {
+                    record(text, Outcome.Cloud, CLOUD_NOT_CONNECTED, "Kept in your local command history. Nothing was sent anywhere.")
                 } else {
-                    "Saved gateway $url was not contacted: this build has no network access. Kept in your local history."
+                    askMetal(text, url, sealed)
                 }
-                record(text, Outcome.Cloud, CLOUD_NOT_CONNECTED, body)
             }
         }
     }
@@ -238,6 +249,24 @@ class LauncherViewModel(application: Application, private val saved: SavedStateH
                     effectChannel.trySend(Effect.Launch(match.item))
                     record(text, Outcome.Local, "Opening ${match.label}", "")
                 }
+            }
+        }
+    }
+
+    /** Hand a command to your own kestrel-runner and show what it says. */
+    private fun askMetal(text: String, url: String, sealed: String) {
+        showStatus(Outcome.Cloud, "Asking your Kestrel…", text)
+        viewModelScope.launch {
+            val reply = withContext(Dispatchers.IO) {
+                val token = TokenVault.open(sealed)
+                if (token == null) MetalClient.Reply("", "error", "", "The saved token can't be read on this device any more — paste it again in Settings.")
+                else MetalClient.ask(url, token, text)
+            }
+            val err = reply.error
+            when {
+                err != null && reply.text.isBlank() -> record(text, Outcome.Failed, "Your Kestrel couldn't do that", err)
+                reply.status == "needs_you" -> record(text, Outcome.Cloud, "Needs you on the desktop", reply.text.ifBlank { err.orEmpty() })
+                else -> record(text, Outcome.Cloud, if (reply.realm.isBlank()) "Kestrel" else "Kestrel · ${reply.realm}", reply.text)
             }
         }
     }

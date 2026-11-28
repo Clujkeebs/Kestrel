@@ -36,6 +36,7 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | Your keys never ride along or show up | Secret guard: a tool call whose input contains a stored API key is refused; tool output is scrubbed of stored keys, well-known key formats and PEM private keys before any model sees it; summaries in the UI and audit log are redacted too | `firewall::tests::secrets_are_redacted…`, `agent::tests::secret_guard_and_audit_log` |
 | Every agent action is on the record | Hash-chained audit log in the realm DB (decision + outcome per tool call); "Verify log" recomputes the chain and names the first tampered entry | `audit::tests`, e2e Activity |
 | Agents can't run up a bill | Per-realm monthly token budgets enforced in Rust before every paid request and between agent steps (routines report "needs you" instead of spending); local models never count | `budget::tests`, `agent::tests::budget_brake_stops_before_the_next_paid_step` |
+| The phone bridge is a narrow door | `kestrel-runner --serve` binds loopback by default; constant-time bearer token (64 hex, file 0600); 16 KB headers / 64 KB bodies, one request at a time; phone requests run unattended (nothing is approved remotely). The Android app seals the token with an Android Keystore AES-GCM key and refuses plain http to public hosts | `kestrel-runner/tests/metal.rs::phone_bridge…`, `MetalClientTest` |
 | Installers are verified | `install.sh` / `install.ps1` refuse to install anything not matching the release's `SHA256SUMS` | Manual tamper test |
 
 ## Design rules (from `CLAUDE.md`)

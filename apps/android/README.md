@@ -1,11 +1,11 @@
 # Kestrel for Android
 
 A native Android **home launcher** and **Car Mode** for Kestrel OS, in the same "Tactile Obsidian" look as the
-desktop shell. Kotlin + Jetpack Compose, single activity, no Google Play Services, no analytics, no network
-permission.
+desktop shell. Kotlin + Jetpack Compose, single activity, no Google Play Services, no analytics.
 
-Status: **Tier 1, no root.** Everything here runs locally and offline. The cloud gateway and Ghost-Tabs arrive with
-the 24/7 Kestrel Cloud runner; until then the app says so plainly and never fakes an answer.
+Status: **Tier 1, no root.** The launcher runs locally and offline. Connect your own **Kestrel Metal**
+(`kestrel-runner --serve`, see [`docs/METAL.md`](../../docs/METAL.md)) and anything that isn't a local command goes to
+your agents. The only network traffic is to that runner, and only when you send it a command.
 
 ## What it does
 
@@ -23,11 +23,15 @@ the 24/7 Kestrel Cloud runner; until then the app says so plainly and never fake
   - `open <app>`, `launch <app>`, `start <app>`: fuzzy-matched against installed app names ("open spotfy" finds
     Spotify, "you tube" finds YouTube, "ym" finds YouTube Music).
   - `car mode` / `exit car mode`, `settings`, `home`, `all apps`, `maps` / `navigation`, `music`.
-  - Anything else shows: *"Cloud gateway not connected yet — this will run on your 24/7 Kestrel Cloud VM."* and is
-    kept in the local command history (clock icon), which never leaves the device.
+  - Anything else goes to your Kestrel Metal when one is connected (Settings → Kestrel Metal: the runner's URL plus
+    the token from `kestrel-runner pair`). The reply appears on the home screen. Actions that would need your
+    approval are never approved from the phone; they come back as "Needs you on the desktop". Without a
+    connection the app says so and keeps the command in the local history (clock icon), which never leaves the
+    device.
 - Ghost-Tabs drawer (tab icon, or swipe in from the right edge): an empty state that explains what Ghost-Tabs are.
 - Settings: accent colour (Signal Orange, Acid Lime, Archival Bone, Ember, Glacier), "Set as default launcher",
-  Start in Car Mode, Night-red display, microphone status, cloud gateway URL (stored locally, not used yet), about.
+  Start in Car Mode, Night-red display, microphone status, Kestrel Metal (URL and token; the token is encrypted with
+  an Android Keystore key, and plain http is refused except to loopback, LAN and tailnet hosts), about.
 
 **Car Mode**: the CarPlay / Android Auto plan
 

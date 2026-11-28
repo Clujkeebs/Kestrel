@@ -130,3 +130,125 @@ async fn metal_runs_a_desktop_routine_and_reports_back() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("passphrase doesn't match"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Minimal HTTP client for the bridge test (no extra deps).
+async fn http(
+    addr: &str,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &str,
+) -> (u16, serde_json::Value) {
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth = token
+        .map(|t| format!("authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
+    let req = format!("{method} {path} HTTP/1.1\r\nhost: x\r\n{auth}content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).await.unwrap();
+    let text = String::from_utf8_lossy(&out).to_string();
+    let status: u16 = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let json = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| serde_json::from_str(b).unwrap_or_default())
+        .unwrap_or_default();
+    (status, json)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phone_bridge_answers_with_a_token_and_reports_back() {
+    let root = std::env::temp_dir().join(format!("kestrel-bridge-{}", std::process::id()));
+    let (folder, data) = (root.join("sync"), root.join("metal"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let bin = env!("CARGO_BIN_EXE_kestrel-runner");
+    let pair = Command::new(bin)
+        .args([
+            "pair",
+            "--sync",
+            folder.to_str().unwrap(),
+            "--data",
+            data.to_str().unwrap(),
+        ])
+        .env("KESTREL_SYNC_PASSPHRASE", PASS)
+        .output()
+        .unwrap();
+    assert!(
+        pair.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pair.stderr)
+    );
+    let token = std::fs::read_to_string(data.join("phone-token")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(data.join("phone-token"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "token file is private"
+        );
+    }
+    let port = {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let addr = format!("127.0.0.1:{port}");
+    let ollama = mock_ollama().await;
+    let mut child = std::process::Command::new(bin)
+        .args([
+            "--sync",
+            folder.to_str().unwrap(),
+            "--data",
+            data.to_str().unwrap(),
+            "--serve",
+            &addr,
+        ])
+        .env("KESTREL_SYNC_PASSPHRASE", PASS)
+        .env("OLLAMA_HOST", &ollama)
+        .env("KESTREL_BROWSER", "/nonexistent")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(&addr).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (code, _) = http(&addr, "GET", "/v1/status", None, "").await;
+    assert_eq!(code, 401, "no token, no entry");
+    let (code, _) = http(&addr, "GET", "/v1/status", Some(&"0".repeat(64)), "").await;
+    assert_eq!(code, 401, "wrong token, no entry");
+    let (code, st) = http(&addr, "GET", "/v1/status", Some(&token), "").await;
+    assert_eq!(code, 200);
+    assert!(st["realms"].as_array().unwrap().len() >= 3, "{st}");
+    let (code, r) = http(&addr, "POST", "/v1/ask", Some(&token), r#"{"text":"any new orders?","realmId":"realm_ebay","provider":"ollama","model":"llama3.2"}"#).await;
+    assert_eq!(code, 200, "{r}");
+    assert_eq!(r["status"], "ok", "{r}");
+    assert!(r["reply"].as_str().unwrap().contains("All quiet"), "{r}");
+    let (code, _) = http(&addr, "POST", "/v1/ask", Some(&token), "not json").await;
+    assert_eq!(code, 400);
+    let _ = child.kill();
+    let _ = child.wait();
+
+    // The phone conversation is in the realm's history, so the desktop sees it after sync.
+    let desk = RealmStore::open(&root.join("desk").join("kestrel_realms.db")).unwrap();
+    let metal = RealmStore::open(&data.join("kestrel_realms.db")).unwrap();
+    metal.sync_folder_now(&folder, PASS).unwrap();
+    desk.sync_folder_now(&folder, PASS).unwrap();
+    let msgs = desk.messages("realm_ebay", 10).unwrap();
+    assert!(
+        msgs.iter()
+            .any(|m| m.content.contains("📱 any new orders?")),
+        "{msgs:?}"
+    );
+    assert!(msgs.iter().any(|m| m.content.contains("All quiet")));
+    let _ = std::fs::remove_dir_all(&root);
+}

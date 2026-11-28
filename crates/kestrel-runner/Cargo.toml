@@ -12,7 +12,11 @@ path = "src/main.rs"
 
 [dependencies]
 kestrel-core.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "net", "io-util", "sync"] }
 tokio-util = "0.7"
 dirs = "7"
 zeroize = "1"
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -72,6 +72,37 @@ WantedBy=multi-user.target
 Put the passphrase and keys in `/etc/kestrel-runner.env` (`chmod 600`), then run
 `systemctl enable --now kestrel-runner`.
 
+## Your phone → your Metal
+
+The Kestrel Android app can send what you type or say to the runner.
+
+1. Create a token on the runner. Do this once; running it again revokes the old token:
+
+   ```bash
+   kestrel-runner pair --sync ~/Sync/Kestrel
+   ```
+
+2. Start the bridge. It listens on loopback unless you pick another address:
+
+   ```bash
+   kestrel-runner --sync ~/Sync/Kestrel --serve 127.0.0.1:7171
+   ```
+
+3. Reach it from the phone over your tailnet, for example `tailscale serve --bg 7171`, which gives you
+   `https://<box>.<tailnet>.ts.net`. Or put it behind any TLS reverse proxy.
+4. On the phone, open Settings → Kestrel Metal and paste the URL and the token. The token is encrypted on the
+   device with an Android Keystore key.
+
+The bridge is deliberately small:
+- Only two endpoints: `GET /v1/status` and `POST /v1/ask {"text", "realmId"?, "provider"?, "model"?}`.
+- A bearer token compared in constant time.
+- 16 KB headers and 64 KB bodies.
+- One phone request at a time.
+
+Phone requests run as **unattended** turns. Anything that would need your approval is declined and comes back as
+"needs you". Both sides of the conversation land in that realm's history, so your desktop sees them after the next
+sync.
+
 ## What it will and won't do
 
 - It runs only routines marked **Metal**. Your desktop runs the rest, so nothing runs twice.

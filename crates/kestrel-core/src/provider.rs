@@ -50,6 +50,32 @@ impl Provider {
     pub fn parse(s: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|p| p.id() == s)
     }
+
+    /// Best guess at who serves a model id ("claude-…" → Anthropic, "llama3.2:latest" → Ollama…).
+    pub fn for_model(model: &str) -> Option<Provider> {
+        let m = model.to_ascii_lowercase();
+        if m.starts_with("claude") {
+            Some(Provider::Anthropic)
+        } else if m.starts_with("gpt")
+            || m.starts_with("chatgpt")
+            || (m.starts_with('o') && m.chars().nth(1).is_some_and(|c| c.is_ascii_digit()))
+        {
+            Some(Provider::Openai)
+        } else if m.starts_with("gemini") || m.starts_with("gemma") {
+            Some(Provider::Google)
+        } else if m.starts_with("grok") {
+            Some(Provider::Xai)
+        } else if m.starts_with("local:")
+            || m.contains(':')
+            || m.starts_with("llama")
+            || m.starts_with("qwen")
+            || m.starts_with("mistral")
+        {
+            Some(Provider::Ollama)
+        } else {
+            None
+        }
+    }
 }
 
 impl fmt::Display for Provider {
