@@ -58,6 +58,8 @@ pub struct UserOs {
     routine_cancel: Mutex<CancellationToken>,
     server_cancel: CancellationToken,
     events: broadcast::Sender<(String, String)>,
+    /// Phone/tablet notifications for this account (web push), when set up.
+    push: Option<(Arc<crate::push::Push>, String)>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -186,6 +188,10 @@ impl AgentEvents for WebEvents {
     }
     fn approval(&mut self, request: ApprovalRequest) {
         self.flush();
+        if !self.os.watched() {
+            self.os
+                .notify("Kestrel needs your OK", &request.summary, "approval");
+        }
         self.os.emit(
             "kestrel:approval",
             ApprovalOut {
@@ -207,6 +213,8 @@ const OWNER_ONLY: &str =
     "Only the owner of this Kestrel server can do that — it runs programs on the server itself.";
 
 impl UserOs {
+    // Plain wiring of one account's parts; a builder would add ceremony without safety.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Arc<RealmStore>,
         vault: Arc<Vault>,
@@ -215,6 +223,7 @@ impl UserOs {
         owner: bool,
         server_cancel: CancellationToken,
         private_dir: std::path::PathBuf,
+        push: Option<(Arc<crate::push::Push>, String)>,
     ) -> Arc<Self> {
         let events = broadcast::channel(1024).0;
         // Browser profiles (with saved logins) live outside the Files area, so the agent's
@@ -248,6 +257,7 @@ impl UserOs {
             routine_cancel: Mutex::new(server_cancel.child_token()),
             server_cancel,
             events,
+            push,
         });
         if let Some(idx) = os.file_index.clone() {
             std::thread::spawn(move || idx.rebuild());
@@ -267,6 +277,21 @@ impl UserOs {
             });
         }
         os
+    }
+
+    /// True while at least one of this account's Kestrel tabs is connected.
+    pub fn watched(&self) -> bool {
+        self.events.receiver_count() > 0
+    }
+
+    /// Send a notification to the account's devices (in the background).
+    pub fn notify(&self, title: &str, body: &str, tag: &str) {
+        if let Some((push, acct)) = self.push.clone() {
+            let (t, b, g) = (title.to_string(), body.to_string(), tag.to_string());
+            tokio::spawn(async move {
+                push.notify(&acct, &t, &b, &g).await;
+            });
+        }
     }
 
     pub fn emit(&self, event: &str, payload: impl Serialize) {
@@ -309,6 +334,17 @@ impl UserOs {
         for runner in ["desktop", "metal"] {
             for run in host.tick(runner).await {
                 self.emit("kestrel:routine", &run);
+                let first = run
+                    .output
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("");
+                let title = match run.status.as_str() {
+                    "needs_you" => format!("{} needs you", run.name),
+                    "error" => format!("{} hit a problem", run.name),
+                    _ => format!("{} is done", run.name),
+                };
+                self.notify(&title, first, &format!("routine-{}", run.id));
                 n += 1;
             }
         }
@@ -1041,6 +1077,23 @@ impl UserOs {
             })
             .await;
             let tail = std::mem::take(&mut ev.pending);
+            // Nobody watching (the app is closed): tell their devices it's done.
+            if !os.watched() && status != "stopped" {
+                let preview: String = ev.full.chars().take(160).collect();
+                os.notify(
+                    if status == "error" {
+                        "Kestrel hit a problem"
+                    } else {
+                        "Kestrel finished"
+                    },
+                    if preview.trim().is_empty() {
+                        "Open Kestrel to see the result."
+                    } else {
+                        &preview
+                    },
+                    "turn",
+                );
+            }
             os.emit(
                 "kestrel:token",
                 TokenEvent {

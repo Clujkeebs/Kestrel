@@ -32,6 +32,8 @@ pub struct Bridge {
     pub busy: Mutex<std::collections::HashSet<String>>,
     /// Each signed-in account's running OS (shared by all its tabs and the phone app).
     oses: Mutex<HashMap<String, Arc<UserOs>>>,
+    /// Web push (VAPID key + subscriptions), when the data folder allows it.
+    pub push: Option<Arc<crate::push::Push>>,
 }
 
 pub struct Request {
@@ -271,7 +273,13 @@ impl Bridge {
             sessions: Mutex::new(HashMap::new()),
             busy: Mutex::new(Default::default()),
             oses: Mutex::new(HashMap::new()),
+            push: None,
         }
+    }
+
+    pub fn with_push(mut self, push: Option<Arc<crate::push::Push>>) -> Self {
+        self.push = push;
+        self
     }
 
     /// This account's running OS, started on first use.
@@ -294,6 +302,7 @@ impl Bridge {
             owner,
             self.accounts.cancel_token(),
             self.accounts.user_dir(acct_id),
+            self.push.clone().map(|p| (p, acct_id.to_string())),
         );
         Ok(self
             .oses
@@ -455,6 +464,15 @@ impl Bridge {
                 };
                 return Reply::bytes(200, "font/woff2", body.to_vec());
             }
+            ("GET", "/v1/push/key") => {
+                return match &self.push {
+                    Some(p) => Reply::json(200, json!({ "key": p.public_key() })),
+                    None => Reply::json(
+                        404,
+                        json!({ "error": "Notifications aren't set up on this server." }),
+                    ),
+                };
+            }
             ("GET", "/v1/server") => {
                 let n = self.accounts.count();
                 return Reply::json(
@@ -538,6 +556,44 @@ impl Bridge {
                     Err(e) => Reply::json(400, json!({ "error": e })),
                 };
             }
+        }
+        if req.method == "POST" && route.starts_with("/v1/push/") {
+            let Some(push) = self.push.clone() else {
+                return Reply::json(
+                    404,
+                    json!({ "error": "Notifications aren't set up on this server." }),
+                );
+            };
+            let v = body_json(&req);
+            return match route.as_str() {
+                "/v1/push/subscribe" => match serde_json::from_value::<crate::push::Subscription>(
+                    v["subscription"].clone(),
+                ) {
+                    Ok(sub) => match push.subscribe(&acct.id, sub) {
+                        Ok(n) => Reply::json(200, json!({ "ok": true, "devices": n })),
+                        Err(e) => Reply::json(400, json!({ "error": e })),
+                    },
+                    Err(_) => {
+                        Reply::json(400, json!({ "error": "That isn't a push subscription." }))
+                    }
+                },
+                "/v1/push/unsubscribe" => match push.unsubscribe(&acct.id, field(&v, "endpoint")) {
+                    Ok(()) => Reply::json(200, json!({ "ok": true })),
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                },
+                "/v1/push/test" => {
+                    let n = push
+                        .notify(
+                            &acct.id,
+                            "Kestrel notifications are on",
+                            "You'll hear from Kestrel here when work finishes or needs you.",
+                            "test",
+                        )
+                        .await;
+                    Reply::json(200, json!({ "ok": n > 0, "sent": n }))
+                }
+                _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+            };
         }
         if (req.method.as_str(), route.as_str()) == ("POST", "/v1/account/delete") {
             let password = field(&body_json(&req), "password").to_string();

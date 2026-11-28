@@ -17,6 +17,7 @@
 
 mod accounts;
 mod bridge;
+mod push;
 mod webos;
 
 use kestrel_core::files::Files;
@@ -261,7 +262,14 @@ async fn main() {
                 if !addr.ip().is_loopback() {
                     log("reachable from the network — serve it over HTTPS (your host's domain, Tailscale or a TLS proxy)");
                 }
-                let b = Arc::new(bridge::Bridge::new(accounts.clone()));
+                let push = match push::Push::open(&args.data) {
+                    Ok(p) => Some(Arc::new(p)),
+                    Err(e) => {
+                        log(format!("notifications off: {e}"));
+                        None
+                    }
+                };
+                let b = Arc::new(bridge::Bridge::new(accounts.clone()).with_push(push));
                 tokio::spawn(b.clone().serve(l));
                 Some(b)
             }
