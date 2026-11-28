@@ -11,3 +11,4 @@ apps/shell/src-tauri/gen/
 .claude/worktrees/
 apps/web/.ssr/
 apps/shell/public/__generated__/
+__pycache__/
