@@ -55,7 +55,7 @@ const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 
 
 const RISK_LABEL = { read: "read", create: "create", modify: "modify", high: "high risk" } as const;
 
-function ToolCard({ t }: { t: ToolEvent }) {
+export function ToolCard({ t }: { t: ToolEvent }) {
   const Icon =
     t.status === "running"
       ? LoaderCircle
@@ -84,7 +84,7 @@ function ToolCard({ t }: { t: ToolEvent }) {
   );
 }
 
-function ApprovalCard({ a }: { a: ApprovalRequest }) {
+export function ApprovalCard({ a }: { a: ApprovalRequest }) {
   const respond = useChat((s) => s.respond);
   return (
     <div
@@ -158,7 +158,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
   );
 }
 
-function AssistantBubble({ m }: { m: ChatMessage }) {
+export function AssistantBubble({ m }: { m: ChatMessage }) {
   const [copied, setCopied] = useState(false);
   const streaming = m.status === "streaming";
   return (

@@ -529,6 +529,88 @@ impl UserOs {
                 let (f, p, n): (_, String, String) = (self.files()?, arg(&a, "parent")?, arg(&a, "name")?);
                 to_value(blocking(move || f.mkdir(&p, &n)).await?.map_err(s)?)
             }
+            "files_upload" => {
+                let f = self.files()?;
+                let (folder, name, data): (String, String, String) = (
+                    arg::<Option<String>>(&a, "folder")?.unwrap_or_else(|| "Context".into()),
+                    arg(&a, "name")?,
+                    arg(&a, "dataBase64")?,
+                );
+                to_value(blocking(move || f.upload_base64(&folder, &name, &data)).await?.map_err(s)?)
+            }
+            "wallet_list" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || v.wallet_list()).await?.map_err(s)?)
+            }
+            "wallet_save_login" => {
+                let v = self.vault.clone();
+                let (id, label, site, user, pass): (Option<String>, String, String, String, String) = (
+                    arg(&a, "id")?,
+                    arg(&a, "label")?,
+                    arg(&a, "site")?,
+                    arg(&a, "username")?,
+                    arg(&a, "password")?,
+                );
+                let pass = zeroize::Zeroizing::new(pass);
+                to_value(
+                    blocking(move || {
+                        v.wallet_save_login(kestrel_core::wallet::LoginInput {
+                            id: id.as_deref(),
+                            label: &label,
+                            site: &site,
+                            username: &user,
+                            password: &pass,
+                        })
+                    })
+                    .await?
+                    .map_err(s)?,
+                )
+            }
+            "wallet_save_card" => {
+                let v = self.vault.clone();
+                let (id, label, name, number, exp, cvc, zip): (Option<String>, String, String, String, String, String, String) = (
+                    arg(&a, "id")?,
+                    arg(&a, "label")?,
+                    arg(&a, "name")?,
+                    arg(&a, "number")?,
+                    arg(&a, "exp")?,
+                    arg(&a, "cvc")?,
+                    arg(&a, "zip")?,
+                );
+                let (number, cvc) = (zeroize::Zeroizing::new(number), zeroize::Zeroizing::new(cvc));
+                to_value(
+                    blocking(move || {
+                        v.wallet_save_card(kestrel_core::wallet::CardInput {
+                            id: id.as_deref(),
+                            label: &label,
+                            name: &name,
+                            number: &number,
+                            exp: &exp,
+                            cvc: &cvc,
+                            zip: &zip,
+                        })
+                    })
+                    .await?
+                    .map_err(s)?,
+                )
+            }
+            "wallet_delete" => {
+                let (v, id): (_, String) = (self.vault.clone(), arg(&a, "id")?);
+                to_value(blocking(move || v.wallet_delete(&id)).await?.map_err(s)?)
+            }
+            "wallet_for_page" => {
+                let Some(g) = self.ghost.clone() else {
+                    return Ok(json!([]));
+                };
+                to_value(kestrel_core::wallet::for_page(&self.vault, &g, &arg::<String>(&a, "realmId")?).await?)
+            }
+            "wallet_fill" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                to_value(
+                    kestrel_core::wallet::fill(&self.vault, &g, &arg::<String>(&a, "realmId")?, &arg::<String>(&a, "id")?)
+                        .await?,
+                )
+            }
             "files_rename" => {
                 let (f, p, n): (_, String, String) = (self.files()?, arg(&a, "path")?, arg(&a, "newName")?);
                 to_value(blocking(move || f.rename(&p, &n)).await?.map_err(s)?)
@@ -1028,6 +1110,7 @@ impl UserOs {
                     secrets,
                     budget_left,
                     allow_shell: os.owner,
+                    wallet: Some(os.vault.clone()),
                     tools: agent_tools,
                 };
                 let r = agent::run(

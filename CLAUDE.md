@@ -12,6 +12,9 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   **Ghost-Tabs** (Rust CDP client, per-realm profiles, recipes, Peek, sign-in windows, record mode) ·
   real terminal (PTY) · Files app · Spotlight search (files, realm chats + memory) · **encrypted folder sync** (`kestrel-core::sync`: age-encrypted per-device snapshots, LWW + tombstone merge) ·
   **Routines** (scheduled recipes/prompts; unattended runs decline anything that asks) + **Metal** (`crates/kestrel-runner`, `docs/METAL.md`, phone bridge → Android) · **Kestrel OS in any browser** (`kestrel-runner --serve` embeds the shell; `host.ts` → `/v1/ipc/<cmd>` + SSE `/v1/events`; per-account OS in `kestrel-runner::webos`, owner-only terminal; `docs/CLOUD.md`) · **App Forge** (`kestrel-core::forge`: prompted mini-apps in sandboxed windows + brokered storage) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
+  **Passwords & cards** (`kestrel-core::wallet`: encrypted, masked to UI/agents, Rust types them into the Browser — logins only on their own site, cards only after a yes) ·
+  **Browser app** (real Chromium; live on iPad via the server) · **onboarding** (built-in setup guide agent `kestrel-setup` interviews, reads `~/Context` uploads, builds the setup) ·
+  persistent server computer (`deploy/railway-boot.py`: Node/npm/git/apt survive restarts) ·
   crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.
 - **Next:** Sync transport without a shared folder (P2P via iroh), signed in-place updates (needs a signing key from
   the owner; verified-download updates already ship). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.

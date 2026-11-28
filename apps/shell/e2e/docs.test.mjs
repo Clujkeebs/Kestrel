@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { launch, openPage, startServer } from "./harness.mjs";
+import { launch, openPage, startServer, dockOpen } from "./harness.mjs";
 
 let server;
 let browser;
@@ -15,6 +15,7 @@ after(async () => {
 
 test("Docs are saved to kestrel-core and come back after the browser forgets them", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await dockOpen(page, "Kestrel Docs");
   const docs = page.locator('[role=dialog][aria-label*="Docs"]');
   await docs.locator('button[title="New doc"]').first().click();
   await docs.getByLabel("Document source").fill("# Restock plan\n\nOrder 40 sleeves");

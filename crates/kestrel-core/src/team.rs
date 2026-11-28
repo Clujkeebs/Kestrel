@@ -34,6 +34,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
     ("routines", &["schedule_routine"]),
     ("rules", &["propose_rule", "list_rules"]),
     ("look", &["set_appearance"]),
+    ("team", &["create_agent", "list_agents"]),
     ("connectors", &["mcp__*"]),
 ];
 
@@ -75,6 +76,45 @@ impl TeamAgent {
     }
 }
 
+/// The setup guide that runs a new operator's first conversation.
+pub const SETUP_AGENT_ID: &str = "kestrel-setup";
+
+const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one short conversation, then build it.
+
+1. Get to know them. Ask ONE question at a time, at most four in total, each short and specific. Find out: what they do (work, school, a business, a hobby), what eats their time every week, what they wish just happened on its own, and how they want their screen to look and feel. If they already told you something, don't ask it again.
+2. Files and links they added are in the Context folder of their home (list_files \"Context\", then read_file). Read them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use.
+3. Then propose their setup as one short numbered list, everything specific to them: the look (colors, font, wallpaper mood), desktop widgets, apps to build, routines on a schedule, specialists for their team, and rule cards (for example a daily spending limit, and never sending messages without asking). Ask: \"Build it?\"
+4. When they say yes (or anything like go, sure, do it), build it right away with your tools, one item at a time: set_appearance, create_widget, create_app, create_agent, schedule_routine, propose_rule, remember. Report each one in a line as it lands. Don't ask permission for each item; they already said yes.
+5. Finish with two lines: what's set up, and three specific things they can ask for next.
+
+Rules: start every widget and app empty or with their real data, never sample data. Use their words for names. Keep every message short enough to read on a phone. If a tool fails, say so in one line and keep going with the rest.";
+
+/// Built-in agents that exist on every Kestrel (not stored, not editable).
+pub fn builtin_agent(id: &str) -> Option<TeamAgent> {
+    (id == SETUP_AGENT_ID).then(|| TeamAgent {
+        id: SETUP_AGENT_ID.into(),
+        name: "Setup guide".into(),
+        role: SETUP_PLAYBOOK.into(),
+        tools: [
+            "files",
+            "memory",
+            "build",
+            "routines",
+            "rules",
+            "look",
+            "team",
+            "web",
+            "connectors",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        provider: String::new(),
+        model: String::new(),
+        created_at: 0,
+    })
+}
+
 /// Does `tool` match one of the patterns (`mcp__*` style prefix globs)?
 pub fn tool_allowed(patterns: &[String], tool: &str) -> bool {
     patterns.iter().any(|p| match p.strip_suffix('*') {
@@ -99,6 +139,10 @@ fn validate(name: &str, role: &str, tools: &[String]) -> Result<(), String> {
         return Err("Describe the agent's role (up to 4000 characters).".into());
     }
     for t in tools {
+        // Only the built-in setup guide may create agents; stored agents never can.
+        if t == "team" {
+            return Err("Specialists can't set up other agents.".into());
+        }
         if !TOOL_GROUPS.iter().any(|(g, _)| g == t) {
             return Err(format!(
                 "Unknown tool group \"{t}\" (use {}).",
@@ -125,6 +169,9 @@ impl RealmStore {
     }
 
     pub fn team_agent(&self, id_or_name: &str) -> Result<Option<TeamAgent>, RealmError> {
+        if let Some(a) = builtin_agent(id_or_name) {
+            return Ok(Some(a));
+        }
         Ok(self
             .team()?
             .into_iter()

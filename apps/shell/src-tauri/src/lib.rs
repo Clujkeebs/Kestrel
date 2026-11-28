@@ -840,6 +840,7 @@ async fn chat_stream_start(
                 secrets,
                 budget_left,
                 allow_shell: true,
+                wallet: Some(vault.clone()),
                 tools: agent_tools,
             };
             let r = agent::run(
@@ -963,6 +964,111 @@ async fn files_preview(state: State<'_, AppState>, path: String) -> Result<Previ
     blocking(move || f.preview(&path))
         .await?
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn files_upload(
+    state: State<'_, AppState>,
+    folder: Option<String>,
+    name: String,
+    data_base64: String,
+) -> Result<String, String> {
+    let f = state.files()?;
+    let folder = folder.unwrap_or_else(|| "Context".into());
+    blocking(move || f.upload_base64(&folder, &name, &data_base64))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::wallet::WalletEntry>, String> {
+    let v = state.vault.clone();
+    blocking(move || v.wallet_list())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_save_login(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    label: String,
+    site: String,
+    username: String,
+    password: String,
+) -> Result<kestrel_core::wallet::WalletEntry, String> {
+    let v = state.vault.clone();
+    let password = zeroize::Zeroizing::new(password);
+    blocking(move || {
+        v.wallet_save_login(kestrel_core::wallet::LoginInput {
+            id: id.as_deref(),
+            label: &label,
+            site: &site,
+            username: &username,
+            password: &password,
+        })
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn wallet_save_card(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    label: String,
+    name: String,
+    number: String,
+    exp: String,
+    cvc: String,
+    zip: String,
+) -> Result<kestrel_core::wallet::WalletEntry, String> {
+    let v = state.vault.clone();
+    let (number, cvc) = (
+        zeroize::Zeroizing::new(number),
+        zeroize::Zeroizing::new(cvc),
+    );
+    blocking(move || {
+        v.wallet_save_card(kestrel_core::wallet::CardInput {
+            id: id.as_deref(),
+            label: &label,
+            name: &name,
+            number: &number,
+            exp: &exp,
+            cvc: &cvc,
+            zip: &zip,
+        })
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let v = state.vault.clone();
+    blocking(move || v.wallet_delete(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_for_page(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<Vec<kestrel_core::wallet::WalletEntry>, String> {
+    kestrel_core::wallet::for_page(&state.vault, &state.ghost, &realm_id).await
+}
+
+#[tauri::command]
+async fn wallet_fill(
+    state: State<'_, AppState>,
+    realm_id: String,
+    id: String,
+) -> Result<String, String> {
+    kestrel_core::wallet::fill(&state.vault, &state.ghost, &realm_id, &id).await
 }
 
 #[tauri::command]
@@ -1924,6 +2030,13 @@ pub fn run() {
             files_list,
             files_preview,
             files_mkdir,
+            files_upload,
+            wallet_list,
+            wallet_save_login,
+            wallet_save_card,
+            wallet_delete,
+            wallet_for_page,
+            wallet_fill,
             files_rename,
             files_trash,
             files_open,

@@ -18,6 +18,7 @@ import {
   type RuleCard,
   type TeamAgent,
   type ToolGroup,
+  type WalletEntry,
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
@@ -305,6 +306,38 @@ export const files = {
   rename: (path: string, newName: string): Promise<string> => call(Commands.filesRename, { path, newName }),
   trash: (path: string): Promise<void> => call(Commands.filesTrash, { path }),
   open: (path: string): Promise<void> => call(Commands.filesOpen, { path }),
+  /** Save a file from this device into the home folder (default "Context"). */
+  upload: (name: string, dataBase64: string, folder = "Context"): Promise<string> =>
+    call(Commands.filesUpload, { folder, name, dataBase64 }),
+};
+
+/** Read a picked file as base64 (no data: prefix) for {@link files.upload}. */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => reject(new Error(`Couldn't read ${file.name}.`));
+    r.readAsDataURL(file);
+  });
+}
+
+/** Passwords and cards. The UI only ever gets masked entries back. */
+export const wallet = {
+  list: (): Promise<WalletEntry[]> => (hasHost() ? call(Commands.walletList) : Promise.resolve([])),
+  saveLogin: (v: { id?: string; label: string; site: string; username: string; password: string }): Promise<WalletEntry> =>
+    call(Commands.walletSaveLogin, { id: v.id ?? null, ...v }),
+  saveCard: (v: {
+    id?: string;
+    label: string;
+    name: string;
+    number: string;
+    exp: string;
+    cvc: string;
+    zip: string;
+  }): Promise<WalletEntry> => call(Commands.walletSaveCard, { id: v.id ?? null, ...v }),
+  remove: (id: string): Promise<boolean> => call(Commands.walletDelete, { id }),
+  forPage: (realmId: string): Promise<WalletEntry[]> => call(Commands.walletForPage, { realmId }),
+  fill: (realmId: string, id: string): Promise<string> => call(Commands.walletFill, { realmId, id }),
 };
 
 export const approvalRespond = (approvalId: string, allow: boolean): Promise<boolean> =>

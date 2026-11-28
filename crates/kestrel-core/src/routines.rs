@@ -486,6 +486,7 @@ impl RoutineHost {
             secrets: self.vault.secret_values(),
             budget_left,
             allow_shell: self.allow_shell,
+            wallet: Some(self.vault.clone()),
             tools: None,
         };
         let mut ev = Collect {

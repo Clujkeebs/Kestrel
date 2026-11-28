@@ -16,6 +16,7 @@ import {
   UserRound,
   Scale,
   UsersRound,
+  LockKeyhole,
 } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -42,10 +43,12 @@ import { ActivityPane } from "./ActivityPane";
 import { BudgetRow } from "./BudgetRow";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
+import { WalletPane } from "./WalletPane";
 
 type Section =
   | "account"
   | "providers"
+  | "wallet"
   | "rules"
   | "team"
   | "connections"
@@ -61,6 +64,7 @@ type Section =
 const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "account", label: "Account", icon: UserRound },
   { id: "providers", label: "Providers", icon: KeyRound },
+  { id: "wallet", label: "Passwords & cards", icon: LockKeyhole },
   { id: "rules", label: "Rules", icon: Scale },
   { id: "team", label: "Team", icon: UsersRound },
   { id: "connections", label: "Connections", icon: Plug },
@@ -620,6 +624,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
         <div className="mx-auto max-w-[640px]">
           {section === "account" && <AccountPane />}
           {section === "providers" && <Providers />}
+          {section === "wallet" && <WalletPane />}
           {section === "rules" && <RulesPane />}
           {section === "team" && <TeamPane />}
           {section === "connections" && <ConnectionsPane />}

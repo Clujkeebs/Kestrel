@@ -43,6 +43,17 @@ export const Commands = {
   filesRename: "files_rename",
   filesTrash: "files_trash",
   filesOpen: "files_open",
+  /** Save an uploaded file into a home folder (default "Context"). Never overwrites. */
+  filesUpload: "files_upload",
+  /** Passwords and cards: masked entries only ({@link WalletEntry}). */
+  walletList: "wallet_list",
+  walletSaveLogin: "wallet_save_login",
+  walletSaveCard: "wallet_save_card",
+  walletDelete: "wallet_delete",
+  /** Saved items that may fill on the Browser's open page. */
+  walletForPage: "wallet_for_page",
+  /** Type one saved item into the Browser's open page (Rust does the typing). */
+  walletFill: "wallet_fill",
   /** Ghost-Tabs (Sprint 4). */
   ghostStatus: "ghost_status",
   ghostRecipes: "ghost_recipes",
@@ -399,7 +410,10 @@ export type GhostRemoteInput =
   | { kind: "back" }
   | { kind: "navigate"; url: string };
 
-export type ToolGroup = "files" | "shell" | "web" | "memory" | "build" | "routines" | "rules" | "look" | "connectors";
+export type ToolGroup = "files" | "shell" | "web" | "memory" | "build" | "routines" | "rules" | "look" | "team" | "connectors";
+
+/** The built-in setup guide that runs a new operator's first conversation (`ChatStartArgs.agentId`). */
+export const SETUP_AGENT_ID = "kestrel-setup";
 
 /** A specialist on the operator's Kestrel team. */
 export interface TeamAgent {
@@ -681,4 +695,17 @@ export interface BudgetStatus {
   monthlyTokens: number;
   usedTokens: number;
   resetsAt: number;
+}
+
+/** A saved login or card as the UI may see it: never a password, number or code. */
+export interface WalletEntry {
+  id: string;
+  kind: "login" | "card";
+  label: string;
+  site?: string;
+  username?: string;
+  brand?: string;
+  last4?: string;
+  exp?: string;
+  updatedAt: number;
 }

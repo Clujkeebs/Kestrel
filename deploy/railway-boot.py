@@ -1,7 +1,8 @@
 # Railway boot loader for Kestrel, for hosts with no GitHub link and no image registry.
 # Runs on the public python:3.13-slim image. If /data/bin/kestrel-runner matches KESTREL_SHA256
-# it execs it. Otherwise it accepts one authenticated upload (PUT /upload with header
-# X-Upload-Token: $KESTREL_UPLOAD_TOKEN), checks the SHA-256, saves it and execs it.
+# it execs it. Otherwise it accepts one upload (PUT /upload) whose SHA-256 must equal
+# KESTREL_SHA256 — only the exact program the operator pinned can be installed, so no
+# upload password is needed. If KESTREL_UPLOAD_TOKEN is set, X-Upload-Token must match too.
 import hashlib, hmac, http.server, os, shutil, sys
 
 DATA = os.environ.get("KESTREL_DATA", "/data")
@@ -127,8 +128,6 @@ if len(WANT) != 64:
     sys.exit("kestrel boot: KESTREL_SHA256 must be set to the program's SHA-256")
 if os.path.exists(BIN) and digest(BIN) == WANT:
     run()
-if len(TOKEN) < 32:
-    sys.exit("kestrel boot: program missing; set KESTREL_UPLOAD_TOKEN (32+ chars) to accept an upload")
 
 done = False
 
@@ -147,7 +146,7 @@ class Upload(http.server.BaseHTTPRequestHandler):
 
     def do_PUT(self):
         global done
-        if self.path != "/upload" or not hmac.compare_digest(self.headers.get("X-Upload-Token", ""), TOKEN):
+        if self.path != "/upload" or (TOKEN and not hmac.compare_digest(self.headers.get("X-Upload-Token", ""), TOKEN)):
             return self.reply(403, "forbidden")
         size = int(self.headers.get("Content-Length", "0"))
         if not 0 < size <= MAX:

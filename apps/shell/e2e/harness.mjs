@@ -170,6 +170,42 @@ function installFakeTauri() {
       return { path: dir, parent: dir === "/home/op" ? null : dir.slice(0, dir.lastIndexOf("/")), entries, truncated: false };
     },
     files_preview: ({ path }) => ({ path, size: fs[path].text.length, text: fs[path].text, reason: null }),
+    files_upload: ({ folder, name, dataBase64 }) => {
+      db.uploads = [...(db.uploads ?? []), { folder, name, size: atob(dataBase64).length }];
+      save();
+      return `/home/op/${folder}/${name}`;
+    },
+    // Passwords & cards — mirrors kestrel-core::wallet: the UI only ever gets masked entries.
+    wallet_list: () => (db.wallet ?? []).map(({ secret, ...e }) => e),
+    wallet_save_login: ({ id, label, site, username, password }) => {
+      if (!site.trim()) throw "Add the website this login is for.";
+      if (!id && !password) throw "Add the password.";
+      const origin = "https://" + site.replace(/^https?:\/\//, "").split("/")[0];
+      const e = { id: id ?? "w_" + ++db.seq, kind: "login", label: label || origin.slice(8), site: origin, username, updatedAt: Date.now(), secret: { password } };
+      db.wallet = [...(db.wallet ?? []).filter((x) => x.id !== e.id), e];
+      save();
+      const { secret, ...pub } = e;
+      return pub;
+    },
+    wallet_save_card: ({ id, label, number, exp, cvc }) => {
+      const n = number.replace(/\D/g, "");
+      if (n.length < 12) throw "That card number doesn't check out — look at it again.";
+      const e = { id: id ?? "w_" + ++db.seq, kind: "card", label: label || "Visa " + n.slice(-4), brand: "Visa", last4: n.slice(-4), exp, updatedAt: Date.now(), secret: { n, cvc } };
+      db.wallet = [...(db.wallet ?? []).filter((x) => x.id !== e.id), e];
+      save();
+      const { secret, ...pub } = e;
+      return pub;
+    },
+    wallet_delete: ({ id }) => {
+      const before = (db.wallet ?? []).length;
+      db.wallet = (db.wallet ?? []).filter((x) => x.id !== id);
+      save();
+      return db.wallet.length < before;
+    },
+    wallet_for_page: () => [],
+    wallet_fill: () => {
+      throw "Open the site in the Browser first, then fill.";
+    },
     files_mkdir: ({ parent, name }) => {
       fs[parent + "/" + name] = { dir: true };
       return parent + "/" + name;
@@ -687,6 +723,26 @@ function installFakeTauri() {
         }, 60);
         return;
       }
+      // Setup guide (onboarding): one question, then "build it" builds the look + a widget.
+      if (args.agentId === "kestrel-setup") {
+        const rid = args.requestId;
+        streams.set(rid, null);
+        const say = (text, usage = { inputTokens: 10, cachedTokens: 0, outputTokens: 6 }) => {
+          emit("kestrel:token", { requestId: rid, delta: text, done: false });
+          addMsg(args.realmId, { role: "assistant", content: text, provider: args.provider, model: args.model });
+          finish(rid, { usage });
+        };
+        if (!/build it/i.test(args.text)) {
+          setTimeout(() => say("Got it. One question: which days do you ship?\n\nThen I'll propose your setup."), 60);
+          return;
+        }
+        setTimeout(() => {
+          emit("kestrel:tool", { requestId: rid, callId: "s1", name: "set_appearance", summary: "Change the look: green accent", risk: "create", status: "done", output: "ok" });
+          emit("kestrel:tool", { requestId: rid, callId: "s2", name: "create_widget", summary: "Build desktop widget ShipDays", risk: "create", status: "done", output: "live" });
+          say("Set up: green look, a ShipDays widget.");
+        }, 80);
+        return;
+      }
       // Money path: "buy …" always shows its price and asks first, even on autopilot (like the core).
       if (args.text.startsWith("buy ")) {
         const rid = args.requestId;
@@ -834,4 +890,10 @@ function installFakeTauri() {
       return out === undefined ? out : structuredClone(out);
     },
   };
+}
+
+/** Open a built-in app from the dock (the desktop starts with no windows). */
+export async function dockOpen(page, name) {
+  await page.locator(`nav[aria-label=Dock] button[aria-label="${name}"]`).first().click();
+  await page.waitForTimeout(500);
 }

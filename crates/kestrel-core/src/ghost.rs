@@ -825,6 +825,17 @@ impl GhostManager {
         })
     }
 
+    /// The address of the open Browser / sign-in window, if one is open.
+    pub async fn window_url(&self, realm_id: &str) -> Option<String> {
+        let recs = self.recordings.lock().await;
+        let page = &recs.get(realm_id)?.page;
+        page.eval("location.href")
+            .await
+            .ok()?
+            .as_str()
+            .map(str::to_string)
+    }
+
     /// Type a saved login into the open window's page. Only on the login's own site
     /// ([`crate::wallet::site_matches`]), never while recording (the recipe would keep the
     /// password), and the values go straight from Rust into the page's fields.

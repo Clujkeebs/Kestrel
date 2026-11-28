@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Globe, LoaderCircle, X } from "lucide-react";
+import { ArrowRight, CreditCard, Globe, KeyRound, LoaderCircle, X } from "lucide-react";
+import type { WalletEntry } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
-import { ghost, hasHost, inServer } from "../lib/host";
+import { ghost, hasHost, inServer, wallet } from "../lib/host";
 import { useActiveRealm } from "../stores/realmStore";
 import { RemoteBrowser } from "./RemoteBrowser";
 
@@ -30,6 +31,35 @@ export function BrowserWindow(_: AppProps) {
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fills, setFills] = useState<WalletEntry[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+
+  // Saved logins for the page on screen (and cards on https pages), refreshed as you browse.
+  useEffect(() => {
+    if (!open) return setFills([]);
+    let live = true;
+    const tick = () =>
+      void wallet
+        .forPage(realm.id)
+        .then((f) => live && setFills(f))
+        .catch(() => live && setFills([]));
+    tick();
+    const t = window.setInterval(tick, 3000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [open, realm.id]);
+
+  const fill = async (e: WalletEntry) => {
+    setError(null);
+    setNote(null);
+    try {
+      setNote(await wallet.fill(realm.id, e.id));
+    } catch (x) {
+      setError(msg(x));
+    }
+  };
 
   useEffect(() => {
     if (!hasHost()) return setAvailable(false);
@@ -132,6 +162,17 @@ export function BrowserWindow(_: AppProps) {
           </button>
         )}
       </form>
+      {open && fills.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Fill from Passwords & cards">
+          {fills.map((f) => (
+            <button key={f.id} className="k-btn !h-7 !text-[11.5px]" onClick={() => void fill(f)}>
+              {f.kind === "card" ? <CreditCard className="size-3.5" /> : <KeyRound className="size-3.5" />}
+              Fill {f.kind === "card" ? `${f.brand ?? "card"} ${f.last4 ?? ""}` : f.username || f.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {note && <div className="rounded-[8px] bg-accent/10 px-3 py-2 text-[12px] text-ink">{note}</div>}
       {error && <div className="rounded-[8px] bg-danger/15 px-3 py-2 text-[12px] text-ink">{error}</div>}
       {open && inServer() ? (
         <RemoteBrowser realmId={realm.id} />

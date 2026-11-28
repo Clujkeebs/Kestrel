@@ -242,6 +242,9 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
         ]) {
             actions.push("money.pay".into());
         }
+        if tool == "fill_saved_card" && !actions.iter().any(|a| a == "money.pay") {
+            actions.push("money.pay".into());
+        }
         if has(&[
             "send", "email", "message", "reply", "post", "tweet", "publish", "dm", "comment",
         ]) {

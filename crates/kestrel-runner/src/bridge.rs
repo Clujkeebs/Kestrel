@@ -23,6 +23,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 2 * 1024 * 1024;
+/// File uploads (base64 in JSON) get more room: 25 MB files.
+const MAX_UPLOAD_BODY: usize = 36 * 1024 * 1024;
 
 pub struct Bridge {
     pub accounts: Arc<Accounts>,
@@ -165,7 +167,12 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
             _ => {}
         }
     }
-    if len > MAX_BODY {
+    let limit = if path == "/v1/ipc/files_upload" {
+        MAX_UPLOAD_BODY
+    } else {
+        MAX_BODY
+    };
+    if len > limit {
         return Err((413, "body too large"));
     }
     let mut body = buf[head_end + 4..].to_vec();

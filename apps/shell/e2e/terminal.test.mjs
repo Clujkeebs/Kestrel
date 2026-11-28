@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { launch, openPage, startServer } from "./harness.mjs";
+import { launch, openPage, startServer, dockOpen } from "./harness.mjs";
 
 let server;
 let browser;
@@ -15,6 +15,7 @@ after(async () => {
 
 test("desktop Terminal is a real PTY session: keystrokes in, shell output out, sized to the window", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await dockOpen(page, "Terminal");
   const term = page.locator('[role=dialog][aria-label*="Terminal"]');
   await term.locator(".xterm").click();
   await page.keyboard.type("echo kestrel-works");
@@ -31,6 +32,7 @@ test("desktop Terminal is a real PTY session: keystrokes in, shell output out, s
 
 test("browser preview keeps the built-in Kestrel shell", async () => {
   const { page, context, errors } = await openPage(browser);
+  await dockOpen(page, "Terminal");
   assert.equal(await page.getByLabel("Terminal input").count(), 1);
   assert.deepEqual(errors, []);
   await context.close();

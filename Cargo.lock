@@ -2835,6 +2835,7 @@ name = "kestrel-core"
 version = "0.0.1"
 dependencies = [
  "age",
+ "base64 0.22.1",
  "chrono",
  "dirs",
  "futures-util",

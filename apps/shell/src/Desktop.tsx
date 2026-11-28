@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AiDrawer } from "./components/AiDrawer";
 import { Dock } from "./components/Dock";
 import { KestrelGlyph } from "./components/KestrelGlyph";
@@ -9,9 +9,8 @@ import { Toasts } from "./components/Toasts";
 import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
 import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
-import { needsOnboarding } from "./windows/SetupAssistant";
+import { Onboarding, onboardingDone } from "./components/Onboarding";
 import { WindowManager } from "./components/WindowManager";
-import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
 import {
   fetchBootInfo,
@@ -77,10 +76,8 @@ function BootVeil() {
 export function Desktop() {
   const dockShown = useAppearance((s) => s.appearance.dock !== "hidden");
   useEffect(markHealthy, []);
-  // First run: the Setup Assistant opens once, on top of everything.
-  useEffect(() => {
-    if (needsOnboarding()) window.setTimeout(() => openApp("setup"), 900);
-  }, []);
+  // First run: a conversation with the setup guide, full screen, before the desktop.
+  const [onboarding, setOnboarding] = useState(() => !onboardingDone());
   useThemeVars();
   useShortcuts();
 
@@ -167,22 +164,10 @@ export function Desktop() {
 
   useEffect(() => {
     void fetchBootInfo().then((b) => useShell.getState().setBootInfo(b));
-    // First boot: open a welcoming layout. Afterwards the desktop remembers itself.
+    // First boot starts clean — no preset windows. The setup guide builds the desktop,
+    // and from then on it remembers itself.
     const w = useWindows.getState();
-    if (!w.seeded) {
-      w.markSeeded();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const docs = openApp("docs");
-      const term = openApp("terminal");
-      const dw = Math.min(860, vw * 0.52);
-      const tw = Math.min(680, vw * 0.42);
-      if (docs) useWindows.getState().setRect(docs, { x: Math.max(16, vw / 2 - dw - 40), y: 74, w: dw, h: Math.min(580, vh - 200) });
-      if (term)
-        useWindows
-          .getState()
-          .setRect(term, { x: Math.min(vw - tw - 16, vw / 2 + 10), y: Math.max(140, vh * 0.34), w: tw, h: Math.min(440, vh - 320) });
-    }
+    if (!w.seeded) w.markSeeded();
   }, []);
 
   return (
@@ -207,6 +192,7 @@ export function Desktop() {
       <SpotlightPalette />
       <Popovers />
       <BootVeil />
+      {onboarding && <Onboarding onDone={() => setOnboarding(false)} />}
     </main>
   );
 }

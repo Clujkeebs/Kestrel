@@ -15,10 +15,9 @@ after(async () => {
 
 const win = (page, name) => page.locator(`[role=dialog][aria-label*="${name}"]`);
 
-test("boots clean with first-run windows, menu bar and dock", async () => {
+test("boots clean — no preset windows — with menu bar and dock", async () => {
   const { page, context, errors } = await openPage(browser);
-  assert.equal(await win(page, "Terminal").count(), 1);
-  assert.equal(await win(page, "Docs").count(), 1);
+  assert.equal(await page.locator("[role=dialog][aria-label]").filter({ hasNot: page.locator("[aria-label=Spotlight]") }).count(), 0);
   assert.ok(await page.locator("nav[aria-label=Dock]").isVisible());
   assert.ok(await page.getByRole("button", { name: /Kill Switch/ }).isVisible());
   assert.deepEqual(errors, []);
@@ -27,6 +26,8 @@ test("boots clean with first-run windows, menu bar and dock", async () => {
 
 test("window manager: drag, resize, snap, maximize/restore, minimize/restore", async () => {
   const { page, context, errors } = await openPage(browser);
+  await page.locator('nav[aria-label=Dock] button[aria-label="Terminal"]').first().click();
+  await page.waitForTimeout(500);
   const t = win(page, "Terminal");
   let b = await t.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + 18);
@@ -164,26 +165,31 @@ test("Boot health check: three failed starts in a row boot into Safe Mode", asyn
   await context.close();
 });
 
-test("First run: the Setup Assistant connects a model, sets the dial, and hands off a first task", async () => {
+test("First run: the setup guide talks, reads your files, builds your setup, then steps aside", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true, onboarding: true });
-  const setup = page.getByTestId("setup-assistant");
-  await setup.waitFor({ timeout: 4000 });
-  await setup.getByLabel("API key").fill("sk-ant-api03-onboardingtestkey000000");
-  await setup.getByRole("button", { name: "Save key" }).click();
-  await setup.getByText("connected").waitFor();
-  assert.equal(await setup.getByLabel("API key").inputValue(), "", "the key field clears once it's in the keychain");
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByRole("radio", { name: /Autopilot/ }).click();
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByRole("button", { name: /What's in my Downloads folder/ }).click();
-  await page.waitForTimeout(500);
-  assert.equal(await page.getByTestId("setup-assistant").count(), 0, "the assistant closes");
-  const realms = await page.evaluate(() => JSON.parse(localStorage.getItem("kestrel.realms")).state.realms.map((r) => r.autonomy));
-  assert.ok(realms.every((a) => a === "autopilot"), realms.join(","));
+  const ob = page.getByTestId("onboarding");
+  await ob.waitFor({ timeout: 4000 });
+  assert.match(await ob.innerText(), /What do you do, and what do you want off your plate\?/);
+  assert.match(await ob.innerText(), /free model · no key needed/, "starts on Kilo's free models, no key");
+  assert.equal(await page.locator("[role=dialog][aria-label='Docs'], [role=dialog][aria-label='Terminal']").count(), 0, "no preset windows");
+  // Context: a file from this device lands in ~/Context and is mentioned to the guide.
+  await ob.locator("input[type=file]").setInputFiles({ name: "prices.txt", mimeType: "text/plain", buffer: Buffer.from("Booster box $140") });
+  await ob.getByText("prices.txt").waitFor();
+  await ob.getByLabel("Message").fill("I sell trading cards and listing eats my nights.");
+  await page.keyboard.press("Enter");
+  await ob.getByText("which days do you ship?").waitFor();
+  const sent = await page.evaluate(() => Object.values(JSON.parse(sessionStorage.getItem("__fakeRealmDb")).messages).flat().filter((m) => m.role === "user").map((m) => m.content));
+  assert.match(sent.at(-1), /I added a file to Context: prices\.txt/);
+  await ob.getByLabel("Message").fill("Mon and Fri. Build it.");
+  await page.keyboard.press("Enter");
+  await ob.getByText("Build desktop widget ShipDays").waitFor();
+  await ob.getByRole("button", { name: "Show my desktop" }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await ob.count(), 0, "the guide steps aside");
   // It never comes back on its own.
   await page.reload();
   await page.waitForTimeout(1800);
-  assert.equal(await page.getByTestId("setup-assistant").count(), 0);
+  assert.equal(await page.getByTestId("onboarding").count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
 });

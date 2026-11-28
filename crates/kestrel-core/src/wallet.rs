@@ -459,6 +459,64 @@ impl Vault {
     }
 }
 
+/// What the Browser may offer to fill on its open page: logins for that site, and cards
+/// (on https pages only).
+pub async fn for_page(
+    vault: &Vault,
+    ghost: &crate::ghost::GhostManager,
+    realm_id: &str,
+) -> Result<Vec<WalletEntry>, String> {
+    let Some(url) = ghost.window_url(realm_id).await else {
+        return Ok(vec![]);
+    };
+    let all = vault.wallet_list().map_err(|e| e.to_string())?;
+    Ok(all
+        .into_iter()
+        .filter(|e| match e.kind.as_str() {
+            "login" => e.site.as_deref().is_some_and(|s| site_matches(s, &url)),
+            _ => url.starts_with("https://"),
+        })
+        .collect())
+}
+
+/// Fill one saved item into the open Browser page. The operator tapped it (that's the
+/// consent); agents go through their own approval first. Returns a sentence for the UI.
+pub async fn fill(
+    vault: &Vault,
+    ghost: &crate::ghost::GhostManager,
+    realm_id: &str,
+    id: &str,
+) -> Result<String, String> {
+    let entry = vault
+        .wallet_list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or("That saved item is gone.")?;
+    let secret = vault
+        .wallet_secret(id)
+        .map_err(|e| e.to_string())?
+        .ok_or("That saved item is gone.")?;
+    let (host, filled) = match &secret {
+        WalletSecret::Login { username, password } => {
+            ghost
+                .fill_login(
+                    realm_id,
+                    entry.site.as_deref().unwrap_or(""),
+                    username,
+                    password,
+                )
+                .await?
+        }
+        WalletSecret::Card { .. } => ghost.fill_card(realm_id, &secret).await?,
+    };
+    Ok(format!(
+        "Filled {} on {host}: {}.",
+        entry.describe(),
+        filled.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

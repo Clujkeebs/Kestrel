@@ -302,6 +302,62 @@ impl Files {
         Ok(target.display().to_string())
     }
 
+    /// [`Files::upload`] for bytes sent as base64 (the shell's IPC is JSON).
+    pub fn upload_base64(&self, folder: &str, name: &str, b64: &str) -> Result<String, FileError> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .map_err(|_| FileError::Invalid("That upload was damaged — try again.".into()))?;
+        self.upload(folder, name, &bytes)
+    }
+
+    /// Save a file the operator uploaded (from a phone, tablet or another computer) into
+    /// `folder` under the home root, creating the folder if needed. Never overwrites:
+    /// a taken name becomes "name (2).ext". Returns the saved path.
+    pub fn upload(&self, folder: &str, name: &str, bytes: &[u8]) -> Result<String, FileError> {
+        if bytes.len() > 25 * 1024 * 1024 {
+            return Err(FileError::Invalid("Files can be up to 25 MB.".into()));
+        }
+        let folder = folder.trim().trim_matches('/');
+        let dir = if folder.is_empty() {
+            self.root.clone()
+        } else {
+            let mut d = self.root.clone();
+            for part in folder.split('/') {
+                d = d.join(valid_name(part)?);
+            }
+            d
+        };
+        fs::create_dir_all(&dir)?;
+        let dir = self.resolve(&dir.display().to_string())?;
+        let name = valid_name(name.rsplit(['/', '\\']).next().unwrap_or(name))?;
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+            _ => (name.to_string(), String::new()),
+        };
+        for n in 1..1000 {
+            let candidate = if n == 1 {
+                format!("{stem}{ext}")
+            } else {
+                format!("{stem} ({n}){ext}")
+            };
+            let target = dir.join(&candidate);
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+            {
+                Ok(mut f) => {
+                    std::io::Write::write_all(&mut f, bytes)?;
+                    return Ok(target.display().to_string());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(FileError::Invalid("Too many files with that name.".into()))
+    }
+
     /// Moves to the system Trash / Recycle Bin (recoverable).
     pub fn trash(&self, path: &str) -> Result<(), FileError> {
         let p = self.resolve(path)?;

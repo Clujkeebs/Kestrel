@@ -107,6 +107,8 @@ pub struct AgentCtx {
     pub budget_left: Option<u64>,
     /// false for shared servers (web accounts): no shell tool at all.
     pub allow_shell: bool,
+    /// Passwords & cards, for the fill tools. Values stay in Rust: the browser types them.
+    pub wallet: Option<Arc<crate::vault::Vault>>,
     /// A specialist's tool allowlist (tool-name patterns like `browse` or `mcp__*`).
     /// `None` = every tool (the base agent).
     pub tools: Option<Vec<String>>,
@@ -139,6 +141,10 @@ fn risk_of(name: &str) -> Risk {
     match name {
         "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" => Risk::Read,
         "save_ghost_tab" => Risk::Create,
+        // Typing a saved login only works on its own site, and the agent never sees it.
+        "fill_saved_login" => Risk::Create,
+        // A card can spend money: always High, and always asked (see `decision`).
+        "fill_saved_card" => Risk::High,
         "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
         | "schedule_routine" | "set_appearance" => Risk::Create,
         // Drafting a rule changes nothing until the operator approves it.
@@ -294,6 +300,22 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "fill_saved_login".into(),
+            description: "Sign the operator in: types their saved login (from Settings → Passwords & cards) into the sign-in form on the page open in their Browser. You never see the username or password; Kestrel types them, and only on that login's own site. Use when the operator asks you to log in somewhere they've opened.".into(),
+            schema: obj(
+                json!({ "account": { "type": "string", "description": "Optional: which saved login (name or username) when there are several" } }),
+                &[],
+            ),
+        },
+        ToolSpec {
+            name: "fill_saved_card".into(),
+            description: "Pay with the operator's saved card: types it into the checkout open in their Browser (https only). It ALWAYS asks the operator first, showing the card — say what you're buying and the total before calling. You never see the card number or code. Never press the final Buy/Pay button yourself unless the operator told you to.".into(),
+            schema: obj(
+                json!({ "card": { "type": "string", "description": "Optional: which saved card (name or last four digits)" } }),
+                &[],
+            ),
+        },
+        ToolSpec {
             name: "list_agents".into(),
             description: "List the operator's Kestrel team (specialists, their roles and tool groups).".into(),
             schema: obj(json!({}), &[]),
@@ -411,6 +433,14 @@ fn summary(c: &ToolCall) -> String {
             crate::routines::describe_schedule(s(i, "schedule"))
         ),
         "browse" => format!("Open {}", s(i, "url").chars().take(100).collect::<String>()),
+        "fill_saved_login" => match s(i, "account") {
+            "" => "Fill your saved login on the Browser's page".to_string(),
+            a => format!("Fill your saved login ({a}) on the Browser's page"),
+        },
+        "fill_saved_card" => match s(i, "card") {
+            "" => "Fill your saved card into the checkout in the Browser".to_string(),
+            c => format!("Fill your saved card ({c}) into the checkout in the Browser"),
+        },
         "save_ghost_tab" => format!("Save Ghost-Tab {}", s(i, "name")),
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
@@ -550,6 +580,53 @@ async fn execute(
             "There's no shell on this Kestrel (shared server). Use the file tools instead.".into(),
         ),
         "run_command" => run_shell(s(i, "command"), cancel).await,
+        "fill_saved_login" | "fill_saved_card" => {
+            let (Some(wallet), Some(ghost)) = (ctx.wallet.clone(), ctx.ghost.clone()) else {
+                return Err("Passwords & cards aren't available here.".into());
+            };
+            let realm = ctx
+                .memory
+                .as_ref()
+                .map(|(_, r)| r.clone())
+                .ok_or_else(|| "Passwords & cards aren't available here.".to_string())?;
+            let want = s(
+                i,
+                if call.name == "fill_saved_login" {
+                    "account"
+                } else {
+                    "card"
+                },
+            )
+            .to_lowercase();
+            let mut options = crate::wallet::for_page(&wallet, &ghost, &realm).await?;
+            options.retain(|e| (e.kind == "card") == (call.name == "fill_saved_card"));
+            if !want.is_empty() {
+                options.retain(|e| {
+                    [
+                        e.label.as_str(),
+                        e.username.as_deref().unwrap_or(""),
+                        e.last4.as_deref().unwrap_or(""),
+                    ]
+                    .iter()
+                    .any(|f| !f.is_empty() && f.to_lowercase().contains(&want))
+                });
+            }
+            match options.as_slice() {
+                [] => Err(if call.name == "fill_saved_login" {
+                    "No saved login matches the page open in the Browser. Ask the operator to open the site's sign-in page in the Browser, or to save the login in Settings → Passwords & cards.".into()
+                } else {
+                    "No saved card to use here (cards fill only on https checkout pages open in the Browser). Ask the operator to add one in Settings → Passwords & cards.".into()
+                }),
+                [one] => crate::wallet::fill(&wallet, &ghost, &realm, &one.id).await,
+                many => Err(format!(
+                    "Several saved items fit — call again with one of: {}.",
+                    many.iter()
+                        .map(|e| e.describe())
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                )),
+            }
+        }
         "browse" | "run_ghost_tab" | "save_ghost_tab" | "list_ghost_tabs" => {
             let (store, realm) = ctx
                 .memory
@@ -692,7 +769,12 @@ async fn execute(
                 .memory
                 .clone()
                 .ok_or_else(|| "Agent teams aren't available here.".to_string())?;
-            if ctx.unattended || ctx.tools.is_some() {
+            // The base agent, or the built-in setup guide (whose allowlist names create_agent).
+            let may = ctx
+                .tools
+                .as_ref()
+                .is_none_or(|t| t.iter().any(|x| x == "create_agent"));
+            if ctx.unattended || !may {
                 return Err(
                     "Only the base agent, with the operator present, can set up agents.".into(),
                 );
@@ -942,6 +1024,8 @@ async fn handle_call(
             Decision::Deny(format!("Blocked by your rule \"{title}\" ({reads}) Don't retry or work around it; tell the operator what the rule stopped."))
         }
         (Some((crate::rules::Effect::Ask, _, _)), _) => Decision::Ask,
+        // A card fill always waits for the operator, whatever the dial or a card says.
+        _ if call.name == "fill_saved_card" => Decision::Ask,
         // Taint: after reading flagged content, risky steps always go to a human.
         (_, Decision::Allow) | (Some((crate::rules::Effect::Allow, _, _)), _)
             if tainted && matches!(risk, Risk::Modify | Risk::High) =>
@@ -1080,6 +1164,9 @@ pub async fn run(
     if let Some(hub) = &ctx.mcp {
         specs.extend(hub.specs());
     }
+    if ctx.wallet.is_none() || ctx.ghost.is_none() {
+        specs.retain(|t| !t.name.starts_with("fill_saved_"));
+    }
     if let Some(allow) = &ctx.tools {
         specs.retain(|t| crate::team::tool_allowed(allow, &t.name));
     }
@@ -1188,6 +1275,7 @@ mod tests {
                 secrets: vec![],
                 budget_left: None,
                 allow_shell: true,
+                wallet: None,
                 tools: None,
             },
             dir,
