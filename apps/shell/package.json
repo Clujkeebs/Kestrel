@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "pnpm build:widget-host && vite build && node --test --test-concurrency=1 \"e2e/*.test.mjs\"",
-    "build:widget-host": "vite build -c vite.widget-host.config.ts --logLevel warn"
+    "build:widget-host": "vite build -c vite.widget-host.config.ts --logLevel warn",
+    "live-check": "node scripts/live-check.mjs"
   },
   "dependencies": {
     "@kestrel/protocols": "workspace:*",

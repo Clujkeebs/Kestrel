@@ -33,6 +33,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const userRef = useRef<HTMLInputElement>(null);
+  // Once the person picks "Create" or "Sign in", a slow server answer must not flip it back.
+  const chose = useRef(false);
 
   // A sign-in screen that's up is a healthy boot (Safe Mode only counts crashes).
   useEffect(markHealthy, []);
@@ -40,7 +42,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
     void serverInfo()
       .then((i) => {
         setInfo(i);
-        setCreate(i.firstAccount);
+        if (!chose.current) setCreate(i.firstAccount);
       })
       .catch(() => setError("Can't reach this Kestrel server."));
     userRef.current?.focus();
@@ -130,6 +132,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
               type="button"
               className="text-accent hover:underline"
               onClick={() => {
+                chose.current = true;
                 setCreate(!create);
                 setError(null);
               }}

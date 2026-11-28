@@ -1,0 +1,143 @@
+// Real-world check against the LIVE server with a throwaway account (deleted at the end).
+import { chromium, devices } from "playwright";
+import { writeFileSync } from "node:fs";
+const URL = process.env.KESTREL_URL ?? "https://kestrel-runner-production.up.railway.app";
+const USER = `live-check-${Date.now()}@example.com`;
+const PASS = "live check pass " + Math.random().toString(36).slice(2);
+const shot = (p, n) => p.screenshot({ path: `/tmp/kestrel-live-live-${n}.png` });
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+writeFileSync("/tmp/kestrel-live-prices.txt", "Sam's Cards price list\nPokemon singles $2-$40\nSealed booster boxes $140\nSell on eBay and Whatnot, ship Mon/Wed/Fri\n");
+
+const b = await chromium.launch();
+const ctx = await b.newContext({ ...devices["iPad Pro 11 landscape"] });
+const p = await ctx.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push("pageerror: " + e.message));
+p.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text().slice(0, 160)));
+const results = {};
+const step = async (name, fn) => {
+  try {
+    await fn();
+    results[name] = "PASS";
+    log("PASS", name);
+  } catch (e) {
+    results[name] = "FAIL: " + String(e.message || e).split("\n")[0].slice(0, 200);
+    log("FAIL", name, results[name]);
+    await shot(p, "fail-" + name.replace(/\W+/g, "_"));
+  }
+};
+
+await step("sign up", async () => {
+  await p.goto(URL);
+  await p.getByRole("button", { name: "Create an account" }).click();
+  await p.fill("#k-user", USER);
+  await p.fill("#k-pass", PASS);
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.getByTestId("onboarding").waitFor({ timeout: 20000 });
+});
+const ob = p.getByTestId("onboarding");
+const idle = async (ms) => {
+  const t = Date.now();
+  await p.waitForTimeout(3000);
+  while (Date.now() - t < ms) {
+    if (!(await ob.locator(".animate-spin").count())) return;
+    await p.waitForTimeout(1500);
+  }
+  throw new Error("still working after " + ms / 1000 + "s");
+};
+await step("upload a file", async () => {
+  await ob.locator("input[type=file]").setInputFiles("/tmp/kestrel-live-prices.txt");
+  await ob.getByText("prices.txt").waitFor({ timeout: 20000 });
+  if (await ob.locator(".bg-danger\\/15").count()) throw new Error(await ob.locator(".bg-danger\\/15").innerText());
+});
+await step("guide replies (real free model)", async () => {
+  await ob.getByLabel("Message").fill("I sell Pokemon cards on eBay and Whatnot. Pricing and listing eats my nights. I want inventory tracked and a reminder on ship days. Dark look, green accent.");
+  await ob.getByRole("button", { name: "Send" }).click();
+  await idle(180000);
+  const t = await ob.innerText();
+  if (/error|didn't work|couldn't/i.test(t.slice(-400)) && !/\?/.test(t.slice(-400))) throw new Error(t.slice(-300));
+  await shot(p, "1-guide");
+});
+await step("guide builds the setup", async () => {
+  await ob.getByLabel("Message").fill("Build it.");
+  await ob.getByRole("button", { name: "Send" }).click();
+  await idle(360000);
+  const done = await ob.locator("text=/Build desktop widget|Change the look|Build app|Schedule routine/").count();
+  await shot(p, "2-built");
+  if (done < 2) throw new Error(`only ${done} things built: ` + (await ob.innerText()).slice(-500));
+});
+await step("server really has what the guide said", async () => {
+  const got = await p.evaluate(async () => {
+    const ipc = async (cmd, args = {}) => {
+      const r = await fetch("/v1/ipc/" + cmd, { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify(args) });
+      return (await r.json()).ok;
+    };
+    const realms = await ipc("realm_list");
+    const rid = realms?.[0]?.id;
+    return {
+      widgets: ((await ipc("widget_list")) ?? []).map((w) => w.name),
+      apps: ((await ipc("forge_list")) ?? []).map((a) => a.title),
+      team: ((await ipc("team_list")) ?? []).map((a) => a.name),
+      rules: ((await ipc("rules_list")) ?? []).map((r) => r.title),
+      memory: ((await ipc("memory_list", { realmId: rid })) ?? []).length,
+      look: JSON.stringify(await ipc("appearance_get")).slice(0, 160),
+    };
+  });
+  console.log("SERVER STATE:", JSON.stringify(got));
+  const n = got.widgets.length + got.apps.length + got.team.length + got.rules.length;
+  if (n < 2) throw new Error("server has almost nothing: " + JSON.stringify(got));
+});
+await step("desktop shows what it built", async () => {
+  await ob.getByTestId("onboarding-done").click();
+  await p.waitForTimeout(4000);
+  await shot(p, "3-desktop");
+  const frames = await p.locator("iframe").count();
+  if (frames < 1) throw new Error("no widget frames on the desktop");
+});
+await step("side chat works after setup", async () => {
+  await p.keyboard.press("Control+Shift+j");
+  await p.waitForTimeout(600);
+  const d = p.locator("aside[aria-label='AI Drawer']");
+  await d.getByLabel("Message").fill("Reply with exactly: kestrel-ok");
+  await p.keyboard.press("Enter");
+  await d.getByText("kestrel-ok").first().waitFor({ timeout: 120000 });
+  await p.keyboard.press("Control+Shift+j");
+});
+await step("passwords & cards", async () => {
+  await p.keyboard.press("Control+k");
+  await p.keyboard.type("vault");
+  await p.keyboard.press("Enter");
+  const win = p.locator('[role=dialog][aria-label="Vault & Settings"]');
+  await win.getByRole("button", { name: "Passwords & cards" }).click();
+  const pane = win.getByTestId("wallet-pane");
+  await pane.getByRole("button", { name: "Add a card" }).click();
+  await pane.getByLabel("Card number").fill("4242 4242 4242 4242");
+  await pane.getByLabel("Expires").fill("08/29");
+  await pane.getByLabel("CVC").fill("123");
+  await pane.getByRole("button", { name: "Save" }).click();
+  await pane.getByText(/Visa •••• 4242/).waitFor({ timeout: 15000 });
+  await shot(p, "4-wallet");
+  await win.getByRole("button", { name: "Account" }).click();
+  await win.getByTestId("plans").waitFor({ timeout: 15000 });
+  await shot(p, "5-account");
+});
+await step("realtime events stay connected", async () => {
+  const ok = await p.evaluate(async () => {
+    const r = await fetch("/v1/events", { credentials: "same-origin" });
+    const reader = r.body.getReader();
+    const { value } = await reader.read();
+    reader.cancel();
+    return r.status === 200 && new TextDecoder().decode(value).includes("retry");
+  });
+  if (!ok) throw new Error("event stream didn't open");
+});
+await step("delete the test account", async () => {
+  const r = await p.evaluate(async (pass) => {
+    const res = await fetch("/v1/account/delete", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ password: pass }) });
+    return res.status;
+  }, PASS);
+  if (r !== 200) throw new Error("status " + r);
+});
+console.log(JSON.stringify(results, null, 1));
+console.log("browser errors:", errs.slice(0, 10));
+await b.close();

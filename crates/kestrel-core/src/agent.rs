@@ -1185,6 +1185,19 @@ pub async fn run(
         .collect();
     let mut total = Usage::default();
     let mut text = String::new();
+    // Honesty guard: a turn that claims it did things but never ran a tool gets one
+    // nudge to actually do them, then is corrected out loud. Deterministic, not a prompt.
+    let mut did_tools = false;
+    let mut nudged = false;
+    let mut model = model;
+    // Specialists and the setup guide exist to use tools: on Kilo's free tier, start on a
+    // free model known to call them instead of the auto-router.
+    if ctx.tools.is_some()
+        && p == crate::Provider::Kilo
+        && model == crate::Provider::KILO_FREE_DEFAULT
+    {
+        model = crate::Provider::KILO_FREE_TOOL_MODEL;
+    }
     for step in 0..MAX_STEPS {
         if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
             text.push_str("\n\n");
@@ -1203,6 +1216,28 @@ pub async fn run(
         text.push_str(&turn.text);
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
+            if !did_tools && !specs.is_empty() && claims_action(&turn.text) {
+                if !nudged {
+                    nudged = true;
+                    // Kilo's free auto-router may have picked a model without tool use:
+                    // retry on a free model known to call tools.
+                    if p == crate::Provider::Kilo && model == crate::Provider::KILO_FREE_DEFAULT {
+                        model = crate::Provider::KILO_FREE_TOOL_MODEL;
+                    }
+                    let note =
+                        "\n\n_Checking that: nothing has actually been done yet — doing it now._";
+                    events.text(note);
+                    text.push_str(note);
+                    messages.push(text_message(
+                        "user",
+                        "[Kestrel system] You described results, but you called no tools, so nothing happened. Do it now by calling the tools. If you can't, say plainly that nothing was done and why. Don't repeat the summary.",
+                    ));
+                    continue;
+                }
+                let note = "\n\n_Nothing was actually done: the model answered without using its tools. Ask again, or pick another model in the side chat._";
+                events.text(note);
+                text.push_str(note);
+            }
             return Ok((text, total));
         }
         // Budget brake between steps: never start another paid step past the realm's budget.
@@ -1221,6 +1256,7 @@ pub async fn run(
                 return Err(GatewayError::Cancelled);
             }
             let (out, err) = handle_call(call, ctx, cancel, events).await;
+            did_tools |= !err;
             results.push((call.id.clone(), out, err));
         }
         let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
@@ -1233,9 +1269,43 @@ pub async fn run(
     Ok((text, total))
 }
 
+/// Does this reply say work was done ("Built…", "I've created…", "Scheduled…")?
+fn claims_action(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "built",
+        "created",
+        "i've set",
+        "i have set",
+        "set up:",
+        "is set up",
+        "are set up",
+        "scheduled",
+        "saved to",
+        "i saved",
+        "i've added",
+        "i added",
+        "changed the look",
+        "is ready",
+        "are ready",
+        "done.",
+        "all set",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claims_of_work_are_recognized() {
+        assert!(claims_action("Built. Your setup:\n1. Look — green"));
+        assert!(claims_action("I've created a ShipDays widget."));
+        assert!(!claims_action("What do you sell, and where?"));
+        assert!(!claims_action("Here's what I'd set up for you — build it?"));
+    }
 
     struct Rec(Vec<String>);
     impl AgentEvents for Rec {

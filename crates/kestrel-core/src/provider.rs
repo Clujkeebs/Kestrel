@@ -60,6 +60,9 @@ impl Provider {
 
     /// The free model a keyless Kilo account starts on: Kilo routes it to a free model.
     pub const KILO_FREE_DEFAULT: &'static str = "kilo-auto/free";
+    /// Free models checked to call tools reliably. Kilo's auto-router sometimes lands on
+    /// one that can't; agent turns retry here when that happens (see `agent::run`).
+    pub const KILO_FREE_TOOL_MODEL: &'static str = "nvidia/nemotron-3.5-super-vl:free";
 
     pub fn parse(s: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|p| p.id() == s)

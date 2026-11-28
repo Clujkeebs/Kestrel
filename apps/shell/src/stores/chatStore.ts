@@ -147,8 +147,12 @@ export const useChat = create<ChatState>()((set, get) => ({
   loadHistory: async (realm, realmId) => {
     if (!hasHost()) return;
     if (Object.values(get().streams).some((r) => r.realm === realm)) return; // don't clobber a live stream
+    const before = get().byRealm[realm];
     try {
       const rows = await realmMessages(realmId, 200);
+      // On a slow network the person may have sent a message while this was loading:
+      // never replace a transcript that changed (or started streaming) in the meantime.
+      if (get().byRealm[realm] !== before || Object.values(get().streams).some((r) => r.realm === realm)) return;
       const msgs: ChatMessage[] = rows.map((m) => ({
         id: `db_${m.id}`,
         role: m.role,
