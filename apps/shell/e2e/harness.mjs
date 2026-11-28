@@ -423,6 +423,9 @@ function installFakeTauri() {
       const memories = (db.memory?.[realmId] ?? []).filter((m) => m.content.toLowerCase().includes(q)).slice(0, 3).map((m) => ({ id: m.id, kind: m.kind, content: m.content }));
       return { files, messages, memories, filesReady: true };
     },
+    // Audit log — mirrors kestrel-core::audit.
+    audit_list: ({ realmId }) => (db.audit ?? []).filter((e) => !realmId || e.realmId === realmId).slice().reverse(),
+    audit_verify: () => ({ ok: !db.auditTampered, entries: (db.audit ?? []).length, brokenAt: db.auditTampered ? 2 : null }),
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

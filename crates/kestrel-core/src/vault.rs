@@ -218,6 +218,16 @@ impl Vault {
         self.store.delete(SYNC_ACCOUNT)
     }
 
+    /// Every stored API key (not endpoints), for the agent's secret guard. Stays in Rust.
+    pub fn secret_values(&self) -> Vec<Zeroizing<String>> {
+        Provider::ALL
+            .into_iter()
+            .filter(|p| !p.uses_endpoint())
+            .filter_map(|p| self.store.get(&account(p)).ok().flatten())
+            .map(Zeroizing::new)
+            .collect()
+    }
+
     /// Environment secrets for MCP servers, one keychain entry per variable.
     pub fn set_mcp_env(&self, server: &str, key: &str, value: &str) -> Result<(), VaultError> {
         if !crate::mcp::valid_server_name(server)

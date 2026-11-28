@@ -315,6 +315,20 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO realm_messages_fts(rowid, content) VALUES (new.id, new.content);
      END;
      INSERT INTO realm_messages_fts(realm_messages_fts) VALUES ('rebuild');",
+    // v13: hash-chained audit log of every agent action (append-only by convention, verifiable).
+    "CREATE TABLE audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        realm_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        risk TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL
+     );
+     CREATE INDEX idx_audit_realm ON audit_log(realm_id, id);",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[

@@ -189,6 +189,15 @@ function buildResults(query: string): Result[] {
       run: () => openApp("vault", { section: "about" }),
     },
     {
+      id: "act-activity",
+      group: "Actions",
+      title: "What did my agents do?",
+      sub: "Tamper-evident activity log for this realm",
+      icon: Layers,
+      keywords: "activity audit log history actions agent did",
+      run: () => openApp("vault", { section: "activity" }),
+    },
+    {
       id: "act-mcp",
       group: "Actions",
       title: "Connect an MCP server",

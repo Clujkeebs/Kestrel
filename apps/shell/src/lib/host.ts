@@ -33,6 +33,8 @@ import {
   type FilePlace,
   type FilePreview,
   type ApprovalRequest,
+  type AuditCheck,
+  type AuditEntry,
   type ToolEvent,
   type PtyExitEvent,
   type PtyOutputEvent,
@@ -286,6 +288,13 @@ export async function onApps(handler: (e: { open: boolean }) => void): Promise<U
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
 }
+
+/** Audit log (read-only from the UI). */
+export const audit = {
+  list: (realmId?: string, limit = 200): Promise<AuditEntry[]> =>
+    inTauri() ? call(Commands.auditList, { realmId: realmId ?? null, limit }) : Promise.resolve([]),
+  verify: (): Promise<AuditCheck> => call(Commands.auditVerify),
+};
 
 /** Spotlight search. Realm walls apply: only this realm's chats and memory. */
 export const searchAll = (realmId: string, query: string): Promise<SearchResults | null> =>

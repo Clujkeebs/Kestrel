@@ -13,6 +13,7 @@
 //! | 4+     | `risk_engine`                | Spend caps, drawdown breakers, autonomy policy   |
 
 pub mod agent;
+pub mod audit;
 pub mod cdp;
 pub mod embed;
 pub mod files;

@@ -1,5 +1,19 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Brain, Check, Info, KeyRound, Layers, Lock, Palette, ShieldCheck, Sprout, Shapes, RefreshCw, Plug } from "lucide-react";
+import {
+  Brain,
+  Check,
+  Info,
+  KeyRound,
+  Layers,
+  Lock,
+  Palette,
+  ShieldCheck,
+  Sprout,
+  Shapes,
+  RefreshCw,
+  Plug,
+  ScrollText,
+} from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
@@ -16,16 +30,18 @@ import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
 import { SyncPane } from "./SyncPane";
 import { ConnectionsPane } from "./ConnectionsPane";
+import { ActivityPane } from "./ActivityPane";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 
-type Section = "providers" | "connections" | "realms" | "memory" | "widgets" | "sync" | "seeds" | "appearance" | "about";
+type Section = "providers" | "connections" | "realms" | "memory" | "activity" | "widgets" | "sync" | "seeds" | "appearance" | "about";
 
 const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "providers", label: "Providers", icon: KeyRound },
   { id: "connections", label: "Connections", icon: Plug },
   { id: "realms", label: "Realms", icon: Layers },
   { id: "memory", label: "Memory", icon: Brain },
+  { id: "activity", label: "Activity", icon: ScrollText },
   { id: "widgets", label: "Widgets", icon: Shapes },
   { id: "sync", label: "Sync", icon: RefreshCw },
   { id: "seeds", label: "Seeds", icon: Sprout },
@@ -560,6 +576,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
           {section === "connections" && <ConnectionsPane />}
           {section === "realms" && <Realms />}
           {section === "memory" && <MemoryPane />}
+          {section === "activity" && <ActivityPane />}
           {section === "widgets" && <WidgetHistoryPane />}
           {section === "sync" && <SyncPane />}
           {section === "seeds" && <SeedsPane />}

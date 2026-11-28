@@ -59,6 +59,9 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** Hash-chained audit log of every agent action. */
+  auditList: "audit_list",
+  auditVerify: "audit_verify",
   /** Spotlight search: files (home, by name) + this realm's chats and memory. */
   searchAll: "search_all",
   /** MCP host: local Model Context Protocol servers whose tools agents may use. */
@@ -534,4 +537,23 @@ export interface SearchResults {
   messages: { id: number; role: "user" | "assistant"; snippet: string; at: number }[];
   memories: { id: number; kind: MemoryKind; content: string }[];
   filesReady: boolean;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: number;
+  realmId: string;
+  tool: string;
+  summary: string;
+  risk: "read" | "create" | "modify" | "high";
+  outcome: "done" | "denied" | "declined" | "needs_you" | "error";
+  /** For "done": "allowed" (dial) or "approved" (you). Otherwise the reason. */
+  detail: string;
+  hash: string;
+}
+
+export interface AuditCheck {
+  ok: boolean;
+  entries: number;
+  brokenAt: number | null;
 }

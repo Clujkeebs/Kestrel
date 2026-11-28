@@ -8,6 +8,7 @@
 use kestrel_core::agent::{
     self, AgentCtx, AgentEvents, ApprovalRegistry, ApprovalRequest, ToolEvent,
 };
+use kestrel_core::audit::{AuditCheck, AuditEntry};
 use kestrel_core::embed::{default_model, EmbedConfig, SemanticStatus};
 use kestrel_core::files::{Files, Listing, Place, Preview};
 use kestrel_core::forge::ForgedApp;
@@ -416,6 +417,26 @@ fn dirs_home() -> Option<std::path::PathBuf> {
     Files::home().ok().map(|f| f.root().to_path_buf())
 }
 
+#[tauri::command]
+async fn audit_list(
+    state: State<'_, AppState>,
+    realm_id: Option<String>,
+    limit: Option<u32>,
+) -> Result<Vec<AuditEntry>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.audit_entries(realm_id.as_deref(), limit.unwrap_or(200)))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn audit_verify(state: State<'_, AppState>) -> Result<AuditCheck, String> {
+    let r = state.realms.clone();
+    blocking(move || r.verify_audit())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
 /// Spotlight: files by name (home), plus this realm's chats and memory.
 #[tauri::command]
 async fn search_all(
@@ -727,6 +748,8 @@ async fn chat_stream_start(
     let ghost = state.ghost.clone();
     let mcp = state.mcp.clone();
     let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
+    let vault_for_secrets = state.vault.clone();
+    let secrets = blocking(move || vault_for_secrets.secret_values()).await?;
 
     tauri::async_runtime::spawn(async move {
         let mut ev = TauriEvents {
@@ -747,6 +770,7 @@ async fn chat_stream_start(
                 model: Some((provider_id.clone(), model.clone())),
                 mcp: Some(mcp.clone()),
                 tainted: Default::default(),
+                secrets,
             };
             let r = agent::run(
                 &gateway,
@@ -1673,7 +1697,9 @@ pub fn run() {
             mcp_save,
             mcp_remove,
             mcp_reconnect,
-            search_all
+            search_all,
+            audit_list,
+            audit_verify
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

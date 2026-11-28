@@ -30,11 +30,11 @@ part, it's named — we build the glue and the taste, not the wheel.
 1. ⭐ **Policy engine in Rust** using [Cedar](https://github.com/cedar-policy/cedar): every agent action is checked against readable policies ("never spend > $50/day in eBay Resell").
 2. ⭐ **Spend caps per realm and per provider**, enforced in the gateway before a request leaves the machine.
 3. 🔥 **Prompt-injection firewall**: strip and flag instruction-like content from web pages, emails and files before it reaches a model; quarantine suspicious content with a visible badge.
-4. ⭐ **Secret scanner on every outbound request**: block any payload that contains a vault key pattern (defence against exfiltration).
+4. ✅ **Secret scanner on every outbound request** *(shipped: secret guard in the agent loop)*: block any payload that contains a vault key pattern (defence against exfiltration).
 5. ⭐ **Signed, reproducible builds** with SLSA provenance and [Sigstore cosign](https://github.com/sigstore/cosign); installers verify signatures, not just checksums.
 6. 🔥 **Autonomy dial** per realm: *Ask every time* · *Ask for risky* (default) · *Autopilot within limits*. Risky = spends money, sends as you, deletes, irreversible.
 7. ⭐ **Undo for agent actions**: every action records an inverse when one exists; "Undo last 5 agent actions" in Spotlight.
-8. ⭐ **Audit log** (append-only, hash-chained) of every tool call, readable in Mission Control and exportable.
+8. ✅ **Audit log** (append-only, hash-chained) *(shipped: Settings → Activity)* of every tool call, readable in Mission Control and exportable.
 9. 🌱 **Hardware-key unlock** for the vault with [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey) or passkeys.
 10. ⭐ **Network allow-list per realm** for agent traffic (Ghost-Tabs can only reach domains you've approved).
 11. 🌱 **Panic mode**: Kill Switch + lock vault + pause sync + revoke cloud sessions in one hold.
