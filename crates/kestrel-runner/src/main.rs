@@ -16,6 +16,7 @@
 //!   kestrel-runner status --sync ~/Sync/Kestrel
 
 mod accounts;
+mod billing;
 mod bridge;
 mod push;
 mod webos;
@@ -269,7 +270,25 @@ async fn main() {
                         None
                     }
                 };
-                let b = Arc::new(bridge::Bridge::new(accounts.clone()).with_push(push));
+                let billing = match billing::Billing::open(&args.data) {
+                    Ok(b) => {
+                        log(if b.enabled() {
+                            "billing on (Stripe connected)"
+                        } else {
+                            "billing off: nobody is limited"
+                        });
+                        Some(Arc::new(b))
+                    }
+                    Err(e) => {
+                        log(format!("billing unavailable: {e}"));
+                        None
+                    }
+                };
+                let b = Arc::new(
+                    bridge::Bridge::new(accounts.clone())
+                        .with_push(push)
+                        .with_billing(billing),
+                );
                 tokio::spawn(b.clone().serve(l));
                 Some(b)
             }

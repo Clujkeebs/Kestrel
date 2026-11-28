@@ -1,6 +1,96 @@
 import { useEffect, useState } from "react";
 import { deleteAccount, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
+import { billing, type BillingInfo } from "../lib/billing";
+
+const gb = (n: number) =>
+  n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`;
+
+/** Kestrel Cloud plan: shown only with limits this server actually enforces. */
+function Plans() {
+  const [info, setInfo] = useState<BillingInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const back = new URLSearchParams(window.location.search).get("billing");
+  useEffect(() => {
+    void billing
+      .info()
+      .then(setInfo)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  const go = async (fn: () => Promise<{ url: string }>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      window.location.href = (await fn()).url;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  if (!info) return error ? <p className="mt-6 text-[12px] text-danger">{error}</p> : null;
+  const current = info.state?.plan ?? "free";
+  const paid = current !== "free" && ["active", "trialing", "past_due"].includes(info.state?.status ?? "");
+  const headline = info.owner
+    ? "You own this server — no limits apply to you."
+    : !info.available
+      ? "Everything is free while paid plans aren't open on this server."
+      : paid
+        ? `${info.plans.find((p) => p.id === current)?.name ?? ""}${
+            info.state?.renewsAt
+              ? ` · ${info.state.cancelAtPeriodEnd ? "ends" : "renews"} ${new Date(info.state.renewsAt).toLocaleDateString()}`
+              : ""
+          }`
+        : "Free";
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="plans">
+      <div className="flex items-baseline gap-2">
+        <div className="text-[13px] font-medium text-ink">Plan</div>
+        <div className="text-[12px] text-mute">{headline}</div>
+      </div>
+      {back === "done" && <p className="mt-2 text-[12px] text-ink">Thanks — your plan updates as soon as Stripe confirms the payment.</p>}
+      {info.available && !info.owner && (
+        <p className="mt-1 font-mono text-[11px] text-faint">
+          {info.routineRunsLeft != null ? `${info.routineRunsLeft} routine runs left today · ` : "Routines: no daily cap · "}
+          {info.storageLimit != null ? `${gb(info.storageUsed ?? 0)} of ${gb(info.storageLimit)} for files` : "files: no cap"}
+        </p>
+      )}
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {info.plans.map((p) => (
+          <div
+            key={p.id}
+            className={`rounded-[10px] p-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] ${p.id === current && paid ? "bg-accent/[0.08]" : "bg-black/20"}`}
+          >
+            <div className="flex items-baseline justify-between">
+              <span className="text-[13px] font-medium text-ink">{p.name}</span>
+              <span className="font-mono text-[12px] text-mute">{p.price ? `$${p.price}/mo` : "$0"}</span>
+            </div>
+            <ul className="mt-2 space-y-1 text-[11.5px] text-mute">
+              {p.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+            {info.available && !info.owner && p.id !== "free" && !paid && (
+              <button
+                className="k-btn k-btn-accent mt-3 w-full justify-center"
+                disabled={busy}
+                onClick={() => void go(() => billing.checkout(p.id as "pro" | "max"))}
+              >
+                Choose {p.name}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {paid && (
+        <button className="k-btn mt-3" disabled={busy} onClick={() => void go(() => billing.portal())}>
+          Change plan, card or cancel
+        </button>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
 
 const PUSH_TEXT: Record<PushState, string> = {
   unsupported: "This browser can't receive notifications.",
@@ -103,6 +193,8 @@ export function AccountPane() {
           Sign out
         </button>
       </div>
+
+      <Plans />
 
       <Notifications />
 

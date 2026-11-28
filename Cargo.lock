@@ -2865,6 +2865,7 @@ dependencies = [
  "base64 0.22.1",
  "dirs",
  "hkdf",
+ "hmac",
  "kestrel-core",
  "p256",
  "reqwest",

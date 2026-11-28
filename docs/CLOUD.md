@@ -66,6 +66,22 @@ docker run -p 7171:7171 -v kestrel:/data kestrel-runner
 
 Keep `/data` on persistent storage, and serve it over HTTPS (the host's TLS, Tailscale or Caddy).
 
+## Plans and billing (optional)
+
+A server without Stripe never limits anyone. To sell Kestrel Cloud plans, set these on the server:
+
+| Variable | What |
+|---|---|
+| `STRIPE_SECRET_KEY` | A restricted key with write access to Checkout Sessions and Billing Portal Sessions. Setting it turns plan limits on. |
+| `STRIPE_PRICE_PRO`, `STRIPE_PRICE_MAX` | The monthly recurring Price ids for Pro ($20) and Max ($60). |
+| `STRIPE_WEBHOOK_SECRET` | The signing secret of a webhook pointed at `https://<your server>/v1/billing/webhook`, sending `checkout.session.completed` and `customer.subscription.created/updated/deleted`. |
+
+- Free accounts get 10 routine runs a day and 1 GB for files; Pro 50 GB, Max 250 GB, no daily cap. The server's
+  owner is never limited.
+- Checkout and card details stay on Stripe's pages. Kestrel stores the plan, status, Stripe customer and
+  subscription ids in `billing.db`; webhooks are verified (HMAC, 5-minute replay window) and de-duplicated.
+- People manage or cancel from Settings → Account → "Change plan, card or cancel" (Stripe's billing portal).
+
 ## Security
 
 - **Passwords:** hashed with argon2id. Sign-in compares in the same time whether or not the user exists, and

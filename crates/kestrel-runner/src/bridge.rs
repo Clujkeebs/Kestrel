@@ -38,6 +38,8 @@ pub struct Bridge {
     oses: Mutex<HashMap<String, Arc<UserOs>>>,
     /// Web push (VAPID key + subscriptions), when the data folder allows it.
     pub push: Option<Arc<crate::push::Push>>,
+    /// Plans and Stripe (limits only apply when the operator connected Stripe).
+    pub billing: Option<Arc<crate::billing::Billing>>,
 }
 
 pub struct Request {
@@ -46,6 +48,8 @@ pub struct Request {
     pub auth: Option<String>,
     /// `kestrel_session` cookie, if the browser sent one.
     pub session: Option<String>,
+    /// `Stripe-Signature` (billing webhooks only).
+    pub stripe_signature: Option<String>,
     /// The web client adds `X-Kestrel: 1` to every API call: a cross-site page can't
     /// send a custom header without a CORS preflight we never answer (CSRF guard).
     pub csrf_header: bool,
@@ -142,6 +146,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
     let mut auth = None;
     let mut session = None;
     let mut csrf_header = false;
+    let mut stripe_signature = None;
     let (mut host, mut forwarded_https) = (String::new(), false);
     for l in lines {
         let Some((k, v)) = l.split_once(':') else {
@@ -165,6 +170,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
             "x-kestrel" => csrf_header = v.trim() == "1",
             "host" => host = v.trim().to_ascii_lowercase(),
             "x-forwarded-proto" => forwarded_https = v.trim().eq_ignore_ascii_case("https"),
+            "stripe-signature" => stripe_signature = Some(v.trim().to_string()),
             "transfer-encoding" => return Err((501, "chunked bodies aren't supported")),
             _ => {}
         }
@@ -207,6 +213,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
         path,
         auth,
         session,
+        stripe_signature,
         csrf_header,
         secure_context,
         https: forwarded_https,
@@ -285,7 +292,17 @@ impl Bridge {
             busy: Mutex::new(Default::default()),
             oses: Mutex::new(HashMap::new()),
             push: None,
+            billing: None,
         }
+    }
+
+    pub fn with_billing(mut self, billing: Option<Arc<crate::billing::Billing>>) -> Self {
+        self.billing = billing;
+        self
+    }
+
+    fn is_owner(&self, id: &str) -> bool {
+        self.accounts.owner_id().as_deref() == Some(id)
     }
 
     pub fn with_push(mut self, push: Option<Arc<crate::push::Push>>) -> Self {
@@ -328,8 +345,21 @@ impl Bridge {
     pub async fn tick_all(&self) -> usize {
         let mut n = 0;
         for a in self.accounts.all() {
+            let owner = self.is_owner(&a.id);
+            // Free plan, daily runs used up: due routines wait until tomorrow.
+            if let Some(b) = &self.billing {
+                if b.routine_runs_left(&a.id, owner) == Some(0) {
+                    continue;
+                }
+            }
             if let Ok(os) = self.os(&a.id) {
-                n += os.tick().await;
+                let ran = os.tick().await;
+                if let Some(b) = &self.billing {
+                    for _ in 0..ran {
+                        b.take_routine_run(&a.id, owner);
+                    }
+                }
+                n += ran;
             }
         }
         n
@@ -491,6 +521,20 @@ impl Bridge {
                     json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 }),
                 );
             }
+            // Stripe calls this; it's authenticated by its signature, not a session.
+            ("POST", "/v1/billing/webhook") => {
+                let Some(b) = self.billing.clone() else {
+                    return Reply::json(404, json!({ "error": "Billing is off." }));
+                };
+                let sig = req.stripe_signature.clone().unwrap_or_default();
+                return match b.webhook(&sig, &req.body) {
+                    Ok(what) => {
+                        eprintln!("billing: {what}");
+                        Reply::json(200, json!({ "received": true }))
+                    }
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                };
+            }
             ("POST", "/v1/signup") | ("POST", "/v1/login") => {
                 // Every client (browser or app) sends X-Kestrel: 1; a cross-site form can't.
                 if !req.csrf_header {
@@ -548,6 +592,21 @@ impl Bridge {
         // Kestrel OS: every desktop IPC command, for this account.
         if req.method == "POST" {
             if let Some(cmd) = route.strip_prefix("/v1/ipc/") {
+                if cmd == "files_upload" {
+                    if let Some(limit) = self
+                        .billing
+                        .as_ref()
+                        .and_then(|b| b.storage_limit(&acct.id, self.is_owner(&acct.id)))
+                    {
+                        let used = dir_size(&self.accounts.user_dir(&acct.id).join("files"));
+                        if used + req.body.len() as u64 * 3 / 4 > limit {
+                            return Reply::json(
+                                400,
+                                json!({ "error": format!("Your plan has {} GB for files and it's full. Remove some files, or upgrade in Settings → Account.", limit / (1024 * 1024 * 1024)) }),
+                            );
+                        }
+                    }
+                }
                 let os = match self.os(&acct.id) {
                     Ok(os) => os,
                     Err(e) => return Reply::json(500, json!({ "error": e })),
@@ -635,11 +694,76 @@ impl Bridge {
                 Err(e) => Reply::json(400, json!({ "error": e })),
             };
         }
+        if route.starts_with("/v1/billing") {
+            return self.handle_billing(req, &route, acct).await;
+        }
         if route.starts_with("/v1/sync/") {
             return self.handle_cloud_sync(req, &route, acct).await;
         }
         let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
+    }
+
+    async fn handle_billing(&self, req: Request, route: &str, acct: Account) -> Reply {
+        let owner = self.is_owner(&acct.id);
+        let Some(b) = self.billing.clone() else {
+            return Reply::json(
+                200,
+                json!({ "available": false, "owner": owner, "plans": crate::billing::catalog() }),
+            );
+        };
+        let base = format!(
+            "{}://{}",
+            if req.https || !req.secure_context {
+                "https"
+            } else {
+                "http"
+            },
+            req.host
+        );
+        let base = if req.host.starts_with("localhost") || req.host.starts_with("127.") {
+            format!("http://{}", req.host)
+        } else {
+            base
+        };
+        match (req.method.as_str(), route) {
+            ("GET", "/v1/billing") => Reply::json(
+                200,
+                json!({
+                    "available": b.enabled(),
+                    "owner": owner,
+                    "plans": crate::billing::catalog(),
+                    "state": b.state(&acct.id),
+                    "routineRunsLeft": b.routine_runs_left(&acct.id, owner),
+                    "storageLimit": b.storage_limit(&acct.id, owner),
+                    "storageUsed": dir_size(&self.accounts.user_dir(&acct.id).join("files")),
+                }),
+            ),
+            ("POST", "/v1/billing/checkout") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                let plan = crate::billing::Plan::parse(field(&body_json(&req), "plan"))
+                    .filter(|p| *p != crate::billing::Plan::Free);
+                let Some(plan) = plan else {
+                    return Reply::json(400, json!({ "error": "Pick Pro or Max." }));
+                };
+                match b.checkout(&acct.id, &acct.username, plan, &base).await {
+                    Ok(url) => Reply::json(200, json!({ "url": url })),
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                }
+            }
+            ("POST", "/v1/billing/portal") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                match b.portal(&acct.id, &base).await {
+                    Ok(url) => Reply::json(200, json!({ "url": url })),
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                }
+            }
+            _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+        }
     }
 
     /// Kestrel Cloud ⇄ desktop: the same end-to-end encrypted snapshots as folder sync,
@@ -976,4 +1100,23 @@ impl Bridge {
             });
         }
     }
+}
+
+/// Total size of the files under `dir` (for plan storage limits).
+fn dir_size(dir: &std::path::Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            match e.metadata() {
+                Ok(m) if m.is_dir() => stack.push(e.path()),
+                Ok(m) => total += m.len(),
+                Err(_) => {}
+            }
+        }
+    }
+    total
 }

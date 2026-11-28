@@ -25,6 +25,7 @@ serde = { workspace = true }
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
+hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
 reqwest = "0.13"
