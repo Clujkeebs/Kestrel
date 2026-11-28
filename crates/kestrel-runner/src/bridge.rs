@@ -428,7 +428,12 @@ impl Bridge {
         let (host, vault) = self.accounts.host(acct_id)?;
         let owner = self.accounts.owner_id().as_deref() == Some(acct_id);
         if let (Some(acct), Some(files)) = (self.accounts.get(acct_id), host.files.as_ref()) {
-            seed_welcome(&acct.username, files, &self.accounts.user_dir(acct_id));
+            seed_welcome(
+                &acct.username,
+                owner,
+                files,
+                &self.accounts.user_dir(acct_id),
+            );
         }
         let os = UserOs::new(
             host.store.clone(),
@@ -1237,8 +1242,29 @@ impl Bridge {
 
     pub async fn serve(self: Arc<Self>, listener: TcpListener) {
         let _ = self.me.set(Arc::downgrade(&self));
+        match std::env::var("KESTREL_WELCOME") {
+            Ok(raw) => match serde_json::from_str::<HashMap<String, Vec<Value>>>(&raw) {
+                Ok(m) => println!(
+                    "welcome: {} prepared entr{} for accounts",
+                    m.len(),
+                    if m.len() == 1 { "y" } else { "ies" }
+                ),
+                Err(e) => println!("welcome: KESTREL_WELCOME isn't valid JSON ({e})"),
+            },
+            Err(_) => println!("welcome: none prepared"),
+        }
         for a in self.accounts.all() {
             self.start_telegram(&a.id);
+            if let Ok((host, _)) = self.accounts.host(&a.id) {
+                if let Some(files) = host.files.as_ref() {
+                    seed_welcome(
+                        &a.username,
+                        self.is_owner(&a.id),
+                        files,
+                        &self.accounts.user_dir(&a.id),
+                    );
+                }
+            }
         }
         loop {
             let Ok((mut sock, _)) = listener.accept().await else {
@@ -1290,7 +1316,13 @@ fn dir_size(dir: &std::path::Path) -> u64 {
 /// `{"username": [{"name": "About me.md", "text": "…"}]}`), put in that account's
 /// `Context` folder the first time its OS starts, so the setup guide already knows them.
 /// Each file is written once: never again after it exists or was deleted, never overwritten.
-fn seed_welcome(username: &str, files: &kestrel_core::files::Files, user_dir: &std::path::Path) {
+/// The key `@owner` matches the server's owner account, whatever its username.
+fn seed_welcome(
+    username: &str,
+    owner: bool,
+    files: &kestrel_core::files::Files,
+    user_dir: &std::path::Path,
+) {
     let Ok(raw) = std::env::var("KESTREL_WELCOME") else {
         return;
     };
@@ -1298,25 +1330,47 @@ fn seed_welcome(username: &str, files: &kestrel_core::files::Files, user_dir: &s
         eprintln!("KESTREL_WELCOME isn't valid JSON; ignored");
         return;
     };
-    let Some(list) = map
+    let list: Vec<&Value> = map
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(username.trim()))
-        .map(|(_, v)| v)
-    else {
+        // A key may list several people: "sam@example.com|@owner".
+        .filter(|(k, _)| {
+            k.split('|')
+                .map(str::trim)
+                .any(|k| k.eq_ignore_ascii_case(username.trim()) || (owner && k == "@owner"))
+        })
+        .flat_map(|(_, v)| v.iter())
+        .collect();
+    if list.is_empty() {
+        println!(
+            "welcome: nothing prepared for an account{}",
+            if owner { " (the owner)" } else { "" }
+        );
         return;
-    };
+    }
     let done_path = user_dir.join("welcome.done");
     let mut done: Vec<String> = std::fs::read_to_string(&done_path)
         .map(|s| s.lines().map(str::to_string).collect())
         .unwrap_or_default();
     for f in list {
         let (name, text) = (field(f, "name"), field(f, "text"));
-        if name.is_empty() || text.is_empty() || done.iter().any(|d| d == name) {
+        if name.is_empty() || text.is_empty() {
+            continue;
+        }
+        if done.iter().any(|d| d == name) {
+            println!("welcome: {name} was already delivered earlier");
             continue;
         }
         let exists = files.root().join("Context").join(name).exists();
-        if exists || files.upload("Context", name, text.as_bytes()).is_ok() {
-            done.push(name.to_string());
+        match if exists {
+            Ok(String::new())
+        } else {
+            files.upload("Context", name, text.as_bytes())
+        } {
+            Ok(_) => {
+                println!("welcome: {name} is in an account's Context folder");
+                done.push(name.to_string());
+            }
+            Err(e) => println!("welcome: couldn't add {name}: {e}"),
         }
     }
     let _ = std::fs::write(&done_path, done.join("\n"));
