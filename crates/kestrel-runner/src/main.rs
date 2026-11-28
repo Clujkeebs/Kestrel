@@ -19,6 +19,7 @@ mod accounts;
 mod billing;
 mod bridge;
 mod push;
+mod telegram;
 mod webos;
 
 use kestrel_core::files::Files;

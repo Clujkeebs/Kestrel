@@ -231,6 +231,28 @@ impl Vault {
         out
     }
 
+    /// A named secret for a connection (e.g. "telegram.bot_token"). Hosts store and use
+    /// it in Rust; the UI only ever learns whether it's set.
+    pub fn set_named_secret(&self, name: &str, value: &str) -> Result<(), VaultError> {
+        if value.trim().is_empty() || value.len() > 4096 {
+            return Err(VaultError::Invalid(
+                "That value is empty or too long.".into(),
+            ));
+        }
+        self.store.set(&format!("secret.{name}"), value.trim())
+    }
+
+    pub fn named_secret(&self, name: &str) -> Result<Option<Zeroizing<String>>, VaultError> {
+        Ok(self
+            .store
+            .get(&format!("secret.{name}"))?
+            .map(Zeroizing::new))
+    }
+
+    pub fn clear_named_secret(&self, name: &str) -> Result<(), VaultError> {
+        self.store.delete(&format!("secret.{name}"))
+    }
+
     /// The backing store, for other vault sections in this crate (the wallet).
     pub(crate) fn store(&self) -> &dyn SecretStore {
         self.store.as_ref()

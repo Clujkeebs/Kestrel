@@ -6,6 +6,112 @@ import { billing, type BillingInfo } from "../lib/billing";
 const gb = (n: number) =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`;
 
+interface TelegramState {
+  connected: boolean;
+  bot?: string;
+  linked?: boolean;
+  code?: string | null;
+}
+
+async function tg<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    credentials: "same-origin",
+    headers: { "X-Kestrel": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(json.error ?? `Error ${res.status}`);
+  return json;
+}
+
+/** Text your Kestrel from Telegram: your own bot, one linked chat. */
+function Telegram() {
+  const [st, setSt] = useState<TelegramState | null>(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = () =>
+    void tg<TelegramState>("/v1/telegram")
+      .then(setSt)
+      .catch(() => setSt({ connected: false }));
+  useEffect(load, []);
+  // Waiting for the pairing message: check every few seconds.
+  useEffect(() => {
+    if (!st?.connected || st.linked) return;
+    const t = window.setInterval(load, 3000);
+    return () => window.clearInterval(t);
+  }, [st?.connected, st?.linked]);
+  const run = async (fn: () => Promise<TelegramState>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSt(await fn());
+      setToken("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="telegram">
+      <div className="text-[13px] font-medium text-ink">Text Kestrel from Telegram</div>
+      {!st ? null : !st.connected ? (
+        <>
+          <ol className="mt-2 list-decimal space-y-1 pl-4 text-[12px] text-mute">
+            <li>
+              In Telegram, message <span className="font-mono text-ink/90">@BotFather</span>, send{" "}
+              <span className="font-mono text-ink/90">/newbot</span> and pick a name.
+            </li>
+            <li>Copy the token it sends you and paste it here. It's stored encrypted; nobody sees it again.</li>
+          </ol>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              type="password"
+              className="k-input min-w-[240px] flex-1 font-mono"
+              placeholder="123456789:ABC…"
+              aria-label="Bot token"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              autoComplete="off"
+            />
+            <button
+              className="k-btn k-btn-accent"
+              disabled={busy || !token.trim()}
+              onClick={() => void run(() => tg<TelegramState>("/v1/telegram/connect", { token: token.trim() }))}
+            >
+              {busy ? "Checking…" : "Connect"}
+            </button>
+          </div>
+        </>
+      ) : !st.linked ? (
+        <div className="mt-2 text-[12px] text-mute">
+          Last step: open your bot and send this code. Only that chat will be able to talk to your Kestrel.
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="rounded-[8px] bg-black/30 px-3 py-1.5 font-mono text-[16px] tracking-[0.2em] text-ink">{st.code}</span>
+            <a className="k-btn k-btn-accent" href={`https://t.me/${st.bot}?start=${st.code}`} target="_blank" rel="noreferrer">
+              Open @{st.bot}
+            </a>
+            <span className="text-faint">Waiting…</span>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-1 text-[12px] text-mute">
+          Linked to <span className="text-ink">@{st.bot}</span>. Text it anything — on the road, your phone's dictation works. Things that
+          need your OK wait for you here.
+        </p>
+      )}
+      {st?.connected && (
+        <button className="k-btn mt-3" disabled={busy} onClick={() => void run(() => tg<TelegramState>("/v1/telegram/disconnect", {}))}>
+          Disconnect
+        </button>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
+
 /** Kestrel Cloud plan: shown only with limits this server actually enforces. */
 function Plans() {
   const [info, setInfo] = useState<BillingInfo | null>(null);
@@ -197,6 +303,8 @@ export function AccountPane() {
       <Plans />
 
       <Notifications />
+
+      <Telegram />
 
       <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
         <div className="text-[13px] font-medium text-ink">Use this account on a computer</div>

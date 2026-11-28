@@ -40,6 +40,30 @@ pub struct Bridge {
     pub push: Option<Arc<crate::push::Push>>,
     /// Plans and Stripe (limits only apply when the operator connected Stripe).
     pub billing: Option<Arc<crate::billing::Billing>>,
+    /// Running Telegram bots, per account.
+    telegram: Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
+    /// Set once serving starts, so background work (Telegram) can hold the bridge.
+    me: std::sync::OnceLock<std::sync::Weak<Bridge>>,
+}
+
+/// One Telegram message → one agent turn for the account (approvals wait for the app).
+struct TelegramTurn {
+    bridge: std::sync::Weak<Bridge>,
+    account: String,
+}
+
+impl crate::telegram::Turn for TelegramTurn {
+    fn run(
+        &self,
+        text: String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + '_>> {
+        Box::pin(async move {
+            let Some(b) = self.bridge.upgrade() else {
+                return "Kestrel is restarting — try again in a minute.".into();
+            };
+            b.ask_for(&self.account, &text, "The operator is texting from Telegram, maybe on the move. Keep replies short: a few lines, no tables. Anything that needs their approval is held for the Kestrel app — say so in one line.").await
+        })
+    }
 }
 
 pub struct Request {
@@ -293,6 +317,87 @@ impl Bridge {
             oses: Mutex::new(HashMap::new()),
             push: None,
             billing: None,
+            telegram: Mutex::new(HashMap::new()),
+            me: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Run one unattended agent turn for an account (Telegram and other messengers).
+    pub async fn ask_for(&self, account: &str, text: &str, context: &str) -> String {
+        let Some(acct) = self.accounts.get(account) else {
+            return "This account is gone.".into();
+        };
+        let Ok((host, vault)) = self.accounts.host(account) else {
+            return "Kestrel couldn't open this account.".into();
+        };
+        let Some(realm) = host.store.list().ok().and_then(|l| l.into_iter().next()) else {
+            return "There's no realm yet — open Kestrel once first.".into();
+        };
+        let Some(provider) = Provider::parse(&acct.provider).filter(|_| !acct.model.is_empty())
+        else {
+            return "Pick a model in Kestrel's Settings first.".into();
+        };
+        if !matches!(vault.credential(provider), Ok(Some(_))) {
+            return format!(
+                "Add your {} key in Kestrel's Settings first.",
+                provider.label()
+            );
+        }
+        {
+            let mut b = self.busy.lock().unwrap_or_else(|p| p.into_inner());
+            if !b.insert(acct.id.clone()) {
+                return "I'm still working on your last message.".into();
+            }
+        }
+        let _guard = BusyGuard(&self.busy, acct.id.clone());
+        match host
+            .ask(&realm.id, provider, &acct.model, text, context, text)
+            .await
+        {
+            Ok((_, reply)) => reply,
+            Err(e) => format!("That didn't work: {e}"),
+        }
+    }
+
+    /// Start (or restart) an account's Telegram bot, if it has a token and a link.
+    fn start_telegram(&self, account: &str) {
+        let Some(me) = self.me.get().cloned() else {
+            return;
+        };
+        let Ok((_, vault)) = self.accounts.host(account) else {
+            return;
+        };
+        let Ok(Some(token)) = vault.named_secret(crate::telegram::TOKEN_NAME) else {
+            return;
+        };
+        let dir = self.accounts.user_dir(account);
+        if crate::telegram::load(&dir).is_none() {
+            return;
+        }
+        let cancel = self.accounts.cancel_token().child_token();
+        if let Some(old) = self
+            .telegram
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(account.to_string(), cancel.clone())
+        {
+            old.cancel();
+        }
+        let turn = Arc::new(TelegramTurn {
+            bridge: me,
+            account: account.to_string(),
+        });
+        tokio::spawn(crate::telegram::poll(token.to_string(), dir, turn, cancel));
+    }
+
+    fn stop_telegram(&self, account: &str) {
+        if let Some(c) = self
+            .telegram
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(account)
+        {
+            c.cancel();
         }
     }
 
@@ -673,6 +778,7 @@ impl Bridge {
                 .unwrap_or_else(|e| Err(e.to_string()))
             {
                 Ok(()) => {
+                    self.stop_telegram(&acct.id);
                     if let Some(os) = self
                         .oses
                         .lock()
@@ -694,6 +800,9 @@ impl Bridge {
                 Err(e) => Reply::json(400, json!({ "error": e })),
             };
         }
+        if route.starts_with("/v1/telegram") {
+            return self.handle_telegram(req, &route, acct).await;
+        }
         if route.starts_with("/v1/billing") {
             return self.handle_billing(req, &route, acct).await;
         }
@@ -702,6 +811,55 @@ impl Bridge {
         }
         let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
+    }
+
+    async fn handle_telegram(&self, req: Request, route: &str, acct: Account) -> Reply {
+        let dir = self.accounts.user_dir(&acct.id);
+        let (_, vault) = match self.accounts.host(&acct.id) {
+            Ok(h) => h,
+            Err(e) => return Reply::json(500, json!({ "error": e })),
+        };
+        if req.method == "POST" && !req.csrf_header {
+            return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+        }
+        let status = |l: Option<crate::telegram::Link>| match l {
+            Some(l) => {
+                json!({ "connected": true, "bot": l.bot, "linked": l.chat_id.is_some(), "code": l.code })
+            }
+            None => json!({ "connected": false }),
+        };
+        match (req.method.as_str(), route) {
+            ("GET", "/v1/telegram") => Reply::json(200, status(crate::telegram::load(&dir))),
+            ("POST", "/v1/telegram/connect") => {
+                let token =
+                    zeroize::Zeroizing::new(field(&body_json(&req), "token").trim().to_string());
+                let bot = match crate::telegram::check_token(&token).await {
+                    Ok(b) => b,
+                    Err(e) => return Reply::json(400, json!({ "error": e })),
+                };
+                if let Err(e) = vault.set_named_secret(crate::telegram::TOKEN_NAME, &token) {
+                    return Reply::json(500, json!({ "error": e.to_string() }));
+                }
+                let link = crate::telegram::Link {
+                    bot,
+                    chat_id: None,
+                    code: Some(crate::telegram::new_code()),
+                    offset: 0,
+                };
+                if let Err(e) = crate::telegram::save(&dir, &link) {
+                    return Reply::json(500, json!({ "error": e }));
+                }
+                self.start_telegram(&acct.id);
+                Reply::json(200, status(Some(link)))
+            }
+            ("POST", "/v1/telegram/disconnect") => {
+                self.stop_telegram(&acct.id);
+                let _ = vault.clear_named_secret(crate::telegram::TOKEN_NAME);
+                crate::telegram::forget(&dir);
+                Reply::json(200, json!({ "connected": false }))
+            }
+            _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+        }
     }
 
     async fn handle_billing(&self, req: Request, route: &str, acct: Account) -> Reply {
@@ -1075,6 +1233,10 @@ impl Bridge {
     }
 
     pub async fn serve(self: Arc<Self>, listener: TcpListener) {
+        let _ = self.me.set(Arc::downgrade(&self));
+        for a in self.accounts.all() {
+            self.start_telegram(&a.id);
+        }
         loop {
             let Ok((mut sock, _)) = listener.accept().await else {
                 continue;
