@@ -83,6 +83,7 @@ jobs:
         run: |
           docker run -d --name kr -p 7171:7171 kestrel-runner
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7171/ >/dev/null && break; sleep 1; done
-          curl -sf http://127.0.0.1:7171/ | grep -q "Create an account"
+          curl -sf http://127.0.0.1:7171/ | grep -q 'name="kestrel-host" content="server"'
+          curl -sf http://127.0.0.1:7171/lite | grep -q "Create an account"
           curl -sf http://127.0.0.1:7171/v1/server | grep -q '"firstAccount":true'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7171/v1/me)" = "401"

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { openApp, resetDesktop, switchRealm } from "../lib/actions";
 import { ACCENT_PRESETS } from "../lib/color";
-import { MOD } from "../lib/host";
+import { inServer, MOD } from "../lib/host";
+import { serverMe, signOut } from "../lib/server";
 import { useRealms } from "../stores/realmStore";
 import { useRoi } from "../stores/roiStore";
 import { useSettings } from "../stores/settingsStore";
@@ -46,6 +47,13 @@ function KernelMenu() {
       <Sep />
       <Item onSelect={resetDesktop}>Reset Desktop</Item>
       <Item onSelect={() => window.location.reload()}>Reload Shell</Item>
+      {inServer() && (
+        <>
+          <Sep />
+          <Item onSelect={() => openApp("vault", { section: "account" })}>Account · {serverMe()?.username ?? ""}</Item>
+          <Item onSelect={() => void signOut()}>Sign Out</Item>
+        </>
+      )}
     </>
   );
 }

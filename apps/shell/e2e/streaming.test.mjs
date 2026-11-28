@@ -27,8 +27,9 @@ test("AI drawer streams a reply token-by-token through the IPC contract", async 
   assert.match(text, /2\.0k cached/);
 
   const sent = await page.evaluate(() => window.__fake.log[0]);
-  assert.equal(sent.provider, "anthropic");
-  assert.equal(sent.model, "claude-opus-5-5");
+  // Everyone starts on Kilo's free models: no key needed.
+  assert.equal(sent.provider, "kilo");
+  assert.equal(sent.model, "kilo-auto/free");
   assert.equal(sent.realmId, "realm_ebay");
   assert.equal(sent.text, "hi there");
   // The ROI pill reflects real cache savings from usage.

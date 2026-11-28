@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlarmClock, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
 import type { GhostRecipe, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
-import { ghost, inTauri, onRoutine, routines } from "../lib/host";
+import { ghost, hasHost, onRoutine, routines } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -194,7 +194,7 @@ export function RoutinesWindow() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
 
   const load = useCallback(async () => {
     if (!desktop) return;

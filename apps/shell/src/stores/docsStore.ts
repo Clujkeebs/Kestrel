@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { safeMerge } from "../lib/persistSafe";
 import { uid } from "../lib/time";
-import { MOD } from "../lib/host";
+import { hasHost, MOD } from "../lib/host";
 
 export interface Doc {
   id: string;
@@ -68,9 +68,10 @@ const titleOf = (body: string) =>
       .trim() || "Untitled"
   ).slice(0, 60);
 
+// A real Kestrel starts with only the guide; sample notes are for the browser preview.
 const seed: Doc[] = [
   { id: "doc_welcome", title: titleOf(WELCOME), body: WELCOME, updatedAt: Date.now() },
-  { id: "doc_notes", title: titleOf(NOTES), body: NOTES, updatedAt: Date.now() - 1000 * 60 * 42 },
+  ...(hasHost() ? [] : [{ id: "doc_notes", title: titleOf(NOTES), body: NOTES, updatedAt: Date.now() - 1000 * 60 * 42 }]),
 ];
 
 /** Docs are saved locally as you type. */

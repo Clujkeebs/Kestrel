@@ -60,7 +60,7 @@ function buildResults(query: string): Result[] {
         title: arg ? `Mutate: “${arg}”` : "/mutate <prompt>",
         sub: arg
           ? "Kestrel builds it as a sandboxed desktop widget — one click to revert"
-          : "Describe the widget you want, e.g. /mutate today's eBay profit",
+          : "Describe the widget you want, e.g. /mutate a focus timer",
         icon: Wand2,
         run: () => {
           if (arg) useShell.getState().askDrawer(`/mutate ${arg}`, true);

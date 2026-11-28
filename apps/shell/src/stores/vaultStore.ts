@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
-import { inTauri, listModels, vaultDeleteKey, vaultSetKey, vaultStatus } from "../lib/host";
+import { hasHost, listModels, vaultDeleteKey, vaultSetKey, vaultStatus } from "../lib/host";
 
 /**
  * UI mirror of the Rust vault. Holds ONLY what `vault_status` returns:
@@ -30,7 +30,7 @@ export const useVault = create<VaultState>()((set, get) => ({
   error: null,
   models: {},
   refresh: async () => {
-    if (!inTauri()) return;
+    if (!hasHost()) return;
     try {
       set({ status: await vaultStatus(), error: null });
     } catch (e) {
@@ -59,5 +59,6 @@ export const useVault = create<VaultState>()((set, get) => ({
       set((s) => ({ models: { ...s.models, [p]: { error: msg(e) } } }));
     }
   },
-  connected: (p) => !!get().status?.find((s) => s.provider === p)?.hasKey,
+  // Kilo's free models need no key, so Kilo always counts as connected.
+  connected: (p) => p === "kilo" || !!get().status?.find((s) => s.provider === p)?.hasKey,
 }));

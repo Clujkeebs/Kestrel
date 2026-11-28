@@ -188,6 +188,14 @@ impl Accounts {
         })
     }
 
+    pub fn gateway(&self) -> Arc<Gateway> {
+        self.gateway.clone()
+    }
+
+    pub fn cancel_token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
     fn db(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -272,6 +280,44 @@ impl Accounts {
                 }
             })?;
         self.get(&id).ok_or_else(|| "account vanished".into())
+    }
+
+    /// The server's owner: the oldest account. Only the owner gets the terminal and MCP.
+    pub fn owner_id(&self) -> Option<String> {
+        self.db()
+            .query_row(
+                "SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    /// Delete an account and everything in it (password required again).
+    pub fn delete(&self, id: &str, password: &str) -> Result<(), String> {
+        let hash: String = self
+            .db()
+            .query_row("SELECT pass_hash FROM accounts WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .map_err(|_| "No such account.".to_string())?;
+        if !check_password(password, &hash) {
+            return Err("That password isn't right.".into());
+        }
+        if !id.starts_with("acct_") || !id[5..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("bad account".into());
+        }
+        self.hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
+        self.db()
+            .execute("DELETE FROM accounts WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(self.dir.join("users").join(id));
+        Ok(())
     }
 
     pub fn sign_in(&self, username: &str, password: &str) -> Option<Account> {
@@ -428,9 +474,9 @@ mod tests {
         // Separate realm databases.
         let (jh, _) = a2.host(&jo.id).unwrap();
         sh.store
-            .append_user("realm_ebay", "sam's private note")
+            .append_user("realm_home", "sam's private note")
             .unwrap();
-        assert!(jh.store.messages("realm_ebay", 10).unwrap().is_empty());
+        assert!(jh.store.messages("realm_home", 10).unwrap().is_empty());
         a2.set_model(&sam.id, "kilo", "z-ai/glm-5:free").unwrap();
         assert_eq!(a2.get(&sam.id).unwrap().model, "z-ai/glm-5:free");
         assert!(a2.set_model(&sam.id, "nope", "x").is_err());

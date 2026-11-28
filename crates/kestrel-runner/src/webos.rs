@@ -1,0 +1,1017 @@
+//! Kestrel OS in a browser: the desktop shell's IPC, answered per account.
+//!
+//! The shell (`apps/shell`) speaks the same command names as in the Tauri app
+//! (`packages/protocols`). In a browser served by this server, `host.ts` sends each
+//! command as `POST /v1/ipc/<command>` with the same camelCase arguments, and
+//! listens to `GET /v1/events` (Server-Sent Events) for what Tauri would emit.
+//!
+//! Every account is its own OS: its own realms database, files, keys, widgets, apps,
+//! memory and routines. The server's **owner** (the oldest account) also gets the
+//! terminal, the agent's shell tool and MCP servers — it's their machine. Everyone
+//! else gets no process access at all.
+
+use kestrel_core::agent::{
+    self, AgentCtx, AgentEvents, ApprovalRegistry, ApprovalRequest, ToolEvent,
+};
+use kestrel_core::embed::{default_model, EmbedConfig};
+use kestrel_core::files::Files;
+use kestrel_core::gateway::{ChatMessage, ChatRequest, Gateway, GatewayError, Usage};
+use kestrel_core::mcp::{McpHub, McpServerConfig, McpServerStatus};
+use kestrel_core::pty::PtyManager;
+use kestrel_core::realms::{RealmPatch, RealmStore, Reply};
+use kestrel_core::risk::Autonomy;
+use kestrel_core::routines::{CancellationToken, RoutineDraft, RoutineHost};
+use kestrel_core::search::FileIndex;
+use kestrel_core::seed::parse_seed;
+use kestrel_core::streams::{valid_request_id, StreamRegistry};
+use kestrel_core::turn::{is_no_tools_error, supports_tools};
+use kestrel_core::vault::Vault;
+use kestrel_core::{persona, Provider};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
+
+const HISTORY_TURNS: u32 = 40;
+/// Live agent turns per account at once (each is a model stream plus tools).
+const MAX_STREAMS: usize = 3;
+
+type Res = Result<Value, String>;
+
+/// One account's running OS.
+pub struct UserOs {
+    pub store: Arc<RealmStore>,
+    pub vault: Arc<Vault>,
+    pub gateway: Arc<Gateway>,
+    pub files: Option<Arc<Files>>,
+    pub owner: bool,
+    approvals: Arc<ApprovalRegistry>,
+    streams: Arc<StreamRegistry>,
+    pty: Option<Arc<PtyManager>>,
+    mcp: Option<Arc<McpHub>>,
+    file_index: Option<Arc<FileIndex>>,
+    routine_cancel: Mutex<CancellationToken>,
+    server_cancel: CancellationToken,
+    events: broadcast::Sender<(String, String)>,
+}
+
+fn s<E: ToString>(e: E) -> String {
+    e.to_string()
+}
+
+fn to_value<T: Serialize>(v: T) -> Res {
+    serde_json::to_value(v).map_err(s)
+}
+
+/// A camelCase argument, as Tauri would pass it to the command.
+fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
+        .map_err(|e| format!("Bad argument '{key}': {e}"))
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("internal error: {e}"))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatStartArgs {
+    request_id: String,
+    realm_id: String,
+    provider: String,
+    model: String,
+    text: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TokenEvent {
+    request_id: String,
+    delta: String,
+    done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usage: Option<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolEventOut {
+    request_id: String,
+    #[serde(flatten)]
+    event: ToolEvent,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalOut {
+    request_id: String,
+    #[serde(flatten)]
+    request: ApprovalRequest,
+}
+
+/// Agent events → this account's browser tabs (coalesced like the desktop).
+struct WebEvents {
+    os: Arc<UserOs>,
+    id: String,
+    pending: String,
+    full: String,
+    last: Instant,
+}
+
+impl WebEvents {
+    fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            let delta = std::mem::take(&mut self.pending);
+            self.os.emit(
+                "kestrel:token",
+                TokenEvent {
+                    request_id: self.id.clone(),
+                    delta,
+                    done: false,
+                    usage: None,
+                    error: None,
+                },
+            );
+        }
+        self.last = Instant::now();
+    }
+}
+
+impl AgentEvents for WebEvents {
+    fn text(&mut self, delta: &str) {
+        self.pending.push_str(delta);
+        self.full.push_str(delta);
+        if self.last.elapsed() >= Duration::from_millis(50) {
+            self.flush();
+        }
+    }
+    fn tool(&mut self, event: ToolEvent) {
+        self.flush();
+        if event.status == "done"
+            && matches!(event.name.as_str(), "create_widget" | "remove_widget")
+        {
+            self.os.emit("kestrel:widgets", ());
+        }
+        if event.status == "done" && event.name == "create_app" {
+            self.os.emit("kestrel:apps", json!({ "open": true }));
+        }
+        self.os.emit(
+            "kestrel:tool",
+            ToolEventOut {
+                request_id: self.id.clone(),
+                event,
+            },
+        );
+    }
+    fn approval(&mut self, request: ApprovalRequest) {
+        self.flush();
+        self.os.emit(
+            "kestrel:approval",
+            ApprovalOut {
+                request_id: self.id.clone(),
+                request,
+            },
+        );
+    }
+}
+
+/// Things the browser can't do on a server, said plainly.
+const NO_SYNC: &str =
+    "This Kestrel is the server: your data already lives here, so folder sync isn't used.";
+const NO_UPDATE: &str =
+    "The server's owner updates this Kestrel; there's nothing to install from the browser.";
+const NO_GHOST: &str =
+    "Ghost-Tabs need a browser installed on the server, and this server doesn't have one yet.";
+const OWNER_ONLY: &str =
+    "Only the owner of this Kestrel server can do that — it runs programs on the server itself.";
+
+impl UserOs {
+    pub fn new(
+        store: Arc<RealmStore>,
+        vault: Arc<Vault>,
+        gateway: Arc<Gateway>,
+        files: Option<Arc<Files>>,
+        owner: bool,
+        server_cancel: CancellationToken,
+    ) -> Arc<Self> {
+        let file_index = files
+            .as_ref()
+            .map(|f| Arc::new(FileIndex::new(f.root().to_path_buf())));
+        let os = Arc::new(Self {
+            store,
+            vault,
+            gateway,
+            files,
+            owner,
+            approvals: Arc::new(ApprovalRegistry::default()),
+            streams: Arc::new(StreamRegistry::default()),
+            pty: owner.then(|| Arc::new(PtyManager::default())),
+            mcp: owner.then(|| Arc::new(McpHub::new())),
+            file_index,
+            routine_cancel: Mutex::new(server_cancel.child_token()),
+            server_cancel,
+            events: broadcast::channel(1024).0,
+        });
+        if let Some(idx) = os.file_index.clone() {
+            std::thread::spawn(move || idx.rebuild());
+        }
+        if os.mcp.is_some() {
+            let me = os.clone();
+            tokio::spawn(async move {
+                for cfg in me
+                    .store
+                    .mcp_servers()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|c| c.enabled)
+                {
+                    me.connect_mcp(cfg).await;
+                }
+            });
+        }
+        os
+    }
+
+    pub fn emit(&self, event: &str, payload: impl Serialize) {
+        if let Ok(p) = serde_json::to_string(&payload) {
+            let _ = self.events.send((event.to_string(), p));
+        }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<(String, String)> {
+        self.events.subscribe()
+    }
+
+    fn files(&self) -> Result<Arc<Files>, String> {
+        self.files
+            .clone()
+            .ok_or_else(|| "No file area for this account.".to_string())
+    }
+
+    pub fn routine_host(&self) -> RoutineHost {
+        RoutineHost {
+            store: self.store.clone(),
+            vault: self.vault.clone(),
+            gateway: self.gateway.clone(),
+            ghost: None,
+            files: self.files.clone(),
+            mcp: self.mcp.clone(),
+            allow_shell: self.owner,
+            cancel: self
+                .routine_cancel
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+        }
+    }
+
+    /// Run this account's due routines (both "desktop" and "metal": the server is both).
+    pub async fn tick(&self) -> usize {
+        let host = self.routine_host();
+        let mut n = 0;
+        for runner in ["desktop", "metal"] {
+            for run in host.tick(runner).await {
+                self.emit("kestrel:routine", &run);
+                n += 1;
+            }
+        }
+        n
+    }
+
+    async fn connect_mcp(&self, cfg: McpServerConfig) -> McpServerStatus {
+        let Some(hub) = self.mcp.clone() else {
+            return McpServerStatus {
+                config: cfg,
+                state: "error".into(),
+                error: Some(OWNER_ONLY.into()),
+                server_name: None,
+                tools: vec![],
+            };
+        };
+        let v = self.vault.clone();
+        let (name, keys) = (cfg.name.clone(), cfg.env_keys.clone());
+        let env = blocking(move || v.mcp_env(&name, &keys).unwrap_or_default())
+            .await
+            .unwrap_or_default();
+        hub.connect(cfg, env).await
+    }
+
+    /// Run one IPC command. Same names and arguments as the Tauri host.
+    pub async fn dispatch(self: &Arc<Self>, cmd: &str, a: Value) -> Res {
+        let r = self.store.clone();
+        macro_rules! db {
+            ($body:expr) => {{
+                let r = r.clone();
+                to_value(blocking(move || $body(&r)).await?.map_err(s)?)
+            }};
+        }
+        match cmd {
+            "kestrel_boot_info" => to_value(kestrel_core::boot_info()),
+
+            // ── Keys & models ────────────────────────────────────────────
+            "vault_status" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || v.status()).await?)
+            }
+            "vault_set_key" => {
+                let p = provider(&arg::<String>(&a, "providerId")?)?;
+                let key = zeroize::Zeroizing::new(arg::<String>(&a, "apiKey")?);
+                let v = self.vault.clone();
+                let masked = blocking(move || v.set(p, &key)).await?.map_err(s)?;
+                Ok(json!({ "ok": true, "masked": masked }))
+            }
+            "vault_delete_key" => {
+                let p = provider(&arg::<String>(&a, "providerId")?)?;
+                let v = self.vault.clone();
+                blocking(move || v.delete(p)).await?.map_err(s)?;
+                Ok(Value::Null)
+            }
+            "gateway_list_models" => {
+                let p = provider(&arg::<String>(&a, "providerId")?)?;
+                let v = self.vault.clone();
+                let cred = blocking(move || v.credential(p))
+                    .await?
+                    .map_err(s)?
+                    .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
+                let mut list = self.gateway.list_models(p, &cred).await.map_err(s)?;
+                if p.free_without_key() {
+                    let has_key = self.vault.status().iter().any(|k| k.provider == p && k.has_key);
+                    let free = |m: &str| m.ends_with(":free") || m.ends_with("/free");
+                    if !has_key {
+                        list.retain(|m| free(m));
+                    }
+                    list.sort_by_key(|m| (m != Provider::KILO_FREE_DEFAULT, !free(m), m.clone()));
+                }
+                to_value(list)
+            }
+
+            // ── Chat & agents ────────────────────────────────────────────
+            "chat_stream_start" => self.chat_start(arg(&a, "args")?).await,
+            "chat_stream_cancel" => to_value(self.streams.cancel(&arg::<String>(&a, "requestId")?)),
+            "approval_respond" => to_value(
+                self.approvals
+                    .respond(&arg::<String>(&a, "approvalId")?, arg(&a, "allow")?),
+            ),
+            "kill_switch_trigger" => {
+                self.approvals.deny_all();
+                let streams = self.streams.cancel_all();
+                {
+                    let mut tok = self.routine_cancel.lock().unwrap_or_else(|p| p.into_inner());
+                    tok.cancel();
+                    *tok = self.server_cancel.child_token();
+                }
+                if let Some(p) = &self.pty {
+                    p.kill_all();
+                }
+                Ok(json!({ "streamsCancelled": streams }))
+            }
+
+            // ── Terminal (owner only) ────────────────────────────────────
+            "pty_spawn" => {
+                let pty = self.pty.clone().ok_or(OWNER_ONLY)?;
+                let (cols, rows): (u16, u16) = (arg(&a, "cols")?, arg(&a, "rows")?);
+                let cell = Arc::new(std::sync::OnceLock::<u32>::new());
+                let (o1, c1) = (self.clone(), cell.clone());
+                let (o2, c2) = (self.clone(), cell.clone());
+                let id = pty
+                    .spawn(
+                        cols,
+                        rows,
+                        move |data| {
+                            let id = *c1.wait();
+                            o1.emit("kestrel:pty", json!({ "id": id, "data": data }));
+                        },
+                        move |code| {
+                            let id = *c2.wait();
+                            o2.emit("kestrel:pty_exit", json!({ "id": id, "code": code }));
+                        },
+                    )
+                    .map_err(s)?;
+                let _ = cell.set(id);
+                to_value(id)
+            }
+            "pty_write" => {
+                let pty = self.pty.clone().ok_or(OWNER_ONLY)?;
+                pty.write(arg(&a, "id")?, &arg::<String>(&a, "data")?).map_err(s)?;
+                Ok(Value::Null)
+            }
+            "pty_resize" => {
+                let pty = self.pty.clone().ok_or(OWNER_ONLY)?;
+                pty.resize(arg(&a, "id")?, arg(&a, "cols")?, arg(&a, "rows")?)
+                    .map_err(s)?;
+                Ok(Value::Null)
+            }
+            "pty_kill" => to_value(self.pty.as_ref().is_some_and(|p| p.kill(arg(&a, "id").unwrap_or(0)))),
+
+            // ── Realms ───────────────────────────────────────────────────
+            "realm_list" => db!(|r: &RealmStore| r.list()),
+            "realm_create" => {
+                let (n, rules, acc): (String, String, String) =
+                    (arg(&a, "name")?, arg(&a, "systemRules")?, arg(&a, "accentColor")?);
+                db!(move |r: &RealmStore| r.create(&n, &rules, &acc))
+            }
+            "realm_update" => {
+                let (id, patch): (String, RealmPatch) = (arg(&a, "id")?, arg(&a, "patch")?);
+                db!(move |r: &RealmStore| r.update(&id, patch))
+            }
+            "realm_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete(&id))
+            }
+            "realm_messages" => {
+                let (id, limit): (String, Option<u32>) = (arg(&a, "realmId")?, arg(&a, "limit")?);
+                db!(move |r: &RealmStore| r.messages(&id, limit.unwrap_or(200)))
+            }
+            "realm_clear" => {
+                let id: String = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.clear_messages(&id))
+            }
+            "realm_budget" => {
+                let id: String = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.budget_status(&id))
+            }
+            "realm_budget_set" => {
+                let (id, t): (String, i64) = (arg(&a, "realmId")?, arg(&a, "monthlyTokens")?);
+                db!(move |r: &RealmStore| r.set_token_budget(&id, t))
+            }
+
+            // ── Files (this account's own area) ──────────────────────────
+            "files_places" => {
+                let f = self.files()?;
+                to_value(blocking(move || f.places()).await?)
+            }
+            "files_list" => {
+                let (f, p): (_, String) = (self.files()?, arg(&a, "path")?);
+                to_value(blocking(move || f.list(&p)).await?.map_err(s)?)
+            }
+            "files_preview" => {
+                let (f, p): (_, String) = (self.files()?, arg(&a, "path")?);
+                to_value(blocking(move || f.preview(&p)).await?.map_err(s)?)
+            }
+            "files_mkdir" => {
+                let (f, p, n): (_, String, String) = (self.files()?, arg(&a, "parent")?, arg(&a, "name")?);
+                to_value(blocking(move || f.mkdir(&p, &n)).await?.map_err(s)?)
+            }
+            "files_rename" => {
+                let (f, p, n): (_, String, String) = (self.files()?, arg(&a, "path")?, arg(&a, "newName")?);
+                to_value(blocking(move || f.rename(&p, &n)).await?.map_err(s)?)
+            }
+            "files_trash" => {
+                let (f, p): (_, String) = (self.files()?, arg(&a, "path")?);
+                blocking(move || f.trash(&p)).await?.map_err(s)?;
+                Ok(Value::Null)
+            }
+            "files_open" => Err("Opening a file in another app isn't possible from a browser. Use the preview in Files.".into()),
+
+            // ── Memory ───────────────────────────────────────────────────
+            "memory_list" => {
+                let id: String = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.memories(&id))
+            }
+            "memory_add" => {
+                let (id, k, c): (String, String, String) = (arg(&a, "realmId")?, arg(&a, "kind")?, arg(&a, "content")?);
+                db!(move |r: &RealmStore| r.remember(&id, &k, &c, "operator"))
+            }
+            "memory_forget" => {
+                let (id, m): (String, i64) = (arg(&a, "realmId")?, arg(&a, "id")?);
+                db!(move |r: &RealmStore| r.forget(&id, m))
+            }
+            "memory_pin" => {
+                let (id, m, p): (String, i64, bool) = (arg(&a, "realmId")?, arg(&a, "id")?, arg(&a, "pinned")?);
+                db!(move |r: &RealmStore| r.set_pinned(&id, m, p))
+            }
+            "memory_semantic_status" => {
+                let id: String = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.semantic_status(&id))
+            }
+            "memory_semantic_set" => {
+                let (p, model): (String, Option<String>) = (arg(&a, "provider")?, arg(&a, "model")?);
+                let cfg = if p == "off" {
+                    None
+                } else {
+                    let p = Provider::parse(&p).ok_or("Unknown provider.")?;
+                    let model = model
+                        .filter(|m| !m.trim().is_empty())
+                        .or_else(|| default_model(p).map(str::to_string))
+                        .ok_or("That provider can't make embeddings — use OpenAI or Google.")?;
+                    Some(EmbedConfig {
+                        provider: p,
+                        model: model.trim().to_string(),
+                    })
+                };
+                db!(move |r: &RealmStore| r.set_embed_config(cfg.as_ref()))
+            }
+            "memory_semantic_index" => self.semantic_index(arg(&a, "realmId")?).await,
+
+            // ── Live Mutation Engine & App Forge ─────────────────────────
+            "widget_list" => db!(|r: &RealmStore| r.widgets()),
+            "widget_remove" => {
+                let n: String = arg(&a, "name")?;
+                let out = db!(move |r: &RealmStore| r.remove_widget(&n));
+                self.emit("kestrel:widgets", ());
+                out
+            }
+            "mutation_revert_last" => {
+                let out = db!(|r: &RealmStore| r.revert_last_mutation());
+                self.emit("kestrel:widgets", ());
+                out
+            }
+            "mutation_history" => {
+                let l: Option<u32> = arg(&a, "limit")?;
+                db!(move |r: &RealmStore| r.mutations(l.unwrap_or(50)))
+            }
+            "mutation_detail" => {
+                let id: i64 = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.mutation_detail(id))
+            }
+            "mutation_undo" => {
+                let id: i64 = arg(&a, "id")?;
+                let out = db!(move |r: &RealmStore| r.undo_mutation(id));
+                self.emit("kestrel:widgets", ());
+                out
+            }
+            "forge_list" => db!(|r: &RealmStore| r.apps()),
+            "forge_undo" => {
+                let n: String = arg(&a, "name")?;
+                let out = db!(move |r: &RealmStore| r.undo_app(&n));
+                self.emit("kestrel:apps", json!({ "open": false }));
+                out
+            }
+            "forge_remove" => {
+                let n: String = arg(&a, "name")?;
+                let out = db!(move |r: &RealmStore| r.remove_app(&n));
+                self.emit("kestrel:apps", json!({ "open": false }));
+                out
+            }
+            "forge_data" => {
+                let n: String = arg(&a, "name")?;
+                db!(move |r: &RealmStore| r.app_data(&n))
+            }
+            "forge_data_set" => {
+                let (n, k, v): (String, String, Option<String>) = (arg(&a, "name")?, arg(&a, "key")?, arg(&a, "value")?);
+                db!(move |r: &RealmStore| r.set_app_data(&n, &k, v.as_deref()))
+            }
+
+            // ── Routines ─────────────────────────────────────────────────
+            "routine_list" => {
+                let id: Option<String> = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.routines(id.as_deref()))
+            }
+            "routine_save" => {
+                let d: RoutineDraft = arg(&a, "draft")?;
+                db!(move |r: &RealmStore| r.save_routine(&d))
+            }
+            "routine_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete_routine(&id))
+            }
+            "routine_run_now" => {
+                let id: String = arg(&a, "id")?;
+                let rr = r.clone();
+                blocking(move || rr.run_routine_soon(&id)).await?.map_err(s)?;
+                let me = self.clone();
+                tokio::spawn(async move {
+                    me.tick().await;
+                });
+                Ok(Value::Null)
+            }
+
+            // ── Search, audit, seeds ─────────────────────────────────────
+            "search_all" => {
+                let (id, q): (String, String) = (arg(&a, "realmId")?, arg(&a, "query")?);
+                let idx = self.file_index.clone();
+                if let Some(i) = idx.as_ref().filter(|i| i.is_stale()) {
+                    let i = i.clone();
+                    std::thread::spawn(move || i.rebuild());
+                }
+                db!(move |r: &RealmStore| r.search_all(&id, &q, idx.as_deref()))
+            }
+            "audit_list" => {
+                let (id, l): (Option<String>, Option<u32>) = (arg(&a, "realmId")?, arg(&a, "limit")?);
+                db!(move |r: &RealmStore| r.audit_entries(id.as_deref(), l.unwrap_or(200)))
+            }
+            "audit_verify" => db!(|r: &RealmStore| r.verify_audit()),
+            "seed_preview" => {
+                let raw: String = arg(&a, "raw")?;
+                let r = r.clone();
+                to_value(
+                    blocking(move || -> Result<_, String> { Ok(r.plan_seed(&parse_seed(&raw).map_err(s)?)) })
+                        .await??,
+                )
+            }
+            "seed_import" => {
+                let raw: String = arg(&a, "raw")?;
+                let r = r.clone();
+                let plan = blocking(move || -> Result<_, String> {
+                    r.import_seed(&parse_seed(&raw).map_err(s)?).map_err(s)
+                })
+                .await??;
+                if !plan.widgets.is_empty() {
+                    self.emit("kestrel:widgets", ());
+                }
+                if !plan.apps.is_empty() {
+                    self.emit("kestrel:apps", json!({ "open": false }));
+                }
+                to_value(plan)
+            }
+            "seed_export" => self.seed_export(&a).await,
+
+            // ── MCP servers (owner only: they're programs on the server) ─
+            "mcp_list" => {
+                if self.mcp.is_none() {
+                    return Ok(json!([]));
+                }
+                let configs = db!(|r: &RealmStore| r.mcp_servers());
+                let configs: Vec<McpServerConfig> = serde_json::from_value(configs?).map_err(s)?;
+                let live = self.mcp.as_ref().map(|m| m.statuses()).unwrap_or_default();
+                let out: Vec<Value> = configs
+                    .into_iter()
+                    .map(|c| {
+                        let env_present = self.vault.mcp_env_present(&c.name, &c.env_keys);
+                        let status = live.iter().find(|st| st.config.name == c.name).cloned().unwrap_or(McpServerStatus {
+                            config: c,
+                            state: "off".into(),
+                            error: None,
+                            server_name: None,
+                            tools: vec![],
+                        });
+                        let mut v = serde_json::to_value(status).unwrap_or(Value::Null);
+                        v["envPresent"] = json!(env_present);
+                        v
+                    })
+                    .collect();
+                Ok(Value::Array(out))
+            }
+            "mcp_save" => {
+                if self.mcp.is_none() {
+                    return Err(OWNER_ONLY.into());
+                }
+                let config: McpServerConfig = arg(&a, "config")?;
+                let env: std::collections::BTreeMap<String, String> = arg(&a, "env")?;
+                let (r, v, c) = (r.clone(), self.vault.clone(), config.clone());
+                blocking(move || -> Result<(), String> {
+                    r.save_mcp_server(&c).map_err(s)?;
+                    for (k, val) in env {
+                        let val = zeroize::Zeroizing::new(val);
+                        if !val.is_empty() && c.env_keys.contains(&k) {
+                            v.set_mcp_env(&c.name, &k, &val).map_err(s)?;
+                        }
+                    }
+                    Ok(())
+                })
+                .await??;
+                to_value(self.connect_mcp(config).await)
+            }
+            "mcp_remove" => {
+                let name: String = arg(&a, "name")?;
+                if let Some(m) = &self.mcp {
+                    m.disconnect(&name);
+                }
+                let (r, v) = (r.clone(), self.vault.clone());
+                to_value(
+                    blocking(move || {
+                        if let Ok(list) = r.mcp_servers() {
+                            if let Some(c) = list.iter().find(|c| c.name == name) {
+                                v.clear_mcp_env(&c.name, &c.env_keys);
+                            }
+                        }
+                        r.delete_mcp_server(&name)
+                    })
+                    .await?
+                    .map_err(s)?,
+                )
+            }
+            "mcp_reconnect" => {
+                let name: String = arg(&a, "name")?;
+                let cfg = r
+                    .mcp_servers()
+                    .map_err(s)?
+                    .into_iter()
+                    .find(|c| c.name == name)
+                    .ok_or("That server isn't configured.")?;
+                to_value(self.connect_mcp(cfg).await)
+            }
+
+            // ── Not on a server, said honestly ───────────────────────────
+            "ghost_status" => Ok(json!({ "browser": null, "active": 0 })),
+            "ghost_recipes" => {
+                let id: String = arg(&a, "realmId")?;
+                db!(move |r: &RealmStore| r.recipes(&id))
+            }
+            "ghost_recipe_delete" => {
+                let (id, n): (String, String) = (arg(&a, "realmId")?, arg(&a, "name")?);
+                db!(move |r: &RealmStore| r.delete_recipe(&id, &n))
+            }
+            "ghost_stop" => Ok(json!(false)),
+            "ghost_run" | "ghost_browse" | "ghost_window_open" | "ghost_window_close" | "ghost_recipe_save" => {
+                Err(NO_GHOST.into())
+            }
+            "sync_status" | "sync_set_folder" | "sync_set_passphrase" | "sync_forget_passphrase" | "sync_now" => {
+                Err(NO_SYNC.into())
+            }
+            "update_check" => Ok(Value::Null),
+            "update_install" => Err(NO_UPDATE.into()),
+            _ => Err(format!("Unknown command '{cmd}'.")),
+        }
+    }
+
+    async fn chat_start(self: &Arc<Self>, args: ChatStartArgs) -> Res {
+        if !valid_request_id(&args.request_id) {
+            return Err("Invalid request id.".into());
+        }
+        let text = args.text.trim().to_string();
+        if text.is_empty() || text.len() > 200_000 {
+            return Err("Message is empty or too large.".into());
+        }
+        if self.streams.active() >= MAX_STREAMS {
+            return Err(
+                "Kestrel is already working on a few things — wait for one to finish.".into(),
+            );
+        }
+        let p = provider(&args.provider)?;
+        let v = self.vault.clone();
+        let cred = blocking(move || v.credential(p))
+            .await?
+            .map_err(s)?
+            .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
+        let (rb, rid) = (self.store.clone(), args.realm_id.clone());
+        let budget_left = blocking(move || rb.budget_left(&rid, p))
+            .await?
+            .map_err(s)?;
+        let qvec = self.semantic_query(&args.realm_id, &text).await;
+
+        let realms = self.store.clone();
+        let (realm_id, user_text) = (args.realm_id.clone(), text.clone());
+        let (realm, mut messages, memory) = blocking(move || -> Result<_, String> {
+            let realm = realms.get(&realm_id).map_err(s)?;
+            let memory = realms
+                .memory_context_with(
+                    &realm_id,
+                    &user_text,
+                    qvec.as_ref().map(|(m, v)| (m.as_str(), v.as_slice())),
+                )
+                .unwrap_or(None);
+            let history = realms.history(&realm_id, HISTORY_TURNS).map_err(s)?;
+            realms.append_user(&realm_id, &user_text).map_err(s)?;
+            Ok((realm, history, memory))
+        })
+        .await??;
+        messages.push(ChatMessage {
+            role: kestrel_core::gateway::Role::User,
+            content: match memory {
+                Some(m) => format!("{m}\n\n---\n\n{text}"),
+                None => text,
+            },
+        });
+        let cancel = self
+            .streams
+            .register(&args.request_id)
+            .ok_or("That request is already streaming.")?;
+        let req = ChatRequest {
+            provider: p,
+            model: args.model.clone(),
+            system: persona::system_prompt(Some(&realm.name), Some(&realm.system_rules)),
+            messages,
+        };
+        let v = self.vault.clone();
+        let secrets = blocking(move || v.secret_values()).await?;
+        let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
+        let os = self.clone();
+        let (id, provider_id, model) = (args.request_id, args.provider, args.model);
+
+        tokio::spawn(async move {
+            let mut ev = WebEvents {
+                os: os.clone(),
+                id: id.clone(),
+                pending: String::new(),
+                full: String::new(),
+                last: Instant::now(),
+            };
+            let result = if supports_tools(p) {
+                let ctx = AgentCtx {
+                    files: os.files.clone(),
+                    memory: Some((os.store.clone(), realm.id.clone())),
+                    ghost: None,
+                    approvals: os.approvals.clone(),
+                    autonomy,
+                    unattended: false,
+                    model: Some((provider_id.clone(), model.clone())),
+                    mcp: os.mcp.clone(),
+                    tainted: Default::default(),
+                    secrets,
+                    budget_left,
+                    allow_shell: os.owner,
+                };
+                let r = agent::run(
+                    &os.gateway,
+                    p,
+                    &req.model,
+                    &req.system,
+                    req.messages.clone(),
+                    &cred,
+                    &cancel,
+                    &ctx,
+                    &mut ev,
+                )
+                .await
+                .map(|(_, u)| u);
+                match r {
+                    Err(e) if is_no_tools_error(&e) => {
+                        let mut on_delta = |d: &str| ev.text(d);
+                        os.gateway.stream(&req, &cred, &cancel, &mut on_delta).await
+                    }
+                    other => other,
+                }
+            } else {
+                let mut on_delta = |d: &str| ev.text(d);
+                os.gateway.stream(&req, &cred, &cancel, &mut on_delta).await
+            };
+            os.streams.finish(&id);
+            let (status, err, usage) = match &result {
+                Ok(u) => ("done", None, Some(*u)),
+                Err(GatewayError::Cancelled) => ("stopped", None, None),
+                Err(e) => ("error", Some(e.to_string()), None),
+            };
+            let content = ev.full.clone();
+            let (store, realm_id) = (os.store.clone(), realm.id.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                store.append_reply(
+                    &realm_id,
+                    Reply {
+                        content: &content,
+                        provider: &provider_id,
+                        model: &model,
+                        status,
+                        error: err.as_deref(),
+                        usage,
+                    },
+                )
+            })
+            .await;
+            let tail = std::mem::take(&mut ev.pending);
+            os.emit(
+                "kestrel:token",
+                TokenEvent {
+                    request_id: id,
+                    delta: tail,
+                    done: true,
+                    usage: result.as_ref().ok().copied(),
+                    error: result.err().map(|e| e.to_string()),
+                },
+            );
+        });
+        Ok(Value::Null)
+    }
+
+    async fn semantic_query(&self, realm_id: &str, text: &str) -> Option<(String, Vec<f32>)> {
+        let (realms, vault, rid) = (self.store.clone(), self.vault.clone(), realm_id.to_string());
+        let (cfg, cred, missing) = blocking(move || {
+            let cfg = realms.embed_config().ok()??;
+            let cred = vault.credential(cfg.provider).ok()??;
+            let missing = realms.unembedded(&rid, &cfg.model, 32).unwrap_or_default();
+            Some((cfg, cred, missing))
+        })
+        .await
+        .ok()??;
+        let mut texts: Vec<String> = vec![text.chars().take(4000).collect()];
+        texts.extend(missing.iter().map(|(_, c)| c.clone()));
+        let mut vecs = self
+            .gateway
+            .embed_within(
+                cfg.provider,
+                &cred,
+                &cfg.model,
+                &texts,
+                Duration::from_secs(4),
+            )
+            .await?
+            .into_iter();
+        let q = vecs.next()?;
+        let items: Vec<(i64, Vec<f32>)> = missing.into_iter().map(|(id, _)| id).zip(vecs).collect();
+        if !items.is_empty() {
+            let (r, model) = (self.store.clone(), cfg.model.clone());
+            let _ = blocking(move || r.store_vectors(&model, &items)).await;
+        }
+        Some((cfg.model, q))
+    }
+
+    async fn semantic_index(&self, realm_id: String) -> Res {
+        let (r, v) = (self.store.clone(), self.vault.clone());
+        let (cfg, cred) = blocking(move || -> Result<_, String> {
+            let cfg = r
+                .embed_config()
+                .map_err(s)?
+                .ok_or("Turn on semantic recall first.")?;
+            let cred = v
+                .credential(cfg.provider)
+                .map_err(s)?
+                .ok_or_else(|| GatewayError::MissingKey(cfg.provider).to_string())?;
+            Ok((cfg, cred))
+        })
+        .await??;
+        for _ in 0..80 {
+            let (r, rid, model) = (self.store.clone(), realm_id.clone(), cfg.model.clone());
+            let batch = blocking(move || r.unembedded(&rid, &model, 64))
+                .await?
+                .map_err(s)?;
+            if batch.is_empty() {
+                break;
+            }
+            let texts: Vec<String> = batch.iter().map(|(_, c)| c.clone()).collect();
+            let vecs = self
+                .gateway
+                .embed(cfg.provider, &cred, &cfg.model, &texts)
+                .await
+                .map_err(s)?;
+            let items: Vec<(i64, Vec<f32>)> =
+                batch.into_iter().map(|(id, _)| id).zip(vecs).collect();
+            let (r, model) = (self.store.clone(), cfg.model.clone());
+            blocking(move || r.store_vectors(&model, &items))
+                .await?
+                .map_err(s)?;
+        }
+        let r = self.store.clone();
+        to_value(
+            blocking(move || r.semantic_status(&realm_id))
+                .await?
+                .map_err(s)?,
+        )
+    }
+
+    /// Export a scrubbed `.seed` into this account's Downloads folder.
+    async fn seed_export(&self, a: &Value) -> Res {
+        let (name, author, description, accent): (String, String, String, String) = (
+            arg(a, "name")?,
+            arg(a, "author")?,
+            arg(a, "description")?,
+            arg(a, "accent")?,
+        );
+        let (r, f) = (self.store.clone(), self.files()?);
+        blocking(move || -> Res {
+            let (seed, report) = r
+                .export_seed(&name, &author, &description, &accent)
+                .map_err(s)?;
+            let text = serde_json::to_string_pretty(&seed).map_err(s)?;
+            let dir = f.root().join("Downloads");
+            let _ = std::fs::create_dir_all(&dir);
+            let stem: String = seed
+                .name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .trim_matches('-')
+                .to_string();
+            let stem = if stem.is_empty() {
+                "kestrel".into()
+            } else {
+                stem
+            };
+            let mut n = 1;
+            loop {
+                let file = if n == 1 {
+                    format!("{stem}.seed")
+                } else {
+                    format!("{stem}-{n}.seed")
+                };
+                let target = dir.join(&file);
+                if !target.exists() {
+                    let path = f
+                        .write_new(&target.display().to_string(), &text)
+                        .map_err(s)?;
+                    return Ok(json!({
+                        "path": path,
+                        "report": report,
+                        "realms": seed.realms.len(),
+                        "widgets": seed.widgets.len(),
+                        "recipes": seed.ghost_tab_recipes.len(),
+                    }));
+                }
+                n += 1;
+            }
+        })
+        .await?
+    }
+
+    /// Stop everything this account has running (sign-out of the last tab is not a stop).
+    pub fn shutdown(&self) {
+        self.approvals.deny_all();
+        self.streams.cancel_all();
+        self.routine_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .cancel();
+        if let Some(p) = &self.pty {
+            p.kill_all();
+        }
+    }
+}
+
+fn provider(id: &str) -> Result<Provider, String> {
+    Provider::parse(id).ok_or_else(|| format!("Unknown provider '{id}'."))
+}

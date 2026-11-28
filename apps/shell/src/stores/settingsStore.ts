@@ -37,8 +37,9 @@ export const useSettings = create<SettingsState>()(
       clock24: false,
       showSeconds: false,
       widgetPositions: {},
-      aiProvider: "anthropic",
-      aiModels: { anthropic: "claude-opus-5-5" },
+      // Everyone starts free: Kilo's free models need no key.
+      aiProvider: "kilo",
+      aiModels: { kilo: "kilo-auto/free" },
       setAiModel: (provider, model) => set((s) => ({ aiProvider: provider, aiModels: { ...s.aiModels, [provider]: model } })),
       setAccent: (accent) => set({ accent }),
       set: (patch) => set(patch),

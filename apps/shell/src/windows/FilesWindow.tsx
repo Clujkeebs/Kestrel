@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { FileEntry, FileListing, FilePlace, FilePreview } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
-import { files, inTauri } from "../lib/host";
+import { files, hasHost } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { relativeTime } from "../lib/time";
 import { useShell } from "../stores/shellStore";
@@ -50,7 +50,7 @@ export function humanSize(n: number): string {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function FilesWindow(props: AppProps) {
-  if (!inTauri()) {
+  if (!hasHost()) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
         <HardDrive className="size-8 text-mute" strokeWidth={1.5} />

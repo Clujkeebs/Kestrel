@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Plug,
   ScrollText,
+  UserRound,
 } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -20,7 +21,8 @@ import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
-import { fetchBootInfo, inTauri, MOD } from "../lib/host";
+import { fetchBootInfo, hasHost, inServer, MOD } from "../lib/host";
+import { AccountPane } from "./AccountPane";
 import { formatUptime } from "../lib/time";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -35,9 +37,21 @@ import { BudgetRow } from "./BudgetRow";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 
-type Section = "providers" | "connections" | "realms" | "memory" | "activity" | "widgets" | "sync" | "seeds" | "appearance" | "about";
+type Section =
+  | "account"
+  | "providers"
+  | "connections"
+  | "realms"
+  | "memory"
+  | "activity"
+  | "widgets"
+  | "sync"
+  | "seeds"
+  | "appearance"
+  | "about";
 
-const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
+const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
+  { id: "account", label: "Account", icon: UserRound },
   { id: "providers", label: "Providers", icon: KeyRound },
   { id: "connections", label: "Connections", icon: Plug },
   { id: "realms", label: "Realms", icon: Layers },
@@ -50,7 +64,10 @@ const SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "about", label: "About", icon: Info },
 ];
 
-const PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: string; local?: boolean }[] = [
+/** On a server there's no folder to sync (the data already lives there); on a desktop there's no account. */
+const SECTIONS = ALL_SECTIONS.filter((x) => (inServer() ? x.id !== "sync" : x.id !== "account"));
+
+const ALL_PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: string; local?: boolean }[] = [
   { id: "anthropic", name: "Anthropic", models: "Claude Opus · Sonnet · Haiku 5.5", placeholder: "sk-ant-…" },
   { id: "openai", name: "OpenAI", models: "GPT-6.1 Sol · Terra", placeholder: "sk-…" },
   { id: "google", name: "Google", models: "Gemini", placeholder: "AIza…" },
@@ -58,6 +75,11 @@ const PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: st
   { id: "kilo", name: "Kilo Gateway", models: "Hundreds of models · free tier", placeholder: "Your Kilo API key" },
   { id: "ollama", name: "Ollama", models: "Local open-weights · $0", placeholder: "http://localhost:11434", local: true },
 ];
+
+/** Kilo first (free, no key needed). A server has no local Ollama. */
+const PROVIDERS = [...ALL_PROVIDERS.filter((p) => p.id === "kilo"), ...ALL_PROVIDERS.filter((p) => p.id !== "kilo")].filter(
+  (p) => !(inServer() && p.id === "ollama"),
+);
 
 function SectionHeader({ title, sub }: { title: string; sub: ReactNode }) {
   return (
@@ -103,9 +125,10 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
   const ml = models[p.id];
-  const connected = p.local ? true : !!status?.hasKey;
+  const freeTier = p.id === "kilo" && !status?.hasKey;
+  const connected = p.local || freeTier ? true : !!status?.hasKey;
 
   const save = async () => {
     const value = draft;
@@ -164,7 +187,7 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
         </form>
         <span className={`flex w-[96px] shrink-0 items-center justify-end gap-1.5 text-[11px] ${connected ? "text-ink/80" : "text-faint"}`}>
           <span className={`size-1.5 rounded-full ${connected ? "bg-ok shadow-[0_0_6px_var(--color-ok)]" : "bg-ghost"}`} />
-          {p.local ? "Local" : connected ? "Connected" : "Not connected"}
+          {p.local ? "Local" : freeTier ? "Free · no key" : connected ? "Connected" : "Not connected"}
         </span>
       </div>
       {(err || status?.error || (connected && desktop)) && (
@@ -208,9 +231,13 @@ function Providers() {
     <>
       <SectionHeader
         title="Model Providers"
-        sub="Bring any model. Keys go straight into your OS keychain through kestrel-core — they never touch JavaScript state, logs, or localStorage. The UI only ever sees a masked preview."
+        sub={
+          inServer()
+            ? "Kilo's free models work without a key. Add your own key for other models or higher limits: it's encrypted on your Kestrel server, only sent to that provider, and this page only ever sees a masked preview."
+            : "Bring any model. Keys go straight into your OS keychain through kestrel-core — they never touch JavaScript state, logs, or localStorage. The UI only ever sees a masked preview. Kilo's free models work without a key."
+        }
       />
-      {!inTauri() ? (
+      {!hasHost() ? (
         <div className="mb-4 flex items-start gap-3 rounded-[10px] bg-accent/[0.07] px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]">
           <Lock className="mt-0.5 size-4 shrink-0 text-accent" />
           <div className="text-[12px] leading-relaxed text-ink/85">
@@ -228,8 +255,10 @@ function Providers() {
         ))}
       </div>
       <p className="mt-3 flex items-center gap-1.5 text-[11px] text-faint">
-        <ShieldCheck className="size-3.5" /> Stored in your OS keychain under “sh.kestrel.os”. Remove a key here or in your keychain app at
-        any time.
+        <ShieldCheck className="size-3.5" />
+        {inServer()
+          ? "Encrypted at rest on your server, per account. Remove a key here at any time."
+          : "Stored in your OS keychain under “sh.kestrel.os”. Remove a key here or in your keychain app at any time."}
       </p>
     </>
   );
@@ -516,8 +545,8 @@ function About() {
       <p className="mt-1 text-[12px] text-mute">Version {boot?.coreVersion ?? "0.0.1"} · developer preview</p>
       <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {[
-          ["Host", boot?.host === "tauri" ? "Tauri v2" : "Browser preview"],
-          ["Core", boot?.host === "tauri" ? `kestrel-core ${boot.coreVersion}` : "offline"],
+          ["Host", boot?.host === "tauri" ? "Tauri v2" : boot?.host === "server" ? "Kestrel server (in your browser)" : "Browser preview"],
+          ["Core", boot?.host && boot.host !== "browser" ? `kestrel-core ${boot.coreVersion}` : "offline"],
           ["Platform", boot ? `${boot.os} · ${boot.arch}` : "—"],
           ["Uptime", formatUptime(uptime)],
         ].map(([k, v]) => (
@@ -575,6 +604,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
       </nav>
       <div key={section} className="min-h-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7">
         <div className="mx-auto max-w-[640px]">
+          {section === "account" && <AccountPane />}
           {section === "providers" && <Providers />}
           {section === "connections" && <ConnectionsPane />}
           {section === "realms" && <Realms />}

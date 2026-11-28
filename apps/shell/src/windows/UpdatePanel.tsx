@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, RefreshCw, ShieldCheck } from "lucide-react";
 import type { UpdateInfo } from "@kestrel/protocols";
-import { inTauri, updates } from "../lib/host";
+import { inServer, inTauri, updates } from "../lib/host";
 
 const mb = (n: number | null) => (n ? `${(n / 1024 / 1024).toFixed(0)} MB` : "");
 
@@ -24,6 +24,9 @@ export function UpdatePanel() {
     }
   };
 
+  if (inServer()) {
+    return <p className="text-[12px] text-faint">This Kestrel runs on a server, which its owner updates. Nothing to install here.</p>;
+  }
   if (!inTauri()) {
     return <p className="text-[12px] text-faint">Updates are handled by the desktop app (or re-run kestrel.sh's installer).</p>;
   }

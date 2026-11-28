@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Pin, PinOff, Trash2, User } from "lucide-react";
 import type { MemoryItem, MemoryKind } from "@kestrel/protocols";
-import { inTauri, memory } from "../lib/host";
+import { hasHost, memory } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
 import { SemanticRecall } from "./SemanticRecall";
@@ -17,7 +17,7 @@ export function MemoryPane() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!inTauri()) return;
+    if (!hasHost()) return;
     try {
       setItems(await memory.list(realm.id));
       setError(null);
@@ -48,7 +48,7 @@ export function MemoryPane() {
           into other realms, and everything is stored on this machine.
         </p>
       </header>
-      {!inTauri() ? (
+      {!hasHost() ? (
         <div className="rounded-[10px] bg-accent/[0.07] px-3.5 py-3 text-[12px] text-ink/85">
           Memory lives in kestrel-core's realm database — open the desktop app to see it.
         </div>

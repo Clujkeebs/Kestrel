@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ApprovalRequest, ProviderId, TokenEvent, ToolEvent } from "@kestrel/protocols";
-import { approvalRespond, chatCancel, chatStart, inTauri, killSwitch, realmClear, realmMessages } from "../lib/host";
+import { approvalRespond, chatCancel, chatStart, hasHost, killSwitch, realmClear, realmMessages } from "../lib/host";
 import { uid } from "../lib/time";
 import { useRoi } from "./roiStore";
 
@@ -136,7 +136,7 @@ export const useChat = create<ChatState>()((set, get) => ({
   stop: (requestId) => void chatCancel(requestId),
 
   loadHistory: async (realm, realmId) => {
-    if (!inTauri()) return;
+    if (!hasHost()) return;
     if (Object.values(get().streams).some((r) => r.realm === realm)) return; // don't clobber a live stream
     try {
       const rows = await realmMessages(realmId, 200);
@@ -159,7 +159,7 @@ export const useChat = create<ChatState>()((set, get) => ({
 
   clear: (realm, realmId) => {
     set((s) => ({ byRealm: { ...s.byRealm, [realm]: [] } }));
-    if (realmId && inTauri()) void realmClear(realmId).catch(() => {});
+    if (realmId && hasHost()) void realmClear(realmId).catch(() => {});
   },
 
   /** Kill Switch path: Rust cancels every stream; local bubbles are closed too. */

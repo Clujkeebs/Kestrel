@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, ShieldCheck, ShieldAlert } from "lucide-react";
 import type { AuditCheck, AuditEntry } from "@kestrel/protocols";
-import { audit, inTauri } from "../lib/host";
+import { audit, hasHost } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
 
@@ -42,12 +42,12 @@ export function ActivityPane() {
           hash-chained to the one before, so the log can't be quietly edited.
         </p>
       </header>
-      {!inTauri() && (
+      {!hasHost() && (
         <p className="mb-5 text-[12.5px] text-mute">
           The activity log lives in kestrel-core's realm database — open the desktop app to see it.
         </p>
       )}
-      {inTauri() && (
+      {hasHost() && (
         <div className="mb-4 flex items-center gap-2">
           <button
             className="k-btn"
@@ -80,7 +80,7 @@ export function ActivityPane() {
           )}
         </div>
       )}
-      {inTauri() && items.length === 0 && <p className="text-[12.5px] text-faint">No agent actions in this realm yet.</p>}
+      {hasHost() && items.length === 0 && <p className="text-[12.5px] text-faint">No agent actions in this realm yet.</p>}
       <ul className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" aria-label="Activity">
         {items.map((e, i) => {
           const o = OUTCOME[e.outcome] ?? { label: e.outcome, tone: "text-mute" };

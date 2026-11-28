@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Hammer, Play, RotateCcw, Trash2 } from "lucide-react";
-import { forge, inTauri } from "../lib/host";
+import { forge, hasHost } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { openForged, useForge } from "../stores/forgeStore";
 import { useShell } from "../stores/shellStore";
@@ -19,7 +19,7 @@ export function AppForgeWindow() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
 
   const forgeIt = (text: string) => {
     const t = text.trim();

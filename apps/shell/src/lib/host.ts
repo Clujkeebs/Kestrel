@@ -1,6 +1,8 @@
 /**
- * Host bridge. The shell runs in two hosts:
- *   - Tauri v2 (production): IPC to kestrel-core over `invoke`.
+ * Host bridge. The shell runs in three hosts:
+ *   - Tauri v2 (desktop): IPC to kestrel-core over `invoke`.
+ *   - A Kestrel server (`kestrel-runner --serve`, e.g. on an iPad): the same commands over
+ *     `POST /v1/ipc/<command>`, and events over Server-Sent Events (`/v1/events`).
  *   - Browser preview (`pnpm dev`, kestrel.sh demo): no Rust; we degrade honestly.
  *
  * Every IPC call goes through here so the protocol contract in
@@ -65,6 +67,76 @@ export const inTauri = (): boolean => {
   }
 };
 
+/** Served by a Kestrel server: it marks its page with <meta name="kestrel-host" content="server">. */
+const servedByKestrel =
+  typeof document !== "undefined" && document.querySelector('meta[name="kestrel-host"]')?.getAttribute("content") === "server";
+
+/** Kestrel OS on a server, in a browser tab (an iPad, a phone, any computer). */
+export const inServer = (): boolean => servedByKestrel && !inTauri();
+
+/** A real kestrel-core is behind this page (desktop app or server), not the offline preview. */
+export const hasHost = (): boolean => inTauri() || inServer();
+
+/** Thrown when an IPC call reaches a server session that has ended. */
+export class SignedOutError extends Error {}
+
+async function serverCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/v1/ipc/${cmd}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Kestrel": "1" },
+      body: JSON.stringify(args ?? {}),
+    });
+  } catch {
+    throw new Error("Can't reach your Kestrel server. Check your connection.");
+  }
+  const body = (await res.json().catch(() => ({}))) as { ok?: T; error?: string };
+  if (res.status === 401) {
+    window.dispatchEvent(new Event("kestrel:signed-out"));
+    throw new SignedOutError(body.error ?? "Please sign in.");
+  }
+  if (!res.ok) throw new Error(body.error ?? `Kestrel server error ${res.status}`);
+  return body.ok as T;
+}
+
+/** One EventSource per tab, shared by every listener. */
+type Handler = (payload: unknown) => void;
+const serverListeners = new Map<string, Set<Handler>>();
+let source: EventSource | null = null;
+
+function serverListen<T>(event: string, handler: (payload: T) => void): UnlistenFn {
+  if (!source) source = new EventSource("/v1/events", { withCredentials: true });
+  let set = serverListeners.get(event);
+  if (!set) {
+    set = new Set();
+    serverListeners.set(event, set);
+    const listeners = set;
+    source.addEventListener(event, (e) => {
+      let data: unknown = null;
+      try {
+        data = JSON.parse((e as MessageEvent<string>).data);
+      } catch {
+        return;
+      }
+      for (const h of listeners) h(data);
+    });
+  }
+  const h = handler as Handler;
+  set.add(h);
+  return () => {
+    set.delete(h);
+  };
+}
+
+/** Subscribe to a host event (Tauri event or server SSE). */
+async function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  if (inServer()) return serverListen<T>(event, handler);
+  if (!inTauri()) return () => {};
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
 /** Thrown when a feature needs the native app (keychain, network proxy). */
 export class NeedsDesktopError extends Error {
   constructor(what: string) {
@@ -76,6 +148,7 @@ export class NeedsDesktopError extends Error {
 
 /** IPC errors arrive as plain strings from Rust; normalize to Error. */
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (inServer()) return serverCall<T>(cmd, args);
   try {
     return await invoke<T>(cmd, args);
   } catch (e) {
@@ -85,10 +158,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 const pageBootedAt = Date.now();
 
-export async function fetchBootInfo(): Promise<BootInfo & { host: "tauri" | "browser" }> {
-  if (inTauri()) {
+export async function fetchBootInfo(): Promise<BootInfo & { host: "tauri" | "server" | "browser" }> {
+  if (hasHost()) {
     const info = await call<BootInfo>(Commands.bootInfo);
-    return { ...info, host: "tauri" };
+    return { ...info, host: inServer() ? "server" : "tauri" };
   }
   const ua = navigator.userAgent;
   const os = /Mac/.test(ua) ? "macos" : /Win/.test(ua) ? "windows" : /Linux/.test(ua) ? "linux" : "unknown";
@@ -104,47 +177,46 @@ export async function fetchBootInfo(): Promise<BootInfo & { host: "tauri" | "bro
 }
 
 export async function vaultStatus(): Promise<VaultProviderStatus[]> {
-  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  if (!hasHost()) throw new NeedsDesktopError("The vault");
   return call(Commands.vaultStatus);
 }
 
 export async function vaultSetKey(provider: ProviderId, apiKey: string): Promise<VaultSetKeyResult> {
-  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  if (!hasHost()) throw new NeedsDesktopError("The vault");
   return call(Commands.vaultSetKey, { providerId: provider, apiKey });
 }
 
 export async function vaultDeleteKey(provider: ProviderId): Promise<void> {
-  if (!inTauri()) throw new NeedsDesktopError("The vault");
+  if (!hasHost()) throw new NeedsDesktopError("The vault");
   return call(Commands.vaultDeleteKey, { providerId: provider });
 }
 
 export async function listModels(provider: ProviderId): Promise<string[]> {
-  if (!inTauri()) throw new NeedsDesktopError("Model discovery");
+  if (!hasHost()) throw new NeedsDesktopError("Model discovery");
   return call(Commands.gatewayListModels, { providerId: provider });
 }
 
 export async function chatStart(args: ChatStartArgs): Promise<void> {
-  if (!inTauri()) throw new NeedsDesktopError("Live model streaming");
+  if (!hasHost()) throw new NeedsDesktopError("Live model streaming");
   return call(Commands.chatStreamStart, { args });
 }
 
 export async function chatCancel(requestId: string): Promise<boolean> {
-  if (!inTauri()) return false;
+  if (!hasHost()) return false;
   return call(Commands.chatStreamCancel, { requestId });
 }
 
 export async function killSwitch(): Promise<KillSwitchResult> {
-  if (!inTauri()) return { streamsCancelled: 0 };
+  if (!hasHost()) return { streamsCancelled: 0 };
   return call(Commands.killSwitchTrigger);
 }
 
 export async function onToken(handler: (e: TokenEvent) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<TokenEvent>(Events.token, (e) => handler(e.payload));
+  return on<TokenEvent>(Events.token, handler);
 }
 
 export async function ptySpawn(cols: number, rows: number): Promise<number> {
-  if (!inTauri()) throw new NeedsDesktopError("A real shell");
+  if (!hasHost()) throw new NeedsDesktopError("A real shell");
   return call(Commands.ptySpawn, { cols, rows });
 }
 
@@ -161,13 +233,11 @@ export async function ptyKill(id: number): Promise<boolean> {
 }
 
 export async function onPtyOutput(handler: (e: PtyOutputEvent) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<PtyOutputEvent>(Events.ptyOutput, (e) => handler(e.payload));
+  return on<PtyOutputEvent>(Events.ptyOutput, handler);
 }
 
 export async function onPtyExit(handler: (e: PtyExitEvent) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<PtyExitEvent>(Events.ptyExit, (e) => handler(e.payload));
+  return on<PtyExitEvent>(Events.ptyExit, handler);
 }
 
 export const realmList = (): Promise<Realm[]> => call(Commands.realmList);
@@ -192,13 +262,11 @@ export const approvalRespond = (approvalId: string, allow: boolean): Promise<boo
   call(Commands.approvalRespond, { approvalId, allow });
 
 export async function onTool(handler: (e: ToolEvent) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<ToolEvent>(Events.tool, (e) => handler(e.payload));
+  return on<ToolEvent>(Events.tool, handler);
 }
 
 export async function onApproval(handler: (e: ApprovalRequest) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<ApprovalRequest>(Events.approval, (e) => handler(e.payload));
+  return on<ApprovalRequest>(Events.approval, handler);
 }
 
 export const memory = {
@@ -209,17 +277,16 @@ export const memory = {
 };
 
 export const mutations = {
-  widgets: (): Promise<GeneratedWidget[]> => (inTauri() ? call(Commands.widgetList) : Promise.resolve([])),
+  widgets: (): Promise<GeneratedWidget[]> => (hasHost() ? call(Commands.widgetList) : Promise.resolve([])),
   remove: (name: string): Promise<void> => call(Commands.widgetRemove, { name }),
   revertLast: (): Promise<string | null> => call(Commands.mutationRevertLast),
-  history: (limit = 50): Promise<Mutation[]> => (inTauri() ? call(Commands.mutationHistory, { limit }) : Promise.resolve([])),
+  history: (limit = 50): Promise<Mutation[]> => (hasHost() ? call(Commands.mutationHistory, { limit }) : Promise.resolve([])),
   detail: (id: number): Promise<MutationDetail> => call(Commands.mutationDetail, { id }),
   undo: (id: number): Promise<string> => call(Commands.mutationUndo, { id }),
 };
 
 export async function onWidgetsChanged(handler: () => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen(Events.widgetsChanged, () => handler());
+  return on(Events.widgetsChanged, () => handler());
 }
 
 /** Installed builds load the widget sandbox from its own Rust-served kwidget:// origin. */
@@ -265,8 +332,7 @@ export const sync = {
 };
 
 export async function onSync(handler: (o: SyncOutcome) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<SyncOutcome>(Events.sync, (e) => handler(e.payload));
+  return on<SyncOutcome>(Events.sync, handler);
 }
 
 /** Semantic recall settings. Embeddings are requested by Rust, never by the WebView. */
@@ -278,7 +344,7 @@ export const semantic = {
 
 /** App Forge. Apps run only in the kwidget:// sandbox; storage is brokered by Rust. */
 export const forge = {
-  list: (): Promise<ForgedApp[]> => (inTauri() ? call(Commands.forgeList) : Promise.resolve([])),
+  list: (): Promise<ForgedApp[]> => (hasHost() ? call(Commands.forgeList) : Promise.resolve([])),
   undo: (name: string): Promise<ForgedApp> => call(Commands.forgeUndo, { name }),
   remove: (name: string): Promise<boolean> => call(Commands.forgeRemove, { name }),
   data: (name: string): Promise<Record<string, string>> => call(Commands.forgeData, { name }),
@@ -286,30 +352,29 @@ export const forge = {
 };
 
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
+  return on<{ open: boolean }>(Events.apps, handler);
 }
 
 /** Realm token budgets. */
 export const budget = {
-  get: (realmId: string): Promise<BudgetStatus | null> => (inTauri() ? call(Commands.realmBudget, { realmId }) : Promise.resolve(null)),
+  get: (realmId: string): Promise<BudgetStatus | null> => (hasHost() ? call(Commands.realmBudget, { realmId }) : Promise.resolve(null)),
   set: (realmId: string, monthlyTokens: number): Promise<void> => call(Commands.realmBudgetSet, { realmId, monthlyTokens }),
 };
 
 /** Audit log (read-only from the UI). */
 export const audit = {
   list: (realmId?: string, limit = 200): Promise<AuditEntry[]> =>
-    inTauri() ? call(Commands.auditList, { realmId: realmId ?? null, limit }) : Promise.resolve([]),
+    hasHost() ? call(Commands.auditList, { realmId: realmId ?? null, limit }) : Promise.resolve([]),
   verify: (): Promise<AuditCheck> => call(Commands.auditVerify),
 };
 
 /** Spotlight search. Realm walls apply: only this realm's chats and memory. */
 export const searchAll = (realmId: string, query: string): Promise<SearchResults | null> =>
-  inTauri() ? call(Commands.searchAll, { realmId, query }) : Promise.resolve(null);
+  hasHost() ? call(Commands.searchAll, { realmId, query }) : Promise.resolve(null);
 
 /** MCP servers. Env values go to the keychain in Rust; the UI only learns which are set. */
 export const mcp = {
-  list: (): Promise<McpEntry[]> => (inTauri() ? call(Commands.mcpList) : Promise.resolve([])),
+  list: (): Promise<McpEntry[]> => (hasHost() ? call(Commands.mcpList) : Promise.resolve([])),
   save: (config: McpServerConfig, env: Record<string, string>): Promise<McpServerStatus> => call(Commands.mcpSave, { config, env }),
   remove: (name: string): Promise<boolean> => call(Commands.mcpRemove, { name }),
   reconnect: (name: string): Promise<McpServerStatus> => call(Commands.mcpReconnect, { name }),
@@ -318,15 +383,14 @@ export const mcp = {
 /** Routines. Scheduling, claiming and running all happen in kestrel-core. */
 export const routines = {
   list: (realmId?: string): Promise<Routine[]> =>
-    inTauri() ? call(Commands.routineList, { realmId: realmId ?? null }) : Promise.resolve([]),
+    hasHost() ? call(Commands.routineList, { realmId: realmId ?? null }) : Promise.resolve([]),
   save: (draft: RoutineDraft): Promise<Routine> => call(Commands.routineSave, { draft }),
   remove: (id: string): Promise<boolean> => call(Commands.routineDelete, { id }),
   runNow: (id: string): Promise<void> => call(Commands.routineRunNow, { id }),
 };
 
 export async function onRoutine(handler: (r: RoutineRun) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<RoutineRun>(Events.routine, (e) => handler(e.payload));
+  return on<RoutineRun>(Events.routine, handler);
 }
 
 /** Software updates. URLs never come from the UI: Rust installs only what it fetched itself. */
@@ -336,13 +400,11 @@ export const updates = {
 };
 
 export async function onUpdate(handler: (u: UpdateInfo) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<UpdateInfo>(Events.update, (e) => handler(e.payload));
+  return on<UpdateInfo>(Events.update, handler);
 }
 
 export async function onGhost(handler: (e: GhostEvent) => void): Promise<UnlistenFn> {
-  if (!inTauri()) return () => {};
-  return listen<GhostEvent>(Events.ghost, (e) => handler(e.payload));
+  return on<GhostEvent>(Events.ghost, handler);
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

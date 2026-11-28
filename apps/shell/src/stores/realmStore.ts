@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { safeMerge } from "../lib/persistSafe";
 import type { Realm } from "@kestrel/protocols";
-import { inTauri, realmCreate, realmDelete, realmList, realmUpdate } from "../lib/host";
+import { hasHost, realmCreate, realmDelete, realmList, realmUpdate } from "../lib/host";
 
 /**
  * UI mirror of kestrel-core's realms table (the source of truth in the desktop
@@ -43,6 +43,23 @@ export const DEFAULT_REALMS: Realm[] = [
   },
 ];
 
+/** A real Kestrel (desktop or server) starts with one blank realm: nothing is preset. */
+const HOME: Realm[] = [
+  {
+    id: "realm_home",
+    name: "Home",
+    slug: "home",
+    systemRules: "",
+    defaultBrainModel: "auto",
+    defaultHandsModel: "auto",
+    accentColor: "#FF5500",
+    autonomy: "ask_risky",
+  },
+];
+
+/** First paint before kestrel-core answers: the browser preview shows demo realms, a real host never does. */
+const FIRST: Realm[] = hasHost() ? HOME : DEFAULT_REALMS;
+
 interface RealmState {
   realms: Realm[];
   activeSlug: string;
@@ -61,14 +78,14 @@ const saveTimers = new Map<string, number>();
 export const useRealms = create<RealmState>()(
   persist(
     (set, get) => ({
-      realms: DEFAULT_REALMS,
-      activeSlug: DEFAULT_REALMS[0]!.slug,
+      realms: FIRST,
+      activeSlug: FIRST[0]!.slug,
       fromCore: false,
       error: null,
       setActive: (slug) => set((s) => (s.realms.some((r) => r.slug === slug) ? { activeSlug: slug } : s)),
       updateRealm: (slug, patch) => {
         set((s) => ({ realms: s.realms.map((r) => (r.slug === slug ? { ...r, ...patch } : r)) }));
-        if (!inTauri()) return;
+        if (!hasHost()) return;
         // Debounced write-through to the realm database.
         const realm = get().realms.find((r) => r.slug === slug);
         if (!realm) return;
@@ -85,7 +102,7 @@ export const useRealms = create<RealmState>()(
         );
       },
       syncFromCore: async () => {
-        if (!inTauri()) return;
+        if (!hasHost()) return;
         try {
           const realms = await realmList();
           if (!realms.length) return;
@@ -100,7 +117,7 @@ export const useRealms = create<RealmState>()(
         }
       },
       createRealm: async (name, systemRules, accentColor) => {
-        if (!inTauri()) {
+        if (!hasHost()) {
           set({ error: "Creating realms needs the desktop app — realms live in kestrel-core's database." });
           return null;
         }
@@ -115,7 +132,7 @@ export const useRealms = create<RealmState>()(
       },
       deleteRealm: async (slug) => {
         const realm = get().realms.find((r) => r.slug === slug);
-        if (!realm || !inTauri()) return;
+        if (!realm || !hasHost()) return;
         try {
           await realmDelete(realm.id);
           set((s) => {

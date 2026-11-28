@@ -337,7 +337,21 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX IF NOT EXISTS idx_telemetry_realm_time ON token_telemetry(realm_id, timestamp);",
 ];
 
-const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[
+type RealmSeed = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+/// A real install starts with one empty realm. Nothing is preset: you name it, add more and
+/// write each one's rules yourself.
+const BLANK: &[RealmSeed] = &[("realm_home", "Home", "", "auto", "auto", "#FF5500")];
+
+/// Demo realms, used only as test fixtures (`RealmStore::in_memory`).
+const DEFAULTS: &[RealmSeed] = &[
     (
         "realm_ebay",
         "eBay Resell",
@@ -374,14 +388,15 @@ impl RealmStore {
             std::fs::create_dir_all(dir)
                 .map_err(|e| RealmError::Invalid(format!("can't create data dir: {e}")))?;
         }
-        Self::init(Connection::open(path)?)
+        Self::init(Connection::open(path)?, BLANK)
     }
 
+    /// Test fixture: an in-memory store with the demo realms.
     pub fn in_memory() -> Result<Self, RealmError> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, DEFAULTS)
     }
 
-    fn init(conn: Connection) -> Result<Self, RealmError> {
+    fn init(conn: Connection, seeds: &[RealmSeed]) -> Result<Self, RealmError> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -394,7 +409,7 @@ impl RealmStore {
         }
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM realms", [], |r| r.get(0))?;
         if count == 0 {
-            for (i, (id, name, rules, brain, hands, color)) in DEFAULTS.iter().enumerate() {
+            for (i, (id, name, rules, brain, hands, color)) in seeds.iter().enumerate() {
                 conn.execute(
                     "INSERT INTO realms (id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,sort,created_at)
                      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -476,7 +491,7 @@ impl RealmStore {
         })?;
         db.execute(
             "INSERT INTO realms (id,name,slug,system_rules,default_brain_model,default_hands_model,accent_color,sort,created_at)
-             VALUES (?1,?2,?3,?4,'claude-opus-5-5','claude-haiku-5-5',?5,?6,?7)",
+             VALUES (?1,?2,?3,?4,'auto','auto',?5,?6,?7)",
             params![id, name, slug, rules.trim(), accent, sort, now_ms()],
         )?;
         drop(db);
@@ -654,15 +669,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kestrel-realms-{}", now_ms()));
         let path = dir.join("realms.db");
         let a = RealmStore::open(&path).unwrap();
-        assert_eq!(a.list().unwrap().len(), 3);
+        let first = a.list().unwrap();
+        assert_eq!(
+            first.len(),
+            1,
+            "a new install has one blank realm, nothing preset"
+        );
+        assert_eq!(first[0].name, "Home");
+        assert!(first[0].system_rules.is_empty());
         a.create("Trading Lab", "paper only", "#CCFF00").unwrap();
         drop(a);
         let b = RealmStore::open(&path).unwrap();
         let names: Vec<_> = b.list().unwrap().into_iter().map(|r| r.name).collect();
-        assert_eq!(
-            names,
-            ["eBay Resell", "SaaS Dev", "Personal", "Trading Lab"]
-        );
+        assert_eq!(names, ["Home", "Trading Lab"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

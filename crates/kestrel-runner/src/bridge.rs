@@ -12,6 +12,7 @@
 //!   connection, 30 s to send it.
 
 use crate::accounts::{Account, Accounts};
+use crate::webos::UserOs;
 use kestrel_core::Provider;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -21,7 +22,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const MAX_HEAD: usize = 16 * 1024;
-const MAX_BODY: usize = 64 * 1024;
+const MAX_BODY: usize = 2 * 1024 * 1024;
 
 pub struct Bridge {
     pub accounts: Arc<Accounts>,
@@ -29,6 +30,8 @@ pub struct Bridge {
     pub sessions: Mutex<HashMap<String, (String, i64)>>,
     /// One agent turn per account at a time.
     pub busy: Mutex<std::collections::HashSet<String>>,
+    /// Each signed-in account's running OS (shared by all its tabs and the phone app).
+    oses: Mutex<HashMap<String, Arc<UserOs>>>,
 }
 
 pub struct Request {
@@ -42,6 +45,9 @@ pub struct Request {
     pub csrf_header: bool,
     /// Cookies get `Secure` unless this is plain http on loopback/LAN.
     pub secure_context: bool,
+    /// `Host` header and whether the client reached us over https (for the widget sandbox CSP).
+    pub host: String,
+    pub https: bool,
     pub body: Vec<u8>,
 }
 
@@ -51,17 +57,42 @@ pub struct Reply {
     pub content_type: &'static str,
     pub body: Vec<u8>,
     pub set_cookie: Option<String>,
+    /// Page-specific Content-Security-Policy (default: the strict API one).
+    pub csp: Option<String>,
+    /// Only the widget sandbox may be framed (by Kestrel itself).
+    pub frameable: bool,
+    /// Content-addressed (hashed) files: cache for a year.
+    pub immutable: bool,
 }
 
 impl Reply {
     fn json(status: u16, v: Value) -> Self {
+        Self::bytes(status, "application/json", v.to_string().into_bytes())
+    }
+
+    fn bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> Self {
         Self {
             status,
-            content_type: "application/json",
-            body: v.to_string().into_bytes(),
+            content_type,
+            body,
             set_cookie: None,
+            csp: None,
+            frameable: false,
+            immutable: false,
         }
     }
+}
+
+include!(concat!(env!("OUT_DIR"), "/shell_assets.rs"));
+
+/// The OS page: the desktop shell's own policy (no inline scripts, frames only from us).
+const SHELL_CSP: &str = "default-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+
+fn shell_file(path: &str) -> Option<(&'static str, &'static [u8])> {
+    SHELL
+        .iter()
+        .find(|(p, _, _)| *p == path)
+        .map(|(_, t, b)| (*t, *b))
 }
 
 const SESSION_DAYS: i64 = 30;
@@ -165,6 +196,8 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
         session,
         csrf_header,
         secure_context,
+        https: forwarded_https,
+        host,
         body,
     })
 }
@@ -184,14 +217,20 @@ async fn respond(sock: &mut TcpStream, r: Reply) {
         .set_cookie
         .map(|c| format!("set-cookie: {c}\r\n"))
         .unwrap_or_default();
-    // Fonts never change for a build; everything else is personal and never cached.
-    let cache = if r.content_type.starts_with("font/") {
+    // Fonts and hashed shell assets never change for a build; everything else is never cached.
+    let cache = if r.immutable || r.content_type.starts_with("font/") {
         "public, max-age=31536000, immutable"
     } else {
         "no-store"
     };
+    let xfo = if r.frameable {
+        ""
+    } else {
+        "x-frame-options: DENY\r\n"
+    };
+    let csp = r.csp.as_deref().unwrap_or("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'");
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: {cache}\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\nx-frame-options: DENY\r\ncontent-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'\r\n{cookie}connection: close\r\n\r\n",
+        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: {cache}\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\n{xfo}content-security-policy: {csp}\r\n{cookie}connection: close\r\n\r\n",
         r.status,
         r.content_type,
         r.body.len()
@@ -231,6 +270,83 @@ impl Bridge {
             accounts,
             sessions: Mutex::new(HashMap::new()),
             busy: Mutex::new(Default::default()),
+            oses: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// This account's running OS, started on first use.
+    pub fn os(&self, acct_id: &str) -> Result<Arc<UserOs>, String> {
+        if let Some(os) = self
+            .oses
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(acct_id)
+        {
+            return Ok(os.clone());
+        }
+        let (host, vault) = self.accounts.host(acct_id)?;
+        let owner = self.accounts.owner_id().as_deref() == Some(acct_id);
+        let os = UserOs::new(
+            host.store.clone(),
+            vault,
+            self.accounts.gateway(),
+            host.files.clone(),
+            owner,
+            self.accounts.cancel_token(),
+        );
+        Ok(self
+            .oses
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(acct_id.to_string())
+            .or_insert(os)
+            .clone())
+    }
+
+    /// Run every account's due routines (the server is always on).
+    pub async fn tick_all(&self) -> usize {
+        let mut n = 0;
+        for a in self.accounts.all() {
+            if let Ok(os) = self.os(&a.id) {
+                n += os.tick().await;
+            }
+        }
+        n
+    }
+
+    /// Live events for one account, as Server-Sent Events. Cookie or bearer auth: an
+    /// EventSource can't add headers, and a cross-site page can't read this stream anyway.
+    pub async fn events(&self, sock: &mut TcpStream, req: Request) {
+        let acct = req
+            .auth
+            .as_deref()
+            .or(req.session.as_deref())
+            .and_then(|sid| self.session_account(sid));
+        let Some(os) = acct.and_then(|id| self.os(&id).ok()) else {
+            return respond(
+                sock,
+                Reply::json(401, json!({ "error": "Please sign in." })),
+            )
+            .await;
+        };
+        let mut rx = os.subscribe();
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-store\r\nx-accel-buffering: no\r\nx-content-type-options: nosniff\r\nconnection: keep-alive\r\n\r\nretry: 2000\n\n";
+        if sock.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let mut ping = tokio::time::interval(Duration::from_secs(20));
+        loop {
+            let chunk = tokio::select! {
+                ev = rx.recv() => match ev {
+                    Ok((name, data)) => format!("event: {name}\ndata: {data}\n\n"),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+                _ = ping.tick() => ": ping\n\n".to_string(),
+            };
+            if sock.write_all(chunk.as_bytes()).await.is_err() || sock.flush().await.is_err() {
+                break;
+            }
         }
     }
 
@@ -280,12 +396,57 @@ impl Bridge {
         let route = req.path.split('?').next().unwrap_or("").to_string();
         match (req.method.as_str(), route.as_str()) {
             ("GET", "/") | ("GET", "/index.html") => {
-                return Reply {
-                    status: 200,
-                    content_type: "text/html; charset=utf-8",
-                    body: WEB_APP.as_bytes().to_vec(),
-                    set_cookie: None,
-                }
+                // Kestrel OS itself when the shell is built in; else the small built-in page.
+                return match shell_file("/index.html") {
+                    Some((t, html)) => {
+                        let html = String::from_utf8_lossy(html).replacen(
+                            "<head>",
+                            "<head><meta name=\"kestrel-host\" content=\"server\">",
+                            1,
+                        );
+                        let mut r = Reply::bytes(200, t, html.into_bytes());
+                        r.csp = Some(SHELL_CSP.into());
+                        r
+                    }
+                    None => {
+                        Reply::bytes(200, "text/html; charset=utf-8", WEB_APP.as_bytes().to_vec())
+                    }
+                };
+            }
+            ("GET", "/lite") => {
+                return Reply::bytes(200, "text/html; charset=utf-8", WEB_APP.as_bytes().to_vec())
+            }
+            ("GET", "/widget-host.html") => {
+                // Agent-built widgets and Forge apps run here, inside <iframe sandbox="allow-scripts">
+                // (an opaque origin): only our runtime and the widget's own blob may run, no network.
+                let Some((t, b)) = shell_file("/widget-host.html") else {
+                    return Reply::json(404, json!({ "error": "Not found." }));
+                };
+                let origin = format!(
+                    "{}://{}",
+                    if req.https { "https" } else { "http" },
+                    req.host
+                );
+                let mut r = Reply::bytes(200, t, b.to_vec());
+                r.csp = Some(format!(
+                    "default-src 'none'; script-src {origin} blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-ancestors {origin}"
+                ));
+                r.frameable = true;
+                return r;
+            }
+            ("GET", path)
+                if path.starts_with("/assets/")
+                    || path.starts_with("/__generated__/")
+                    || path == "/kestrel.svg" =>
+            {
+                return match shell_file(path) {
+                    Some((t, b)) => {
+                        let mut r = Reply::bytes(200, t, b.to_vec());
+                        r.immutable = path.starts_with("/assets/");
+                        r
+                    }
+                    None => Reply::json(404, json!({ "error": "Not found." })),
+                };
             }
             ("GET", path) if path.starts_with("/fonts/") => {
                 let body: &'static [u8] = match path {
@@ -294,12 +455,7 @@ impl Bridge {
                     "/fonts/KestrelMono-Variable.woff2" => FONT_MONO,
                     _ => return Reply::json(404, json!({ "error": "Not found." })),
                 };
-                return Reply {
-                    status: 200,
-                    content_type: "font/woff2",
-                    body: body.to_vec(),
-                    set_cookie: None,
-                };
+                return Reply::bytes(200, "font/woff2", body.to_vec());
             }
             ("GET", "/v1/server") => {
                 let n = self.accounts.count();
@@ -362,6 +518,58 @@ impl Bridge {
         let Some(acct) = self.account(&req) else {
             return Reply::json(401, json!({ "error": "Please sign in." }));
         };
+        // Kestrel OS: every desktop IPC command, for this account.
+        if req.method == "POST" {
+            if let Some(cmd) = route.strip_prefix("/v1/ipc/") {
+                let os = match self.os(&acct.id) {
+                    Ok(os) => os,
+                    Err(e) => return Reply::json(500, json!({ "error": e })),
+                };
+                let args = if req.body.is_empty() {
+                    json!({})
+                } else {
+                    match serde_json::from_slice(&req.body) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            return Reply::json(400, json!({ "error": "Arguments must be JSON." }))
+                        }
+                    }
+                };
+                return match os.dispatch(cmd, args).await {
+                    Ok(v) => Reply::json(200, json!({ "ok": v })),
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                };
+            }
+        }
+        if (req.method.as_str(), route.as_str()) == ("POST", "/v1/account/delete") {
+            let password = field(&body_json(&req), "password").to_string();
+            let (a, id) = (self.accounts.clone(), acct.id.clone());
+            return match tokio::task::spawn_blocking(move || a.delete(&id, &password))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            {
+                Ok(()) => {
+                    if let Some(os) = self
+                        .oses
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .remove(&acct.id)
+                    {
+                        os.shutdown();
+                    }
+                    self.sessions
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .retain(|_, (a, _)| *a != acct.id);
+                    let mut r = Reply::json(200, json!({ "ok": true }));
+                    r.set_cookie = Some(
+                        "kestrel_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0".into(),
+                    );
+                    r
+                }
+                Err(e) => Reply::json(400, json!({ "error": e })),
+            };
+        }
         let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
     }
@@ -382,7 +590,7 @@ impl Bridge {
                     .collect();
                 (
                     200,
-                    json!({ "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys }),
+                    json!({ "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": self.accounts.owner_id().as_deref() == Some(acct.id.as_str()) }),
                 )
             }
             ("POST", "/v1/keys") => {
@@ -575,6 +783,9 @@ impl Bridge {
                         }
                         Err(_) => return,
                     };
+                if req.method == "GET" && req.path.split('?').next() == Some("/v1/events") {
+                    return me.events(&mut sock, req).await;
+                }
                 let reply = me.handle(req).await;
                 respond(&mut sock, reply).await;
             });

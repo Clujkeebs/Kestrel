@@ -3,7 +3,7 @@ import { ArrowUp, Ban, Check, ChevronDown, CircleAlert, Copy, Hand, LoaderCircle
 import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
 import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
-import { inTauri, MOD } from "../lib/host";
+import { hasHost, MOD } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
@@ -212,7 +212,7 @@ export function AiDrawer() {
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
   const model = aiModels[aiProvider] ?? "";
 
   const pendingDraft = useShell((s) => s.drawerDraft);
@@ -250,7 +250,8 @@ export function AiDrawer() {
   }, [draft]);
 
   const connected = useMemo(
-    () => PROVIDER_ORDER.filter((p) => p === "ollama" || vault.status?.find((s) => s.provider === p)?.hasKey),
+    // Kilo's free models answer without a key; Ollama is local.
+    () => PROVIDER_ORDER.filter((p) => p === "ollama" || p === "kilo" || vault.status?.find((s) => s.provider === p)?.hasKey),
     [vault.status],
   );
 
@@ -327,14 +328,14 @@ export function AiDrawer() {
             <p className="mt-1.5 max-w-[290px] text-[12px] leading-relaxed text-mute">
               Everything you say here stays inside the <span className="text-ink">{realm.name}</span> realm.
               {desktop
-                ? connected.length > 1 || vault.status?.some((s) => s.hasKey && s.provider !== "ollama")
+                ? vault.status?.some((s) => s.hasKey && s.provider !== "ollama")
                   ? " Streams straight from your provider through the Rust gateway."
-                  : " Connect a provider (or run Ollama locally) and it streams live."
+                  : " It starts on Kilo's free models — no key needed. Add your own key any time for other models."
                 : " Live streaming runs in the desktop app — this is the browser preview."}
             </p>
             {desktop && !vault.status?.some((s) => s.hasKey && s.provider !== "ollama") && (
               <button className="k-btn mt-4" onClick={() => openApp("vault", { section: "providers" })}>
-                Connect a provider
+                Add your own key (optional)
               </button>
             )}
             <div className="mt-8 flex w-full flex-col gap-1.5">

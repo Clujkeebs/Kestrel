@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
 import type { MutationDetail } from "@kestrel/protocols";
 import { diffLines } from "../lib/diff";
-import { inTauri, mutations } from "../lib/host";
+import { hasHost, mutations } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useMutations } from "../stores/mutationStore";
 
@@ -59,7 +59,7 @@ export function WidgetHistoryPane() {
           just the last.
         </p>
       </header>
-      {!inTauri() && (
+      {!hasHost() && (
         <p className="mb-5 text-[12.5px] text-mute">Widgets live in kestrel-core's realm database — open the desktop app to see them.</p>
       )}
 

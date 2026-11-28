@@ -1,0 +1,64 @@
+/**
+ * Kestrel on a server: the signed-in account. Sessions are an HttpOnly cookie set by the
+ * server; this module never sees or stores a token. Every call sends `X-Kestrel: 1`
+ * (the server's CSRF guard).
+ */
+
+export interface ServerMe {
+  username: string;
+  /** The server's owner (its first account) also gets the terminal and MCP servers. */
+  owner: boolean;
+}
+
+export interface ServerInfo {
+  version: string;
+  signup: boolean;
+  firstAccount: boolean;
+}
+
+let me: ServerMe | null = null;
+
+/** The signed-in account (after `loadMe`), or null. */
+export const serverMe = (): ServerMe | null => me;
+
+async function api<T>(path: string, body?: unknown): Promise<{ status: number; body: T & { error?: string } }> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    credentials: "same-origin",
+    headers: { "X-Kestrel": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as T & { error?: string } };
+}
+
+export async function loadMe(): Promise<ServerMe | null> {
+  const r = await api<ServerMe>("/v1/me");
+  me = r.status === 200 ? { username: r.body.username, owner: !!r.body.owner } : null;
+  return me;
+}
+
+export async function serverInfo(): Promise<ServerInfo> {
+  return (await api<ServerInfo>("/v1/server")).body;
+}
+
+/** Sign in, or create the account. Returns an error message, or null on success. */
+export async function signIn(username: string, password: string, create: boolean): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>(create ? "/v1/signup" : "/v1/login", { username: username.trim(), password });
+  if (r.status !== 200) return r.body.error ?? "Couldn't sign in.";
+  await loadMe();
+  return null;
+}
+
+export async function signOut(): Promise<void> {
+  await api("/v1/logout", {});
+  me = null;
+  window.location.reload();
+}
+
+/** Delete this account and everything in it. Returns an error message, or null. */
+export async function deleteAccount(password: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/account/delete", { password });
+  if (r.status !== 200) return r.body.error ?? "Couldn't delete the account.";
+  me = null;
+  return null;
+}

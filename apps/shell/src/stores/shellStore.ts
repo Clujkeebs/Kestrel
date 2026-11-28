@@ -23,7 +23,7 @@ interface ShellState {
   menu: null | { kind: "kernel" | "realm" | "roi" | "desktop"; x: number; y: number };
   toasts: Toast[];
   haltCount: number;
-  bootInfo: (BootInfo & { host: "tauri" | "browser" }) | null;
+  bootInfo: (BootInfo & { host: "tauri" | "server" | "browser" }) | null;
   setSpotlight: (open: boolean, seed?: string) => void;
   toggleSpotlight: () => void;
   setDrawer: (open: boolean) => void;

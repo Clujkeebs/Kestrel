@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Download, ShieldCheck, Upload } from "lucide-react";
 import type { SeedExportResult, SeedPlan } from "@kestrel/protocols";
-import { inTauri, seeds } from "../lib/host";
+import { hasHost, seeds } from "../lib/host";
 import { useForge } from "../stores/forgeStore";
 import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
@@ -37,7 +37,7 @@ export function SeedsPane() {
   const [pending, setPending] = useState<{ raw: string; plan: SeedPlan } | null>(null);
   const [imported, setImported] = useState<SeedPlan | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
 
   const doExport = async () => {
     setBusy(true);

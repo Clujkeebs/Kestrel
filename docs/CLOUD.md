@@ -1,14 +1,23 @@
-# Kestrel from an iPad, phone or any browser
+# Kestrel OS from an iPad, phone or any browser
 
-No computer? Run Kestrel's engine (`kestrel-runner --serve`) on a small cloud server and open it in Safari.
-Anyone you share the link with can use it too:
+No computer? Run Kestrel's engine (`kestrel-runner --serve`) on a small cloud server and open it in Safari. You get
+the **whole Kestrel OS**: the same desktop shell as the app, with windows, the dock, Spotlight, the AI drawer, widgets
+the agents build (Live Mutation Engine), App Forge, Routines, Files, Memory and Settings. The shell is embedded in
+the server binary, and every desktop IPC command is answered per account (`POST /v1/ipc/<command>`, live events
+over `GET /v1/events`).
 
-1. **Create an account.** A username and a password. The first account on a server can always be created.
-2. **Chat right away, free.** New accounts start on Kilo Gateway's free models (`kilo-auto/free`), which need no
-   key. Kilo rate-limits keyless use per IP address (about 200 requests an hour), and that limit is shared by
-   everyone on the server. For more, each person adds their own key in **Model**: a Kilo key, or Claude, GPT,
-   Gemini or Grok. The server never has a shared key.
-3. **Keep going.** Your agents run on the server, with your own realms, memory and routines that run 24/7.
+1. **Create an account.** Your email (or any username) and a password; any characters work. The first account
+   is the server's **owner**.
+2. **Start free.** New accounts start on Kilo Gateway's free models (`kilo-auto/free`), which need no key. Kilo
+   rate-limits keyless use per IP address (about 200 requests an hour), shared by everyone on the server. Add your
+   own key in Settings → Providers for other models or higher limits. The server never has a shared key.
+3. **Nothing is preset.** You start with one blank realm, "Home". Name it, add more, write their rules, and let
+   the agents build the widgets and apps you want.
+
+The owner also gets the **Terminal** (a real shell on the server), the agent's shell tool and MCP servers.
+Other accounts get none of those, because they run programs on the server itself. Ghost-Tabs need a browser
+installed on the server. Docs are still saved in the browser (per device). `GET /lite` serves the small
+chat-only page.
 
 Each account is isolated: its own realm database, its own file area and its own keys. Keys are encrypted at rest
 with the server's private key in `/data/master.key`. The agent has no shell on a shared server, and nothing that
@@ -39,6 +48,8 @@ glibc 2.41.
 To update: set the new `KESTREL_SHA256` and a fresh token, upload, then clear the token.
 
 Optional settings (Variables):
+- `KESTREL_RESET_ACCOUNTS=<word>`: a one-time fresh start. Existing accounts move to `/data/archive/<time>/`
+  (never deleted), and the word is remembered so it runs only once.
 - `KESTREL_SIGNUP=closed`: only the first account can be created, which makes it a private server.
 - `KESTREL_MAX_ACCOUNTS`: the maximum number of accounts (default 100).
 - `KESTREL_KILO_URL`: use a different OpenAI-compatible gateway instead of Kilo.

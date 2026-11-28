@@ -4,7 +4,7 @@ import type { AppProps } from "../apps/types";
 import type { Autonomy, ProviderId } from "@kestrel/protocols";
 import { KestrelGlyph } from "../components/KestrelGlyph";
 import { AUTONOMY } from "../lib/autonomy";
-import { inTauri } from "../lib/host";
+import { hasHost, inServer, inTauri } from "../lib/host";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
@@ -39,7 +39,7 @@ const CLOUD: { id: ProviderId; name: string; placeholder: string; where: string 
 
 const TRY = [
   "What's in my Downloads folder? Group it by type.",
-  "Remember that I sell vintage outdoor gear on eBay.",
+  "Remember what I want you to know about me.",
   "/mutate a widget that shows today's date and my next routine",
 ];
 
@@ -63,14 +63,14 @@ export function SetupAssistant({ windowId }: AppProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autonomy, setAutonomy] = useState<Autonomy>("ask_risky");
-  const desktop = inTauri();
+  const desktop = hasHost();
   const ollama = vault.models.ollama;
   const cloudReady = (vault.status ?? []).some((s) => s.hasKey && s.provider !== "ollama");
   const localReady = !!ollama?.list?.length;
 
   useEffect(() => {
-    if (desktop) void vault.loadModels("ollama", true);
-  }, [desktop]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (inTauri()) void vault.loadModels("ollama", true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveKey = async () => {
     setSaving(true);
@@ -114,17 +114,39 @@ export function SetupAssistant({ windowId }: AppProps) {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <h3 className="mb-1 text-[14px] font-medium text-ink">1 · Bring a brain</h3>
           <p className="mb-4 text-[12px] text-mute">
-            Kestrel works with the model you choose. Keys go straight into your OS keychain — the interface never sees them again.
+            Kestrel works with the model you choose.{" "}
+            {inServer()
+              ? "Keys are encrypted on your Kestrel server and only sent to that provider — the interface never sees them again."
+              : "Keys go straight into your OS keychain — the interface never sees them again."}
           </p>
+          {desktop && (
+            <div className="mb-3 flex items-center gap-3 rounded-[12px] bg-accent/[0.08] p-4 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_25%,transparent)]">
+              <Sparkles className="size-5 shrink-0 text-accent" strokeWidth={1.75} />
+              <div className="flex-1">
+                <div className="text-[13px] font-medium text-ink">Start free right now</div>
+                <div className="text-[12px] text-mute">Kilo's free models need no key and no account. Add your own key any time.</div>
+              </div>
+              <button
+                className="k-btn k-btn-accent"
+                data-testid="start-free"
+                onClick={() => {
+                  setAiModel("kilo", "kilo-auto/free");
+                  setStep(1);
+                }}
+              >
+                Start free
+              </button>
+            </div>
+          )}
           {!desktop && (
             <p className="mb-3 text-[12px] text-faint">
               In the browser preview keys can't be stored — install the desktop app to connect a model.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className={`grid gap-3 ${inServer() ? "grid-cols-1" : "grid-cols-2"}`}>
             <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
               <div className="mb-2 flex items-center gap-2 text-[13px] text-ink">
-                <KeyRound className="size-4 text-accent" strokeWidth={1.75} /> A cloud model
+                <KeyRound className="size-4 text-accent" strokeWidth={1.75} /> Or use your own key
               </div>
               <select
                 aria-label="Provider"
@@ -160,7 +182,7 @@ export function SetupAssistant({ windowId }: AppProps) {
               <p className="mt-2 text-[11px] text-faint">Get one at {CLOUD.find((c) => c.id === provider)?.where}.</p>
               {error && <p className="mt-1 text-[11.5px] text-danger">{error}</p>}
             </div>
-            <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <div hidden={inServer()} className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
               <div className="mb-2 flex items-center gap-2 text-[13px] text-ink">
                 <Cpu className="size-4 text-accent" strokeWidth={1.75} /> A free local model
               </div>
@@ -185,7 +207,7 @@ export function SetupAssistant({ windowId }: AppProps) {
             <button className="text-[12px] text-faint hover:text-mute" onClick={() => setStep(1)}>
               Skip for now
             </button>
-            <button className="k-btn" disabled={!cloudReady && !localReady && desktop} onClick={() => setStep(1)}>
+            <button className="k-btn" onClick={() => setStep(1)}>
               Continue
             </button>
           </div>

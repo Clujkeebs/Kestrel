@@ -4,18 +4,21 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import type { AppProps } from "../apps/types";
-import { inTauri, isMac, onPtyExit, onPtyOutput, ptyKill, ptyResize, ptySpawn, ptyWrite } from "../lib/host";
+import { inServer, inTauri, isMac, onPtyExit, onPtyOutput, ptyKill, ptyResize, ptySpawn, ptyWrite } from "../lib/host";
 import { useSettings } from "../stores/settingsStore";
 import { useWindows } from "../stores/windowStore";
 import { KestrelShell } from "./KestrelShell";
+import { serverMe } from "../lib/server";
 
 /**
  * Terminal app. In the desktop app it is a real shell (zsh/bash/fish/PowerShell)
- * on a pseudo-terminal owned by kestrel-core. In the browser preview it falls
- * back to the built-in Kestrel command shell.
+ * on a pseudo-terminal owned by kestrel-core. On a server, the owner gets a real
+ * Linux shell on that server. Everyone else (and the browser preview) gets the
+ * built-in Kestrel command shell.
  */
 export function TerminalWindow(props: AppProps) {
-  return inTauri() ? <RealTerminal {...props} /> : <KestrelShell {...props} />;
+  const real = inTauri() || (inServer() && !!serverMe()?.owner);
+  return real ? <RealTerminal {...props} /> : <KestrelShell {...props} />;
 }
 
 function theme(accent: string) {

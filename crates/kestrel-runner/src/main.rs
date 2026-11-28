@@ -17,6 +17,7 @@
 
 mod accounts;
 mod bridge;
+mod webos;
 
 use kestrel_core::files::Files;
 use kestrel_core::gateway::Gateway;
@@ -209,6 +210,35 @@ async fn main() {
     }
 
     // ── Web/phone server with accounts ──────────────────────────────────────
+    // One-time fresh start (KESTREL_RESET_ACCOUNTS=<any word>): earlier accounts are moved
+    // into data/archive/<time>/, never deleted, and the word is remembered so it runs once.
+    if let (Some(_), Ok(word)) = (args.serve, std::env::var("KESTREL_RESET_ACCOUNTS")) {
+        let word: String = word
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(40)
+            .collect();
+        let marker = args.data.join(format!("reset-{word}.done"));
+        if !word.is_empty() && !marker.exists() {
+            let dest = args
+                .data
+                .join("archive")
+                .join(format!("{}", kestrel_core::realms::now_ms()));
+            let _ = std::fs::create_dir_all(&dest);
+            for name in ["accounts.db", "accounts.db-wal", "accounts.db-shm", "users"] {
+                let from = args.data.join(name);
+                if from.exists() {
+                    let _ = std::fs::rename(&from, dest.join(name));
+                }
+            }
+            let _ = std::fs::write(&marker, b"");
+            log(format!(
+                "fresh start: earlier accounts archived in {}",
+                dest.display()
+            ));
+        }
+    }
+
     let accounts = if let Some(addr) = args.serve {
         let accounts = match accounts::Accounts::open(&args.data, gateway.clone(), cancel.clone()) {
             Ok(a) => Arc::new(a),
@@ -232,14 +262,14 @@ async fn main() {
                     log("reachable from the network — serve it over HTTPS (your host's domain, Tailscale or a TLS proxy)");
                 }
                 let b = Arc::new(bridge::Bridge::new(accounts.clone()));
-                tokio::spawn(b.serve(l));
+                tokio::spawn(b.clone().serve(l));
+                Some(b)
             }
             Err(e) => {
                 eprintln!("can't listen on {addr}: {e}");
                 std::process::exit(1);
             }
         }
-        Some(accounts)
     } else {
         None
     };
@@ -370,15 +400,10 @@ async fn main() {
             }
         }
         // Every account's routines run here: on a server there's no "desktop" to wait for.
-        if let Some(accts) = &accounts {
-            for a in accts.all() {
-                if let Ok((host, _)) = accts.host(&a.id) {
-                    let mut n = host.tick("desktop").await.len();
-                    n += host.tick("metal").await.len();
-                    if n > 0 {
-                        log(format!("ran {n} routine(s) for {}", a.username));
-                    }
-                }
+        if let Some(b) = &accounts {
+            let n = b.tick_all().await;
+            if n > 0 {
+                log(format!("ran {n} routine(s)"));
             }
         }
         if (args.once && accounts.is_none()) || cancel.is_cancelled() {

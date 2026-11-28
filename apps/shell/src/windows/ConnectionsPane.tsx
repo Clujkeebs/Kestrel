@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plug, RefreshCw, Trash2 } from "lucide-react";
 import type { McpEntry, McpServerConfig } from "@kestrel/protocols";
-import { inTauri, mcp } from "../lib/host";
+import { hasHost, mcp } from "../lib/host";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -151,7 +151,7 @@ export function ConnectionsPane() {
   const [items, setItems] = useState<McpEntry[]>([]);
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const desktop = inTauri();
+  const desktop = hasHost();
 
   const load = useCallback(async () => {
     try {

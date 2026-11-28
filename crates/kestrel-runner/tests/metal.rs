@@ -62,7 +62,7 @@ async fn metal_runs_a_desktop_routine_and_reports_back() {
     let desk = RealmStore::open(&desk_dir.join("kestrel_realms.db")).unwrap();
     let r = desk
         .save_routine(&RoutineDraft {
-            realm_id: "realm_ebay".into(),
+            realm_id: "realm_home".into(),
             name: "Order check".into(),
             kind: "prompt".into(),
             target: "Any new orders?".into(),
@@ -109,7 +109,7 @@ async fn metal_runs_a_desktop_routine_and_reports_back() {
     let got = desk.routine(&r.id).unwrap().unwrap();
     assert_eq!(got.last_status, "ok");
     assert!(got.last_output.contains("All quiet"), "{}", got.last_output);
-    let msgs = desk.messages("realm_ebay", 10).unwrap();
+    let msgs = desk.messages("realm_home", 10).unwrap();
     assert!(
         msgs.iter().any(|m| m.content.contains("All quiet")),
         "the run lands in the realm's history"
@@ -267,8 +267,14 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
     // The app page is public and locked down; no token anywhere.
     let (code, head, body) = http_raw(&addr, "GET / HTTP/1.1\r\nhost: x\r\n\r\n".into()).await;
     assert_eq!(code, 200);
-    assert!(body.contains("Create an account") && body.contains("Kilo"));
+    // Kestrel OS itself when the shell is built in; otherwise the small built-in page.
+    assert!(
+        body.contains("kestrel-host") || body.contains("Create an account"),
+        "{body}"
+    );
     assert!(head.contains("content-security-policy"));
+    let (_, _, lite) = http_raw(&addr, "GET /lite HTTP/1.1\r\nhost: x\r\n\r\n".into()).await;
+    assert!(lite.contains("Create an account") && lite.contains("Kilo"));
     assert!(
         http_raw(&addr, "GET /v1/server HTTP/1.1\r\nhost: x\r\n\r\n".into())
             .await
@@ -308,7 +314,7 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
             "/v1/ask",
             Some(&sam),
             true,
-            r#"{"text":"hi","realmId":"realm_ebay"}"#,
+            r#"{"text":"hi","realmId":"realm_home"}"#,
         ),
     )
     .await;
@@ -336,7 +342,7 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
             "/v1/ask",
             Some(&sam),
             true,
-            r#"{"text":"hi","realmId":"realm_ebay"}"#,
+            r#"{"text":"hi","realmId":"realm_home"}"#,
         ),
     )
     .await;
@@ -378,13 +384,13 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
             "/v1/ask",
             Some(&sam),
             true,
-            r#"{"text":"hello","realmId":"realm_ebay"}"#,
+            r#"{"text":"hello","realmId":"realm_home"}"#,
         ),
     )
     .await;
     assert_eq!(code, 200);
     assert!(r.contains("Hi from a free model."), "{r}");
-    assert!(http_raw(&addr, get("/v1/history?realmId=realm_ebay", &sam))
+    assert!(http_raw(&addr, get("/v1/history?realmId=realm_home", &sam))
         .await
         .2
         .contains("Hi from a free model."));
@@ -416,7 +422,7 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
     .await;
     assert_eq!(code, 200);
     let jo = cookie_of(&head);
-    assert!(!http_raw(&addr, get("/v1/history?realmId=realm_ebay", &jo))
+    assert!(!http_raw(&addr, get("/v1/history?realmId=realm_home", &jo))
         .await
         .2
         .contains("free model"));
@@ -427,6 +433,34 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
             .contains("\"hasKey\":true"),
         "jo has no key until jo adds one"
     );
+
+    // Kestrel OS over IPC: each account is its own OS, and only the owner gets a terminal.
+    let ipc = |cookie: &str, cmd: &str, args: &str| {
+        post(&format!("/v1/ipc/{cmd}"), Some(cookie), true, args)
+    };
+    let (_, _, realms) = http_raw(&addr, ipc(&jo, "realm_list", "{}")).await;
+    assert!(
+        realms.contains("\"name\":\"Home\"") && !realms.contains("eBay"),
+        "{realms}"
+    );
+    let (code, _, r) = http_raw(&addr, ipc(&jo, "pty_spawn", r#"{"cols":80,"rows":24}"#)).await;
+    assert!(code == 400 && r.contains("Only the owner"), "{r}");
+    let (code, _, r) = http_raw(
+        &addr,
+        ipc(
+            &sam,
+            "realm_create",
+            r##"{"name":"Garden","systemRules":"","accentColor":"#CCFF00"}"##,
+        ),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    let (_, _, jr) = http_raw(&addr, ipc(&jo, "realm_list", "{}")).await;
+    assert!(!jr.contains("Garden"), "realms are per account");
+    let (code, _, r) = http_raw(&addr, ipc(&jo, "no_such_command", "{}")).await;
+    assert!(code == 400 && r.contains("Unknown command"), "{r}");
+    let (code, _, _) = http_raw(&addr, post("/v1/ipc/realm_list", Some(&jo), false, "{}")).await;
+    assert_eq!(code, 401, "IPC needs the X-Kestrel header with a cookie");
 
     // Sign-in, wrong password, app-style bearer session, sign-out.
     assert_eq!(

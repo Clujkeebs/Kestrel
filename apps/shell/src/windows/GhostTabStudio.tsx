@@ -3,7 +3,7 @@ import { Circle, Ghost, Globe, KeyRound, LoaderCircle, Play, ShieldAlert, Shield
 import type { GhostRecipe, GhostStep } from "@kestrel/protocols";
 import { describeStep, RecipeReview } from "./RecipeReview";
 import type { AppProps } from "../apps/types";
-import { ghost, inTauri } from "../lib/host";
+import { ghost, inServer, inTauri } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useGhostTabs } from "../stores/ghostTabStore";
 import { useActiveRealm } from "../stores/realmStore";
@@ -17,9 +17,13 @@ export function GhostTabStudio(_props: AppProps) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
         <Ghost className="size-8 text-mute" strokeWidth={1.5} />
-        <div className="text-[14px] font-semibold text-ink">Ghost-Tabs run in the desktop app</div>
+        <div className="text-[14px] font-semibold text-ink">
+          {inServer() ? "Ghost-Tabs need a browser on the server" : "Ghost-Tabs run in the desktop app"}
+        </div>
         <p className="max-w-[380px] text-[12px] leading-relaxed text-mute">
-          They drive the Chrome, Edge or Chromium installed on your computer in the background — a browser tab can't do that.
+          {inServer()
+            ? "They drive a real Chrome in the background. This Kestrel server doesn't have one installed yet."
+            : "They drive the Chrome, Edge or Chromium installed on your computer in the background — a browser tab can't do that."}
         </p>
       </div>
     );
@@ -137,13 +141,13 @@ function Studio() {
           ))}
           {recipes.length === 0 && (
             <div className="px-2.5 py-4 text-[11.5px] leading-relaxed text-faint">
-              No recipes yet. Ask Kestrel: “make a Ghost-Tab that gets sold prices on eBay for a search term”.
+              No recipes yet. Ask Kestrel: “make a Ghost-Tab that checks a page I care about”.
               <button
                 className="k-btn mt-3 !h-7 !text-[11px]"
                 onClick={() =>
                   useShell
                     .getState()
-                    .askDrawer("Make a Ghost-Tab recipe that searches eBay sold listings for {{query}} and extracts the titles and prices.")
+                    .askDrawer("Make a Ghost-Tab recipe that searches the web for {{query}} and extracts the top result titles and links.")
                 }
               >
                 <Sparkles className="size-3" /> Ask Kestrel
