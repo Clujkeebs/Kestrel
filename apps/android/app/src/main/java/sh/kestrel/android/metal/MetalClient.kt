@@ -36,9 +36,38 @@ object MetalClient {
         return o[0] == 127 || o[0] == 10 || (o[0] == 192 && o[1] == 168) || (o[0] == 172 && o[1] in 16..31) || (o[0] == 100 && o[1] in 64..127)
     }
 
-    fun tokenProblem(raw: String): String? {
-        val t = raw.trim()
-        return if (t.length == 64 && t.all { it in '0'..'9' || it in 'a'..'f' }) null else "Paste the 64-character token from `kestrel-runner pair`."
+    fun credentialsProblem(username: String, password: String): String? = when {
+        username.trim().length < 2 -> "Enter your Kestrel username."
+        password.length < 8 -> "Passwords are at least 8 characters."
+        else -> null
+    }
+
+    fun loginBody(username: String, password: String): String =
+        "{\"username\":${Json.quote(username.trim())},\"password\":${Json.quote(password)}}"
+
+    /** Sign in (or create the account): returns the session id, or an error message. */
+    fun login(baseUrl: String, username: String, password: String, create: Boolean = false): Pair<String?, String?> {
+        urlProblem(baseUrl)?.let { return null to it }
+        credentialsProblem(username, password)?.let { return null to it }
+        val conn = URL(baseUrl.trim().trimEnd('/') + if (create) "/v1/signup" else "/v1/login").openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 30_000
+            conn.instanceFollowRedirects = false
+            conn.doOutput = true
+            conn.setRequestProperty("X-Kestrel", "1")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(loginBody(username, password).toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            val obj = Json.parseObject(body)
+            if (code in 200..299 && !obj["session"].isNullOrBlank()) obj["session"] to null else null to (obj["error"] ?: "Sign-in failed ($code).")
+        } catch (e: IOException) {
+            null to "Couldn't reach your Kestrel: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            conn.disconnect()
+        }
     }
 
     fun askBody(text: String, realmId: String?): String =
@@ -52,9 +81,10 @@ object MetalClient {
         val obj = Json.parseObject(body)
         val err = obj["error"]
         return when {
-            code == 401 -> Reply("", "error", "", "Your runner didn't accept the token. Pair again with `kestrel-runner pair`.")
+            code == 401 -> Reply("", "error", "", "You've been signed out of your Kestrel — sign in again in Settings.")
             code == 429 -> Reply("", "error", "", err ?: "Your runner is busy — try again in a moment.")
             code !in 200..299 -> Reply("", "error", "", err ?: "Your runner answered $code.")
+            obj["needsSetup"] == "true" -> Reply("", "error", "", err ?: "Add your model key on your Kestrel first.")
             else -> Reply(obj["reply"].orEmpty(), obj["status"] ?: "ok", obj["realm"].orEmpty(), err)
         }
     }
@@ -70,6 +100,7 @@ object MetalClient {
             conn.instanceFollowRedirects = false
             conn.doOutput = true
             conn.setRequestProperty("Authorization", "Bearer ${token.trim()}")
+            conn.setRequestProperty("X-Kestrel", "1")
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(askBody(text, realmId).toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode

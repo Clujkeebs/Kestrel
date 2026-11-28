@@ -1,18 +1,21 @@
-//! kestrel-runner — "Sync to Metal".
+//! kestrel-runner — Kestrel on a server.
 //!
-//! Runs the routines you assign to **Metal** on any always-on machine (a home
-//! server, a $5 VPS, a Raspberry Pi), 24/7, while your laptop sleeps. It shares
-//! nothing with Kestrel's servers — there are none: it reads and writes the same
-//! end-to-end encrypted sync folder as your desktop (Syncthing, rclone, a
-//! mounted Dropbox…). Keys come from environment variables on this machine.
+//! Two jobs, use either or both:
 //!
-//!   kestrel-runner --sync ~/Sync/Kestrel            # loop forever
-//!   kestrel-runner --sync ~/Sync/Kestrel --once     # one round (cron / systemd timer)
+//! - **Web/phone server** (`--serve`): people open the URL, create an account
+//!   (username + password), add their own model key — Kilo's free models, Claude,
+//!   GPT, Gemini, Grok — and chat with their agents. Each account is isolated.
+//!   Their routines run here 24/7.
+//! - **Metal for your desktop** (`--sync <folder>`): runs the routines your
+//!   desktop assigns to Metal, through the end-to-end encrypted sync folder.
+//!   Keys for this mode come from environment variables.
+//!
+//!   kestrel-runner --serve 0.0.0.0:7171 --data /data
+//!   kestrel-runner --sync ~/Sync/Kestrel              # desktop Metal, loop forever
+//!   kestrel-runner --sync ~/Sync/Kestrel --once       # one round (cron / systemd timer)
 //!   kestrel-runner status --sync ~/Sync/Kestrel
-//!
-//! Environment: KESTREL_SYNC_PASSPHRASE (or --passphrase-file), and any of
-//! ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY, OLLAMA_HOST.
 
+mod accounts;
 mod bridge;
 
 use kestrel_core::files::Files;
@@ -26,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// Read-only secrets from this machine's environment (no keychain on a server).
+/// Read-only secrets from this machine's environment (desktop-sync Metal mode only).
 struct EnvStore;
 
 impl EnvStore {
@@ -36,6 +39,7 @@ impl EnvStore {
             "openai.api_key" => &["KESTREL_OPENAI_API_KEY", "OPENAI_API_KEY"],
             "google.api_key" => &["KESTREL_GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"],
             "xai.api_key" => &["KESTREL_XAI_API_KEY", "XAI_API_KEY"],
+            "kilo.api_key" => &["KESTREL_KILO_API_KEY", "KILO_API_KEY"],
             "ollama.endpoint" => &["KESTREL_OLLAMA_ENDPOINT", "OLLAMA_HOST"],
             _ => &[],
         };
@@ -59,7 +63,7 @@ impl SecretStore for EnvStore {
     }
     fn set(&self, _: &str, _: &str) -> Result<(), VaultError> {
         Err(VaultError::Invalid(
-            "kestrel-runner reads keys from environment variables.".into(),
+            "kestrel-runner reads Metal keys from environment variables.".into(),
         ))
     }
     fn delete(&self, _: &str) -> Result<(), VaultError> {
@@ -69,11 +73,9 @@ impl SecretStore for EnvStore {
 
 struct Args {
     status: bool,
-    pair: bool,
-    /// Phone bridge listen address (off unless given).
-    serve: Option<std::net::SocketAddr>,
     once: bool,
-    sync: PathBuf,
+    sync: Option<PathBuf>,
+    serve: Option<std::net::SocketAddr>,
     data: PathBuf,
     passphrase: zeroize::Zeroizing<String>,
     interval: u64,
@@ -81,52 +83,43 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "kestrel-runner — run your Metal routines 24/7 from an encrypted sync folder
+        "kestrel-runner — Kestrel on a server
 
-usage: kestrel-runner [status|pair] --sync <folder> [--once] [--serve <addr:port>] [--data <dir>] [--interval <seconds>] [--passphrase-file <file>]
+usage: kestrel-runner [status] [--serve <addr:port>] [--sync <folder>] [--once] [--data <dir>] [--interval <seconds>] [--passphrase-file <file>]
 
-  --sync <folder>          the same folder your desktop syncs to (Settings → Sync)
-  --once                   do one sync + run round and exit (for cron / systemd timers)
-  --data <dir>             runner database (default: ~/.local/share/kestrel-runner)
+  --serve <addr:port>      web + phone server with accounts (e.g. 0.0.0.0:7171); each user adds their own model key
+  --sync <folder>          desktop Metal mode: the folder your desktop syncs to (needs KESTREL_SYNC_PASSPHRASE)
+  --once                   one sync + run round and exit (desktop Metal mode)
+  --data <dir>             where accounts and databases live (default: ~/.local/share/kestrel-runner)
   --interval <seconds>     loop period, default 60
-  --passphrase-file <f>    read the sync passphrase from a file (else KESTREL_SYNC_PASSPHRASE)
-  --serve <addr:port>      phone bridge (e.g. 127.0.0.1:7171); pair a phone with `kestrel-runner pair`
-
-keys: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY, OLLAMA_HOST"
+  --passphrase-file <f>    sync passphrase from a file (else KESTREL_SYNC_PASSPHRASE)"
     );
     std::process::exit(2)
 }
 
 fn parse() -> Args {
     let mut it = std::env::args().skip(1).peekable();
-    let (mut status, mut pair) = (false, false);
-    match it.peek().map(String::as_str) {
-        Some("status") => {
-            status = true;
-            it.next();
-        }
-        Some("pair") => {
-            pair = true;
-            it.next();
-        }
-        _ => {}
+    let mut status = false;
+    if it.peek().map(String::as_str) == Some("status") {
+        status = true;
+        it.next();
     }
-    let mut serve = None;
-    let (mut sync, mut data, mut pass_file, mut once, mut interval) = (None, None, None, false, 60);
+    let (mut sync, mut data, mut pass_file, mut once, mut interval, mut serve) =
+        (None, None, None, false, 60, None);
     while let Some(a) = it.next() {
         match a.as_str() {
             "--sync" => sync = it.next().map(PathBuf::from),
             "--data" => data = it.next().map(PathBuf::from),
             "--passphrase-file" => pass_file = it.next().map(PathBuf::from),
             "--once" => once = true,
+            "--interval" => interval = it.next().and_then(|v| v.parse().ok()).unwrap_or(60).max(15),
             "--serve" => {
                 serve = it.next().and_then(|v| v.parse().ok());
                 if serve.is_none() {
-                    eprintln!("--serve needs an address like 127.0.0.1:7171");
+                    eprintln!("--serve needs an address like 0.0.0.0:7171");
                     std::process::exit(2);
                 }
             }
-            "--interval" => interval = it.next().and_then(|v| v.parse().ok()).unwrap_or(60).max(15),
             "-h" | "--help" => usage(),
             other => {
                 eprintln!("unknown argument: {other}");
@@ -134,7 +127,9 @@ fn parse() -> Args {
             }
         }
     }
-    let Some(sync) = sync else { usage() };
+    if sync.is_none() && serve.is_none() {
+        usage()
+    }
     let passphrase = match pass_file {
         Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| {
             eprintln!("can't read {}: {e}", f.display());
@@ -143,8 +138,8 @@ fn parse() -> Args {
         None => std::env::var("KESTREL_SYNC_PASSPHRASE").unwrap_or_default(),
     };
     let passphrase = zeroize::Zeroizing::new(passphrase.trim().to_string());
-    if passphrase.chars().count() < 12 {
-        eprintln!("Set KESTREL_SYNC_PASSPHRASE (or --passphrase-file) to the same sync passphrase as your desktop.");
+    if sync.is_some() && passphrase.chars().count() < 12 {
+        eprintln!("--sync needs KESTREL_SYNC_PASSPHRASE (or --passphrase-file): the same sync passphrase as your desktop.");
         std::process::exit(2);
     }
     let data = data.unwrap_or_else(|| {
@@ -154,10 +149,9 @@ fn parse() -> Args {
     });
     Args {
         status,
-        pair,
-        serve,
         once,
         sync,
+        serve,
         data,
         passphrase,
         interval,
@@ -165,7 +159,11 @@ fn parse() -> Args {
 }
 
 /// Write a secret file readable only by this user.
-fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    write_private_bytes(path, contents.as_bytes())
+}
+
+pub(crate) fn write_private_bytes(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
@@ -176,7 +174,7 @@ fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> 
             .truncate(true)
             .mode(0o600)
             .open(path)?;
-        f.write_all(contents.as_bytes())
+        f.write_all(contents)
     }
     #[cfg(not(unix))]
     {
@@ -195,154 +193,12 @@ fn log(msg: impl AsRef<str>) {
 #[tokio::main]
 async fn main() {
     let args = parse();
-    let store = match RealmStore::open(&args.data.join("kestrel_realms.db")) {
-        Ok(s) => Arc::new(s),
-        Err(e) => {
-            eprintln!(
-                "can't open the runner database in {}: {e}",
-                args.data.display()
-            );
-            std::process::exit(1)
-        }
-    };
-    let sync_round = |store: Arc<RealmStore>, folder: PathBuf, pass: zeroize::Zeroizing<String>| async move {
-        tokio::task::spawn_blocking(move || store.sync_folder_now(&folder, &pass))
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r.map_err(|e| e.to_string()))
-    };
-
-    let token_path = args.data.join("phone-token");
-    if args.pair {
-        let t = bridge::new_token();
-        if let Some(dir) = token_path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = write_private(&token_path, &t) {
-            eprintln!("can't write {}: {e}", token_path.display());
-            std::process::exit(1);
-        }
-        println!("Phone bridge token (shown once — any older token stops working):\n\n  {t}\n");
-        println!("In the Kestrel Android app: Settings → Kestrel Metal → paste your runner's URL and this token.");
-        println!("Start the bridge with --serve 127.0.0.1:7171 and reach it via Tailscale (`tailscale serve`) or a TLS proxy.");
-        return;
+    if let Err(e) = std::fs::create_dir_all(&args.data) {
+        eprintln!("can't create {}: {e}", args.data.display());
+        std::process::exit(1);
     }
-
-    if args.status {
-        match sync_round(store.clone(), args.sync.clone(), args.passphrase.clone()).await {
-            Ok(o) => log(format!(
-                "synced with {} device(s); {} problem(s)",
-                o.peers.len(),
-                o.problems.len()
-            )),
-            Err(e) => log(format!("sync failed: {e}")),
-        }
-        for r in store
-            .routines(None)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|r| r.runner == "metal")
-        {
-            println!(
-                "  {:<28} {:<16} {:<9} {}",
-                r.name,
-                describe_schedule(&r.schedule),
-                if r.enabled {
-                    r.last_status.as_str()
-                } else {
-                    "paused"
-                },
-                r.last_output
-                    .lines()
-                    .next()
-                    .unwrap_or("")
-                    .chars()
-                    .take(60)
-                    .collect::<String>()
-            );
-        }
-        return;
-    }
-
     let cancel = CancellationToken::new();
-    let browser = GhostManager::browser_path();
-    let host = RoutineHost {
-        store: store.clone(),
-        vault: Arc::new(Vault::new(Box::new(EnvStore))),
-        gateway: Arc::new(Gateway::new()),
-        ghost: browser.as_ref().map(|_| {
-            Arc::new(GhostManager::new(
-                args.data.join("ghost-profiles"),
-                Arc::new(|_| {}),
-            ))
-        }),
-        files: Files::home().ok().map(Arc::new),
-        cancel: cancel.clone(),
-        mcp: None,
-    };
-    log(format!(
-        "kestrel-runner {} · device {} · sync {} · browser: {}",
-        env!("CARGO_PKG_VERSION"),
-        store.device_id().unwrap_or_default(),
-        args.sync.display(),
-        browser
-            .as_deref()
-            .unwrap_or("none (Ghost-Tab routines will report it)")
-    ));
-    if let Some(addr) = args.serve {
-        // Token: KESTREL_PHONE_TOKEN (set it in your host's dashboard), else the paired file,
-        // else create one now and print it once — so a server can be set up from a tablet.
-        let from_env = std::env::var("KESTREL_PHONE_TOKEN")
-            .ok()
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty());
-        let token = match (from_env, std::fs::read_to_string(&token_path)) {
-            (Some(t), _) if t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()) => {
-                zeroize::Zeroizing::new(t.to_ascii_lowercase())
-            }
-            (Some(_), _) => {
-                eprintln!("KESTREL_PHONE_TOKEN must be 64 hex characters (or unset it and let the runner create one).");
-                std::process::exit(2);
-            }
-            (None, Ok(t)) if t.trim().len() >= 32 => zeroize::Zeroizing::new(t.trim().to_string()),
-            (None, _) => {
-                let t = bridge::new_token();
-                if let Some(dir) = token_path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                if let Err(e) = write_private(&token_path, &t) {
-                    eprintln!("can't write {}: {e}", token_path.display());
-                    std::process::exit(1);
-                }
-                log(format!(
-                    "first start: created your sign-in token (shown once, also saved in {}):",
-                    token_path.display()
-                ));
-                log(format!("  {t}"));
-                zeroize::Zeroizing::new(t)
-            }
-        };
-        match tokio::net::TcpListener::bind(addr).await {
-            Ok(l) => {
-                if !addr.ip().is_loopback() {
-                    log(format!("web + phone bridge on {addr} (reachable from the network — serve it over HTTPS: your host\'s domain, Tailscale or a TLS proxy)"));
-                } else {
-                    log(format!("phone bridge on {addr}"));
-                }
-                let b = std::sync::Arc::new(bridge::Bridge {
-                    host: host.clone(),
-                    token,
-                    busy: tokio::sync::Semaphore::new(1),
-                    sessions: Default::default(),
-                });
-                tokio::spawn(b.serve(l));
-            }
-            Err(e) => {
-                eprintln!("can't listen on {addr}: {e}");
-                std::process::exit(1);
-            }
-        }
-    }
+    let gateway = Arc::new(Gateway::new());
     {
         let c = cancel.clone();
         tokio::spawn(async move {
@@ -351,42 +207,181 @@ async fn main() {
             c.cancel();
         });
     }
-    loop {
-        match sync_round(store.clone(), args.sync.clone(), args.passphrase.clone()).await {
-            Ok(o) => {
-                if o.merged.changed() {
-                    log(format!("pulled changes from {} device(s)", o.peers.len()));
-                }
-                for p in o.problems {
-                    log(format!("sync: {p}"));
-                }
+
+    // ── Web/phone server with accounts ──────────────────────────────────────
+    let accounts = if let Some(addr) = args.serve {
+        let accounts = match accounts::Accounts::open(&args.data, gateway.clone(), cancel.clone()) {
+            Ok(a) => Arc::new(a),
+            Err(e) => {
+                eprintln!("can't open accounts in {}: {e}", args.data.display());
+                std::process::exit(1);
             }
-            Err(e) => log(format!("sync failed: {e}")),
+        };
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => {
+                log(format!(
+                    "Kestrel web on {addr} · {} account(s) · sign-ups {}",
+                    accounts.count(),
+                    if accounts.open_signup {
+                        "open"
+                    } else {
+                        "closed (first account only)"
+                    }
+                ));
+                if !addr.ip().is_loopback() {
+                    log("reachable from the network — serve it over HTTPS (your host's domain, Tailscale or a TLS proxy)");
+                }
+                let b = Arc::new(bridge::Bridge::new(accounts.clone()));
+                tokio::spawn(b.serve(l));
+            }
+            Err(e) => {
+                eprintln!("can't listen on {addr}: {e}");
+                std::process::exit(1);
+            }
         }
-        let runs = host.tick("metal").await;
-        for r in &runs {
+        Some(accounts)
+    } else {
+        None
+    };
+
+    // ── Desktop Metal (encrypted sync folder) ───────────────────────────────
+    let metal = match &args.sync {
+        Some(folder) => {
+            let store = match RealmStore::open(&args.data.join("kestrel_realms.db")) {
+                Ok(s) => Arc::new(s),
+                Err(e) => {
+                    eprintln!(
+                        "can't open the runner database in {}: {e}",
+                        args.data.display()
+                    );
+                    std::process::exit(1)
+                }
+            };
+            if args.status {
+                let (s, f, p) = (store.clone(), folder.clone(), args.passphrase.clone());
+                match tokio::task::spawn_blocking(move || s.sync_folder_now(&f, &p)).await {
+                    Ok(Ok(o)) => log(format!(
+                        "synced with {} device(s); {} problem(s)",
+                        o.peers.len(),
+                        o.problems.len()
+                    )),
+                    Ok(Err(e)) => log(format!("sync failed: {e}")),
+                    Err(e) => log(format!("sync failed: {e}")),
+                }
+                for r in store
+                    .routines(None)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|r| r.runner == "metal")
+                {
+                    println!(
+                        "  {:<28} {:<16} {:<9} {}",
+                        r.name,
+                        describe_schedule(&r.schedule),
+                        if r.enabled {
+                            r.last_status.as_str()
+                        } else {
+                            "paused"
+                        },
+                        r.last_output
+                            .lines()
+                            .next()
+                            .unwrap_or("")
+                            .chars()
+                            .take(60)
+                            .collect::<String>()
+                    );
+                }
+                return;
+            }
+            let browser = GhostManager::browser_path();
             log(format!(
-                "routine \"{}\": {} — {}",
-                r.name,
-                r.status,
-                r.output
-                    .lines()
-                    .next()
-                    .unwrap_or("")
-                    .chars()
-                    .take(120)
-                    .collect::<String>()
+                "Metal {} · device {} · sync {} · browser: {}",
+                env!("CARGO_PKG_VERSION"),
+                store.device_id().unwrap_or_default(),
+                folder.display(),
+                browser
+                    .as_deref()
+                    .unwrap_or("none (Ghost-Tab routines will report it)")
             ));
+            Some((
+                RoutineHost {
+                    store,
+                    vault: Arc::new(Vault::new(Box::new(EnvStore))),
+                    gateway: gateway.clone(),
+                    ghost: browser.as_ref().map(|_| {
+                        Arc::new(GhostManager::new(
+                            args.data.join("ghost-profiles"),
+                            Arc::new(|_| {}),
+                        ))
+                    }),
+                    files: Files::home().ok().map(Arc::new),
+                    cancel: cancel.clone(),
+                    mcp: None,
+                    allow_shell: true,
+                },
+                folder.clone(),
+            ))
         }
-        if !runs.is_empty() {
-            // Push results right away so your desktop sees them.
-            if let Err(e) =
-                sync_round(store.clone(), args.sync.clone(), args.passphrase.clone()).await
-            {
-                log(format!("sync failed: {e}"));
+        None => None,
+    };
+
+    let sync_round = |store: Arc<RealmStore>, folder: PathBuf, pass: zeroize::Zeroizing<String>| async move {
+        tokio::task::spawn_blocking(move || store.sync_folder_now(&folder, &pass))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()))
+    };
+
+    loop {
+        if let Some((host, folder)) = &metal {
+            match sync_round(host.store.clone(), folder.clone(), args.passphrase.clone()).await {
+                Ok(o) => {
+                    if o.merged.changed() {
+                        log(format!("pulled changes from {} device(s)", o.peers.len()));
+                    }
+                    for p in o.problems {
+                        log(format!("sync: {p}"));
+                    }
+                }
+                Err(e) => log(format!("sync failed: {e}")),
+            }
+            let runs = host.tick("metal").await;
+            for r in &runs {
+                log(format!(
+                    "routine \"{}\": {} — {}",
+                    r.name,
+                    r.status,
+                    r.output
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                ));
+            }
+            if !runs.is_empty() {
+                if let Err(e) =
+                    sync_round(host.store.clone(), folder.clone(), args.passphrase.clone()).await
+                {
+                    log(format!("sync failed: {e}"));
+                }
             }
         }
-        if args.once || cancel.is_cancelled() {
+        // Every account's routines run here: on a server there's no "desktop" to wait for.
+        if let Some(accts) = &accounts {
+            for a in accts.all() {
+                if let Ok((host, _)) = accts.host(&a.id) {
+                    let mut n = host.tick("desktop").await.len();
+                    n += host.tick("metal").await.len();
+                    if n > 0 {
+                        log(format!("ran {n} routine(s) for {}", a.username));
+                    }
+                }
+            }
+        }
+        if (args.once && accounts.is_none()) || cancel.is_cancelled() {
             break;
         }
         tokio::select! {
@@ -394,7 +389,9 @@ async fn main() {
             _ = tokio::time::sleep(Duration::from_secs(args.interval)) => {}
         }
     }
-    if let Some(g) = &host.ghost {
-        g.stop_all().await;
+    if let Some((host, _)) = &metal {
+        if let Some(g) = &host.ghost {
+            g.stop_all().await;
+        }
     }
 }

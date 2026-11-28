@@ -18,11 +18,13 @@
   header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); }
   .mark { width:22px; height:22px; color:var(--accent); flex:none; }
   h1 { font-size:16px; font-weight:600; letter-spacing:-.01em; margin:0; }
+  h2 { margin:0 0 6px; font-size:19px; letter-spacing:-.015em; }
   select, input, textarea, button { font:inherit; color:inherit; }
-  select, .field { background:rgb(0 0 0 / .3); border:1px solid var(--line); border-radius:10px; padding:8px 12px; outline:none; }
+  select, .field { background:rgb(0 0 0 / .3); border:1px solid var(--line); border-radius:10px; padding:9px 12px; outline:none; }
   select:focus, .field:focus { border-color:var(--accent); }
-  button { background:rgb(255 255 255 / .07); border:1px solid var(--line); border-radius:10px; padding:8px 14px; cursor:pointer; }
+  button { background:rgb(255 255 255 / .07); border:1px solid var(--line); border-radius:10px; padding:9px 14px; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#0a0a0c; font-weight:600; }
+  button.link { background:none; border:0; padding:0; color:var(--accent); }
   button:disabled { opacity:.45; cursor:default; }
   .spacer { flex:1; }
   .tabs { display:flex; gap:4px; background:rgb(255 255 255 / .04); padding:3px; border-radius:10px; }
@@ -38,17 +40,19 @@
   .err { color:var(--danger); }
   form.compose { display:flex; gap:10px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
   form.compose textarea { flex:1; resize:none; min-height:46px; max-height:180px; }
-  .center { flex:1; display:grid; place-items:center; padding:24px; }
-  .card { width:100%; max-width:440px; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:24px; }
-  .card p { color:var(--mute); font-size:13.5px; }
-  .muted { color:var(--mute); }
-  .row { display:flex; gap:10px; align-items:center; }
+  .center { flex:1; display:grid; place-items:center; padding:24px; overflow-y:auto; }
+  .card { width:100%; max-width:460px; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:24px; }
+  .card p { color:var(--mute); font-size:13.5px; margin:4px 0 14px; }
+  .stack { display:flex; flex-direction:column; gap:10px; }
+  .muted { color:var(--mute); } .faint { color:var(--faint); font-size:12.5px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .routine { padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
   .pill { font-size:11px; padding:1px 8px; border-radius:99px; background:rgb(255 255 255 / .06); color:var(--mute); }
   .ok { color:var(--ok); } .needs-you { color:var(--accent); }
   .empty { color:var(--faint); text-align:center; margin-top:40px; }
   .thinking::after { content:"…"; animation: blink 1.2s infinite; }
   @keyframes blink { 50% { opacity:.2 } }
+  @media (max-width: 640px) { header { flex-wrap:wrap; } #nav { width:100%; } #realm { flex:1; } }
 </style>
 </head>
 <body>
@@ -61,19 +65,47 @@
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-chat" aria-selected="true">Chat</button>
       <button role="tab" id="tab-routines" aria-selected="false">Routines</button>
+      <button role="tab" id="tab-settings" aria-selected="false">Model</button>
     </div>
     <button id="logout" title="Sign out">Sign out</button>
   </div>
 </header>
 
 <main>
-  <section id="login" class="center" hidden>
-    <form class="card" id="login-form">
-      <h2 style="margin:0 0 6px;font-size:18px">Sign in to your Kestrel</h2>
-      <p>Paste the token from <code>kestrel-runner pair</code>. It's checked by your runner and swapped for a private session cookie — this page never stores it.</p>
-      <input class="field" id="token" type="password" autocomplete="off" placeholder="64-character token" style="width:100%;margin:6px 0 12px" aria-label="Token">
-      <div class="row"><button class="primary" id="signin" type="submit">Sign in</button><span id="login-err" class="err"></span></div>
+  <section id="auth" class="center" hidden>
+    <form class="card stack" id="auth-form">
+      <div>
+        <h2 id="auth-title">Sign in</h2>
+        <p id="auth-sub">Welcome back.</p>
+      </div>
+      <input class="field" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Username" aria-label="Username">
+      <input class="field" id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+      <div class="row"><button class="primary" id="auth-go" type="submit">Sign in</button><span id="auth-err" class="err"></span></div>
+      <div class="faint" id="auth-switch-row"><span id="auth-switch-text">New here?</span> <button type="button" class="link" id="auth-switch">Create an account</button></div>
     </form>
+  </section>
+
+  <section id="settings" class="center" hidden>
+    <div class="card stack">
+      <div>
+        <h2>Your model</h2>
+        <p>Kestrel uses your own AI account. Start free with <strong>Kilo</strong>: make a free account at <span style="color:var(--ink)">kilo.ai</span>, copy your API key and paste it here. Your key is encrypted on this server and only ever sent to that provider.</p>
+      </div>
+      <select id="provider" aria-label="Provider">
+        <option value="kilo">Kilo Gateway — free models</option>
+        <option value="anthropic">Anthropic (Claude)</option>
+        <option value="openai">OpenAI (GPT)</option>
+        <option value="google">Google (Gemini)</option>
+        <option value="xai">xAI (Grok)</option>
+      </select>
+      <div class="row">
+        <input class="field" id="key" type="password" autocomplete="off" placeholder="Paste your API key" aria-label="API key" style="flex:1;min-width:0">
+        <button id="save-key" type="button">Save key</button>
+      </div>
+      <div class="faint" id="key-state"></div>
+      <select id="model" aria-label="Model" disabled><option>Add your key to see models</option></select>
+      <div class="row"><button class="primary" id="save-model" type="button" disabled>Use this model</button><span id="settings-msg" class="faint"></span></div>
+    </div>
   </section>
 
   <section id="chat" hidden style="flex:1;min-height:0;display:flex;flex-direction:column">
@@ -91,20 +123,36 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const api = async (path, opts = {}) => {
-  const r = await fetch(path, { credentials: "same-origin", ...opts, headers: { "X-Kestrel": "1", "Content-Type": "application/json", ...(opts.headers || {}) } });
+  let r;
+  try {
+    r = await fetch(path, { credentials: "same-origin", ...opts, headers: { "X-Kestrel": "1", "Content-Type": "application/json", ...(opts.headers || {}) } });
+  } catch { return { status: 0, body: { error: "Can't reach your Kestrel. Check your connection." } }; }
   let body = {};
   try { body = await r.json(); } catch {}
   return { status: r.status, body };
 };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-let realms = [];
-let realmId = localStorage.getItem("kestrel.realm") || "";
+let me = null;
+let realmId = "";
+let signup = false;
+try { realmId = localStorage.getItem("kestrel.realm") || ""; } catch {}
 
 function show(view) {
-  for (const v of ["login", "chat", "routines"]) $(v).hidden = v !== view;
-  $("nav").hidden = view === "login";
-  $("tab-chat").setAttribute("aria-selected", String(view === "chat"));
-  $("tab-routines").setAttribute("aria-selected", String(view === "routines"));
+  for (const v of ["auth", "settings", "chat", "routines"]) $(v).hidden = v !== view;
+  $("nav").hidden = view === "auth";
+  for (const t of ["chat", "routines", "settings"]) $("tab-" + t).setAttribute("aria-selected", String(view === t));
+}
+
+function setAuthMode(isSignup, allowSignup = true) {
+  signup = isSignup;
+  $("auth-title").textContent = isSignup ? "Create your account" : "Sign in";
+  $("auth-sub").textContent = isSignup ? "Pick a username and a password (8+ characters). Then you'll add your own model." : "Welcome back.";
+  $("auth-go").textContent = isSignup ? "Create account" : "Sign in";
+  $("password").autocomplete = isSignup ? "new-password" : "current-password";
+  $("auth-switch-text").textContent = isSignup ? "Already have an account?" : "New here?";
+  $("auth-switch").textContent = isSignup ? "Sign in" : "Create an account";
+  $("auth-switch-row").hidden = !allowSignup && !isSignup;
+  $("auth-err").textContent = "";
 }
 
 function bubble(m) {
@@ -122,7 +170,7 @@ async function loadHistory() {
   const log = $("log");
   log.replaceChildren();
   const msgs = body.messages || [];
-  if (!msgs.length) log.append(el("div", "empty", "Nothing here yet. Ask something — it runs on your own Kestrel."));
+  if (!msgs.length) log.append(el("div", "empty", "Ask anything — your agents run on your own Kestrel with " + (me?.model || "your model") + "."));
   for (const m of msgs) log.append(bubble(m));
   log.scrollTop = log.scrollHeight;
 }
@@ -133,14 +181,13 @@ async function loadRoutines() {
   const box = $("routines");
   box.replaceChildren();
   const list = body.routines || [];
-  if (!list.length) box.append(el("div", "empty", "No routines in this realm. Ask in Chat: “every morning at 8, check …” and Kestrel will schedule it."));
+  if (!list.length) box.append(el("div", "empty", "No routines yet. In Chat, try: “every morning at 8, summarize …” and Kestrel will schedule it."));
   for (const r of list) {
     const card = el("div", "routine");
     const head = el("div", "row");
-    head.append(el("strong", null, r.name), el("span", "pill", r.schedule), el("span", "pill", r.runner === "metal" ? "Metal" : "desktop"));
+    head.append(el("strong", null, r.name), el("span", "pill", r.schedule));
     if (!r.enabled) head.append(el("span", "pill", "paused"));
-    const st = el("span", r.lastStatus === "ok" ? "ok" : r.lastStatus === "needs_you" ? "needs-you" : r.lastStatus === "error" ? "err" : "muted",
-      r.lastStatus ? r.lastStatus.replace("_", " ") : "not run yet");
+    const st = el("span", r.lastStatus === "ok" ? "ok" : r.lastStatus === "needs_you" ? "needs-you" : r.lastStatus === "error" ? "err" : "muted", r.lastStatus ? r.lastStatus.replace("_", " ") : "not run yet");
     st.style.marginLeft = "auto";
     head.append(st);
     card.append(head);
@@ -149,26 +196,83 @@ async function loadRoutines() {
   }
 }
 
+async function loadModels() {
+  const p = $("provider").value;
+  const sel = $("model");
+  const hasKey = (me?.keys || []).some((k) => k.provider === p && k.hasKey);
+  const k = (me?.keys || []).find((k) => k.provider === p);
+  $("key-state").textContent = hasKey ? "Key saved (" + (k.masked || "hidden") + "). Paste a new one to replace it." : "No key saved for this provider yet.";
+  sel.disabled = true;
+  $("save-model").disabled = true;
+  if (!hasKey) { sel.replaceChildren(el("option", null, "Add your key to see models")); return; }
+  sel.replaceChildren(el("option", null, "Loading models…"));
+  const { body } = await api("/v1/models?provider=" + encodeURIComponent(p));
+  const list = body.models || [];
+  if (!list.length) { sel.replaceChildren(el("option", null, body.error || "No models found for this key")); return; }
+  sel.replaceChildren(...list.map((m) => { const o = el("option", null, m.endsWith(":free") ? m + "  · free" : m); o.value = m; return o; }));
+  if (me?.provider === p && list.includes(me.model)) sel.value = me.model;
+  sel.disabled = false;
+  $("save-model").disabled = false;
+}
+
+async function openSettings() {
+  show("settings");
+  if (me?.provider) $("provider").value = me.provider;
+  $("settings-msg").textContent = "";
+  await loadModels();
+}
+
 async function start() {
-  const { status, body } = await api("/v1/status");
-  if (status === 401) { show("login"); $("token").focus(); return; }
-  realms = body.realms || [];
+  const { status, body } = await api("/v1/me");
+  if (status === 401 || status === 0) {
+    const s = await api("/v1/server");
+    setAuthMode(!!s.body.firstAccount, !!s.body.signup);
+    show("auth");
+    $("username").focus();
+    return;
+  }
+  me = body;
+  const st = await api("/v1/status");
+  const realms = st.body.realms || [];
   const sel = $("realm");
   sel.replaceChildren(...realms.map((r) => { const o = el("option", null, r.name); o.value = r.id; return o; }));
   if (!realms.some((r) => r.id === realmId)) realmId = realms[0]?.id || "";
   sel.value = realmId;
+  const ready = me.model && (me.keys || []).some((k) => k.provider === me.provider && k.hasKey);
+  if (!ready) return openSettings();
   show("chat");
   loadHistory();
 }
 
-$("login-form").addEventListener("submit", async (e) => {
+$("auth-switch").addEventListener("click", () => setAuthMode(!signup));
+$("auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  $("signin").disabled = true;
-  $("login-err").textContent = "";
-  const { status, body } = await api("/v1/login", { method: "POST", body: JSON.stringify({ token: $("token").value.trim() }) });
-  $("signin").disabled = false;
-  $("token").value = "";
-  if (status === 200) start(); else $("login-err").textContent = body.error || "Couldn't sign in.";
+  $("auth-go").disabled = true;
+  $("auth-err").textContent = "";
+  const { status, body } = await api(signup ? "/v1/signup" : "/v1/login", { method: "POST", body: JSON.stringify({ username: $("username").value.trim(), password: $("password").value }) });
+  $("auth-go").disabled = false;
+  $("password").value = "";
+  if (status === 200) start(); else $("auth-err").textContent = body.error || "Couldn't sign in.";
+});
+
+$("provider").addEventListener("change", loadModels);
+$("save-key").addEventListener("click", async () => {
+  const key = $("key").value.trim();
+  if (!key) return;
+  $("save-key").disabled = true;
+  const { status, body } = await api("/v1/keys", { method: "POST", body: JSON.stringify({ provider: $("provider").value, key }) });
+  $("save-key").disabled = false;
+  $("key").value = "";
+  if (status !== 200) { $("key-state").textContent = body.error || "Couldn't save the key."; return; }
+  me = (await api("/v1/me")).body;
+  loadModels();
+});
+$("save-model").addEventListener("click", async () => {
+  const { status, body } = await api("/v1/settings", { method: "POST", body: JSON.stringify({ provider: $("provider").value, model: $("model").value }) });
+  if (status !== 200) { $("settings-msg").textContent = body.error || "Couldn't save."; return; }
+  me = (await api("/v1/me")).body;
+  show("chat");
+  loadHistory();
 });
 
 $("compose").addEventListener("submit", async (e) => {
@@ -187,23 +291,24 @@ $("compose").addEventListener("submit", async (e) => {
   wait.remove();
   $("send").disabled = false;
   if (status === 401) return start();
+  if (body.needsSetup) return openSettings();
   const m = { role: "assistant", content: body.reply || "", error: body.error || (status !== 200 ? "Error " + status : null), status: body.status, at: Date.now() };
-  if (body.status === "needs_you" && !body.error) m.error = "Some steps need you — they were skipped, never done without asking.";
+  if (body.status === "needs_you" && !body.error) m.error = "Some steps need your approval, so they were skipped — nothing risky was done.";
   log.append(bubble(m));
   log.scrollTop = log.scrollHeight;
 });
-
 $("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("compose").requestSubmit(); }
 });
 $("realm").addEventListener("change", (e) => {
   realmId = e.target.value;
   try { localStorage.setItem("kestrel.realm", realmId); } catch {}
-  $("routines").hidden ? loadHistory() : loadRoutines();
+  if (!$("routines").hidden) loadRoutines(); else if (!$("chat").hidden) loadHistory();
 });
 $("tab-chat").addEventListener("click", () => { show("chat"); loadHistory(); });
 $("tab-routines").addEventListener("click", () => { show("routines"); loadRoutines(); });
-$("logout").addEventListener("click", async () => { await api("/v1/logout", { method: "POST" }); show("login"); });
+$("tab-settings").addEventListener("click", openSettings);
+$("logout").addEventListener("click", async () => { await api("/v1/logout", { method: "POST" }); me = null; start(); });
 start();
 </script>
 </body>

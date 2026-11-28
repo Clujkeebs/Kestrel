@@ -486,6 +486,7 @@ fn routine_host(state: &AppState) -> RoutineHost {
         ghost: Some(state.ghost.clone()),
         files: state.files.clone(),
         mcp: Some(state.mcp.clone()),
+        allow_shell: true,
         cancel: state
             .routine_cancel
             .lock()
@@ -800,6 +801,7 @@ async fn chat_stream_start(
                 tainted: Default::default(),
                 secrets,
                 budget_left,
+                allow_shell: true,
             };
             let r = agent::run(
                 &gateway,

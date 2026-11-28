@@ -30,7 +30,7 @@ pub fn default_model(p: Provider) -> Option<&'static str> {
         Provider::Ollama => Some("nomic-embed-text"),
         Provider::Openai => Some("text-embedding-3-small"),
         Provider::Google => Some("gemini-embedding-001"),
-        Provider::Anthropic | Provider::Xai => None,
+        Provider::Anthropic | Provider::Xai | Provider::Kilo => None,
     }
 }
 
@@ -132,7 +132,7 @@ impl Gateway {
                 .json(&json!({
                     "requests": texts.iter().map(|t| json!({ "model": format!("models/{model}"), "content": { "parts": [{ "text": t }] } })).collect::<Vec<_>>()
                 })),
-            Provider::Anthropic | Provider::Xai => {
+            Provider::Anthropic | Provider::Xai | Provider::Kilo => {
                 return Err(GatewayError::BadRequest(format!("{provider} has no embeddings API — use Ollama, OpenAI or Google.")))
             }
         }

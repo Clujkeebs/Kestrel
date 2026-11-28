@@ -1,18 +1,21 @@
-//! Phone bridge: a tiny authenticated HTTP API so the Kestrel Android app (or
-//! anything you trust) can ask your always-on runner to do things.
+//! The web client and phone API of a Kestrel server.
 //!
-//! - Bearer token, compared in constant time. Created by `kestrel-runner pair`.
-//! - Binds to 127.0.0.1 unless you pass another address — put it behind
-//!   Tailscale (`tailscale serve`) or a TLS reverse proxy to reach it remotely.
-//! - Requests run as *unattended* agent turns: anything that would need your
-//!   approval is declined and reported back as "needs you", never auto-approved.
+//! - Accounts: username + password (argon2id). Every account adds its own
+//!   model key after signing in — the server never holds a shared key.
+//! - Browsers get an HttpOnly, SameSite=Strict session cookie and must send
+//!   `X-Kestrel: 1` on API calls (CSRF guard). Apps (Android) get the same
+//!   session id back and send it as `Authorization: Bearer <session>`.
+//! - Each account has its own realm database, files and keys; the agent's
+//!   shell tool is off. Requests run as unattended turns: anything that would
+//!   need approval is declined and reported as "needs you".
 //! - Small, strict HTTP/1.1: 16 KB headers, 64 KB bodies, one request per
 //!   connection, 30 s to send it.
 
-use kestrel_core::routines::RoutineHost;
+use crate::accounts::{Account, Accounts};
 use kestrel_core::Provider;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -21,21 +24,11 @@ const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 64 * 1024;
 
 pub struct Bridge {
-    pub host: RoutineHost,
-    pub token: zeroize::Zeroizing<String>,
-    /// One phone request at a time keeps a runaway client from fanning out agents.
-    pub busy: tokio::sync::Semaphore,
-    /// Browser sessions from the web client: id → expiry (ms). In memory: a restart signs you out.
-    pub sessions: std::sync::Mutex<std::collections::HashMap<String, i64>>,
-}
-
-/// Constant-time comparison (length is not secret: tokens are fixed-size).
-pub fn token_ok(given: &str, want: &str) -> bool {
-    let (a, b) = (given.as_bytes(), want.as_bytes());
-    if a.len() != b.len() || b.len() < 32 {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    pub accounts: Arc<Accounts>,
+    /// Session id → (account id, expiry ms). Kept in memory: a restart signs everyone out.
+    pub sessions: Mutex<HashMap<String, (String, i64)>>,
+    /// One agent turn per account at a time.
+    pub busy: Mutex<std::collections::HashSet<String>>,
 }
 
 pub struct Request {
@@ -201,20 +194,73 @@ fn query_param<'a>(path: &'a str, key: &str) -> Option<&'a str> {
         .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
 }
 
+struct BusyGuard<'a>(&'a Mutex<std::collections::HashSet<String>>, String);
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.1);
+    }
+}
+
+fn body_json(req: &Request) -> Value {
+    serde_json::from_slice(&req.body).unwrap_or(Value::Null)
+}
+
+fn field<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
 impl Bridge {
-    fn session_ok(&self, id: &str) -> bool {
-        let now = kestrel_core::realms::now_ms();
-        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        s.retain(|_, exp| *exp > now);
-        s.contains_key(id)
+    pub fn new(accounts: Arc<Accounts>) -> Self {
+        Self {
+            accounts,
+            sessions: Mutex::new(HashMap::new()),
+            busy: Mutex::new(Default::default()),
+        }
     }
 
-    /// Bearer token (apps) or session cookie + X-Kestrel header (the web client).
-    fn authorized(&self, req: &Request) -> bool {
-        req.auth
+    fn session_account(&self, sid: &str) -> Option<String> {
+        let now = kestrel_core::realms::now_ms();
+        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        s.retain(|_, (_, exp)| *exp > now);
+        s.get(sid).map(|(a, _)| a.clone())
+    }
+
+    /// Bearer session (apps) or cookie + X-Kestrel header (browsers).
+    fn account(&self, req: &Request) -> Option<Account> {
+        let id = req
+            .auth
             .as_deref()
-            .is_some_and(|t| token_ok(t, &self.token))
-            || (req.csrf_header && req.session.as_deref().is_some_and(|s| self.session_ok(s)))
+            .and_then(|t| self.session_account(t))
+            .or_else(|| {
+                if req.csrf_header {
+                    req.session.as_deref().and_then(|s| self.session_account(s))
+                } else {
+                    None
+                }
+            })?;
+        self.accounts.get(&id)
+    }
+
+    fn start_session(&self, req: &Request, acct: &Account) -> Reply {
+        let sid = kestrel_core::realms::random_hex(32);
+        let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
+        self.sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(sid.clone(), (acct.id.clone(), exp));
+        let secure = if req.secure_context { "; Secure" } else { "" };
+        let mut r = Reply::json(
+            200,
+            json!({ "ok": true, "username": acct.username, "session": sid }),
+        );
+        r.set_cookie = Some(format!(
+            "kestrel_session={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+            SESSION_DAYS * 86_400
+        ));
+        r
     }
 
     pub async fn handle(&self, req: Request) -> Reply {
@@ -228,41 +274,56 @@ impl Bridge {
                     set_cookie: None,
                 }
             }
-            ("POST", "/v1/login") => {
+            ("GET", "/v1/server") => {
+                let n = self.accounts.count();
+                return Reply::json(
+                    200,
+                    json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 }),
+                );
+            }
+            ("POST", "/v1/signup") | ("POST", "/v1/login") => {
+                // Every client (browser or app) sends X-Kestrel: 1; a cross-site form can't.
                 if !req.csrf_header {
                     return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
                 }
-                let given: String = serde_json::from_slice::<Value>(&req.body)
-                    .ok()
-                    .and_then(|v| v.get("token").and_then(Value::as_str).map(str::to_string))
-                    .unwrap_or_default();
-                if !token_ok(given.trim(), &self.token) {
-                    tokio::time::sleep(Duration::from_millis(600)).await; // slow guessing down
-                    return Reply::json(
-                        401,
-                        json!({ "error": "That token doesn't match. Run `kestrel-runner pair` on the server for a new one." }),
-                    );
-                }
-                let id = kestrel_core::realms::random_hex(32);
-                let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
-                self.sessions
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(id.clone(), exp);
-                let secure = if req.secure_context { "; Secure" } else { "" };
-                let mut r = Reply::json(200, json!({ "ok": true }));
-                r.set_cookie = Some(format!(
-                    "kestrel_session={id}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
-                    SESSION_DAYS * 86_400
-                ));
-                return r;
+                let v = body_json(&req);
+                let (user, pass) = (
+                    field(&v, "username").to_string(),
+                    field(&v, "password").to_string(),
+                );
+                let res = if route == "/v1/signup" {
+                    let a = self.accounts.clone();
+                    tokio::task::spawn_blocking(move || a.sign_up(&user, &pass))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
+                } else {
+                    let a = self.accounts.clone();
+                    let r = tokio::task::spawn_blocking(move || a.sign_in(&user, &pass))
+                        .await
+                        .ok()
+                        .flatten();
+                    match r {
+                        Some(acct) => Ok(acct),
+                        None => {
+                            tokio::time::sleep(Duration::from_millis(400)).await;
+                            Err("Wrong username or password.".into())
+                        }
+                    }
+                };
+                return match res {
+                    Ok(acct) => self.start_session(&req, &acct),
+                    Err(e) => Reply::json(401, json!({ "error": e })),
+                };
             }
             ("POST", "/v1/logout") => {
-                if let Some(s) = &req.session {
+                for sid in [req.session.as_deref(), req.auth.as_deref()]
+                    .into_iter()
+                    .flatten()
+                {
                     self.sessions
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
-                        .remove(s);
+                        .remove(sid);
                 }
                 let mut r = Reply::json(200, json!({ "ok": true }));
                 r.set_cookie =
@@ -271,19 +332,110 @@ impl Bridge {
             }
             _ => {}
         }
-        if !self.authorized(&req) {
-            return Reply::json(
-                401,
-                json!({ "error": "Sign in with your token (from `kestrel-runner pair`, KESTREL_PHONE_TOKEN, or your server's first-start log)." }),
-            );
-        }
-        let (code, v) = self.handle_api(req, &route).await;
+        let Some(acct) = self.account(&req) else {
+            return Reply::json(401, json!({ "error": "Please sign in." }));
+        };
+        let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
     }
 
-    async fn handle_api(&self, req: Request, route: &str) -> (u16, Value) {
-        let store = &self.host.store;
+    async fn handle_api(&self, req: Request, route: &str, acct: Account) -> (u16, Value) {
+        let (host, vault) = match self.accounts.host(&acct.id) {
+            Ok(h) => h,
+            Err(e) => return (500, json!({ "error": e })),
+        };
+        let store = host.store.clone();
         match (req.method.as_str(), route) {
+            ("GET", "/v1/me") => {
+                let keys: Vec<Value> = vault
+                    .status()
+                    .into_iter()
+                    .filter(|k| !k.provider.uses_endpoint())
+                    .map(|k| json!({ "provider": k.provider.id(), "hasKey": k.has_key, "masked": k.masked }))
+                    .collect();
+                (
+                    200,
+                    json!({ "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys }),
+                )
+            }
+            ("POST", "/v1/keys") => {
+                let v = body_json(&req);
+                let Some(p) = Provider::parse(field(&v, "provider")).filter(|p| !p.uses_endpoint())
+                else {
+                    return (400, json!({ "error": "Pick a provider." }));
+                };
+                let key = zeroize::Zeroizing::new(field(&v, "key").to_string());
+                let r = if key.trim().is_empty() {
+                    vault.delete(p).map(|_| String::new())
+                } else {
+                    vault.set(p, &key)
+                };
+                match r {
+                    Ok(masked) => {
+                        if !key.trim().is_empty() {
+                            let _ = self.accounts.set_model(
+                                &acct.id,
+                                p.id(),
+                                if acct.provider == p.id() {
+                                    &acct.model
+                                } else {
+                                    ""
+                                },
+                            );
+                        }
+                        (200, json!({ "ok": true, "masked": masked }))
+                    }
+                    Err(e) => (400, json!({ "error": e.to_string() })),
+                }
+            }
+            ("GET", "/v1/models") => {
+                let Some(p) = query_param(&req.path, "provider")
+                    .and_then(Provider::parse)
+                    .filter(|p| !p.uses_endpoint())
+                else {
+                    return (400, json!({ "error": "Pick a provider." }));
+                };
+                let cred = match vault.credential(p) {
+                    Ok(Some(c)) => c,
+                    _ => {
+                        return (
+                            400,
+                            json!({ "error": format!("Add your {} key first.", p.label()) }),
+                        )
+                    }
+                };
+                match host.gateway.list_models(p, &cred).await {
+                    Ok(mut list) => {
+                        // Free models first: that's where everyone starts.
+                        list.sort_by_key(|m| (!m.ends_with(":free"), m.clone()));
+                        (200, json!({ "models": list }))
+                    }
+                    Err(e) => (400, json!({ "error": e.to_string() })),
+                }
+            }
+            ("POST", "/v1/settings") => {
+                let v = body_json(&req);
+                match self.accounts.set_model(
+                    &acct.id,
+                    field(&v, "provider"),
+                    field(&v, "model").trim(),
+                ) {
+                    Ok(()) => (200, json!({ "ok": true })),
+                    Err(e) => (400, json!({ "error": e })),
+                }
+            }
+            ("GET", "/v1/status") => {
+                let realms: Vec<Value> = store
+                    .list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|r| json!({ "id": r.id, "name": r.name }))
+                    .collect();
+                (
+                    200,
+                    json!({ "version": env!("CARGO_PKG_VERSION"), "username": acct.username, "realms": realms, "provider": acct.provider, "model": acct.model }),
+                )
+            }
             ("GET", "/v1/history") => {
                 let Some(realm) = query_param(&req.path, "realmId") else {
                     return (400, json!({ "error": "realmId is required" }));
@@ -297,51 +449,22 @@ impl Bridge {
                 (200, json!({ "messages": msgs }))
             }
             ("GET", "/v1/routines") => {
-                let realm = query_param(&req.path, "realmId");
                 let list: Vec<Value> = store
-                    .routines(realm)
+                    .routines(query_param(&req.path, "realmId"))
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|r| json!({ "id": r.id, "name": r.name, "schedule": kestrel_core::routines::describe_schedule(&r.schedule), "runner": r.runner, "enabled": r.enabled, "lastStatus": r.last_status, "lastOutput": r.last_output, "lastRunAt": r.last_run_at }))
+                    .map(|r| json!({ "id": r.id, "name": r.name, "schedule": kestrel_core::routines::describe_schedule(&r.schedule), "enabled": r.enabled, "lastStatus": r.last_status, "lastOutput": r.last_output, "lastRunAt": r.last_run_at }))
                     .collect();
                 (200, json!({ "routines": list }))
             }
-            ("GET", "/v1/status") => {
-                let realms: Vec<Value> = store
-                    .list()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|r| json!({ "id": r.id, "name": r.name, "model": r.default_brain_model }))
-                    .collect();
-                let routines = store
-                    .routines(None)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|r| r.runner == "metal")
-                    .count();
-                (
-                    200,
-                    json!({ "device": kestrel_core::sync::device_name(), "version": env!("CARGO_PKG_VERSION"), "realms": realms, "metalRoutines": routines }),
-                )
-            }
             ("POST", "/v1/ask") => {
-                let v: Value = match serde_json::from_slice(&req.body) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        return (
-                            400,
-                            json!({ "error": "Send JSON: {\"text\": \"…\", \"realmId\": \"…\"}" }),
-                        )
-                    }
-                };
-                let text = v
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let v = body_json(&req);
+                let text = field(&v, "text").trim().to_string();
                 if text.is_empty() || text.len() > 8000 {
-                    return (400, json!({ "error": "text must be 1–8000 characters" }));
+                    return (
+                        400,
+                        json!({ "error": "Type a message (up to 8000 characters)." }),
+                    );
                 }
                 let realm = match v.get("realmId").and_then(Value::as_str) {
                     Some(id) => match store.get(id) {
@@ -353,51 +476,34 @@ impl Bridge {
                         None => return (404, json!({ "error": "No realms yet." })),
                     },
                 };
-                let model = v
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .or_else(|| {
-                        std::env::var("KESTREL_MODEL")
-                            .ok()
-                            .filter(|m| !m.trim().is_empty())
-                    })
-                    .unwrap_or_else(|| realm.default_brain_model.clone());
-                let model = model
-                    .strip_prefix("local:")
-                    .map(str::to_string)
-                    .unwrap_or(model);
-                let provider = match v
-                    .get("provider")
-                    .and_then(Value::as_str)
-                    .and_then(Provider::parse)
-                    .or_else(|| Provider::for_model(&model))
-                {
-                    Some(p) => p,
-                    None => {
-                        return (
-                            400,
-                            json!({ "error": format!("Can't tell which provider serves {model}; pass \"provider\".") }),
-                        )
-                    }
+                let Some(provider) = Provider::parse(&acct.provider) else {
+                    return (400, json!({ "error": "Pick a model in Settings first." }));
                 };
-                let Ok(_permit) = self.busy.try_acquire() else {
+                if acct.model.is_empty() {
                     return (
-                        429,
-                        json!({ "error": "Kestrel is already working on a phone request — try again in a moment." }),
+                        400,
+                        json!({ "error": "Pick a model in Settings first.", "needsSetup": true }),
                     );
-                };
-                let context = "This request came from the operator's phone through the Kestrel phone bridge. They can't approve actions from here: anything that needs approval is declined automatically — say what needs them under \"Needs you\" so they can do it on the desktop. Keep the reply short; it's read on a small screen or aloud.";
-                match self
-                    .host
-                    .ask(
-                        &realm.id,
-                        provider,
-                        &model,
-                        &text,
-                        context,
-                        &format!("📱 {text}"),
-                    )
+                }
+                if !matches!(vault.credential(provider), Ok(Some(_))) {
+                    return (
+                        400,
+                        json!({ "error": format!("Add your {} key in Settings first.", provider.label()), "needsSetup": true }),
+                    );
+                }
+                {
+                    let mut b = self.busy.lock().unwrap_or_else(|p| p.into_inner());
+                    if !b.insert(acct.id.clone()) {
+                        return (
+                            429,
+                            json!({ "error": "Kestrel is still working on your last message." }),
+                        );
+                    }
+                }
+                let _guard = BusyGuard(&self.busy, acct.id.clone());
+                let context = "The operator is using Kestrel's web or phone client on a shared server. They can't approve actions from here: anything that needs approval is declined automatically — say what you'd need under \"Needs you\". There is no shell on this server; use the file tools for files. Keep replies short and clear.";
+                match host
+                    .ask(&realm.id, provider, &acct.model, &text, context, &text)
                     .await
                 {
                     Ok((status, reply)) => (
@@ -410,10 +516,7 @@ impl Bridge {
                     ),
                 }
             }
-            _ => (
-                404,
-                json!({ "error": "Unknown endpoint. Try GET /v1/status or POST /v1/ask." }),
-            ),
+            _ => (404, json!({ "error": "Unknown endpoint." })),
         }
     }
 
@@ -439,30 +542,5 @@ impl Bridge {
                 respond(&mut sock, reply).await;
             });
         }
-    }
-}
-
-/// A fresh 32-byte hex token.
-pub fn new_token() -> String {
-    kestrel_core::realms::random_hex(32)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn token_compare_is_strict() {
-        let t = new_token();
-        assert_eq!(t.len(), 64);
-        assert!(token_ok(&t, &t));
-        assert!(!token_ok(&t[..63], &t));
-        assert!(
-            !token_ok("short", "short"),
-            "tokens shorter than 32 never pass"
-        );
-        let mut wrong = t.clone().into_bytes();
-        wrong[10] ^= 1;
-        assert!(!token_ok(std::str::from_utf8(&wrong).unwrap_or(""), &t));
     }
 }

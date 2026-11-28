@@ -134,7 +134,7 @@ export interface BootInfo {
   uptimeMs: number;
 }
 
-export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "ollama";
+export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "kilo" | "ollama";
 
 /** `vault_status` never returns raw keys — only presence + a masked preview. */
 export interface VaultProviderStatus {

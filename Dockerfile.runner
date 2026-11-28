@@ -1,7 +1,7 @@
-# Kestrel Metal in a container: routines 24/7 + the web client (open the URL on any tablet or phone).
+# Kestrel server in a container: open the URL on any tablet or phone, create an account,
+# add your own model key (Kilo has free models). Routines run here 24/7.
 #   docker build -f Dockerfile.runner -t kestrel-runner .
-#   docker run -p 7171:7171 -v kestrel:/data -e KESTREL_SYNC_PASSPHRASE='four random words here' \
-#     -e ANTHROPIC_API_KEY=sk-ant-... kestrel-runner
+#   docker run -p 7171:7171 -v kestrel:/data kestrel-runner
 FROM rust:1-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends libdbus-1-dev pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -12,11 +12,11 @@ RUN sed -i 's#, "apps/shell/src-tauri"##' Cargo.toml && cargo build --release -p
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libdbus-1-3 && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --uid 10001 kestrel && mkdir -p /data/sync && chown -R kestrel /data
+ && useradd --create-home --uid 10001 kestrel && mkdir -p /data && chown -R kestrel /data
 COPY --from=build /src/target/release/kestrel-runner /usr/local/bin/kestrel-runner
 USER kestrel
 VOLUME /data
 ENV PORT=7171
 EXPOSE 7171
-# Chats, memory and routines live in /data (keep it on a persistent volume).
-CMD ["sh", "-c", "exec kestrel-runner --sync /data/sync --data /data --serve 0.0.0.0:${PORT}"]
+# Accounts, chats, memory, routines and (encrypted) keys live in /data: keep it on a persistent volume.
+CMD ["sh", "-c", "exec kestrel-runner --serve 0.0.0.0:${PORT} --data /data"]

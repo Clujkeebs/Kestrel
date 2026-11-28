@@ -393,6 +393,8 @@ pub struct RoutineHost {
     pub cancel: CancellationToken,
     /// MCP servers routines may use (desktop only; Metal has none yet).
     pub mcp: Option<Arc<crate::mcp::McpHub>>,
+    /// Shared multi-account servers turn the shell tool off.
+    pub allow_shell: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -483,6 +485,7 @@ impl RoutineHost {
             tainted: Default::default(),
             secrets: self.vault.secret_values(),
             budget_left,
+            allow_shell: self.allow_shell,
         };
         let mut ev = Collect {
             text: String::new(),
@@ -720,6 +723,7 @@ mod tests {
             files: None,
             cancel: CancellationToken::new(),
             mcp: None,
+            allow_shell: true,
         };
         s.run_routine_soon(&r.id).unwrap();
         let runs = host.tick("desktop").await;

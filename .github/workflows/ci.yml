@@ -81,8 +81,8 @@ jobs:
         run: docker build -f Dockerfile.runner -t kestrel-runner .
       - name: Smoke test (web client up, API locked)
         run: |
-          docker run -d --name kr -p 7171:7171 -e KESTREL_SYNC_PASSPHRASE='ci smoke test phrase' kestrel-runner
+          docker run -d --name kr -p 7171:7171 kestrel-runner
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7171/ >/dev/null && break; sleep 1; done
-          curl -sf http://127.0.0.1:7171/ | grep -q "Sign in to your Kestrel"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7171/v1/status)" = "401"
-          docker logs kr | grep -q "created your sign-in token"
+          curl -sf http://127.0.0.1:7171/ | grep -q "Create an account"
+          curl -sf http://127.0.0.1:7171/v1/server | grep -q '"firstAccount":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7171/v1/me)" = "401"

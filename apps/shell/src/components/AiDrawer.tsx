@@ -16,9 +16,10 @@ const PROVIDER_LABEL: Record<ProviderId, string> = {
   openai: "OpenAI",
   google: "Google",
   xai: "xAI",
+  kilo: "Kilo (free models)",
   ollama: "Ollama (local)",
 };
-const PROVIDER_ORDER: ProviderId[] = ["anthropic", "openai", "google", "xai", "ollama"];
+const PROVIDER_ORDER: ProviderId[] = ["kilo", "anthropic", "openai", "google", "xai", "ollama"];
 
 const SUGGESTIONS = ["Price my last 10 sold comps", "Plan tomorrow around my calendar", "/mutate add a daily profit widget"];
 

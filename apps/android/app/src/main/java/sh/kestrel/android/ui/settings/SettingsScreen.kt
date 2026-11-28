@@ -81,7 +81,8 @@ fun SettingsScreen(
     voice: VoiceStatus,
     onAccent: (Accent) -> Unit,
     onGatewayUrl: (String) -> Unit,
-    onMetalToken: (String) -> Unit,
+    onMetalSignIn: (String, String, Boolean) -> Unit,
+    onMetalSignOut: () -> Unit,
     onStartInCar: (Boolean) -> Unit,
     onCarNight: (Boolean) -> Unit,
     onSetDefaultLauncher: () -> Unit,
@@ -92,8 +93,9 @@ fun SettingsScreen(
 ) {
     val p = LocalPalette.current
     var url by rememberSaveable { mutableStateOf(settings.gatewayUrl) }
-    // Never saved across process death: the token only lives in this field until it's sealed.
-    var token by remember { mutableStateOf("") }
+    // Never saved across process death; the password is sent once and only the session is kept.
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var urlTouched by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(settings.gatewayUrl) { if (!urlTouched) url = settings.gatewayUrl }
     val urlProblem = if (url.isBlank()) null else MetalClient.urlProblem(url)
@@ -179,7 +181,7 @@ fun SettingsScreen(
 
             Section("Kestrel Metal") {
                 BasicText(
-                    "Send anything that isn't a local command to your own kestrel-runner (`kestrel-runner --serve`), reached over your tailnet or HTTPS. Nothing goes to anyone else. Risky actions are never approved from the phone — they come back as \"needs you\".",
+                    "Send anything that is not a local command to your Kestrel server (kestrel-runner --serve, for example on Railway). Sign in with your Kestrel account; your own model key lives there. Risky actions are never approved from the phone: they come back as needs-you.",
                     style = KType.small.copy(color = p.mute),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -217,38 +219,65 @@ fun SettingsScreen(
                         enabled = urlProblem == null && url.trim() != settings.gatewayUrl,
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .kCard(radius = 14.dp)
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    KTextField(
-                        value = token,
-                        onValueChange = { token = it },
-                        placeholder = if (settings.metalTokenSealed.isBlank()) "Token from `kestrel-runner pair`" else "Token saved (encrypted) — paste a new one to replace it",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                        onSubmit = { if (MetalClient.tokenProblem(token) == null) { onMetalToken(token); token = "" } },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val tp = if (token.isBlank()) null else MetalClient.tokenProblem(token)
-                    BasicText(
-                        when {
-                            tp != null -> tp
-                            settings.metalTokenSealed.isNotBlank() && token.isBlank() -> "Token saved, encrypted with this device's keystore."
-                            else -> "No token saved."
-                        },
-                        style = KType.small.copy(color = if (tp != null) p.danger else p.faint),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (settings.metalTokenSealed.isNotBlank() && token.isBlank()) KButton("Forget", { onMetalToken("") })
-                    else KButton("Save", { onMetalToken(token); token = "" }, enabled = token.isNotBlank() && tp == null)
+                if (settings.metalTokenSealed.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BasicText("Signed in. Your session is encrypted with this device's keystore.", style = KType.small.copy(color = p.faint), modifier = Modifier.weight(1f))
+                        KButton("Sign out", onMetalSignOut)
+                    }
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .kCard(radius = 14.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        KTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            placeholder = "Username",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                            onSubmit = {  },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .kCard(radius = 14.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        KTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            placeholder = "Password",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                            onSubmit = { if (MetalClient.credentialsProblem(username, password) == null) { onMetalSignIn(username, password, false); password = "" } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val cp = if (username.isBlank() && password.isBlank()) null else MetalClient.credentialsProblem(username, password)
+                        BasicText(
+                            cp ?: "Use your Kestrel username and password. New? Create an account, then add your own model key on your Kestrel (Kilo has free models).",
+                            style = KType.small.copy(color = if (cp != null) p.danger else p.faint),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        val ok = MetalClient.credentialsProblem(username, password) == null && settings.gatewayUrl.isNotBlank()
+                        KButton("Sign in", { onMetalSignIn(username, password, false); password = "" }, enabled = ok)
+                        Spacer(Modifier.width(8.dp))
+                        KButton("Create account", { onMetalSignIn(username, password, true); password = "" }, enabled = ok)
+                    }
                 }
             }
 

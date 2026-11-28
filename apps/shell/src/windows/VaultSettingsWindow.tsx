@@ -55,6 +55,7 @@ const PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: st
   { id: "openai", name: "OpenAI", models: "GPT-6.1 Sol · Terra", placeholder: "sk-…" },
   { id: "google", name: "Google", models: "Gemini", placeholder: "AIza…" },
   { id: "xai", name: "xAI", models: "Grok", placeholder: "xai-…" },
+  { id: "kilo", name: "Kilo Gateway", models: "Hundreds of models · free tier", placeholder: "Your Kilo API key" },
   { id: "ollama", name: "Ollama", models: "Local open-weights · $0", placeholder: "http://localhost:11434", local: true },
 ];
 

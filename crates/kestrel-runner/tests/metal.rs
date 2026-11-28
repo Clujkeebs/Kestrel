@@ -131,129 +131,63 @@ async fn metal_runs_a_desktop_routine_and_reports_back() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Minimal HTTP client for the bridge test (no extra deps).
-async fn http(
-    addr: &str,
-    method: &str,
-    path: &str,
-    token: Option<&str>,
-    body: &str,
-) -> (u16, serde_json::Value) {
-    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let auth = token
-        .map(|t| format!("authorization: Bearer {t}\r\n"))
-        .unwrap_or_default();
-    let req = format!("{method} {path} HTTP/1.1\r\nhost: x\r\n{auth}content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len());
-    s.write_all(req.as_bytes()).await.unwrap();
-    let mut out = Vec::new();
-    s.read_to_end(&mut out).await.unwrap();
-    let text = String::from_utf8_lossy(&out).to_string();
-    let status: u16 = text.split_whitespace().nth(1).unwrap().parse().unwrap();
-    let json = text
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| serde_json::from_str(b).unwrap_or_default())
-        .unwrap_or_default();
-    (status, json)
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn phone_bridge_answers_with_a_token_and_reports_back() {
-    let root = std::env::temp_dir().join(format!("kestrel-bridge-{}", std::process::id()));
-    let (folder, data) = (root.join("sync"), root.join("metal"));
-    std::fs::create_dir_all(&folder).unwrap();
-    let bin = env!("CARGO_BIN_EXE_kestrel-runner");
-    let pair = Command::new(bin)
-        .args([
-            "pair",
-            "--sync",
-            folder.to_str().unwrap(),
-            "--data",
-            data.to_str().unwrap(),
-        ])
-        .env("KESTREL_SYNC_PASSPHRASE", PASS)
-        .output()
-        .unwrap();
-    assert!(
-        pair.status.success(),
-        "{}",
-        String::from_utf8_lossy(&pair.stderr)
-    );
-    let token = std::fs::read_to_string(data.join("phone-token")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(data.join("phone-token"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600,
-            "token file is private"
-        );
-    }
-    let port = {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    };
-    let addr = format!("127.0.0.1:{port}");
-    let ollama = mock_ollama().await;
-    let mut child = std::process::Command::new(bin)
-        .args([
-            "--sync",
-            folder.to_str().unwrap(),
-            "--data",
-            data.to_str().unwrap(),
-            "--serve",
-            &addr,
-        ])
-        .env("KESTREL_SYNC_PASSPHRASE", PASS)
-        .env("OLLAMA_HOST", &ollama)
-        .env("KESTREL_BROWSER", "/nonexistent")
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(&addr).await.is_ok() {
-            break;
+/// A stand-in for Kilo Gateway: lists models and streams an OpenAI-style answer.
+async fn mock_kilo() -> String {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut req = Vec::new();
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                    let t = String::from_utf8_lossy(&req);
+                    if let Some(h) = t.find("\r\n\r\n") {
+                        let len = t[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let t = String::from_utf8_lossy(&req).to_string();
+                assert!(
+                    t.to_ascii_lowercase()
+                        .contains("authorization: bearer kilo-users-own-key"),
+                    "the user's own key is used"
+                );
+                let (ctype, body) = if t.starts_with("GET /models") {
+                    (
+                        "application/json",
+                        r#"{"data":[{"id":"openai/gpt-6:paid"},{"id":"z-ai/glm-5:free"}]}"#
+                            .to_string(),
+                    )
+                } else {
+                    ("text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"Hi from a free model.\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n".to_string())
+                };
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(head.as_bytes()).await;
+                let _ = s.write_all(body.as_bytes()).await;
+            });
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    let (code, _) = http(&addr, "GET", "/v1/status", None, "").await;
-    assert_eq!(code, 401, "no token, no entry");
-    let (code, _) = http(&addr, "GET", "/v1/status", Some(&"0".repeat(64)), "").await;
-    assert_eq!(code, 401, "wrong token, no entry");
-    let (code, st) = http(&addr, "GET", "/v1/status", Some(&token), "").await;
-    assert_eq!(code, 200);
-    assert!(st["realms"].as_array().unwrap().len() >= 3, "{st}");
-    let (code, r) = http(&addr, "POST", "/v1/ask", Some(&token), r#"{"text":"any new orders?","realmId":"realm_ebay","provider":"ollama","model":"llama3.2"}"#).await;
-    assert_eq!(code, 200, "{r}");
-    assert_eq!(r["status"], "ok", "{r}");
-    assert!(r["reply"].as_str().unwrap().contains("All quiet"), "{r}");
-    let (code, _) = http(&addr, "POST", "/v1/ask", Some(&token), "not json").await;
-    assert_eq!(code, 400);
-    let _ = child.kill();
-    let _ = child.wait();
-
-    // The phone conversation is in the realm's history, so the desktop sees it after sync.
-    let desk = RealmStore::open(&root.join("desk").join("kestrel_realms.db")).unwrap();
-    let metal = RealmStore::open(&data.join("kestrel_realms.db")).unwrap();
-    metal.sync_folder_now(&folder, PASS).unwrap();
-    desk.sync_folder_now(&folder, PASS).unwrap();
-    let msgs = desk.messages("realm_ebay", 10).unwrap();
-    assert!(
-        msgs.iter()
-            .any(|m| m.content.contains("📱 any new orders?")),
-        "{msgs:?}"
-    );
-    assert!(msgs.iter().any(|m| m.content.contains("All quiet")));
-    let _ = std::fs::remove_dir_all(&root);
+    });
+    format!("http://{addr}")
 }
 
-/// Raw HTTP returning (status, headers, body) for the cookie-flow test.
 async fn http_raw(addr: &str, req: String) -> (u16, String, String) {
     let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
     s.write_all(req.as_bytes()).await.unwrap();
@@ -275,42 +209,44 @@ async fn http_raw(addr: &str, req: String) -> (u16, String, String) {
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn web_client_signs_in_with_a_cookie_and_blocks_csrf() {
-    let root = std::env::temp_dir().join(format!("kestrel-web-{}", std::process::id()));
-    let (folder, data) = (root.join("sync"), root.join("metal"));
-    std::fs::create_dir_all(&folder).unwrap();
-    let bin = env!("CARGO_BIN_EXE_kestrel-runner");
-    assert!(Command::new(bin)
-        .args([
-            "pair",
-            "--sync",
-            folder.to_str().unwrap(),
-            "--data",
-            data.to_str().unwrap()
-        ])
-        .env("KESTREL_SYNC_PASSPHRASE", PASS)
-        .output()
+fn post(path: &str, cookie: Option<&str>, csrf: bool, body: &str) -> String {
+    let c = cookie
+        .map(|c| format!("cookie: {c}\r\n"))
+        .unwrap_or_default();
+    let x = if csrf { "x-kestrel: 1\r\n" } else { "" };
+    format!("POST {path} HTTP/1.1\r\nhost: 127.0.0.1\r\n{c}{x}content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len())
+}
+
+fn get(path: &str, cookie: &str) -> String {
+    format!("GET {path} HTTP/1.1\r\nhost: 127.0.0.1\r\ncookie: {cookie}\r\nx-kestrel: 1\r\n\r\n")
+}
+
+fn cookie_of(head: &str) -> String {
+    head.lines()
+        .find_map(|l| l.strip_prefix("set-cookie: "))
         .unwrap()
-        .status
-        .success());
-    let token = std::fs::read_to_string(data.join("phone-token")).unwrap();
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_bring_their_own_key_and_stay_isolated() {
+    let root = std::env::temp_dir().join(format!("kestrel-web-{}", std::process::id()));
+    let data = root.join("server");
+    std::fs::create_dir_all(&data).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
         .unwrap()
         .port();
     let addr = format!("127.0.0.1:{port}");
-    let mut child = std::process::Command::new(bin)
-        .args([
-            "--sync",
-            folder.to_str().unwrap(),
-            "--data",
-            data.to_str().unwrap(),
-            "--serve",
-            &addr,
-        ])
-        .env("KESTREL_SYNC_PASSPHRASE", PASS)
+    let kilo = mock_kilo().await;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_kestrel-runner"))
+        .args(["--serve", &addr, "--data", data.to_str().unwrap()])
+        .env("KESTREL_KILO_URL", &kilo)
+        .env_remove("KESTREL_SYNC_PASSPHRASE")
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
@@ -320,59 +256,174 @@ async fn web_client_signs_in_with_a_cookie_and_blocks_csrf() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    // The page itself is public and locked down by headers.
+    // The app page is public and locked down; no token anywhere.
     let (code, head, body) = http_raw(&addr, "GET / HTTP/1.1\r\nhost: x\r\n\r\n".into()).await;
     assert_eq!(code, 200);
-    assert!(body.contains("Sign in to your Kestrel"));
-    assert!(head.contains("content-security-policy") && head.contains("frame-ancestors 'none'"));
+    assert!(body.contains("Create an account") && body.contains("Kilo"));
+    assert!(head.contains("content-security-policy"));
+    assert!(
+        http_raw(&addr, "GET /v1/server HTTP/1.1\r\nhost: x\r\n\r\n".into())
+            .await
+            .2
+            .contains("\"firstAccount\":true")
+    );
 
-    let login = |tok: &str, csrf: bool| {
-        let b = format!("{{\"token\":\"{tok}\"}}");
-        format!(
-            "POST /v1/login HTTP/1.1\r\nhost: 127.0.0.1\r\n{}content-length: {}\r\n\r\n{b}",
-            if csrf { "x-kestrel: 1\r\n" } else { "" },
-            b.len()
-        )
-    };
+    let creds = r#"{"username":"sam","password":"correct horse"}"#;
     assert_eq!(
-        http_raw(&addr, login(&token, false)).await.0,
+        http_raw(&addr, post("/v1/signup", None, false, creds))
+            .await
+            .0,
         403,
         "cross-site form posts are refused"
     );
-    assert_eq!(http_raw(&addr, login(&"f".repeat(64), true)).await.0, 401);
-    let (code, head, _) = http_raw(&addr, login(&token, true)).await;
+    let (code, head, _) = http_raw(&addr, post("/v1/signup", None, true, creds)).await;
     assert_eq!(code, 200);
-    let cookie = head
-        .lines()
-        .find_map(|l| l.strip_prefix("set-cookie: "))
+    let sam = cookie_of(&head);
+    assert!(head.contains("HttpOnly") && head.contains("SameSite=Strict"));
+
+    // Before a key: asking says to set up, and there is no server-wide key to fall back on.
+    let (_, _, me) = http_raw(&addr, get("/v1/me", &sam)).await;
+    assert!(
+        me.contains("\"provider\":\"kilo\"") && !me.contains("\"hasKey\":true"),
+        "{me}"
+    );
+    let (_, _, r) = http_raw(
+        &addr,
+        post(
+            "/v1/ask",
+            Some(&sam),
+            true,
+            r#"{"text":"hi","realmId":"realm_ebay"}"#,
+        ),
+    )
+    .await;
+    assert!(r.contains("needsSetup"), "{r}");
+
+    // Bring your own key, see free models first, pick one, chat.
+    let (code, _, r) = http_raw(
+        &addr,
+        post(
+            "/v1/keys",
+            Some(&sam),
+            true,
+            r#"{"provider":"kilo","key":"kilo-users-own-key-123"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    let (_, _, models) = http_raw(&addr, get("/v1/models?provider=kilo", &sam)).await;
+    let free = models.find("z-ai/glm-5:free").unwrap();
+    let paid = models.find("openai/gpt-6:paid").unwrap();
+    assert!(free < paid, "free models are listed first: {models}");
+    assert_eq!(
+        http_raw(
+            &addr,
+            post(
+                "/v1/settings",
+                Some(&sam),
+                true,
+                r#"{"provider":"kilo","model":"z-ai/glm-5:free"}"#
+            )
+        )
+        .await
+        .0,
+        200
+    );
+    let (code, _, r) = http_raw(
+        &addr,
+        post(
+            "/v1/ask",
+            Some(&sam),
+            true,
+            r#"{"text":"hello","realmId":"realm_ebay"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(code, 200);
+    assert!(r.contains("Hi from a free model."), "{r}");
+    assert!(http_raw(&addr, get("/v1/history?realmId=realm_ebay", &sam))
+        .await
+        .2
+        .contains("Hi from a free model."));
+    let keys_file = std::fs::read_dir(data.join("users"))
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path()
+        .join("keys.age");
+    assert!(
+        !std::fs::read(keys_file)
+            .unwrap()
+            .windows(10)
+            .any(|w| w == b"kilo-users"),
+        "keys are encrypted at rest"
+    );
+
+    // A second person sees none of it.
+    let (code, head, _) = http_raw(
+        &addr,
+        post(
+            "/v1/signup",
+            None,
+            true,
+            r#"{"username":"jo","password":"another secret"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(code, 200);
+    let jo = cookie_of(&head);
+    assert!(!http_raw(&addr, get("/v1/history?realmId=realm_ebay", &jo))
+        .await
+        .2
+        .contains("free model"));
+    assert!(
+        !http_raw(&addr, get("/v1/me", &jo))
+            .await
+            .2
+            .contains("\"hasKey\":true"),
+        "jo has no key until jo adds one"
+    );
+
+    // Sign-in, wrong password, app-style bearer session, sign-out.
+    assert_eq!(
+        http_raw(
+            &addr,
+            post(
+                "/v1/login",
+                None,
+                true,
+                r#"{"username":"sam","password":"nope nope"}"#
+            )
+        )
+        .await
+        .0,
+        401
+    );
+    let (code, _, body) = http_raw(&addr, post("/v1/login", None, true, creds)).await;
+    assert_eq!(code, 200);
+    let sid = serde_json::from_str::<serde_json::Value>(&body).unwrap()["session"]
+        .as_str()
         .unwrap()
         .to_string();
-    assert!(
-        cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"),
-        "{cookie}"
-    );
-    let sid = cookie.split(';').next().unwrap().to_string();
-
-    let get = |path: &str, csrf: bool| {
-        format!(
-            "GET {path} HTTP/1.1\r\nhost: x\r\ncookie: {sid}\r\n{}\r\n",
-            if csrf { "x-kestrel: 1\r\n" } else { "" }
-        )
-    };
-    let (code, _, body) = http_raw(&addr, get("/v1/status", true)).await;
-    assert_eq!(code, 200, "{body}");
+    let (code, _, _) = http_raw(
+        &addr,
+        format!("GET /v1/me HTTP/1.1\r\nhost: x\r\nauthorization: Bearer {sid}\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(code, 200, "apps use the session as a bearer");
     assert_eq!(
-        http_raw(&addr, get("/v1/status", false)).await.0,
+        http_raw(
+            &addr,
+            format!("GET /v1/me HTTP/1.1\r\nhost: x\r\ncookie: {sam}\r\n\r\n")
+        )
+        .await
+        .0,
         401,
         "cookie alone is not enough (CSRF)"
     );
-    let (code, _, body) = http_raw(&addr, get("/v1/history?realmId=realm_ebay", true)).await;
-    assert_eq!(code, 200);
-    assert!(body.contains("\"messages\""));
-    assert_eq!(http_raw(&addr, get("/v1/routines", true)).await.0, 200);
-    // Sign out kills the session.
-    http_raw(&addr, format!("POST /v1/logout HTTP/1.1\r\nhost: x\r\ncookie: {sid}\r\nx-kestrel: 1\r\ncontent-length: 0\r\n\r\n")).await;
-    assert_eq!(http_raw(&addr, get("/v1/status", true)).await.0, 401);
+    http_raw(&addr, post("/v1/logout", Some(&sam), true, "")).await;
+    assert_eq!(http_raw(&addr, get("/v1/me", &sam)).await.0, 401);
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&root);

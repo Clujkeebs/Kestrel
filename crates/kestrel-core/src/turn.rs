@@ -35,7 +35,7 @@ pub struct Turn {
 pub fn supports_tools(p: Provider) -> bool {
     matches!(
         p,
-        Provider::Anthropic | Provider::Openai | Provider::Xai | Provider::Ollama
+        Provider::Anthropic | Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Ollama
     )
 }
 
@@ -109,7 +109,7 @@ impl Gateway {
                         "messages": messages,
                     }))
             }
-            Provider::Openai | Provider::Xai => {
+            Provider::Openai | Provider::Xai | Provider::Kilo => {
                 let tools: Vec<Value> = tools
                     .iter()
                     .map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } }))
@@ -117,7 +117,7 @@ impl Gateway {
                 let mut msgs = vec![json!({ "role": "system", "content": system })];
                 msgs.extend(messages.iter().cloned());
                 self.http
-                    .post(format!("{}/v1/chat/completions", self.openai_base(p)))
+                    .post(format!("{}/chat/completions", self.openai_api(p)))
                     .bearer_auth(Self::key(p, cred)?)
                     .json(&json!({ "model": model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs, "tools": tools }))
             }

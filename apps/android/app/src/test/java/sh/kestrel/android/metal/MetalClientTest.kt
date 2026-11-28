@@ -24,10 +24,11 @@ class MetalClientTest {
     }
 
     @Test
-    fun tokensMustBeTheRunnersFormat() {
-        assertNull(MetalClient.tokenProblem("a".repeat(64)))
-        assertNotNull(MetalClient.tokenProblem("a".repeat(63)))
-        assertNotNull(MetalClient.tokenProblem("Z".repeat(64)))
+    fun signInIsAUsernameAndPassword() {
+        assertNull(MetalClient.credentialsProblem("sam", "correct horse"))
+        assertNotNull(MetalClient.credentialsProblem("", "correct horse"))
+        assertNotNull(MetalClient.credentialsProblem("sam", "short"))
+        assertEquals("{\"username\":\"sam\",\"password\":\"p\\\"w d\"}", MetalClient.loginBody(" sam ", "p\"w d"))
     }
 
     @Test
@@ -44,7 +45,8 @@ class MetalClientTest {
         assertEquals("needs_you", ok.status)
         assertEquals("eBay Resell", ok.realm)
         assertNull(ok.error)
-        assertTrue(MetalClient.parseReply(401, "{}").error!!.contains("Pair again"))
+        assertTrue(MetalClient.parseReply(401, "{}").error!!.contains("sign in again"))
+        assertTrue(MetalClient.parseReply(400, """{"error":"Add your Kilo Gateway key in Settings first.","needsSetup":true}""").error!!.contains("Kilo"))
         assertEquals("busy", MetalClient.parseReply(429, """{"error":"busy"}""").error)
         assertEquals("é", Json.parseObject("""{"k":"é"}""")["k"])
     }

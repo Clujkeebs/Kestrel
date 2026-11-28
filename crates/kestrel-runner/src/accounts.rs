@@ -1,0 +1,406 @@
+//! Accounts for a shared Kestrel server (the web client).
+//!
+//! - Username + password (argon2id). No tokens to copy around.
+//! - Every account brings its own model keys. They're stored per account,
+//!   encrypted to the server's own age key (`/data/master.key`, 0600), and
+//!   only ever leave the server inside requests to that account's provider.
+//! - Every account gets its own realm database and its own file area, and the
+//!   agent's shell tool is off: nobody's agent can see anybody else's data.
+
+use age::secrecy::ExposeSecret;
+use kestrel_core::files::Files;
+use kestrel_core::gateway::Gateway;
+use kestrel_core::realms::{now_ms, random_hex, RealmStore};
+use kestrel_core::routines::{CancellationToken, RoutineHost};
+use kestrel_core::vault::{SecretStore, Vault, VaultError};
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub const MIN_PASSWORD: usize = 8;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: String,
+    pub username: String,
+    pub provider: String,
+    pub model: String,
+}
+
+pub fn valid_username(u: &str) -> bool {
+    (2..=32).contains(&u.len())
+        && u.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        && u.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn hash_password(pw: &str) -> Result<String, String> {
+    use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
+    let salt = SaltString::generate(&mut OsRng);
+    argon2::Argon2::default()
+        .hash_password(pw.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|e| e.to_string())
+}
+
+fn check_password(pw: &str, stored: &str) -> bool {
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    PasswordHash::new(stored).is_ok_and(|h| {
+        argon2::Argon2::default()
+            .verify_password(pw.as_bytes(), &h)
+            .is_ok()
+    })
+}
+
+/// The server's own age identity, created on first start.
+fn master_identity(dir: &Path) -> Result<age::x25519::Identity, String> {
+    let path = dir.join("master.key");
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        return s
+            .trim()
+            .parse::<age::x25519::Identity>()
+            .map_err(|e| format!("bad master.key: {e}"));
+    }
+    let id = age::x25519::Identity::generate();
+    crate::write_private(&path, id.to_string().expose_secret())
+        .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+    Ok(id)
+}
+
+/// One account's model keys: a small JSON map, age-encrypted at rest.
+pub struct AccountKeys {
+    path: PathBuf,
+    identity: age::x25519::Identity,
+    lock: Mutex<()>,
+}
+
+impl AccountKeys {
+    fn load(&self) -> BTreeMap<String, String> {
+        let Ok(cipher) = std::fs::read(&self.path) else {
+            return BTreeMap::new();
+        };
+        let plain = (|| -> Option<Vec<u8>> {
+            let d = age::Decryptor::new(&cipher[..]).ok()?;
+            let mut r = d
+                .decrypt(std::iter::once(&self.identity as &dyn age::Identity))
+                .ok()?;
+            let mut out = Vec::new();
+            r.read_to_end(&mut out).ok()?;
+            Some(out)
+        })();
+        plain
+            .and_then(|p| serde_json::from_slice(&p).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, map: &BTreeMap<String, String>) -> Result<(), VaultError> {
+        let plain = zeroize::Zeroizing::new(
+            serde_json::to_vec(map).map_err(|e| VaultError::Invalid(e.to_string()))?,
+        );
+        let recipient = self.identity.to_public();
+        let enc =
+            age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
+                .map_err(|e| VaultError::Invalid(e.to_string()))?;
+        let mut out = Vec::new();
+        let mut w = enc
+            .wrap_output(&mut out)
+            .map_err(|e| VaultError::Invalid(e.to_string()))?;
+        w.write_all(&plain)
+            .and_then(|_| w.finish().map(|_| ()))
+            .map_err(|e| VaultError::Invalid(e.to_string()))?;
+        let tmp = self.path.with_extension("tmp");
+        crate::write_private_bytes(&tmp, &out)
+            .and_then(|_| std::fs::rename(&tmp, &self.path))
+            .map_err(|e| VaultError::Unavailable(e.to_string()))
+    }
+}
+
+impl SecretStore for AccountKeys {
+    fn get(&self, account: &str) -> Result<Option<String>, VaultError> {
+        let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(self.load().get(account).cloned())
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError> {
+        let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut m = self.load();
+        m.insert(account.to_string(), secret.to_string());
+        self.save(&m)
+    }
+    fn delete(&self, account: &str) -> Result<(), VaultError> {
+        let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut m = self.load();
+        m.remove(account);
+        self.save(&m)
+    }
+}
+
+/// An account's isolated host plus its key store.
+pub type AccountHost = (Arc<RoutineHost>, Arc<Vault>);
+
+pub struct Accounts {
+    dir: PathBuf,
+    db: Mutex<rusqlite::Connection>,
+    identity: age::x25519::Identity,
+    gateway: Arc<Gateway>,
+    cancel: CancellationToken,
+    hosts: Mutex<HashMap<String, AccountHost>>,
+    pub open_signup: bool,
+    pub max_accounts: i64,
+}
+
+impl Accounts {
+    pub fn open(
+        dir: &Path,
+        gateway: Arc<Gateway>,
+        cancel: CancellationToken,
+    ) -> Result<Self, String> {
+        std::fs::create_dir_all(dir.join("users")).map_err(|e| e.to_string())?;
+        let db = rusqlite::Connection::open(dir.join("accounts.db")).map_err(|e| e.to_string())?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE IF NOT EXISTS accounts (
+                id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, pass_hash TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT 'kilo', model TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);",
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Self {
+            identity: master_identity(dir)?,
+            dir: dir.to_path_buf(),
+            db: Mutex::new(db),
+            gateway,
+            cancel,
+            hosts: Mutex::new(HashMap::new()),
+            open_signup: std::env::var("KESTREL_SIGNUP")
+                .map(|v| v != "closed")
+                .unwrap_or(true),
+            max_accounts: std::env::var("KESTREL_MAX_ACCOUNTS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(100),
+        })
+    }
+
+    fn db(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
+        self.db.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn count(&self) -> i64 {
+        self.db()
+            .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
+            .unwrap_or(0)
+    }
+
+    fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
+        Ok(Account {
+            id: r.get(0)?,
+            username: r.get(1)?,
+            provider: r.get(2)?,
+            model: r.get(3)?,
+        })
+    }
+
+    pub fn get(&self, id: &str) -> Option<Account> {
+        self.db()
+            .query_row(
+                "SELECT id, username, provider, model FROM accounts WHERE id=?1",
+                [id],
+                Self::row,
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn all(&self) -> Vec<Account> {
+        let db = self.db();
+        let Ok(mut st) = db.prepare("SELECT id, username, provider, model FROM accounts") else {
+            return vec![];
+        };
+        st.query_map([], Self::row)
+            .map(|it| it.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn sign_up(&self, username: &str, password: &str) -> Result<Account, String> {
+        let username = username.trim();
+        if !valid_username(username) {
+            return Err("Usernames are 2–32 letters, digits, dots, dashes or underscores.".into());
+        }
+        if password.chars().count() < MIN_PASSWORD {
+            return Err(format!(
+                "Use a password of at least {MIN_PASSWORD} characters."
+            ));
+        }
+        let n = self.count();
+        if n > 0 && !self.open_signup {
+            return Err("Sign-ups are closed on this server.".into());
+        }
+        if n >= self.max_accounts {
+            return Err("This server is full.".into());
+        }
+        let hash = hash_password(password)?;
+        let id = format!("acct_{}", random_hex(8));
+        self.db()
+            .execute(
+                "INSERT INTO accounts (id, username, pass_hash, created_at) VALUES (?1,?2,?3,?4)",
+                params![id, username, hash, now_ms()],
+            )
+            .map_err(|e| {
+                if e.to_string().contains("UNIQUE") {
+                    "That username is taken.".to_string()
+                } else {
+                    e.to_string()
+                }
+            })?;
+        self.get(&id).ok_or_else(|| "account vanished".into())
+    }
+
+    pub fn sign_in(&self, username: &str, password: &str) -> Option<Account> {
+        let row: Option<(String, String)> = self
+            .db()
+            .query_row(
+                "SELECT id, pass_hash FROM accounts WHERE username=?1",
+                [username.trim()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        match row {
+            Some((id, hash)) if check_password(password, &hash) => self.get(&id),
+            _ => {
+                // Same work either way, so timing doesn't reveal which usernames exist.
+                let _ = check_password(password, "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$0000000000000000000000000000000000000000000");
+                None
+            }
+        }
+    }
+
+    pub fn set_model(&self, id: &str, provider: &str, model: &str) -> Result<(), String> {
+        if kestrel_core::Provider::parse(provider).is_none()
+            || model.len() > 200
+            || model.contains(char::is_whitespace)
+        {
+            return Err("Pick a provider and model.".into());
+        }
+        self.db()
+            .execute(
+                "UPDATE accounts SET provider=?2, model=?3 WHERE id=?1",
+                params![id, provider, model],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// The account's isolated world: its realms DB, its file area, its keys. No shell, no browser.
+    pub fn host(&self, id: &str) -> Result<AccountHost, String> {
+        if let Some(h) = self.hosts.lock().unwrap_or_else(|p| p.into_inner()).get(id) {
+            return Ok(h.clone());
+        }
+        if !id.starts_with("acct_") || !id[5..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("bad account".into());
+        }
+        let root = self.dir.join("users").join(id);
+        let home = root.join("files");
+        std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+        let store =
+            Arc::new(RealmStore::open(&root.join("kestrel_realms.db")).map_err(|e| e.to_string())?);
+        let vault = Arc::new(Vault::new(Box::new(AccountKeys {
+            path: root.join("keys.age"),
+            identity: self.identity.clone(),
+            lock: Mutex::new(()),
+        })));
+        let host = Arc::new(RoutineHost {
+            store,
+            vault: vault.clone(),
+            gateway: self.gateway.clone(),
+            ghost: None,
+            files: Files::new(home).ok().map(Arc::new),
+            cancel: self.cancel.clone(),
+            mcp: None,
+            allow_shell: false,
+        });
+        self.hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id.to_string(), (host.clone(), vault.clone()));
+        Ok((host, vault))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestrel_core::Provider;
+
+    fn temp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("kestrel-accounts-{}", random_hex(6)));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn sign_up_sign_in_and_isolation() {
+        let dir = temp();
+        let a = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+        assert!(
+            a.sign_up("a", "longenough").is_err(),
+            "short usernames refused"
+        );
+        assert!(
+            a.sign_up("sam", "short").is_err(),
+            "short passwords refused"
+        );
+        let sam = a.sign_up("sam", "correct horse").unwrap();
+        assert_eq!(
+            sam.provider, "kilo",
+            "new accounts start on Kilo's free models"
+        );
+        assert!(
+            a.sign_up("SAM", "another one!")
+                .unwrap_err()
+                .contains("taken"),
+            "usernames are case-insensitive"
+        );
+        assert!(a.sign_in("sam", "wrong password").is_none());
+        assert_eq!(a.sign_in("sam", "correct horse").unwrap().id, sam.id);
+        let jo = a.sign_up("jo", "another secret").unwrap();
+
+        // Keys are per account and encrypted on disk.
+        let (_, sv) = a.host(&sam.id).unwrap();
+        sv.set(Provider::Kilo, "kilo-sam-key-0123456789").unwrap();
+        let (_, jv) = a.host(&jo.id).unwrap();
+        assert!(
+            jv.credential(Provider::Kilo).unwrap().is_none(),
+            "jo can't see sam's key"
+        );
+        let raw = std::fs::read(dir.join("users").join(&sam.id).join("keys.age")).unwrap();
+        assert!(
+            !raw.windows(8).any(|w| w == b"kilo-sam"),
+            "keys are encrypted at rest"
+        );
+        // Survives a restart (same master key).
+        drop(a);
+        let a2 = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+        let (sh, sv2) = a2.host(&sam.id).unwrap();
+        assert!(sv2.credential(Provider::Kilo).unwrap().is_some());
+        assert!(
+            !sh.allow_shell && sh.ghost.is_none(),
+            "shared accounts get no shell and no browser"
+        );
+        // Separate realm databases.
+        let (jh, _) = a2.host(&jo.id).unwrap();
+        sh.store
+            .append_user("realm_ebay", "sam's private note")
+            .unwrap();
+        assert!(jh.store.messages("realm_ebay", 10).unwrap().is_empty());
+        a2.set_model(&sam.id, "kilo", "z-ai/glm-5:free").unwrap();
+        assert_eq!(a2.get(&sam.id).unwrap().model, "z-ai/glm-5:free");
+        assert!(a2.set_model(&sam.id, "nope", "x").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

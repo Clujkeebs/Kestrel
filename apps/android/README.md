@@ -23,14 +23,14 @@ your agents. The only network traffic is to that runner, and only when you send 
   - `open <app>`, `launch <app>`, `start <app>`: fuzzy-matched against installed app names ("open spotfy" finds
     Spotify, "you tube" finds YouTube, "ym" finds YouTube Music).
   - `car mode` / `exit car mode`, `settings`, `home`, `all apps`, `maps` / `navigation`, `music`.
-  - Anything else goes to your Kestrel Metal when one is connected (Settings → Kestrel Metal: the runner's URL plus
-    the token from `kestrel-runner pair`). The reply appears on the home screen. Actions that would need your
+  - Anything else goes to your Kestrel server when you're signed in (Settings → Kestrel Metal: the server's URL,
+    then your Kestrel username and password, or Create account). The reply appears on the home screen. Actions that would need your
     approval are never approved from the phone; they come back as "Needs you on the desktop". Without a
     connection the app says so and keeps the command in the local history (clock icon), which never leaves the
     device.
 - Ghost-Tabs drawer (tab icon, or swipe in from the right edge): an empty state that explains what Ghost-Tabs are.
 - Settings: accent colour (Signal Orange, Acid Lime, Archival Bone, Ember, Glacier), "Set as default launcher",
-  Start in Car Mode, Night-red display, microphone status, Kestrel Metal (URL and token; the token is encrypted with
+  Start in Car Mode, Night-red display, microphone status, Kestrel Metal (URL and sign-in; only the session is kept, encrypted with
   an Android Keystore key, and plain http is refused except to loopback, LAN and tailnet hosts), about.
 
 **Car Mode**: the CarPlay / Android Auto plan

@@ -10,15 +10,18 @@ pub enum Provider {
     Openai,
     Google,
     Xai,
+    /// Kilo Gateway: OpenAI-compatible access to hundreds of models, including free ones.
+    Kilo,
     Ollama,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 5] = [
+    pub const ALL: [Provider; 6] = [
         Provider::Anthropic,
         Provider::Openai,
         Provider::Google,
         Provider::Xai,
+        Provider::Kilo,
         Provider::Ollama,
     ];
 
@@ -28,6 +31,7 @@ impl Provider {
             Provider::Openai => "openai",
             Provider::Google => "google",
             Provider::Xai => "xai",
+            Provider::Kilo => "kilo",
             Provider::Ollama => "ollama",
         }
     }
@@ -38,6 +42,7 @@ impl Provider {
             Provider::Openai => "OpenAI",
             Provider::Google => "Google",
             Provider::Xai => "xAI",
+            Provider::Kilo => "Kilo Gateway",
             Provider::Ollama => "Ollama",
         }
     }
@@ -54,6 +59,10 @@ impl Provider {
     /// Best guess at who serves a model id ("claude-…" → Anthropic, "llama3.2:latest" → Ollama…).
     pub fn for_model(model: &str) -> Option<Provider> {
         let m = model.to_ascii_lowercase();
+        // "vendor/model[:tag]" ids (e.g. "z-ai/glm-5:free") are gateway models.
+        if m.starts_with("kilo/") || (m.contains('/') && !m.starts_with("local:")) {
+            return Some(Provider::Kilo);
+        }
         if m.starts_with("claude") {
             Some(Provider::Anthropic)
         } else if m.starts_with("gpt")

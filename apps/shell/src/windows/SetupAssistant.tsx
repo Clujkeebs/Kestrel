@@ -30,6 +30,7 @@ export function needsOnboarding(): boolean {
 }
 
 const CLOUD: { id: ProviderId; name: string; placeholder: string; where: string }[] = [
+  { id: "kilo", name: "Kilo Gateway (free models)", placeholder: "Your Kilo API key", where: "kilo.ai (free account)" },
   { id: "anthropic", name: "Anthropic (Claude)", placeholder: "sk-ant-…", where: "console.anthropic.com" },
   { id: "openai", name: "OpenAI", placeholder: "sk-…", where: "platform.openai.com" },
   { id: "google", name: "Google (Gemini)", placeholder: "AIza…", where: "aistudio.google.com" },
@@ -57,7 +58,7 @@ export function SetupAssistant({ windowId }: AppProps) {
   const [step, setStep] = useState(0);
   const vault = useVault();
   const { aiProvider, setAiModel } = useSettings();
-  const [provider, setProvider] = useState<ProviderId>("anthropic");
+  const [provider, setProvider] = useState<ProviderId>("kilo");
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

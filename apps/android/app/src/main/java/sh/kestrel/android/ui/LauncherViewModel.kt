@@ -143,12 +143,22 @@ class LauncherViewModel(application: Application, private val saved: SavedStateH
     fun setAccent(a: Accent) = viewModelScope.launch { settingsRepo.setAccent(a) }
     fun setGatewayUrl(u: String) = viewModelScope.launch { settingsRepo.setGatewayUrl(u) }
 
-    /** Seal the bridge token with the Keystore before it touches storage; blank forgets it. */
-    fun setMetalToken(t: String) = viewModelScope.launch {
-        val sealed = if (t.isBlank()) "" else withContext(Dispatchers.Default) { runCatching { TokenVault.seal(t.trim()) }.getOrDefault("") }
+    /** Sign in to your Kestrel; only the session (sealed by the Keystore) is stored, never the password. */
+    fun signInMetal(username: String, password: String, create: Boolean) = viewModelScope.launch {
+        val url = settings.value?.gatewayUrl.orEmpty()
+        showStatus(Outcome.Cloud, if (create) "Creating your account…" else "Signing in…", url)
+        val (session, err) = withContext(Dispatchers.IO) { MetalClient.login(url, username, password, create) }
+        if (session == null) {
+            showStatus(Outcome.Failed, "Couldn't sign in", err.orEmpty())
+            return@launch
+        }
+        val sealed = withContext(Dispatchers.Default) { runCatching { TokenVault.seal(session) }.getOrDefault("") }
         settingsRepo.setMetalTokenSealed(sealed)
-        if (t.isNotBlank() && sealed.isEmpty()) showStatus(Outcome.Failed, "Couldn't secure the token", "This device's keystore refused it. Nothing was saved.")
+        if (sealed.isEmpty()) showStatus(Outcome.Failed, "Couldn't secure your session", "This device's keystore refused it.")
+        else showStatus(Outcome.Local, "Signed in as ${username.trim()}", "Commands that aren't local now go to your Kestrel.")
     }
+
+    fun signOutMetal() = viewModelScope.launch { settingsRepo.setMetalTokenSealed("") }
     fun setStartInCarMode(on: Boolean) = viewModelScope.launch { settingsRepo.setStartInCarMode(on) }
     fun setCarNightMode(on: Boolean) = viewModelScope.launch { settingsRepo.setCarNightMode(on) }
     fun clearHistory() = viewModelScope.launch { settingsRepo.clearHistory() }
@@ -259,7 +269,7 @@ class LauncherViewModel(application: Application, private val saved: SavedStateH
         viewModelScope.launch {
             val reply = withContext(Dispatchers.IO) {
                 val token = TokenVault.open(sealed)
-                if (token == null) MetalClient.Reply("", "error", "", "The saved token can't be read on this device any more — paste it again in Settings.")
+                if (token == null) MetalClient.Reply("", "error", "", "Your sign-in can't be read on this device any more — sign in again in Settings.")
                 else MetalClient.ask(url, token, text)
             }
             val err = reply.error

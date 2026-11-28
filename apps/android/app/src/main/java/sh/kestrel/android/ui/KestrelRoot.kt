@@ -249,7 +249,8 @@ private fun Screens(
                 voice = VoiceStatus(micGranted, recognizer.isAvailable),
                 onAccent = { vm.setAccent(it) },
                 onGatewayUrl = { vm.setGatewayUrl(it) },
-                onMetalToken = { vm.setMetalToken(it) },
+                onMetalSignIn = { u, pw, create -> vm.signInMetal(u, pw, create) },
+                onMetalSignOut = { vm.signOutMetal() },
                 onStartInCar = { vm.setStartInCarMode(it) },
                 onCarNight = { vm.setCarNightMode(it) },
                 onSetDefaultLauncher = {

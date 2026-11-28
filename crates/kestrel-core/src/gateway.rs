@@ -106,6 +106,8 @@ pub struct Endpoints {
     pub openai: String,
     pub google: String,
     pub xai: String,
+    /// Full API prefix (no /v1): requests go to {kilo}/chat/completions.
+    pub kilo: String,
 }
 
 impl Default for Endpoints {
@@ -115,6 +117,11 @@ impl Default for Endpoints {
             openai: "https://api.openai.com".into(),
             google: "https://generativelanguage.googleapis.com".into(),
             xai: "https://api.x.ai".into(),
+            // Overridable for self-hosted/compatible gateways (and tests).
+            kilo: std::env::var("KESTREL_KILO_URL")
+                .ok()
+                .filter(|u| u.starts_with("http"))
+                .unwrap_or_else(|| "https://api.kilo.ai/api/gateway".into()),
         }
     }
 }
@@ -257,11 +264,12 @@ impl Gateway {
         }
     }
 
-    pub(crate) fn openai_base(&self, p: Provider) -> &str {
-        if p == Provider::Xai {
-            &self.endpoints.xai
-        } else {
-            &self.endpoints.openai
+    /// API prefix for OpenAI-compatible providers, ending where "/chat/completions" goes.
+    pub(crate) fn openai_api(&self, p: Provider) -> String {
+        match p {
+            Provider::Xai => format!("{}/v1", self.endpoints.xai),
+            Provider::Kilo => self.endpoints.kilo.trim_end_matches('/').to_string(),
+            _ => format!("{}/v1", self.endpoints.openai),
         }
     }
 
@@ -294,7 +302,7 @@ impl Gateway {
                 }
                 rb.json(&body)
             }
-            Provider::Openai | Provider::Xai => {
+            Provider::Openai | Provider::Xai | Provider::Kilo => {
                 let mut msgs = vec![json!({ "role": "system", "content": req.system })];
                 msgs.extend(
                     req.messages
@@ -302,7 +310,7 @@ impl Gateway {
                         .map(|m| json!({ "role": m.role, "content": m.content })),
                 );
                 self.http
-                    .post(format!("{}/v1/chat/completions", self.openai_base(p)))
+                    .post(format!("{}/chat/completions", self.openai_api(p)))
                     .bearer_auth(Self::key(p, cred)?)
                     .json(&json!({ "model": req.model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs }))
             }
@@ -479,7 +487,7 @@ impl Gateway {
                 }
                 _ => {}
             },
-            Provider::Openai | Provider::Xai => {
+            Provider::Openai | Provider::Xai | Provider::Kilo => {
                 if let Some(msg) = v.pointer("/error/message").and_then(Value::as_str) {
                     return Err(GatewayError::Http {
                         provider: p,
@@ -567,9 +575,9 @@ impl Gateway {
                 .get(format!("{}/v1/models?limit=100", self.endpoints.anthropic))
                 .header("x-api-key", Self::key(provider, cred)?)
                 .header("anthropic-version", ANTHROPIC_VERSION),
-            Provider::Openai | Provider::Xai => self
+            Provider::Openai | Provider::Xai | Provider::Kilo => self
                 .http
-                .get(format!("{}/v1/models", self.openai_base(provider)))
+                .get(format!("{}/models", self.openai_api(provider)))
                 .bearer_auth(Self::key(provider, cred)?),
             Provider::Google => self
                 .http
@@ -602,25 +610,27 @@ impl Gateway {
         };
         let mut models = match provider {
             Provider::Anthropic => ids(v.get("data").and_then(Value::as_array), "id"),
-            Provider::Openai | Provider::Xai => ids(v.get("data").and_then(Value::as_array), "id")
-                .into_iter()
-                .filter(|id| {
-                    ![
-                        "embedding",
-                        "whisper",
-                        "tts",
-                        "dall-e",
-                        "moderation",
-                        "transcribe",
-                        "image",
-                        "audio",
-                        "realtime",
-                        "search",
-                    ]
-                    .iter()
-                    .any(|bad| id.contains(bad))
-                })
-                .collect(),
+            Provider::Openai | Provider::Xai | Provider::Kilo => {
+                ids(v.get("data").and_then(Value::as_array), "id")
+                    .into_iter()
+                    .filter(|id| {
+                        ![
+                            "embedding",
+                            "whisper",
+                            "tts",
+                            "dall-e",
+                            "moderation",
+                            "transcribe",
+                            "image",
+                            "audio",
+                            "realtime",
+                            "search",
+                        ]
+                        .iter()
+                        .any(|bad| id.contains(bad))
+                    })
+                    .collect()
+            }
             Provider::Google => v
                 .get("models")
                 .and_then(Value::as_array)
@@ -719,6 +729,7 @@ mod tests {
             openai: base.into(),
             google: base.into(),
             xai: base.into(),
+            kilo: base.into(),
         })
     }
 
@@ -1066,6 +1077,39 @@ mod tests {
         assert!(
             started.elapsed() < std::time::Duration::from_secs(5),
             "never stalls a chat"
+        );
+    }
+
+    #[tokio::test]
+    async fn kilo_gateway_uses_its_own_paths_and_the_users_key() {
+        let (base, mreq) = serve(
+            200,
+            "application/json",
+            r#"{"data":[{"id":"z-ai/glm-5:free"},{"id":"anthropic/claude-sonnet-5-5"}]}"#.into(),
+        )
+        .await;
+        let models = gw(&base).list_models(Provider::Kilo, &key()).await.unwrap();
+        assert!(
+            models.contains(&"z-ai/glm-5:free".to_string()),
+            "{models:?}"
+        );
+        let raw = mreq.await.unwrap();
+        assert!(raw.starts_with("GET /models"), "{raw}");
+        assert!(raw
+            .to_ascii_lowercase()
+            .contains("authorization: bearer sk-test"));
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+            .to_string();
+        let (base, sreq) = serve(200, "text/event-stream", sse).await;
+        let (res, text) =
+            collect(&gw(&base), &req(Provider::Kilo, "z-ai/glm-5:free"), &key()).await;
+        assert!(res.is_ok(), "{res:?}");
+        assert_eq!(text, "hi");
+        assert!(sreq.await.unwrap().starts_with("POST /chat/completions"));
+        assert_eq!(Provider::for_model("z-ai/glm-5:free"), Some(Provider::Kilo));
+        assert_eq!(
+            Provider::for_model("llama3.2:latest"),
+            Some(Provider::Ollama)
         );
     }
 }

@@ -102,6 +102,8 @@ pub struct AgentCtx {
     pub secrets: Vec<zeroize::Zeroizing<String>>,
     /// Tokens this realm may still spend this month (None = unlimited / free model).
     pub budget_left: Option<u64>,
+    /// false for shared servers (web accounts): no shell tool at all.
+    pub allow_shell: bool,
 }
 
 impl AgentCtx {
@@ -451,6 +453,9 @@ async fn execute(
             .trash(s(i, "path"))
             .map(|_| "Moved to the Trash.".to_string())
             .map_err(|e| e.to_string()),
+        "run_command" if !ctx.allow_shell => Err(
+            "There's no shell on this Kestrel (shared server). Use the file tools instead.".into(),
+        ),
         "run_command" => run_shell(s(i, "command"), cancel).await,
         "browse" | "run_ghost_tab" | "save_ghost_tab" | "list_ghost_tabs" => {
             let (store, realm) = ctx
@@ -802,6 +807,9 @@ pub async fn run(
     events: &mut dyn AgentEvents,
 ) -> Result<(String, Usage), GatewayError> {
     let mut specs = tool_specs();
+    if !ctx.allow_shell {
+        specs.retain(|t| t.name != "run_command");
+    }
     if let Some(hub) = &ctx.mcp {
         specs.extend(hub.specs());
     }
@@ -909,6 +917,7 @@ mod tests {
                 tainted: Default::default(),
                 secrets: vec![],
                 budget_left: None,
+                allow_shell: true,
             },
             dir,
         )
@@ -1330,7 +1339,8 @@ mod tests {
             anthropic: base.clone(),
             openai: base.clone(),
             google: base.clone(),
-            xai: base,
+            xai: base.clone(),
+            kilo: base,
         });
         let (c, dir) = ctx(Autonomy::AskRisky);
         let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
@@ -1439,7 +1449,8 @@ mod tests {
             anthropic: base.clone(),
             openai: base.clone(),
             google: base.clone(),
-            xai: base,
+            xai: base.clone(),
+            kilo: base,
         });
         let (mut c, dir) = ctx(Autonomy::AskRisky);
         c.budget_left = Some(10);
