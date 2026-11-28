@@ -12,7 +12,7 @@ const SURFACES: Surface[] = [
     title: "macOS, Windows, Linux",
     body: "The full shell on Tauri v2 with a deterministic Rust core. This is the build you can run right now.",
     status: "shipped",
-    tag: "Sprint 0",
+    tag: "Available now",
     art: <DesktopArt />,
   },
   {

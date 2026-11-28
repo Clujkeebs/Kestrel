@@ -63,7 +63,7 @@ export function Download() {
             Install the developer preview.
           </h2>
           <p className="k-lede mx-auto mt-5 max-w-[560px]">
-            Sprint 0 builds for every desktop. Expect rough edges and fast changes, and tell us what breaks.
+            Builds for every desktop, plus kestrel-runner for Linux servers. Every download is checksum-verified. Expect rough edges and fast changes, and tell us what breaks.
           </p>
         </header>
 

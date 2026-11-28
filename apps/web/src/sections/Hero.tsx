@@ -32,7 +32,7 @@ export function Hero() {
               </span>
               PREVIEW
             </span>
-            Developer preview · Sprint 1
+            Developer preview · see what's shipped
             <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </a>
 
@@ -101,7 +101,7 @@ function HeroShot() {
         </div>
       </div>
       <figcaption className="mt-5 text-center font-mono text-[12px] tracking-[0.02em] text-balance text-mute">
-        The actual Sprint 0 build, running on Tauri v2. Not a mockup.
+        The actual build, running on Tauri v2. Not a mockup.
       </figcaption>
     </figure>
   );

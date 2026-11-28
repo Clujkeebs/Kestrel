@@ -6,49 +6,61 @@ const STOPS: Stop[] = [
   {
     sprint: "Sprint 0",
     title: "The desktop",
-    body: "Obsidian window manager, dock, Spotlight, AI drawer, Terminal, Docs, Vault & Settings, Kill Switch and accent theming.",
+    body: "Obsidian window manager, dock, Spotlight, AI drawer, a real terminal, Files, Docs, Vault & Settings and the Kill Switch.",
     status: "shipped",
   },
   {
     sprint: "Sprint 1",
     title: "Key vault + model gateway",
-    body: "API keys in the OS keychain behind Rust. One streaming gateway for Claude, GPT, Gemini, Grok and local Ollama.",
+    body: "API keys in the OS keychain behind Rust. One streaming gateway for Claude, GPT, Gemini, Grok and local Ollama, with offline fallback.",
     status: "shipped",
   },
   {
     sprint: "Sprint 2",
-    title: "Context Realms + Context Engine",
-    body: "Hard-walled Realms with their own windows, memory and keys, and a context engine that hands models exactly what matters.",
-    status: "building",
+    title: "Realms, agents and memory",
+    body: "Hard-walled Realms with their own history, memory and logins. Agents use your files, shell, web and MCP servers behind a Rust autonomy dial.",
+    status: "shipped",
   },
   {
     sprint: "Sprint 3",
     title: "Live Mutation Engine",
-    body: "Prompt your OS to add widgets and panels. Every mutation is a git snapshot with 1-click rollback.",
-    status: "planned",
+    body: "Prompt your OS to add widgets. They run in a locked sandbox, every change is snapshotted, and any change is one click from undone.",
+    status: "shipped",
   },
   {
     sprint: "Sprint 4",
     title: "Ghost-Tabs",
-    body: "Record a web workflow once; Kestrel replays it in a background tab and exposes it to models as an MCP tool.",
-    status: "planned",
+    body: "Record a web routine once; Kestrel replays it in a background tab with that Realm's own logins, and your agents can call it.",
+    status: "shipped",
   },
   {
-    sprint: "Then",
-    title: "24/7 Cloud VM + sync",
-    body: "An optional always-on VM so agents keep working while your laptop sleeps, with your setup synced across devices.",
-    status: "planned",
+    sprint: "Sprint 5",
+    title: "Encrypted sync + Metal",
+    body: "End-to-end encrypted sync through any folder you already sync, and kestrel-runner to keep your routines going 24/7 while your laptop sleeps.",
+    status: "shipped",
   },
   {
-    sprint: "Then",
+    sprint: "Sprint 7",
+    title: "App Forge + .seed setups",
+    body: "Describe a tool and get a real windowed app with saved data. Share your whole setup as one scrubbed .seed file.",
+    status: "shipped",
+  },
+  {
+    sprint: "Next",
     title: "Android launcher + Car Mode",
     body: "Kestrel as your phone's home screen, and a driving layout for wireless CarPlay and Android Auto AI boxes.",
-    status: "planned",
+    status: "building",
+  },
+  {
+    sprint: "Next",
+    title: "Signed in-place updates",
+    body: "Today every update is checksum-verified; next, signed releases that update themselves in place.",
+    status: "next",
   },
   {
     sprint: "Then",
-    title: "App Forge + .seed setups",
-    body: "Forge small apps from a prompt, and share your whole setup (Realms, widgets, tools) as a single .seed file.",
+    title: "Voice everywhere + P2P sync",
+    body: "Push-to-talk on every surface with local speech models, and device-to-device sync without a shared folder.",
     status: "planned",
   },
 ];
@@ -62,7 +74,7 @@ export function Roadmap() {
             id="roadmap-title"
             eyebrow="Roadmap"
             title="Built in the open, one sprint at a time."
-            lede="Strictly sequential. A sprint starts only when the previous one passes its verification gate, and each one lands as a single commit you can read."
+            lede="Nothing lands unless every gate is green: type-checks, builds, Rust and unit tests, and end-to-end tests against the real UI. Every commit is in the open."
           />
           <ul aria-label="Status legend" className="k-reveal mt-10 flex flex-wrap gap-x-6 gap-y-3 font-mono text-[12px] text-mute">
             {(["shipped", "building", "next", "planned"] as const).map((s) => (

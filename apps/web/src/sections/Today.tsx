@@ -2,15 +2,27 @@ import { useState } from "react";
 import { SectionHeader } from "../components/ui";
 
 const SHIPPED: { title: string; keys?: string[]; body: string }[] = [
-  { title: "Window manager", keys: ["F3"], body: "Drag, snap to edges, maximize, and Mission Control for every window at once." },
-  { title: "Spotlight", keys: ["⌘", "K"], body: "Launch apps, switch Realms and run OS actions from one palette." },
-  { title: "AI Drawer", keys: ["⌘", "J"], body: "Slides over the right edge without cramping the desktop. Models connect in Sprint 1." },
-  { title: "Terminal, Docs, Vault & Settings", body: "Built-in apps on the same window frame your own widgets will use." },
-  { title: "Kill Switch", body: "Hold the dot in the menu bar to cancel every stream, tab and token at once." },
-  { title: "Accent theming", body: "One accent on a monochrome canvas. Signal Orange by default, any color you like." },
+  { title: "Spotlight", keys: ["⌘", "K"], body: "Apps, Realms and actions, plus your files and this Realm's chats and memory." },
+  { title: "Agents that do things", keys: ["⌘", "J"], body: "Files, a real shell, the web and any MCP server, behind a per-Realm autonomy dial." },
+  { title: "App Forge", body: "Describe a tool and get a real windowed app with saved data, in a locked sandbox." },
+  { title: "Routines + Metal", body: "Recipes and agent tasks on a schedule, here or 24/7 on kestrel-runner." },
+  { title: "Encrypted sync", body: "Every device in step through a folder you already sync. The host only sees ciphertext." },
+  { title: "Kill Switch", body: "Hold the dot in the menu bar to stop every agent, stream, tab and routine at once." },
 ];
 
 const SHOTS = [
+  {
+    key: "forge",
+    label: "App Forge",
+    src: "/shot-app-forge.webp",
+    alt: "A forged Tally app running in its own Kestrel window, with its saved count of 41 loaded from the realm database.",
+  },
+  {
+    key: "routines",
+    label: "Routines",
+    src: "/shot-routines.webp",
+    alt: "The Routines app showing an Inbox digest routine that runs daily on Metal, with its last result marked ok.",
+  },
   {
     key: "mission",
     label: "Mission Control",
@@ -26,7 +38,7 @@ const SHOTS = [
 ] as const;
 
 export function Today() {
-  const [active, setActive] = useState<(typeof SHOTS)[number]["key"]>("mission");
+  const [active, setActive] = useState<(typeof SHOTS)[number]["key"]>("forge");
 
   return (
     <section aria-labelledby="today-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
@@ -34,13 +46,13 @@ export function Today() {
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <SectionHeader
             id="today-title"
-            eyebrow="Shipped · Sprint 0"
-            title="The desktop is real. Fly it today."
-            lede="Sprint 0 is a working desktop shell, not a concept video. Install it, open some windows, hit ⌘K."
+            eyebrow="Shipped · developer preview"
+            title="It is real. Fly it today."
+            lede="A working AI-native desktop, not a concept video. Install it, connect a model (or a free local one), and hit ⌘K."
           />
           <div
             role="tablist"
-            aria-label="Sprint 0 screenshots"
+            aria-label="Screenshots"
             className="k-reveal inline-flex self-start rounded-[10px] bg-white/[0.04] p-1 ring-1 ring-white/[0.07] ring-inset lg:self-end"
           >
             {SHOTS.map((s) => (
