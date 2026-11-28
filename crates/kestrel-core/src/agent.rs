@@ -149,7 +149,7 @@ fn risk_of(name: &str) -> Risk {
         | "schedule_routine" | "set_appearance" => Risk::Create,
         // Drafting a rule changes nothing until the operator approves it.
         "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
-        "create_agent" => Risk::Create,
+        "create_agent" | "create_realm" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -178,7 +178,7 @@ Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loa
 For anything beyond these (a new panel, a dashboard, a tool), build a widget or a Forge app instead.";
 
 /// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
-const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it.
+const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it. Apps run offline: no network, no access to other apps or accounts — never build one that pretends to sync, connect or watch an outside service; say what would really do it (Ghost-Tabs, connectors, Telegram in Settings → Account).
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default).
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
@@ -313,6 +313,18 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(
                 json!({ "card": { "type": "string", "description": "Optional: which saved card (name or last four digits)" } }),
                 &[],
+            ),
+        },
+        ToolSpec {
+            name: "create_realm".into(),
+            description: "Make a new realm: a separate space with its own chat, memory, rules and website logins (e.g. one per business, school, personal). Use when the operator runs several separate things. Doesn't switch to it. Calling with an existing name changes nothing.".into(),
+            schema: obj(
+                json!({
+                    "name": { "type": "string", "description": "Short name, e.g. TCG Shipper, School" },
+                    "rules": { "type": "string", "description": "Optional standing instructions for agents in this space" },
+                    "color": { "type": "string", "description": "Optional #RRGGBB dot color" }
+                }),
+                &["name"],
             ),
         },
         ToolSpec {
@@ -451,6 +463,7 @@ fn summary(c: &ToolCall) -> String {
         ),
         "list_rules" => "Read your rule cards".to_string(),
         "create_agent" => format!("Set up agent {}", s(i, "name")),
+        "create_realm" => format!("Make a space: {}", s(i, "name")),
         "list_agents" => "Read your Kestrel team".to_string(),
         "set_appearance" => match s(i, "note") {
             "" => "Change the look of Kestrel".to_string(),
@@ -809,6 +822,32 @@ async fn execute(
                 "{} is on the team (tools: {}). The operator can talk to it from the chat's agent picker, or change it in Settings → Team.",
                 a.name,
                 if a.tools.is_empty() { "none".into() } else { a.tools.join(", ") }
+            ))
+        }
+        "create_realm" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Realms aren't available here.".to_string())?;
+            let name = s(i, "name").trim().to_string();
+            if let Some(r) = store
+                .list()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|r| r.name.eq_ignore_ascii_case(&name))
+            {
+                return Ok(format!("{} already exists — nothing changed.", r.name));
+            }
+            let accent = match s(i, "color") {
+                c if c.len() == 7 && c.starts_with('#') => c.to_string(),
+                _ => "#FF5500".to_string(),
+            };
+            let r = store
+                .create(&name, s(i, "rules"), &accent)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Made the {} space. The operator switches spaces from the menu bar; it has its own chat, memory, rules and logins.",
+                r.name
             ))
         }
         "list_agents" => {
@@ -1988,6 +2027,31 @@ mod tests {
         assert!(ev.0.is_empty(), "no tool ran past the budget: {:?}", ev.0);
         assert_eq!(usage.output_tokens, 9);
         server.abort();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn agents_make_realms_once_without_asking() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let make = call(
+            "create_realm",
+            json!({ "name": "TCG Shipper", "color": "#22C55E" }),
+        );
+        let (out, err) = handle_call(&make, &c, &cancel, &mut ev).await;
+        assert!(!err && out.contains("Made the TCG Shipper space"), "{out}");
+        let (out, err) = handle_call(&make, &c, &cancel, &mut ev).await;
+        assert!(!err && out.contains("already exists"), "{out}");
+        let store = &c.memory.as_ref().unwrap().0;
+        let n = store
+            .list()
+            .unwrap()
+            .iter()
+            .filter(|r| r.name == "TCG Shipper")
+            .count();
+        assert_eq!(n, 1);
+        assert!(!ev.0.iter().any(|e| e.starts_with("approval")));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -34,7 +34,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
     ("routines", &["schedule_routine"]),
     ("rules", &["propose_rule", "list_rules"]),
     ("look", &["set_appearance"]),
-    ("team", &["create_agent", "list_agents"]),
+    ("team", &["create_agent", "list_agents", "create_realm"]),
     ("connectors", &["mcp__*"]),
 ];
 
@@ -83,11 +83,11 @@ const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one shor
 
 1. Get to know them. Ask ONE question at a time, at most four in total, each short and specific. Find out: what they do (work, school, a business, a hobby), what eats their time every week, what they wish just happened on its own, and how they want their screen to look and feel. If they already told you something, don't ask it again.
 2. Files and links they added are in the Context folder of their home (list_files \"Context\", then read_file). Read them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use.
-3. Then propose their setup as one short numbered list, everything specific to them: the look (colors, font, wallpaper mood), desktop widgets, apps to build, routines on a schedule, specialists for their team, and rule cards (for example a daily spending limit, and never sending messages without asking). Ask: \"Build it?\"
-4. When they say yes (or anything like go, sure, do it), build it right away with your tools, one item at a time: set_appearance, create_widget, create_app, create_agent, schedule_routine, propose_rule, remember. Report each one in a line as it lands. Don't ask permission for each item; they already said yes.
+3. Then propose their setup as one short numbered list, everything specific to them: separate spaces (realms) if they run several distinct things, the look (colors, font, wallpaper mood), desktop widgets, apps to build, routines on a schedule, specialists for their team, and rule cards (for example a daily spending limit, and never sending messages without asking). Ask: \"Build it?\"
+4. When they say yes (or anything like go, sure, do it), build it right away with your tools, one item at a time: create_realm, set_appearance, create_widget, create_app, create_agent, schedule_routine, propose_rule, remember. Report each one in a line as it lands. Don't ask permission for each item; they already said yes.
 5. Finish with two lines: what's set up, and three specific things they can ask for next.
 
-Rules: start every widget and app empty or with their real data, never sample data. Use their words for names. Keep every message short enough to read on a phone. If a tool fails, say so in one line and keep going with the rest.";
+Rules: start every widget and app empty or with their real data, never sample data. Widgets and apps run offline in a sandbox: they can't reach the internet, other apps or accounts, so never build one that pretends to connect to something (no \"bridge\", \"sync\" or \"watcher\" apps). For outside things point to what's built in: Telegram is in Settings → Account, websites are reached with Ghost-Tabs and the Browser, other services with connectors in Settings → Connections. Use their words for names. Keep every message short enough to read on a phone. If a tool fails, say so in one line and keep going with the rest.";
 
 /// Built-in agents that exist on every Kestrel (not stored, not editable).
 pub fn builtin_agent(id: &str) -> Option<TeamAgent> {

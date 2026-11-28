@@ -125,6 +125,9 @@ impl AgentEvents for TauriEvents {
         if event.status == "done" && event.name == "propose_rule" {
             let _ = self.app.emit("kestrel:rules", ());
         }
+        if event.status == "done" && event.name == "create_realm" {
+            let _ = self.app.emit("kestrel:realms", ());
+        }
         if event.status == "done" && event.name == "create_agent" {
             let _ = self.app.emit("kestrel:team", ());
         }

@@ -17,6 +17,7 @@ import {
   onAppearance,
   onRules,
   onTeam,
+  onRealms,
   onApps,
   onApproval,
   onGhost,
@@ -115,6 +116,7 @@ export function Desktop() {
     // The team: specialists the operator (or Kestrel) set up.
     void useTeam.getState().load();
     void onTeam(() => void useTeam.getState().load()).then(keep);
+    void onRealms(() => void useRealms.getState().syncFromCore()).then(keep);
     // An agent drafted a rule card: it does nothing until the operator approves it.
     void onRules(() =>
       useShell

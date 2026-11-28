@@ -164,6 +164,8 @@ export const Events = {
   rules: "kestrel:rules",
   /** The look changed (an agent used set_appearance): reload it with appearance_get. */
   appearance: "kestrel:appearance",
+  /** An agent created a realm (create_realm): reload realm_list. */
+  realms: "kestrel:realms",
   approval: "kestrel:approval",
   ptyExit: "kestrel:pty_exit",
 } as const;

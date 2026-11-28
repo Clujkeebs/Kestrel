@@ -459,6 +459,10 @@ export const teamApi = {
   remove: (id: string): Promise<boolean> => call(Commands.teamDelete, { id }),
 };
 
+export async function onRealms(handler: () => void): Promise<UnlistenFn> {
+  return on(Events.realms, () => handler());
+}
+
 export async function onTeam(handler: () => void): Promise<UnlistenFn> {
   return on(Events.team, () => handler());
 }
