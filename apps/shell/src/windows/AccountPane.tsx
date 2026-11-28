@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { deleteAccount, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
+import { restartOnboarding } from "../components/Onboarding";
 
 const gb = (n: number) =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`;
@@ -295,9 +296,14 @@ export function AccountPane() {
             ? "You own this server, so you also get the Terminal, the agent's shell tool and MCP servers."
             : "The Terminal and MCP servers are only for the server's owner: they run programs on the server itself."}
         </p>
-        <button className="k-btn mt-4" onClick={() => void signOut()}>
-          Sign out
-        </button>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button className="k-btn" onClick={() => void signOut()}>
+            Sign out
+          </button>
+          <button className="k-btn" onClick={restartOnboarding}>
+            Run setup again
+          </button>
+        </div>
       </div>
 
       <Plans />

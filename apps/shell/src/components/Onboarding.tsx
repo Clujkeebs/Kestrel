@@ -32,6 +32,16 @@ export function markOnboardingDone() {
   }
 }
 
+/** Show the setup guide again (Settings → Account → Run setup again). */
+export function restartOnboarding() {
+  try {
+    localStorage.removeItem(doneKey());
+  } catch {
+    /* storage blocked */
+  }
+  window.location.reload();
+}
+
 const OPENING =
   "Hi — I'm Kestrel. I'll set this computer up around you, then build it.\n\n**What do you do, and what do you want off your plate?** Work, school, a business, a side hustle — say it however it comes out. Add files (notes, a resume, a price list, a syllabus) and I'll read them.";
 
@@ -76,6 +86,20 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     el.style.height = Math.min(180, el.scrollHeight) + "px";
   }, [draft]);
 
+  // Files already in Context (e.g. a profile prepared for this account) count as added.
+  useEffect(() => {
+    if (!hasHost()) return;
+    void files
+      .list("Context")
+      .then((l) => {
+        const found = l.entries.filter((e) => !e.isDir && !e.hidden).map((e) => ({ name: e.name, status: "done" as const }));
+        if (found.length) setUploads((u) => [...found.filter((f) => !u.some((x) => x.name === f.name)), ...u]);
+      })
+      .catch(() => {
+        /* no Context folder yet */
+      });
+  }, []);
+
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     for (const f of Array.from(list)) {
@@ -98,7 +122,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     if (!t || streaming || !model) return;
     const fresh = uploads.filter((u) => u.status === "done").slice(mentioned);
     const note = fresh.length
-      ? `\n\n(I added ${fresh.length === 1 ? "a file" : "files"} to Context: ${fresh.map((u) => u.name).join(", ")})`
+      ? `\n\n(${fresh.length === 1 ? "A file" : "Files"} about me in Context — read ${fresh.length === 1 ? "it" : "them"} first: ${fresh.map((u) => u.name).join(", ")})`
       : "";
     setMentioned((n) => n + fresh.length);
     setDraft("");

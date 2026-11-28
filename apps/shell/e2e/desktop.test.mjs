@@ -179,7 +179,7 @@ test("First run: the setup guide talks, reads your files, builds your setup, the
   await page.keyboard.press("Enter");
   await ob.getByText("which days do you ship?").waitFor();
   const sent = await page.evaluate(() => Object.values(JSON.parse(sessionStorage.getItem("__fakeRealmDb")).messages).flat().filter((m) => m.role === "user").map((m) => m.content));
-  assert.match(sent.at(-1), /I added a file to Context: prices\.txt/);
+  assert.match(sent.at(-1), /A file about me in Context — read it first: prices\.txt/);
   await ob.getByLabel("Message").fill("Mon and Fri. Build it.");
   await page.keyboard.press("Enter");
   await ob.getByText("Build desktop widget ShipDays").waitFor();

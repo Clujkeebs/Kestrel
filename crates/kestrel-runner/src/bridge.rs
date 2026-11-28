@@ -427,6 +427,9 @@ impl Bridge {
         }
         let (host, vault) = self.accounts.host(acct_id)?;
         let owner = self.accounts.owner_id().as_deref() == Some(acct_id);
+        if let (Some(acct), Some(files)) = (self.accounts.get(acct_id), host.files.as_ref()) {
+            seed_welcome(&acct.username, files, &self.accounts.user_dir(acct_id));
+        }
         let os = UserOs::new(
             host.store.clone(),
             vault,
@@ -1281,4 +1284,40 @@ fn dir_size(dir: &std::path::Path) -> u64 {
         }
     }
     total
+}
+
+/// Files the operator prepared for a specific person (`KESTREL_WELCOME`, JSON:
+/// `{"username": [{"name": "About me.md", "text": "…"}]}`), put in that account's
+/// `Context` folder the first time its OS starts, so the setup guide already knows them.
+/// Each file is written once: never again after it exists or was deleted, never overwritten.
+fn seed_welcome(username: &str, files: &kestrel_core::files::Files, user_dir: &std::path::Path) {
+    let Ok(raw) = std::env::var("KESTREL_WELCOME") else {
+        return;
+    };
+    let Ok(map) = serde_json::from_str::<HashMap<String, Vec<Value>>>(&raw) else {
+        eprintln!("KESTREL_WELCOME isn't valid JSON; ignored");
+        return;
+    };
+    let Some(list) = map
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(username.trim()))
+        .map(|(_, v)| v)
+    else {
+        return;
+    };
+    let done_path = user_dir.join("welcome.done");
+    let mut done: Vec<String> = std::fs::read_to_string(&done_path)
+        .map(|s| s.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    for f in list {
+        let (name, text) = (field(f, "name"), field(f, "text"));
+        if name.is_empty() || text.is_empty() || done.iter().any(|d| d == name) {
+            continue;
+        }
+        let exists = files.root().join("Context").join(name).exists();
+        if exists || files.upload("Context", name, text.as_bytes()).is_ok() {
+            done.push(name.to_string());
+        }
+    }
+    let _ = std::fs::write(&done_path, done.join("\n"));
 }
