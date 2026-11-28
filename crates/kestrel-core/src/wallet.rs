@@ -250,7 +250,7 @@ impl Vault {
             json.push_str(&store.get(&format!("{INDEX}.{i}"))?.unwrap_or_default());
         }
         let mut items: Vec<WalletEntry> = serde_json::from_str(&json).unwrap_or_default();
-        items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        items.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
         Ok(items)
     }
 

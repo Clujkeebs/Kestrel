@@ -1237,6 +1237,55 @@ fn step_label(s: &Step) -> &'static str {
     }
 }
 
+/// Fills a username/password form. Sets values the way typing would (so React and
+/// friends see them) and returns which fields it filled. Values are arguments, never logged.
+const FILL_LOGIN_JS: &str = r#"function (user, pass) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+  const textish = (i) => /^(email|text|tel|)$/.test(i.getAttribute('type') || '');
+  const inputs = [...document.querySelectorAll('input')].filter(vis);
+  const pw = inputs.find((i) => i.type === 'password');
+  let u = inputs.find((i) => /username|email/.test(i.autocomplete || ''));
+  if (!u && pw) { const before = inputs.slice(0, inputs.indexOf(pw)).filter(textish); u = before[before.length - 1]; }
+  if (!u) u = inputs.find((i) => textish(i) && /user|email|login|account|phone|identifier/i.test(
+    [i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' ')));
+  const filled = [];
+  if (u && user) { set(u, user); filled.push('username'); }
+  if (pw && pass) { set(pw, pass); filled.push('password'); }
+  return filled;
+}"#;
+
+/// Fills a card form found by autocomplete hints (cc-number, cc-exp, …), falling back
+/// to field names. Returns `{filled, frames}`; `frames` counts cross-site iframes, where
+/// payment companies often keep the card fields.
+const FILL_CARD_JS: &str = r#"function (c) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled; };
+  const setIn = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); };
+  const setSel = (el, wants) => { const o = [...el.options].find((o) => wants.includes(o.value) || wants.includes(o.text.trim()));
+    if (!o) return false; el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+  const fields = [...document.querySelectorAll('input, select')].filter(vis);
+  const hint = (el) => [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
+  const find = (ac, re) => fields.find((f) => (f.autocomplete || '').toLowerCase() === ac) || fields.find((f) => re.test(hint(f)));
+  const mm = String(c.month).padStart(2, '0'), yy = String(c.year % 100).padStart(2, '0'), yyyy = String(c.year);
+  const filled = [];
+  const put = (el, v, label, wants) => { if (!el) return; if (el.tagName === 'SELECT') { if (setSel(el, wants || [v])) filled.push(label); } else { setIn(el, v); filled.push(label); } };
+  put(find('cc-number', /card.?num|cardnumber|ccnum|card_number|\bcc\b.*num/), c.number, 'number');
+  put(find('cc-name', /name.?on.?card|card.?holder|cc.?name/), c.name, 'name');
+  const exp = find('cc-exp', /\bexp(iry|iration)?\b(?!.*(month|year|mm|yy))|mm.?\/.?yy/);
+  if (exp && exp.tagName !== 'SELECT') put(exp, mm + '/' + yy, 'expiry');
+  else {
+    put(find('cc-exp-month', /exp.*(month|mm)|card.?month/), mm, 'expiry month', [mm, String(c.month)]);
+    put(find('cc-exp-year', /exp.*(year|yy)|card.?year/), yyyy, 'expiry year', [yyyy, yy]);
+  }
+  put(find('cc-csc', /cvc|cvv|csc|security.?code|card.?code/), c.cvc, 'security code');
+  if (c.zip) put(find('postal-code', /zip|postal/), c.zip, 'zip');
+  const frames = [...document.querySelectorAll('iframe')].filter((f) => { try { return !f.contentDocument; } catch { return true; } }).length;
+  return { filled, frames };
+}"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1615,52 +1664,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
-
-/// Fills a username/password form. Sets values the way typing would (so React and
-/// friends see them) and returns which fields it filled. Values are arguments, never logged.
-const FILL_LOGIN_JS: &str = r#"function (user, pass) {
-  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
-  const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
-  const textish = (i) => /^(email|text|tel|)$/.test(i.getAttribute('type') || '');
-  const inputs = [...document.querySelectorAll('input')].filter(vis);
-  const pw = inputs.find((i) => i.type === 'password');
-  let u = inputs.find((i) => /username|email/.test(i.autocomplete || ''));
-  if (!u && pw) { const before = inputs.slice(0, inputs.indexOf(pw)).filter(textish); u = before[before.length - 1]; }
-  if (!u) u = inputs.find((i) => textish(i) && /user|email|login|account|phone|identifier/i.test(
-    [i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' ')));
-  const filled = [];
-  if (u && user) { set(u, user); filled.push('username'); }
-  if (pw && pass) { set(pw, pass); filled.push('password'); }
-  return filled;
-}"#;
-
-/// Fills a card form found by autocomplete hints (cc-number, cc-exp, …), falling back
-/// to field names. Returns `{filled, frames}`; `frames` counts cross-site iframes, where
-/// payment companies often keep the card fields.
-const FILL_CARD_JS: &str = r#"function (c) {
-  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled; };
-  const setIn = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); };
-  const setSel = (el, wants) => { const o = [...el.options].find((o) => wants.includes(o.value) || wants.includes(o.text.trim()));
-    if (!o) return false; el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
-  const fields = [...document.querySelectorAll('input, select')].filter(vis);
-  const hint = (el) => [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
-  const find = (ac, re) => fields.find((f) => (f.autocomplete || '').toLowerCase() === ac) || fields.find((f) => re.test(hint(f)));
-  const mm = String(c.month).padStart(2, '0'), yy = String(c.year % 100).padStart(2, '0'), yyyy = String(c.year);
-  const filled = [];
-  const put = (el, v, label, wants) => { if (!el) return; if (el.tagName === 'SELECT') { if (setSel(el, wants || [v])) filled.push(label); } else { setIn(el, v); filled.push(label); } };
-  put(find('cc-number', /card.?num|cardnumber|ccnum|card_number|\bcc\b.*num/), c.number, 'number');
-  put(find('cc-name', /name.?on.?card|card.?holder|cc.?name/), c.name, 'name');
-  const exp = find('cc-exp', /\bexp(iry|iration)?\b(?!.*(month|year|mm|yy))|mm.?\/.?yy/);
-  if (exp && exp.tagName !== 'SELECT') put(exp, mm + '/' + yy, 'expiry');
-  else {
-    put(find('cc-exp-month', /exp.*(month|mm)|card.?month/), mm, 'expiry month', [mm, String(c.month)]);
-    put(find('cc-exp-year', /exp.*(year|yy)|card.?year/), yyyy, 'expiry year', [yyyy, yy]);
-  }
-  put(find('cc-csc', /cvc|cvv|csc|security.?code|card.?code/), c.cvc, 'security code');
-  if (c.zip) put(find('postal-code', /zip|postal/), c.zip, 'zip');
-  const frames = [...document.querySelectorAll('iframe')].filter((f) => { try { return !f.contentDocument; } catch { return true; } }).length;
-  return { filled, frames };
-}"#;
