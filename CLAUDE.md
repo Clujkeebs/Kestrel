@@ -15,6 +15,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.
 - **Next:** Sync transport without a shared folder (P2P via iroh), signed in-place updates (needs a signing key from
   the owner; verified-download updates already ship). Backlog: `docs/IDEAS.md`. Mutation design: `docs/SPRINT3-MUTATION.md`.
+- Company blueprint (open-core boundary, rule cards, devices, payments roadmap, legal): `docs/BLUEPRINT.md`.
 - Data: `kestrel_realms.db` in the OS app-data dir. Keys: OS keychain only. Agent file access: home folder only.
 
 ## Monorepo boundaries
