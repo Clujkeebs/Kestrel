@@ -488,6 +488,10 @@ export interface SeedPlan {
   widgets: string[];
   recipes: string[];
   apps: string[];
+  /** Agent team members. */
+  team: string[];
+  /** Rule cards (they arrive as drafts to approve). */
+  rules: string[];
   skipped: string[];
 }
 

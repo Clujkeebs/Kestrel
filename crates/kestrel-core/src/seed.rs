@@ -73,8 +73,28 @@ pub struct Seed {
     /// App Forge apps — code only; their saved data never leaves this machine in a seed.
     #[serde(default)]
     pub apps: Vec<SeedApp>,
+    /// Agent team (roles + tool groups). Models are not carried over.
+    #[serde(default)]
+    pub team: Vec<SeedAgent>,
+    /// Rule cards. They always import as DRAFTS: the person installing approves each one.
+    #[serde(default)]
+    pub rules: Vec<SeedRule>,
     #[serde(default)]
     pub secrets_stripped: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeedAgent {
+    pub name: String,
+    pub role: String,
+    #[serde(default)]
+    pub tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeedRule {
+    pub title: String,
+    pub rule: crate::rules::Rule,
 }
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
@@ -249,6 +269,24 @@ impl RealmStore {
                     title: a.title,
                 })
                 .collect(),
+            team: self
+                .team()?
+                .into_iter()
+                .map(|a| SeedAgent {
+                    role: scrub_text(&a.role, &mut report),
+                    name: a.name,
+                    tools: a.tools,
+                })
+                .collect(),
+            rules: self
+                .rule_cards()?
+                .into_iter()
+                .filter(|c| c.status == "active" && !c.id.starts_with("sys_"))
+                .map(|c| SeedRule {
+                    title: scrub_text(&c.title, &mut report),
+                    rule: c.rule,
+                })
+                .collect(),
             secrets_stripped: true,
         };
         Ok((seed, report))
@@ -266,6 +304,9 @@ pub struct SeedPlan {
     pub widgets: Vec<String>,
     pub recipes: Vec<String>,
     pub apps: Vec<String>,
+    pub team: Vec<String>,
+    /// Rule cards (imported as drafts to approve).
+    pub rules: Vec<String>,
     /// Things that will be skipped, and why.
     pub skipped: Vec<String>,
 }
@@ -336,6 +377,24 @@ impl RealmStore {
             match ok {
                 Ok(()) => plan.apps.push(a.title.clone()),
                 Err(e) => plan.skipped.push(format!("app {}: {e}", a.name)),
+            }
+        }
+        for a in &seed.team {
+            let known: Vec<&str> = crate::team::TOOL_GROUPS.iter().map(|(g, _)| *g).collect();
+            if a.name.trim().is_empty()
+                || a.role.trim().is_empty()
+                || a.tools.iter().any(|t| !known.contains(&t.as_str()))
+            {
+                plan.skipped.push(format!("agent {}: invalid", a.name));
+            } else {
+                plan.team.push(a.name.clone());
+            }
+        }
+        for r in &seed.rules {
+            match r.rule.validate() {
+                Ok(()) if !r.title.trim().is_empty() => plan.rules.push(r.title.clone()),
+                Ok(()) => plan.skipped.push("rule card: missing title".into()),
+                Err(e) => plan.skipped.push(format!("rule card {}: {e}", r.title)),
             }
         }
         for r in &seed.ghost_tab_recipes {
@@ -452,6 +511,33 @@ impl RealmStore {
             }
         }
         plan.apps = apps;
+        let mut team = Vec::new();
+        for a in &seed.team {
+            if !plan.team.contains(&a.name) {
+                continue;
+            }
+            match self.save_team_agent(&a.name, &a.role, &a.tools, "", "") {
+                Ok(x) => team.push(x.name),
+                Err(e) => plan.skipped.push(format!("agent {}: {e}", a.name)),
+            }
+        }
+        plan.team = team;
+        let mut rules = Vec::new();
+        for r in &seed.rules {
+            if !plan.rules.contains(&r.title) {
+                continue;
+            }
+            // Never someone else's active limits: every card waits for the operator.
+            let mut rule = r.rule.clone();
+            if rule.realm.is_some() {
+                rule.realm = None;
+            }
+            match self.propose_rule(&r.title, rule) {
+                Ok(c) => rules.push(c.title),
+                Err(e) => plan.skipped.push(format!("rule card {}: {e}", r.title)),
+            }
+        }
+        plan.rules = rules;
         Ok(plan)
     }
 }

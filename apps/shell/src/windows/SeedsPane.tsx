@@ -6,6 +6,17 @@ import { useForge } from "../stores/forgeStore";
 import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
+import { useTeam } from "../stores/teamStore";
+import resellerOs from "../starters/reseller-os.seed.json";
+
+/** Ready-made setups, installed like any .seed: previewed first, rules arrive as drafts. */
+const STARTERS = [
+  {
+    seed: resellerOs,
+    who: "Card and collectibles resellers",
+    what: "Card Inventory app with profit after fees · Lister, Pricer and Bookkeeper agents · ask-first rules for payments and messages",
+  },
+];
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -51,6 +62,16 @@ export function SeedsPane() {
     }
   };
 
+  const previewStarter = async (raw: string) => {
+    setError(null);
+    setImported(null);
+    try {
+      setPending({ raw, plan: await seeds.preview(raw) });
+    } catch (e) {
+      setError(err(e));
+    }
+  };
+
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
@@ -73,6 +94,7 @@ export function SeedsPane() {
       await useRealms.getState().syncFromCore();
       await useMutations.getState().load();
       await useForge.getState().load();
+      await useTeam.getState().load();
       setImported(plan);
       setPending(null);
     } catch (e) {
@@ -88,7 +110,7 @@ export function SeedsPane() {
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Seeds</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
           A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — realms and their rules, widgets, forged
-          apps, Ghost-Tab recipes and accent. Share it, or start a new machine from it.
+          apps, Ghost-Tab recipes, your agent team, rule cards and accent. Share it, or start a new machine from it.
         </p>
       </header>
 
@@ -103,6 +125,29 @@ export function SeedsPane() {
       {!desktop && (
         <p className="mb-5 text-[12.5px] text-mute">Seeds need the desktop app — they're built from kestrel-core's realm database.</p>
       )}
+
+      <div className="k-label mb-2">Starter setups</div>
+      <div className="mb-6 grid max-w-[560px] gap-2">
+        {STARTERS.map(({ seed, who, what }) => (
+          <div
+            key={seed.name}
+            className="flex items-center gap-3 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] font-medium text-ink">{seed.name}</div>
+              <div className="text-[11.5px] text-faint">For {who}</div>
+              <p className="mt-1 text-[12px] text-mute">{what}</p>
+            </div>
+            <button
+              className="k-btn k-btn-accent shrink-0"
+              disabled={!desktop || busy}
+              onClick={() => void previewStarter(JSON.stringify(seed))}
+            >
+              Preview
+            </button>
+          </div>
+        ))}
+      </div>
 
       <div className="k-label mb-2">Export</div>
       <div className="mb-3 flex max-w-[520px] gap-2">
@@ -156,6 +201,8 @@ export function SeedsPane() {
           <PlanList title="Widgets" items={pending.plan.widgets} />
           <PlanList title="Ghost-Tab recipes" items={pending.plan.recipes} />
           <PlanList title="Apps" items={pending.plan.apps ?? []} />
+          <PlanList title="Agents" items={pending.plan.team ?? []} />
+          <PlanList title="Rule cards (you approve each one)" items={pending.plan.rules ?? []} />
           {pending.plan.skipped.length > 0 && (
             <div className="mb-2">
               <div className="k-label mb-1">Will be skipped</div>
@@ -180,8 +227,11 @@ export function SeedsPane() {
       {imported && (
         <p className="mt-4 text-[12px] text-mute" data-testid="seed-imported">
           Added {imported.realms.length} realms, {imported.widgets.length} widgets, {imported.recipes.length} recipes and{" "}
-          {(imported.apps ?? []).length} apps
-          {imported.realms.length ? ` (${imported.realms.join(", ")})` : ""}. Widgets can be reverted from the drawer.
+          {(imported.apps ?? []).length} apps, {(imported.team ?? []).length} agents
+          {imported.realms.length ? ` (${imported.realms.join(", ")})` : ""}.
+          {(imported.rules ?? []).length
+            ? ` ${(imported.rules ?? []).length} rule cards are waiting for your approval in Settings → Rules.`
+            : ""}
         </p>
       )}
       {error && <p className="mt-4 text-[12px] text-[#ff8a7a]">{error}</p>}

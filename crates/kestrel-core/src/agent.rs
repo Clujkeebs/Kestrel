@@ -153,6 +153,7 @@ Rules (violations are rejected):
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
 - SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
+- No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
 
 /// Rule cards: the operator's own limits, compiled from plain words (kestrel-core::rules).
@@ -172,6 +173,7 @@ const APP_CONTRACT: &str = "Forge a mini-app (App Forge). It opens in its own Ke
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default).
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
+- No <form> submissions: the sandbox blocks them, so a submit handler never runs. Use buttons with onClick and handle Enter in onKeyDown.
 - Persistence: const [value, setValue] = useAppStorage(key, initial) — JSON values, saved by Kestrel (keys: letters/digits/_-.:, up to 256 keys, 1 MB per app). Use it for anything the operator would expect to still be there tomorrow.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
 - Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Dark obsidian look, one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
