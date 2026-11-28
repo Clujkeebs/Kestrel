@@ -84,7 +84,7 @@ part, it's named — we build the glue and the taste, not the wheel.
 49. 🌱 **Screen recorder + GIF export** for sharing setups (`xcap` crate).
 50. ⭐ **OCR anything on screen** with [ocrs](https://github.com/robertknight/ocrs) and send it to the drawer.
 51. ⭐ **Sounds**: subtle optional UI sounds for agent done/error.
-52. ⭐ **Onboarding in 5 minutes**: seed picker, drop your files, short voice interview, first agent live.
+52. ✅ **Onboarding in 5 minutes** *(shipped: Setup Assistant — model, dial, first task)*: seed picker, drop your files, short voice interview, first agent live.
 53. ⭐ **Accessibility pass**: full keyboard navigation, screen-reader labels, reduced motion, high-contrast accent.
 54. 🌱 **Widget gallery**: browse and add widgets without typing a prompt.
 55. ⭐ **"What's new" card** after updates, in two lines, dismissible forever.

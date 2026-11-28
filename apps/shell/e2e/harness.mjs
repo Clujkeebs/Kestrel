@@ -41,7 +41,7 @@ export async function startServer() {
  * Opens a fresh page. `fakeTauri` installs a faithful stand-in for Tauri's IPC
  * bridge (invoke + event plugin) so the real UI code paths run end to end.
  */
-export async function openPage(browser, { fakeTauri = false, storage = null } = {}) {
+export async function openPage(browser, { fakeTauri = false, storage = null, onboarding = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await context.newPage();
   const errors = [];
@@ -54,6 +54,16 @@ export async function openPage(browser, { fakeTauri = false, storage = null } = 
       for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
     }, storage);
   }
+  // Most tests start from a set-up machine; the onboarding test opts in to first-run.
+  if (!onboarding)
+    await page.addInitScript(() => {
+      if (window.top !== window) return;
+      try {
+        localStorage.setItem("kestrel.onboarded", "1");
+      } catch {
+        /* no storage */
+      }
+    });
   if (fakeTauri) await page.addInitScript(installFakeTauri);
   await page.goto(URL_ROOT);
   await page.waitForTimeout(1100); // boot veil

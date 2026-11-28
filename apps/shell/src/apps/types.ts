@@ -11,7 +11,8 @@ export type AppId =
   | "browser"
   | "vault"
   | "forged"
-  | "routines";
+  | "routines"
+  | "setup";
 
 export interface AppProps {
   windowId: string;

@@ -9,6 +9,7 @@ import { Toasts } from "./components/Toasts";
 import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
 import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
+import { needsOnboarding } from "./windows/SetupAssistant";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
@@ -59,6 +60,10 @@ function BootVeil() {
 
 export function Desktop() {
   useEffect(markHealthy, []);
+  // First run: the Setup Assistant opens once, on top of everything.
+  useEffect(() => {
+    if (needsOnboarding()) window.setTimeout(() => openApp("setup"), 900);
+  }, []);
   useThemeVars();
   useShortcuts();
 

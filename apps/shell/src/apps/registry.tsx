@@ -1,4 +1,4 @@
-import { AlarmClock, FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
+import { AlarmClock, Sparkles, FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
 import type { AppDef, AppId } from "./types";
 import { TerminalWindow } from "../windows/TerminalWindow";
 import { DocsWindow } from "../windows/DocsWindow";
@@ -9,6 +9,7 @@ import { PendingInstallWindow } from "../windows/PendingInstallWindow";
 import { AppForgeWindow } from "../windows/AppForgeWindow";
 import { ForgedAppWindow } from "../windows/ForgedAppWindow";
 import { RoutinesWindow } from "../windows/RoutinesWindow";
+import { SetupAssistant } from "../windows/SetupAssistant";
 import { useShell } from "../stores/shellStore";
 
 /**
@@ -92,6 +93,17 @@ export const APPS: Record<AppId, AppDef> = {
     minSize: { w: 480, h: 360 },
     singleton: true,
     keywords: ["generate", "build", "make", "create", "app", "tool"],
+  },
+  setup: {
+    id: "setup",
+    name: "Setup Assistant",
+    blurb: "Connect a model, set the safety dial, try a first task",
+    icon: Sparkles,
+    component: SetupAssistant,
+    size: { w: 680, h: 520 },
+    minSize: { w: 560, h: 460 },
+    singleton: true,
+    keywords: ["setup", "onboarding", "welcome", "start", "first run", "connect model"],
   },
   forged: {
     id: "forged",

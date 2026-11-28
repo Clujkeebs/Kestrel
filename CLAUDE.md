@@ -107,6 +107,8 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - A `/g` regex shared across recursive calls loops forever (`lastIndex` reset). Create one per call.
 - CSS animations with `fill-mode: both` override inline `transform`. Window entrance uses `backwards`.
 - Window content is clipped by a rounded `overflow-hidden` frame; resize handles must live outside that frame.
+- New `AppId`? Add it to `apps/types.ts`, `apps/registry.tsx` and `KNOWN` in `windowStore` (tsc enforces the last).
+- e2e starts "already onboarded"; pass `openPage(browser, { onboarding: true })` to test first run.
 - Don't initialize input state in an effect after open — it races the user's first keystrokes. Mount fresh instead.
 - e2e: spawn servers in their own process group and kill the group; `npx` leaves orphans that hang the runner.
 - Tauri IPC args are camelCase on the JS side (`providerId`) and snake_case in Rust (`provider_id`).

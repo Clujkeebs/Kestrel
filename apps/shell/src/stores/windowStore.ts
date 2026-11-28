@@ -5,18 +5,22 @@ import { clampRect, maximizedRect, MENU_H, snapRect, viewport, type Rect } from 
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
-const KNOWN_APPS: AppId[] = [
-  "terminal",
-  "files",
-  "docs",
-  "mission-control",
-  "ghost-tab",
-  "app-forge",
-  "browser",
-  "vault",
-  "forged",
-  "routines",
-];
+// A Record (not an array) so adding an AppId without listing it here fails tsc —
+// unknown app ids are dropped on rehydrate, which silently lost forged windows once.
+const KNOWN: Record<AppId, true> = {
+  terminal: true,
+  files: true,
+  docs: true,
+  "mission-control": true,
+  "ghost-tab": true,
+  "app-forge": true,
+  browser: true,
+  vault: true,
+  forged: true,
+  routines: true,
+  setup: true,
+};
+const KNOWN_APPS = Object.keys(KNOWN) as AppId[];
 
 export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right";
 

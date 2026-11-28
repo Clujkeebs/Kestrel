@@ -163,3 +163,27 @@ test("Boot health check: three failed starts in a row boot into Safe Mode", asyn
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("First run: the Setup Assistant connects a model, sets the dial, and hands off a first task", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true, onboarding: true });
+  const setup = page.getByTestId("setup-assistant");
+  await setup.waitFor({ timeout: 4000 });
+  await setup.getByLabel("API key").fill("sk-ant-api03-onboardingtestkey000000");
+  await setup.getByRole("button", { name: "Save key" }).click();
+  await setup.getByText("connected").waitFor();
+  assert.equal(await setup.getByLabel("API key").inputValue(), "", "the key field clears once it's in the keychain");
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByRole("radio", { name: /Autopilot/ }).click();
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByRole("button", { name: /What's in my Downloads folder/ }).click();
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByTestId("setup-assistant").count(), 0, "the assistant closes");
+  const realms = await page.evaluate(() => JSON.parse(localStorage.getItem("kestrel.realms")).state.realms.map((r) => r.autonomy));
+  assert.ok(realms.every((a) => a === "autopilot"), realms.join(","));
+  // It never comes back on its own.
+  await page.reload();
+  await page.waitForTimeout(1800);
+  assert.equal(await page.getByTestId("setup-assistant").count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
