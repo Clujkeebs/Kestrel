@@ -242,6 +242,27 @@ impl UserOs {
         let file_index = files
             .as_ref()
             .map(|f| Arc::new(FileIndex::new(f.root().to_path_buf())));
+        // The owner's Terminal starts in the server's home folder; link their Files there
+        // as ~/files so the shell and the Files app see the same documents.
+        #[cfg(unix)]
+        if owner {
+            // Only the server home the boot loader set up (<data>/home), never a real
+            // person's home folder when kestrel-runner runs on their own computer.
+            let server_home = private_dir
+                .parent()
+                .and_then(|p| p.parent())
+                .map(|d| d.join("home"));
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            if let (Some(home), Some(f)) = (
+                home.filter(|h| Some(h) == server_home.as_ref()),
+                files.as_ref(),
+            ) {
+                let link = home.join("files");
+                if std::fs::symlink_metadata(&link).is_err() {
+                    let _ = std::os::unix::fs::symlink(f.root(), &link);
+                }
+            }
+        }
         let os = Arc::new(Self {
             store,
             vault,
