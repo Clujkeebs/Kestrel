@@ -474,6 +474,10 @@ impl RoutineHost {
                     .credential(p)
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| format!("No {p} key on this runner."))?;
+                let budget_left = match self.store.budget_left(&r.realm_id, p) {
+                    Ok(b) => b,
+                    Err(why) => return Ok(("needs_you".into(), why)),
+                };
                 let when = Local::now().format("%A %Y-%m-%d %H:%M");
                 let mut system =
                     persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
@@ -501,6 +505,7 @@ impl RoutineHost {
                     mcp: self.mcp.clone(),
                     tainted: Default::default(),
                     secrets: self.vault.secret_values(),
+                    budget_left,
                 };
                 let mut ev = Collect {
                     text: String::new(),

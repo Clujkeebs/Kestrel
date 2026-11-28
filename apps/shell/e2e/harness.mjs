@@ -426,6 +426,14 @@ function installFakeTauri() {
     // Audit log — mirrors kestrel-core::audit.
     audit_list: ({ realmId }) => (db.audit ?? []).filter((e) => !realmId || e.realmId === realmId).slice().reverse(),
     audit_verify: () => ({ ok: !db.auditTampered, entries: (db.audit ?? []).length, brokenAt: db.auditTampered ? 2 : null }),
+    // Token budgets — mirrors kestrel-core::budget.
+    realm_budget: ({ realmId }) => ({ monthlyTokens: (db.budgets ?? {})[realmId] ?? 0, usedTokens: (db.used ?? {})[realmId] ?? 0, resetsAt: Date.now() + 86400000 }),
+    realm_budget_set: ({ realmId, monthlyTokens }) => {
+      if (monthlyTokens < 0) throw "A monthly budget is 0 (none) up to 10 billion tokens.";
+      db.budgets ||= {};
+      db.budgets[realmId] = monthlyTokens;
+      save();
+    },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
     widget_remove: ({ name }) => {

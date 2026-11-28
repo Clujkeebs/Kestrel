@@ -35,6 +35,7 @@ import {
   type ApprovalRequest,
   type AuditCheck,
   type AuditEntry,
+  type BudgetStatus,
   type ToolEvent,
   type PtyExitEvent,
   type PtyOutputEvent,
@@ -288,6 +289,12 @@ export async function onApps(handler: (e: { open: boolean }) => void): Promise<U
   if (!inTauri()) return () => {};
   return listen<{ open: boolean }>(Events.apps, (e) => handler(e.payload));
 }
+
+/** Realm token budgets. */
+export const budget = {
+  get: (realmId: string): Promise<BudgetStatus | null> => (inTauri() ? call(Commands.realmBudget, { realmId }) : Promise.resolve(null)),
+  set: (realmId: string, monthlyTokens: number): Promise<void> => call(Commands.realmBudgetSet, { realmId, monthlyTokens }),
+};
 
 /** Audit log (read-only from the UI). */
 export const audit = {

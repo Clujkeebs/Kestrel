@@ -119,3 +119,24 @@ test("Activity: every agent action is listed, and the log verifies", async () =>
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Realm budgets: set a monthly token budget and see usage", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.used = { realm_ebay: 600000 };
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("manage realms");
+  await page.keyboard.press("Enter");
+  const row = page.getByTestId("budget-realm_ebay");
+  await row.waitFor();
+  assert.match(await row.innerText(), /600k this month/);
+  await row.getByLabel("eBay Resell monthly token budget").selectOption("1000000");
+  await row.getByText("600k / 1.0M this month").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});

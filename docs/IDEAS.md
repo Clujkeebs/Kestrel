@@ -28,7 +28,7 @@ part, it's named — we build the glue and the taste, not the wheel.
 ## A. Bulletproof foundation & security (1–15)
 
 1. ⭐ **Policy engine in Rust** using [Cedar](https://github.com/cedar-policy/cedar): every agent action is checked against readable policies ("never spend > $50/day in eBay Resell").
-2. ⭐ **Spend caps per realm and per provider**, enforced in the gateway before a request leaves the machine.
+2. ✅ **Spend caps per realm** *(shipped as monthly token budgets, enforced in Rust before every paid request and between agent steps)*
 3. 🔥 **Prompt-injection firewall**: strip and flag instruction-like content from web pages, emails and files before it reaches a model; quarantine suspicious content with a visible badge.
 4. ✅ **Secret scanner on every outbound request** *(shipped: secret guard in the agent loop)*: block any payload that contains a vault key pattern (defence against exfiltration).
 5. ⭐ **Signed, reproducible builds** with SLSA provenance and [Sigstore cosign](https://github.com/sigstore/cosign); installers verify signatures, not just checksums.

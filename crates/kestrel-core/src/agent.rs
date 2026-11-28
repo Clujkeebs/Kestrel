@@ -100,6 +100,8 @@ pub struct AgentCtx {
     /// The operator's stored keys for this turn: tool calls that would carry one
     /// off the machine are refused, and tool output never shows them to a model.
     pub secrets: Vec<zeroize::Zeroizing<String>>,
+    /// Tokens this realm may still spend this month (None = unlimited / free model).
+    pub budget_left: Option<u64>,
 }
 
 impl AgentCtx {
@@ -838,6 +840,16 @@ pub async fn run(
         if turn.calls.is_empty() {
             return Ok((text, total));
         }
+        // Budget brake between steps: never start another paid step past the realm's budget.
+        if let Some(left) = ctx.budget_left {
+            let spent = total.input_tokens + total.cached_tokens + total.output_tokens;
+            if spent >= left {
+                let note = "\n\n_Stopped: this realm reached its monthly token budget. Raise it in Settings → Realms to continue._";
+                events.text(note);
+                text.push_str(note);
+                return Ok((text, total));
+            }
+        }
         let mut results = Vec::with_capacity(turn.calls.len());
         for call in &turn.calls {
             if cancel.is_cancelled() {
@@ -896,6 +908,7 @@ mod tests {
                 mcp: None,
                 tainted: Default::default(),
                 secrets: vec![],
+                budget_left: None,
             },
             dir,
         )
@@ -1359,6 +1372,100 @@ mod tests {
             .unwrap()
             .iter()
             .any(|t| t["name"] == "run_command"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Same mock, but the realm has 10 tokens left: the first step (16 tokens) ends the run before any tool executes.
+    #[tokio::test]
+    async fn budget_brake_stops_before_the_next_paid_step() {
+        use crate::gateway::Endpoints;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let turn1 = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"SIG-ABC\"}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_9\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let turn2 = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"It says hello.\"}}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut bodies = Vec::new();
+            for reply in [turn1, turn2] {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let txt = String::from_utf8_lossy(&req).to_string();
+                    if let Some(h) = txt.find("\r\n\r\n") {
+                        let len = txt[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            bodies.push(txt[h + 4..].to_string());
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", reply.len());
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+            bodies
+        });
+
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base,
+        });
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        c.budget_left = Some(10);
+        let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "what's in a.txt?".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, usage) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &cred,
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .unwrap();
+        assert!(text.contains("monthly token budget"), "{text}");
+        assert!(ev.0.is_empty(), "no tool ran past the budget: {:?}", ev.0);
+        assert_eq!(usage.output_tokens, 9);
+        server.abort();
         let _ = std::fs::remove_dir_all(dir);
     }
 

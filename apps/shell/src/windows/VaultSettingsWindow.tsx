@@ -31,6 +31,7 @@ import { SeedsPane } from "./SeedsPane";
 import { SyncPane } from "./SyncPane";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { ActivityPane } from "./ActivityPane";
+import { BudgetRow } from "./BudgetRow";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 
@@ -387,6 +388,7 @@ function Realms() {
                   ))}
                 </div>
               </div>
+              {fromCore && <BudgetRow realmId={r.id} name={r.name} />}
               <div className="mt-2 font-mono text-[10.5px] text-faint">
                 brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
               </div>

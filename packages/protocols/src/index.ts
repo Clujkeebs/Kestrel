@@ -59,6 +59,9 @@ export const Commands = {
   forgeRemove: "forge_remove",
   forgeData: "forge_data",
   forgeDataSet: "forge_data_set",
+  /** Monthly token budget per realm (enforced in Rust; local models exempt). */
+  realmBudget: "realm_budget",
+  realmBudgetSet: "realm_budget_set",
   /** Hash-chained audit log of every agent action. */
   auditList: "audit_list",
   auditVerify: "audit_verify",
@@ -556,4 +559,11 @@ export interface AuditCheck {
   ok: boolean;
   entries: number;
   brokenAt: number | null;
+}
+
+export interface BudgetStatus {
+  /** 0 = no budget. */
+  monthlyTokens: number;
+  usedTokens: number;
+  resetsAt: number;
 }

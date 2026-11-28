@@ -14,6 +14,7 @@
 
 pub mod agent;
 pub mod audit;
+pub mod budget;
 pub mod cdp;
 pub mod embed;
 pub mod files;

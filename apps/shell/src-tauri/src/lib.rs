@@ -437,6 +437,29 @@ async fn audit_verify(state: State<'_, AppState>) -> Result<AuditCheck, String> 
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn realm_budget(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<kestrel_core::budget::BudgetStatus, String> {
+    let r = state.realms.clone();
+    blocking(move || r.budget_status(&realm_id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn realm_budget_set(
+    state: State<'_, AppState>,
+    realm_id: String,
+    monthly_tokens: i64,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_token_budget(&realm_id, monthly_tokens))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
 /// Spotlight: files by name (home), plus this realm's chats and memory.
 #[tauri::command]
 async fn search_all(
@@ -692,6 +715,10 @@ async fn chat_stream_start(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
 
+    // Monthly token budget: checked in Rust before anything paid leaves the machine.
+    let (rb, rid) = (state.realms.clone(), args.realm_id.clone());
+    let budget_left = blocking(move || rb.budget_left(&rid, p)).await??;
+
     // Semantic memory (opt-in): embed the message (and backfill a few memories) within 4s, else plain FTS5.
     let qvec = semantic_query(&state, &args.realm_id, &text).await;
 
@@ -771,6 +798,7 @@ async fn chat_stream_start(
                 mcp: Some(mcp.clone()),
                 tainted: Default::default(),
                 secrets,
+                budget_left,
             };
             let r = agent::run(
                 &gateway,
@@ -1699,7 +1727,9 @@ pub fn run() {
             mcp_reconnect,
             search_all,
             audit_list,
-            audit_verify
+            audit_verify,
+            realm_budget,
+            realm_budget_set
         ])
         .run(tauri::generate_context!())
         .expect("failed to launch Kestrel OS shell");

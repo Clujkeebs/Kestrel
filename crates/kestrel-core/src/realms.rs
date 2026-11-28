@@ -329,6 +329,12 @@ const MIGRATIONS: &[&str] = &[
         hash TEXT NOT NULL
      );
      CREATE INDEX idx_audit_realm ON audit_log(realm_id, id);",
+    // v14: monthly token budgets per realm (0 = none).
+    "CREATE TABLE realm_budgets (
+        realm_id TEXT PRIMARY KEY REFERENCES realms(id) ON DELETE CASCADE,
+        monthly_tokens INTEGER NOT NULL DEFAULT 0
+     );
+     CREATE INDEX IF NOT EXISTS idx_telemetry_realm_time ON token_telemetry(realm_id, timestamp);",
 ];
 
 const DEFAULTS: &[(&str, &str, &str, &str, &str, &str)] = &[
