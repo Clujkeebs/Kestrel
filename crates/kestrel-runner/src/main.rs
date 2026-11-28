@@ -290,20 +290,42 @@ async fn main() {
             .unwrap_or("none (Ghost-Tab routines will report it)")
     ));
     if let Some(addr) = args.serve {
-        let token = match std::fs::read_to_string(&token_path) {
-            Ok(t) if t.trim().len() >= 32 => zeroize::Zeroizing::new(t.trim().to_string()),
-            _ => {
-                eprintln!(
-                    "No phone token yet — run `kestrel-runner pair --sync {}` first.",
-                    args.sync.display()
-                );
+        // Token: KESTREL_PHONE_TOKEN (set it in your host's dashboard), else the paired file,
+        // else create one now and print it once — so a server can be set up from a tablet.
+        let from_env = std::env::var("KESTREL_PHONE_TOKEN")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        let token = match (from_env, std::fs::read_to_string(&token_path)) {
+            (Some(t), _) if t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()) => {
+                zeroize::Zeroizing::new(t.to_ascii_lowercase())
+            }
+            (Some(_), _) => {
+                eprintln!("KESTREL_PHONE_TOKEN must be 64 hex characters (or unset it and let the runner create one).");
                 std::process::exit(2);
+            }
+            (None, Ok(t)) if t.trim().len() >= 32 => zeroize::Zeroizing::new(t.trim().to_string()),
+            (None, _) => {
+                let t = bridge::new_token();
+                if let Some(dir) = token_path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(e) = write_private(&token_path, &t) {
+                    eprintln!("can't write {}: {e}", token_path.display());
+                    std::process::exit(1);
+                }
+                log(format!(
+                    "first start: created your sign-in token (shown once, also saved in {}):",
+                    token_path.display()
+                ));
+                log(format!("  {t}"));
+                zeroize::Zeroizing::new(t)
             }
         };
         match tokio::net::TcpListener::bind(addr).await {
             Ok(l) => {
                 if !addr.ip().is_loopback() {
-                    log(format!("phone bridge on {addr} — NOT loopback: make sure only your tailnet/VPN can reach it"));
+                    log(format!("web + phone bridge on {addr} (reachable from the network — serve it over HTTPS: your host\'s domain, Tailscale or a TLS proxy)"));
                 } else {
                     log(format!("phone bridge on {addr}"));
                 }
@@ -311,6 +333,7 @@ async fn main() {
                     host: host.clone(),
                     token,
                     busy: tokio::sync::Semaphore::new(1),
+                    sessions: Default::default(),
                 });
                 tokio::spawn(b.serve(l));
             }

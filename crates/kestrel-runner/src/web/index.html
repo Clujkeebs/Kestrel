@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kestrel">
+<title>Kestrel</title>
+<style>
+  :root { --bg:#070709; --surface:#121216; --raised:#18181d; --line:rgb(255 255 255 / .08); --ink:#ececef; --mute:#9a9aa6; --faint:#5d5d69;
+          --accent:#ff5500; --ok:#3ddc97; --danger:#ff453a; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  body { display:flex; flex-direction:column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .mark { width:22px; height:22px; color:var(--accent); flex:none; }
+  h1 { font-size:16px; font-weight:600; letter-spacing:-.01em; margin:0; }
+  select, input, textarea, button { font:inherit; color:inherit; }
+  select, .field { background:rgb(0 0 0 / .3); border:1px solid var(--line); border-radius:10px; padding:8px 12px; outline:none; }
+  select:focus, .field:focus { border-color:var(--accent); }
+  button { background:rgb(255 255 255 / .07); border:1px solid var(--line); border-radius:10px; padding:8px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#0a0a0c; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  .spacer { flex:1; }
+  .tabs { display:flex; gap:4px; background:rgb(255 255 255 / .04); padding:3px; border-radius:10px; }
+  .tabs button { border:0; background:transparent; color:var(--mute); padding:6px 12px; }
+  .tabs button[aria-selected="true"] { background:rgb(255 255 255 / .09); color:var(--ink); }
+  main { flex:1; min-height:0; display:flex; flex-direction:column; max-width:900px; width:100%; margin:0 auto; }
+  #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:12px; -webkit-overflow-scrolling:touch; }
+  .msg { max-width:86%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .user { align-self:flex-end; background:var(--raised); }
+  .assistant { align-self:flex-start; background:var(--surface); border:1px solid var(--line); }
+  .meta { font-size:11.5px; color:var(--faint); margin-top:4px; }
+  .needs { border-color:rgb(255 85 0 / .5); }
+  .err { color:var(--danger); }
+  form.compose { display:flex; gap:10px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+  form.compose textarea { flex:1; resize:none; min-height:46px; max-height:180px; }
+  .center { flex:1; display:grid; place-items:center; padding:24px; }
+  .card { width:100%; max-width:440px; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:24px; }
+  .card p { color:var(--mute); font-size:13.5px; }
+  .muted { color:var(--mute); }
+  .row { display:flex; gap:10px; align-items:center; }
+  .routine { padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+  .pill { font-size:11px; padding:1px 8px; border-radius:99px; background:rgb(255 255 255 / .06); color:var(--mute); }
+  .ok { color:var(--ok); } .needs-you { color:var(--accent); }
+  .empty { color:var(--faint); text-align:center; margin-top:40px; }
+  .thinking::after { content:"…"; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity:.2 } }
+</style>
+</head>
+<body>
+<header>
+  <svg class="mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.6L21 10l-6.8 1.4L12 22l-2.2-10.6L3 10l6.8-1.4z"/></svg>
+  <h1>Kestrel</h1>
+  <span class="spacer"></span>
+  <div id="nav" hidden class="row">
+    <select id="realm" aria-label="Realm"></select>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-chat" aria-selected="true">Chat</button>
+      <button role="tab" id="tab-routines" aria-selected="false">Routines</button>
+    </div>
+    <button id="logout" title="Sign out">Sign out</button>
+  </div>
+</header>
+
+<main>
+  <section id="login" class="center" hidden>
+    <form class="card" id="login-form">
+      <h2 style="margin:0 0 6px;font-size:18px">Sign in to your Kestrel</h2>
+      <p>Paste the token from <code>kestrel-runner pair</code>. It's checked by your runner and swapped for a private session cookie — this page never stores it.</p>
+      <input class="field" id="token" type="password" autocomplete="off" placeholder="64-character token" style="width:100%;margin:6px 0 12px" aria-label="Token">
+      <div class="row"><button class="primary" id="signin" type="submit">Sign in</button><span id="login-err" class="err"></span></div>
+    </form>
+  </section>
+
+  <section id="chat" hidden style="flex:1;min-height:0;display:flex;flex-direction:column">
+    <div id="log" aria-live="polite"></div>
+    <form class="compose" id="compose">
+      <textarea class="field" id="text" rows="1" placeholder="Ask your agents…" aria-label="Message"></textarea>
+      <button class="primary" id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <section id="routines" hidden style="flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:10px"></section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, { credentials: "same-origin", ...opts, headers: { "X-Kestrel": "1", "Content-Type": "application/json", ...(opts.headers || {}) } });
+  let body = {};
+  try { body = await r.json(); } catch {}
+  return { status: r.status, body };
+};
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let realms = [];
+let realmId = localStorage.getItem("kestrel.realm") || "";
+
+function show(view) {
+  for (const v of ["login", "chat", "routines"]) $(v).hidden = v !== view;
+  $("nav").hidden = view === "login";
+  $("tab-chat").setAttribute("aria-selected", String(view === "chat"));
+  $("tab-routines").setAttribute("aria-selected", String(view === "routines"));
+}
+
+function bubble(m) {
+  const b = el("div", "msg " + (m.role === "user" ? "user" : "assistant"));
+  b.textContent = m.content || (m.error ? "" : "(no reply)");
+  if (m.error) b.append(el("div", "err", m.error));
+  if (m.status === "needs_you") b.classList.add("needs");
+  if (m.at) b.append(el("div", "meta", new Date(m.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })));
+  return b;
+}
+
+async function loadHistory() {
+  const { status, body } = await api("/v1/history?realmId=" + encodeURIComponent(realmId));
+  if (status === 401) return start();
+  const log = $("log");
+  log.replaceChildren();
+  const msgs = body.messages || [];
+  if (!msgs.length) log.append(el("div", "empty", "Nothing here yet. Ask something — it runs on your own Kestrel."));
+  for (const m of msgs) log.append(bubble(m));
+  log.scrollTop = log.scrollHeight;
+}
+
+async function loadRoutines() {
+  const { status, body } = await api("/v1/routines?realmId=" + encodeURIComponent(realmId));
+  if (status === 401) return start();
+  const box = $("routines");
+  box.replaceChildren();
+  const list = body.routines || [];
+  if (!list.length) box.append(el("div", "empty", "No routines in this realm. Ask in Chat: “every morning at 8, check …” and Kestrel will schedule it."));
+  for (const r of list) {
+    const card = el("div", "routine");
+    const head = el("div", "row");
+    head.append(el("strong", null, r.name), el("span", "pill", r.schedule), el("span", "pill", r.runner === "metal" ? "Metal" : "desktop"));
+    if (!r.enabled) head.append(el("span", "pill", "paused"));
+    const st = el("span", r.lastStatus === "ok" ? "ok" : r.lastStatus === "needs_you" ? "needs-you" : r.lastStatus === "error" ? "err" : "muted",
+      r.lastStatus ? r.lastStatus.replace("_", " ") : "not run yet");
+    st.style.marginLeft = "auto";
+    head.append(st);
+    card.append(head);
+    if (r.lastOutput) { const o = el("div", "muted", r.lastOutput.slice(0, 600)); o.style.cssText = "white-space:pre-wrap;font-size:13px;margin-top:6px"; card.append(o); }
+    box.append(card);
+  }
+}
+
+async function start() {
+  const { status, body } = await api("/v1/status");
+  if (status === 401) { show("login"); $("token").focus(); return; }
+  realms = body.realms || [];
+  const sel = $("realm");
+  sel.replaceChildren(...realms.map((r) => { const o = el("option", null, r.name); o.value = r.id; return o; }));
+  if (!realms.some((r) => r.id === realmId)) realmId = realms[0]?.id || "";
+  sel.value = realmId;
+  show("chat");
+  loadHistory();
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("signin").disabled = true;
+  $("login-err").textContent = "";
+  const { status, body } = await api("/v1/login", { method: "POST", body: JSON.stringify({ token: $("token").value.trim() }) });
+  $("signin").disabled = false;
+  $("token").value = "";
+  if (status === 200) start(); else $("login-err").textContent = body.error || "Couldn't sign in.";
+});
+
+$("compose").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("text").value = "";
+  $("send").disabled = true;
+  const log = $("log");
+  if (log.querySelector(".empty")) log.replaceChildren();
+  log.append(bubble({ role: "user", content: text, at: Date.now() }));
+  const wait = el("div", "msg assistant thinking", "Working");
+  log.append(wait);
+  log.scrollTop = log.scrollHeight;
+  const { status, body } = await api("/v1/ask", { method: "POST", body: JSON.stringify({ text, realmId }) });
+  wait.remove();
+  $("send").disabled = false;
+  if (status === 401) return start();
+  const m = { role: "assistant", content: body.reply || "", error: body.error || (status !== 200 ? "Error " + status : null), status: body.status, at: Date.now() };
+  if (body.status === "needs_you" && !body.error) m.error = "Some steps need you — they were skipped, never done without asking.";
+  log.append(bubble(m));
+  log.scrollTop = log.scrollHeight;
+});
+
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("compose").requestSubmit(); }
+});
+$("realm").addEventListener("change", (e) => {
+  realmId = e.target.value;
+  try { localStorage.setItem("kestrel.realm", realmId); } catch {}
+  $("routines").hidden ? loadHistory() : loadRoutines();
+});
+$("tab-chat").addEventListener("click", () => { show("chat"); loadHistory(); });
+$("tab-routines").addEventListener("click", () => { show("routines"); loadRoutines(); });
+$("logout").addEventListener("click", async () => { await api("/v1/logout", { method: "POST" }); show("login"); });
+start();
+</script>
+</body>
+</html>

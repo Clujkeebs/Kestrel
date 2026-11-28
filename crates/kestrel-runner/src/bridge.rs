@@ -25,6 +25,8 @@ pub struct Bridge {
     pub token: zeroize::Zeroizing<String>,
     /// One phone request at a time keeps a runaway client from fanning out agents.
     pub busy: tokio::sync::Semaphore,
+    /// Browser sessions from the web client: id → expiry (ms). In memory: a restart signs you out.
+    pub sessions: std::sync::Mutex<std::collections::HashMap<String, i64>>,
 }
 
 /// Constant-time comparison (length is not secret: tokens are fixed-size).
@@ -40,8 +42,37 @@ pub struct Request {
     pub method: String,
     pub path: String,
     pub auth: Option<String>,
+    /// `kestrel_session` cookie, if the browser sent one.
+    pub session: Option<String>,
+    /// The web client adds `X-Kestrel: 1` to every API call: a cross-site page can't
+    /// send a custom header without a CORS preflight we never answer (CSRF guard).
+    pub csrf_header: bool,
+    /// Cookies get `Secure` unless this is plain http on loopback/LAN.
+    pub secure_context: bool,
     pub body: Vec<u8>,
 }
+
+/// What a route sends back.
+pub struct Reply {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+    pub set_cookie: Option<String>,
+}
+
+impl Reply {
+    fn json(status: u16, v: Value) -> Self {
+        Self {
+            status,
+            content_type: "application/json",
+            body: v.to_string().into_bytes(),
+            set_cookie: None,
+        }
+    }
+}
+
+const SESSION_DAYS: i64 = 30;
+const WEB_APP: &str = include_str!("web/index.html");
 
 /// Parse one HTTP/1.1 request with hard limits. `Err` carries the status to send.
 pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'static str)> {
@@ -72,6 +103,9 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
     );
     let mut len = 0usize;
     let mut auth = None;
+    let mut session = None;
+    let mut csrf_header = false;
+    let (mut host, mut forwarded_https) = (String::new(), false);
     for l in lines {
         let Some((k, v)) = l.split_once(':') else {
             continue;
@@ -84,6 +118,16 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
                     .strip_prefix("Bearer ")
                     .map(|t| t.trim().to_string())
             }
+            "cookie" => {
+                session = v
+                    .split(';')
+                    .filter_map(|c| c.trim().strip_prefix("kestrel_session="))
+                    .map(str::to_string)
+                    .next()
+            }
+            "x-kestrel" => csrf_header = v.trim() == "1",
+            "host" => host = v.trim().to_ascii_lowercase(),
+            "x-forwarded-proto" => forwarded_https = v.trim().eq_ignore_ascii_case("https"),
             "transfer-encoding" => return Err((501, "chunked bodies aren't supported")),
             _ => {}
         }
@@ -103,47 +147,165 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
         body.extend_from_slice(&chunk[..n]);
     }
     body.truncate(len);
+    let bare = host
+        .rsplit_once(':')
+        .map(|(h, _)| h)
+        .unwrap_or(&host)
+        .trim_matches(['[', ']']);
+    let private = bare == "localhost"
+        || bare == "::1"
+        || bare.starts_with("127.")
+        || bare.starts_with("10.")
+        || bare.starts_with("192.168.");
+    let secure_context = forwarded_https || !private;
     Ok(Request {
         method,
         path,
         auth,
+        session,
+        csrf_header,
+        secure_context,
         body,
     })
 }
 
-async fn respond(sock: &mut TcpStream, status: u16, body: &Value) {
-    let reason = match status {
+async fn respond(sock: &mut TcpStream, r: Reply) {
+    let reason = match r.status {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         413 => "Payload Too Large",
         429 => "Too Many Requests",
         _ => "Error",
     };
-    let b = body.to_string();
+    let cookie = r
+        .set_cookie
+        .map(|c| format!("set-cookie: {c}\r\n"))
+        .unwrap_or_default();
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
-        b.len()
+        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: no-store\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\nx-frame-options: DENY\r\ncontent-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'\r\n{cookie}connection: close\r\n\r\n",
+        r.status,
+        r.content_type,
+        r.body.len()
     );
     let _ = sock.write_all(head.as_bytes()).await;
-    let _ = sock.write_all(b.as_bytes()).await;
+    let _ = sock.write_all(&r.body).await;
+}
+
+fn query_param<'a>(path: &'a str, key: &str) -> Option<&'a str> {
+    path.split_once('?')?
+        .1
+        .split('&')
+        .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
 }
 
 impl Bridge {
-    pub async fn handle(&self, req: Request) -> (u16, Value) {
-        if !req
-            .auth
+    fn session_ok(&self, id: &str) -> bool {
+        let now = kestrel_core::realms::now_ms();
+        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        s.retain(|_, exp| *exp > now);
+        s.contains_key(id)
+    }
+
+    /// Bearer token (apps) or session cookie + X-Kestrel header (the web client).
+    fn authorized(&self, req: &Request) -> bool {
+        req.auth
             .as_deref()
             .is_some_and(|t| token_ok(t, &self.token))
-        {
-            return (
+            || (req.csrf_header && req.session.as_deref().is_some_and(|s| self.session_ok(s)))
+    }
+
+    pub async fn handle(&self, req: Request) -> Reply {
+        let route = req.path.split('?').next().unwrap_or("").to_string();
+        match (req.method.as_str(), route.as_str()) {
+            ("GET", "/") | ("GET", "/index.html") => {
+                return Reply {
+                    status: 200,
+                    content_type: "text/html; charset=utf-8",
+                    body: WEB_APP.as_bytes().to_vec(),
+                    set_cookie: None,
+                }
+            }
+            ("POST", "/v1/login") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                let given: String = serde_json::from_slice::<Value>(&req.body)
+                    .ok()
+                    .and_then(|v| v.get("token").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                if !token_ok(given.trim(), &self.token) {
+                    tokio::time::sleep(Duration::from_millis(600)).await; // slow guessing down
+                    return Reply::json(
+                        401,
+                        json!({ "error": "That token doesn't match. Run `kestrel-runner pair` on the server for a new one." }),
+                    );
+                }
+                let id = kestrel_core::realms::random_hex(32);
+                let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
+                self.sessions
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(id.clone(), exp);
+                let secure = if req.secure_context { "; Secure" } else { "" };
+                let mut r = Reply::json(200, json!({ "ok": true }));
+                r.set_cookie = Some(format!(
+                    "kestrel_session={id}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+                    SESSION_DAYS * 86_400
+                ));
+                return r;
+            }
+            ("POST", "/v1/logout") => {
+                if let Some(s) = &req.session {
+                    self.sessions
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .remove(s);
+                }
+                let mut r = Reply::json(200, json!({ "ok": true }));
+                r.set_cookie =
+                    Some("kestrel_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0".into());
+                return r;
+            }
+            _ => {}
+        }
+        if !self.authorized(&req) {
+            return Reply::json(
                 401,
-                json!({ "error": "Missing or wrong token. Pair again with `kestrel-runner pair`." }),
+                json!({ "error": "Sign in with your token (from `kestrel-runner pair`, KESTREL_PHONE_TOKEN, or your server's first-start log)." }),
             );
         }
+        let (code, v) = self.handle_api(req, &route).await;
+        Reply::json(code, v)
+    }
+
+    async fn handle_api(&self, req: Request, route: &str) -> (u16, Value) {
         let store = &self.host.store;
-        match (req.method.as_str(), req.path.as_str()) {
+        match (req.method.as_str(), route) {
+            ("GET", "/v1/history") => {
+                let Some(realm) = query_param(&req.path, "realmId") else {
+                    return (400, json!({ "error": "realmId is required" }));
+                };
+                let msgs: Vec<Value> = store
+                    .messages(realm, 60)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|m| json!({ "role": m.role, "content": m.content, "at": m.at, "status": m.status, "error": m.error }))
+                    .collect();
+                (200, json!({ "messages": msgs }))
+            }
+            ("GET", "/v1/routines") => {
+                let realm = query_param(&req.path, "realmId");
+                let list: Vec<Value> = store
+                    .routines(realm)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|r| json!({ "id": r.id, "name": r.name, "schedule": kestrel_core::routines::describe_schedule(&r.schedule), "runner": r.runner, "enabled": r.enabled, "lastStatus": r.last_status, "lastOutput": r.last_output, "lastRunAt": r.last_run_at }))
+                    .collect();
+                (200, json!({ "routines": list }))
+            }
             ("GET", "/v1/status") => {
                 let realms: Vec<Value> = store
                     .list()
@@ -195,6 +357,11 @@ impl Bridge {
                     .get("model")
                     .and_then(Value::as_str)
                     .map(str::to_string)
+                    .or_else(|| {
+                        std::env::var("KESTREL_MODEL")
+                            .ok()
+                            .filter(|m| !m.trim().is_empty())
+                    })
                     .unwrap_or_else(|| realm.default_brain_model.clone());
                 let model = model
                     .strip_prefix("local:")
@@ -263,12 +430,13 @@ impl Bridge {
                     {
                         Ok(Ok(r)) => r,
                         Ok(Err((code, why))) => {
-                            return respond(&mut sock, code, &json!({ "error": why })).await
+                            return respond(&mut sock, Reply::json(code, json!({ "error": why })))
+                                .await
                         }
                         Err(_) => return,
                     };
-                let (code, body) = me.handle(req).await;
-                respond(&mut sock, code, &body).await;
+                let reply = me.handle(req).await;
+                respond(&mut sock, reply).await;
             });
         }
     }

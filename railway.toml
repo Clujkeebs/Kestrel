@@ -1,0 +1,8 @@
+# Deploy Kestrel Metal (runner + web client) on Railway: see docs/CLOUD.md.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.runner"
+
+[deploy]
+healthcheckPath = "/"
+restartPolicyType = "ON_FAILURE"

@@ -71,3 +71,18 @@ jobs:
         with:
           node-version: 22
       - run: pnpm audit --prod --audit-level high
+
+  runner-image:
+    name: kestrel-runner container image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Dockerfile.runner
+        run: docker build -f Dockerfile.runner -t kestrel-runner .
+      - name: Smoke test (web client up, API locked)
+        run: |
+          docker run -d --name kr -p 7171:7171 -e KESTREL_SYNC_PASSPHRASE='ci smoke test phrase' kestrel-runner
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7171/ >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:7171/ | grep -q "Sign in to your Kestrel"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7171/v1/status)" = "401"
+          docker logs kr | grep -q "created your sign-in token"

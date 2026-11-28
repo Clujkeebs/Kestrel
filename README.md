@@ -39,6 +39,11 @@ irm https://kestrel.sh/install.ps1 | iex               # Windows
 Both installers verify every download against the release's `SHA256SUMS` and refuse to install on a mismatch.
 Installers are published from tagged releases on [GitHub Releases](https://github.com/clujkeebs/kestrel/releases).
 
+## No computer? Use it from an iPad or phone
+
+Run Kestrel's engine on a small cloud server and open it in Safari. Railway takes about five taps, all in the
+browser: see [`docs/CLOUD.md`](docs/CLOUD.md).
+
 ## Run it
 
 ```bash

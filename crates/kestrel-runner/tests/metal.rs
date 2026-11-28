@@ -252,3 +252,128 @@ async fn phone_bridge_answers_with_a_token_and_reports_back() {
     assert!(msgs.iter().any(|m| m.content.contains("All quiet")));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Raw HTTP returning (status, headers, body) for the cookie-flow test.
+async fn http_raw(addr: &str, req: String) -> (u16, String, String) {
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).await.unwrap();
+    let text = String::from_utf8_lossy(&out).to_string();
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .map(|(h, b)| (h.to_string(), b.to_string()))
+        .unwrap_or_default();
+    (
+        head.split_whitespace()
+            .nth(1)
+            .unwrap_or("0")
+            .parse()
+            .unwrap_or(0),
+        head,
+        body,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn web_client_signs_in_with_a_cookie_and_blocks_csrf() {
+    let root = std::env::temp_dir().join(format!("kestrel-web-{}", std::process::id()));
+    let (folder, data) = (root.join("sync"), root.join("metal"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let bin = env!("CARGO_BIN_EXE_kestrel-runner");
+    assert!(Command::new(bin)
+        .args([
+            "pair",
+            "--sync",
+            folder.to_str().unwrap(),
+            "--data",
+            data.to_str().unwrap()
+        ])
+        .env("KESTREL_SYNC_PASSPHRASE", PASS)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let token = std::fs::read_to_string(data.join("phone-token")).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let addr = format!("127.0.0.1:{port}");
+    let mut child = std::process::Command::new(bin)
+        .args([
+            "--sync",
+            folder.to_str().unwrap(),
+            "--data",
+            data.to_str().unwrap(),
+            "--serve",
+            &addr,
+        ])
+        .env("KESTREL_SYNC_PASSPHRASE", PASS)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(&addr).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    // The page itself is public and locked down by headers.
+    let (code, head, body) = http_raw(&addr, "GET / HTTP/1.1\r\nhost: x\r\n\r\n".into()).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("Sign in to your Kestrel"));
+    assert!(head.contains("content-security-policy") && head.contains("frame-ancestors 'none'"));
+
+    let login = |tok: &str, csrf: bool| {
+        let b = format!("{{\"token\":\"{tok}\"}}");
+        format!(
+            "POST /v1/login HTTP/1.1\r\nhost: 127.0.0.1\r\n{}content-length: {}\r\n\r\n{b}",
+            if csrf { "x-kestrel: 1\r\n" } else { "" },
+            b.len()
+        )
+    };
+    assert_eq!(
+        http_raw(&addr, login(&token, false)).await.0,
+        403,
+        "cross-site form posts are refused"
+    );
+    assert_eq!(http_raw(&addr, login(&"f".repeat(64), true)).await.0, 401);
+    let (code, head, _) = http_raw(&addr, login(&token, true)).await;
+    assert_eq!(code, 200);
+    let cookie = head
+        .lines()
+        .find_map(|l| l.strip_prefix("set-cookie: "))
+        .unwrap()
+        .to_string();
+    assert!(
+        cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"),
+        "{cookie}"
+    );
+    let sid = cookie.split(';').next().unwrap().to_string();
+
+    let get = |path: &str, csrf: bool| {
+        format!(
+            "GET {path} HTTP/1.1\r\nhost: x\r\ncookie: {sid}\r\n{}\r\n",
+            if csrf { "x-kestrel: 1\r\n" } else { "" }
+        )
+    };
+    let (code, _, body) = http_raw(&addr, get("/v1/status", true)).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(
+        http_raw(&addr, get("/v1/status", false)).await.0,
+        401,
+        "cookie alone is not enough (CSRF)"
+    );
+    let (code, _, body) = http_raw(&addr, get("/v1/history?realmId=realm_ebay", true)).await;
+    assert_eq!(code, 200);
+    assert!(body.contains("\"messages\""));
+    assert_eq!(http_raw(&addr, get("/v1/routines", true)).await.0, 200);
+    // Sign out kills the session.
+    http_raw(&addr, format!("POST /v1/logout HTTP/1.1\r\nhost: x\r\ncookie: {sid}\r\nx-kestrel: 1\r\ncontent-length: 0\r\n\r\n")).await;
+    assert_eq!(http_raw(&addr, get("/v1/status", true)).await.0, 401);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&root);
+}
