@@ -193,6 +193,19 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
             }
         }
     }
+    // A billing period makes a cost recurring ("$20 / month").
+    if let Some(p) = [
+        "period",
+        "interval",
+        "billing_period",
+        "billing_cycle",
+        "recurring",
+    ]
+    .iter()
+    .find_map(|k| input.get(*k).and_then(Value::as_str))
+    {
+        fields.insert("period".into(), Value::String(p.to_ascii_lowercase()));
+    }
     if let Some(a) = num_field(
         input,
         &[
@@ -217,7 +230,15 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
             actions.push("trade.order".into());
         }
         if has(&[
-            "pay", "charge", "transfer", "payout", "refund", "invoice", "checkout", "purchase",
+            "pay",
+            "charge",
+            "transfer",
+            "payout",
+            "refund",
+            "invoice",
+            "checkout",
+            "purchase",
+            "subscription",
         ]) {
             actions.push("money.pay".into());
         }
@@ -228,6 +249,19 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
         }
         if has(&["delete", "remove", "cancel", "destroy", "drop", "archive"]) {
             actions.push("data.delete".into());
+        }
+        if has(&[
+            "signup",
+            "sign_up",
+            "register",
+            "create_account",
+            "subscribe",
+            "subscription",
+            "enroll",
+            "start_trial",
+            "upgrade_plan",
+        ]) {
+            actions.push("account.signup".into());
         }
     }
     if primary == "file.delete" {
@@ -596,7 +630,8 @@ impl RealmStore {
                     value: serde_json::json!(x),
                 }],
                 on_violation: Effect::Ask,
-                on_match: None,
+                // Under the cap: go ahead without asking (that's what the slider means).
+                on_match: Some(Effect::Allow),
             }),
         };
         let title = match usd_per_day {
@@ -686,6 +721,31 @@ impl Ledger for RealmStore {
         }
         (n, sum)
     }
+}
+
+/// Does this action spend money or sign up for something (a cost the operator must see)?
+pub fn costs_money(facts: &ActionFacts) -> bool {
+    facts
+        .actions
+        .iter()
+        .any(|a| a.starts_with("money.") || a.starts_with("trade.") || a == "account.signup")
+}
+
+/// The price line shown before a costly action: "$20.00 / month", "$150.00", or a warning
+/// when the action doesn't say what it costs.
+pub fn cost_line(facts: &ActionFacts) -> Option<String> {
+    if !costs_money(facts) {
+        return None;
+    }
+    Some(
+        match facts.fields.get("amount_usd").and_then(Value::as_f64) {
+            Some(a) => match facts.fields.get("period").and_then(Value::as_str) {
+                Some(p) if !p.is_empty() => format!("${a:.2} / {}", p.trim_end_matches("ly")),
+                _ => format!("${a:.2}"),
+            },
+            None => "Cost not stated — check before approving".to_string(),
+        },
+    )
 }
 
 /// Used by tests and the UI to check that nothing is stored for a card id.
@@ -823,6 +883,23 @@ mod tests {
         );
         assert!(s.delete_rule(&card.id).unwrap());
         assert!(!exists(&s, &card.id));
+    }
+
+    #[test]
+    fn costs_are_shown_before_anything_spends() {
+        let sub = facts_of(
+            "mcp__stripe__create_subscription",
+            &json!({ "price": 20, "interval": "monthly" }),
+        );
+        assert!(costs_money(&sub));
+        assert_eq!(cost_line(&sub).as_deref(), Some("$20.00 / month"));
+        let signup = facts_of("mcp__vercel__signup", &json!({}));
+        assert!(signup.actions.contains(&"account.signup".to_string()));
+        assert_eq!(
+            cost_line(&signup).as_deref(),
+            Some("Cost not stated — check before approving")
+        );
+        assert_eq!(cost_line(&facts_of("read_file", &json!({}))), None);
     }
 
     #[test]

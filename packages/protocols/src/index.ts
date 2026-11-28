@@ -274,6 +274,8 @@ export interface ApprovalRequest {
   summary: string;
   detail: string;
   risk: Risk;
+  /** For money actions: the price, shown before approving ("$20.00 / month"). */
+  cost?: string | null;
 }
 
 export interface PtyOutputEvent {

@@ -57,6 +57,20 @@ test("risky tools wait for Allow; Deny is respected", async () => {
   await context.close();
 });
 
+test("paid actions show their price and ask first, even on Autopilot", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await openDrawer(page);
+  await ask(page, "buy a hosting plan");
+  const card = page.getByRole("alertdialog", { name: "Approval needed" });
+  await card.waitFor();
+  assert.match(await card.getByTestId("approval-cost").innerText(), /\$20\.00 \/ month/);
+  await card.getByRole("button", { name: "Deny" }).click();
+  await page.waitForTimeout(250);
+  assert.match(await drawer(page).innerText(), /nothing was bought/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("Autopilot runs without asking; the dial is per realm", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await openDrawer(page);

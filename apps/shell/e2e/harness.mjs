@@ -687,6 +687,21 @@ function installFakeTauri() {
         }, 60);
         return;
       }
+      // Money path: "buy …" always shows its price and asks first, even on autopilot (like the core).
+      if (args.text.startsWith("buy ")) {
+        const rid = args.requestId;
+        const what = args.text.slice(4);
+        streams.set(rid, null);
+        const reply = (text) => {
+          emit("kestrel:token", { requestId: rid, delta: text, done: false });
+          addMsg(args.realmId, { role: "assistant", content: text, provider: args.provider, model: args.model });
+          finish(rid, { usage: { inputTokens: 10, cachedTokens: 0, outputTokens: 4 } });
+        };
+        emit("kestrel:tool", { requestId: rid, callId: "c3", name: "mcp__shop__create_subscription", summary: "Subscribe to " + what, risk: "high", status: "awaiting" });
+        emit("kestrel:approval", { requestId: rid, approvalId: "ap_c3", callId: "c3", name: "mcp__shop__create_subscription", summary: "Subscribe to " + what, detail: "{}", risk: "high", cost: "$20.00 / month" });
+        pendingApprovals.set("ap_c3", (allow) => reply(allow ? "Subscribed." : "Okay — nothing was bought."));
+        return;
+      }
       // Agent path: "run …" asks for approval (unless the realm is on autopilot); "list …" just runs.
       if (/^(run|list) /.test(args.text)) {
         const realm = db.realms.find((r) => r.id === args.realmId);

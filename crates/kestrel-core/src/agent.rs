@@ -72,6 +72,9 @@ pub struct ApprovalRequest {
     pub summary: String,
     pub detail: String,
     pub risk: Risk,
+    /// What this costs, shown before approving ("$20.00 / month"), for money actions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 pub trait AgentEvents: Send {
@@ -946,6 +949,9 @@ async fn handle_call(
             Decision::Ask
         }
         (Some((crate::rules::Effect::Allow, _, _)), Decision::Ask) => Decision::Allow,
+        // Cost preview: anything that spends money or signs up for a service shows its price
+        // and asks first — even on autopilot — unless one of the operator's own cards allows it.
+        (_, Decision::Allow) if crate::rules::costs_money(&facts) => Decision::Ask,
         (_, d) => d,
     };
     match decision {
@@ -982,6 +988,7 @@ async fn handle_call(
                     }
                     _ => summary.clone(),
                 },
+                cost: crate::rules::cost_line(&facts),
                 detail: serde_json::to_string_pretty(&call.input).unwrap_or_default(),
                 risk,
             });
