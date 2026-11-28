@@ -206,6 +206,18 @@ function installFakeTauri() {
     wallet_fill: () => {
       throw "Open the site in the Browser first, then fill.";
     },
+    cloud_status: () => db.cloud ?? { connected: false },
+    cloud_connect: ({ url, username, password }) => {
+      if (password !== "right password") throw "Wrong username or password.";
+      db.cloud = { connected: true, url: "https://" + url.replace(/^https?:\/\//, ""), username };
+      save();
+      return { merged: { realms: 0, messages: 4, memory: 1, widgets: 3, recipes: 1, apps: 1, routines: 2, deleted: 0, rejected: [] }, peers: [], problems: [], wrote: "x", at: Date.now() };
+    },
+    cloud_sync_now: () => ({ merged: { realms: 0, messages: 0, memory: 0, widgets: 0, recipes: 0, apps: 0, routines: 0, deleted: 0, rejected: [] }, peers: [], problems: [], wrote: "x", at: Date.now() }),
+    cloud_disconnect: () => {
+      delete db.cloud;
+      save();
+    },
     files_mkdir: ({ parent, name }) => {
       fs[parent + "/" + name] = { dir: true };
       return parent + "/" + name;

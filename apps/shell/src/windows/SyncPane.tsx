@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { FolderSync, Lock, RefreshCw } from "lucide-react";
-import type { SyncInfo, SyncOutcome } from "@kestrel/protocols";
-import { inTauri, onSync, sync } from "../lib/host";
+import { Cloud, FolderSync, Lock, RefreshCw } from "lucide-react";
+import type { CloudStatus, SyncInfo, SyncOutcome } from "@kestrel/protocols";
+import { cloud, inTauri, onSync, sync } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
@@ -20,6 +20,117 @@ function summary(o: SyncOutcome): string {
     m.deleted && `${m.deleted} deletion${m.deleted === 1 ? "" : "s"}`,
   ].filter(Boolean);
   return parts.length ? `Brought in ${parts.join(", ")}.` : "Everything was already up to date.";
+}
+
+/**
+ * Kestrel Cloud: use the same account you made on your Kestrel server (from an iPad,
+ * a phone, anywhere) on this computer. Rust signs in, keeps the session and the
+ * account's sync passphrase in the keychain, and trades encrypted snapshots every 5 min.
+ */
+function KestrelCloud() {
+  const [st, setSt] = useState<CloudStatus | null>(null);
+  const [url, setUrl] = useState("");
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const load = () =>
+    void cloud
+      .status()
+      .then(setSt)
+      .catch(() => setSt({ connected: false }));
+  useEffect(load, []);
+  const run = async (fn: () => Promise<SyncOutcome | void>) => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const out = await fn();
+      if (out) {
+        setNote(summary(out));
+        void useRealms.getState().syncFromCore();
+        void useMutations.getState().load();
+      }
+      setPass("");
+      load();
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div
+      className="mb-7 max-w-[560px] rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+      data-testid="kestrel-cloud"
+    >
+      <div className="mb-1 flex items-center gap-2 text-[13px] font-medium text-ink">
+        <Cloud className="size-4 text-accent" strokeWidth={1.75} /> Kestrel Cloud
+      </div>
+      {st?.connected ? (
+        <>
+          <p className="text-[12px] text-mute">
+            Signed in as <span className="text-ink">{st.username}</span> on{" "}
+            <span className="font-mono text-ink/90">{st.url?.replace(/^https?:\/\//, "")}</span>. Your realms, chats, memory, widgets, apps,
+            recipes and routines follow you between here and the cloud, every 5 minutes.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button className="k-btn k-btn-accent" disabled={busy} onClick={() => void run(() => cloud.now())}>
+              <RefreshCw className={`size-3.5 ${busy ? "animate-spin" : ""}`} /> Sync now
+            </button>
+            <button className="k-btn" disabled={busy} onClick={() => void run(() => cloud.disconnect())}>
+              Disconnect
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mb-3 text-[12px] text-mute">
+            Started Kestrel on an iPad or phone? Sign in with the same account and everything you set up there moves to this computer — and
+            keeps moving both ways.
+          </p>
+          <div className="grid gap-2">
+            <input
+              className="k-input font-mono"
+              aria-label="Kestrel Cloud address"
+              placeholder="your-kestrel.up.railway.app"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <input
+              className="k-input"
+              aria-label="Cloud username"
+              placeholder="Username or email"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <input
+              className="k-input"
+              type="password"
+              aria-label="Cloud password"
+              placeholder="Password"
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+            />
+          </div>
+          <button
+            className="k-btn k-btn-accent mt-3"
+            disabled={!inTauri() || busy || !url.trim() || !user.trim() || !pass}
+            onClick={() => void run(() => cloud.connect(url.trim(), user.trim(), pass))}
+          >
+            {busy ? "Connecting…" : "Connect and sync"}
+          </button>
+        </>
+      )}
+      {note && <p className="mt-2 text-[12px] text-ink">{note}</p>}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
 }
 
 /** Sprint 5 — end-to-end encrypted sync through any folder you already sync. */
@@ -89,6 +200,9 @@ export function SyncPane() {
       {!desktop && (
         <p className="mb-5 text-[12.5px] text-mute">Sync runs in the desktop app — it encrypts kestrel-core's realm database.</p>
       )}
+
+      <KestrelCloud />
+      <div className="k-label mb-3">Or sync through a folder</div>
 
       <div className="k-label mb-2">1 · Sync folder</div>
       <div className="mb-5 flex max-w-[560px] gap-2">

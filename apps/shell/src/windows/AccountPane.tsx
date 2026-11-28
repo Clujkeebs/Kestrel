@@ -106,6 +106,16 @@ export function AccountPane() {
 
       <Notifications />
 
+      <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+        <div className="text-[13px] font-medium text-ink">Use this account on a computer</div>
+        <p className="mt-1 text-[12px] text-mute">
+          Install the Kestrel desktop app, open Settings → Sync → Kestrel Cloud, and sign in with this same username and password. Your
+          realms, chats, memory, widgets, apps, recipes and routines move over and stay in step both ways, end-to-end encrypted. Nothing to
+          set up again.
+        </p>
+        <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
+      </div>
+
       <div className="mt-6 rounded-[12px] bg-danger/[0.06] p-4 shadow-[inset_0_0_0_1px_rgb(255_69_58/0.18)]">
         <div className="text-[13px] font-medium text-ink">Delete account</div>
         <p className="mt-1 text-[12px] text-mute">Removes this account and everything in it from the server. This can't be undone.</p>

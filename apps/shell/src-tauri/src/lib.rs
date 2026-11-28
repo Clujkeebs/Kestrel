@@ -307,6 +307,81 @@ async fn sync_forget_passphrase(state: State<'_, AppState>) -> Result<(), String
         .map_err(|e| e.to_string())
 }
 
+fn cloud_cache(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("cloud-sync"))
+}
+
+/// One Kestrel Cloud round, then tell the shell what changed.
+async fn run_cloud_sync(
+    app: &AppHandle,
+    realms: Arc<RealmStore>,
+    vault: Arc<Vault>,
+) -> Result<SyncOutcome, String> {
+    let link = {
+        let v = vault.clone();
+        blocking(move || v.cloud_link())
+            .await?
+            .map_err(|e| e.to_string())?
+    }
+    .ok_or("Connect to Kestrel Cloud first.")?;
+    let out = kestrel_core::cloud::sync_now(&link, realms, &cloud_cache(app)?).await?;
+    let _ = app.emit("kestrel:sync", &out);
+    if out.merged.widgets > 0 || out.merged.deleted > 0 {
+        let _ = app.emit("kestrel:widgets", ());
+    }
+    if out.merged.apps > 0 || out.merged.deleted > 0 {
+        let _ = app.emit("kestrel:apps", serde_json::json!({ "open": false }));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn cloud_status(
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::cloud::CloudStatus, String> {
+    let v = state.vault.clone();
+    blocking(move || v.cloud_status()).await
+}
+
+/// Sign in to the operator's Kestrel server and do a first sync round.
+#[tauri::command]
+async fn cloud_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    username: String,
+    password: String,
+) -> Result<SyncOutcome, String> {
+    let password = zeroize::Zeroizing::new(password);
+    let link = kestrel_core::cloud::connect(&url, &username, &password).await?;
+    let v = state.vault.clone();
+    blocking(move || v.set_cloud_link(&link))
+        .await?
+        .map_err(|e| e.to_string())?;
+    run_cloud_sync(&app, state.realms.clone(), state.vault.clone()).await
+}
+
+#[tauri::command]
+async fn cloud_sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutcome, String> {
+    run_cloud_sync(&app, state.realms.clone(), state.vault.clone()).await
+}
+
+#[tauri::command]
+async fn cloud_disconnect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let v = state.vault.clone();
+    blocking(move || v.clear_cloud_link())
+        .await?
+        .map_err(|e| e.to_string())?;
+    if let Ok(dir) = cloud_cache(&app) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncOutcome, String> {
     let r = state.realms.clone();
@@ -2002,6 +2077,10 @@ pub fn run() {
                                 }
                             }
                         }
+                        if state.vault.cloud_link().ok().flatten().is_some() {
+                            let (r, v) = (state.realms.clone(), state.vault.clone());
+                            let _ = tauri::async_runtime::block_on(run_cloud_sync(&handle, r, v));
+                        }
                         std::thread::sleep(Duration::from_secs(300));
                     }
                 })?;
@@ -2092,6 +2171,10 @@ pub fn run() {
             sync_set_passphrase,
             sync_forget_passphrase,
             sync_now,
+            cloud_status,
+            cloud_connect,
+            cloud_sync_now,
+            cloud_disconnect,
             update_check,
             update_install,
             routine_list,

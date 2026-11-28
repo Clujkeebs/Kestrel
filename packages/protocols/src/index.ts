@@ -54,6 +54,11 @@ export const Commands = {
   walletForPage: "wallet_for_page",
   /** Type one saved item into the Browser's open page (Rust does the typing). */
   walletFill: "wallet_fill",
+  /** Desktop ⇄ Kestrel Cloud: sign in to your server and trade encrypted sync snapshots. */
+  cloudStatus: "cloud_status",
+  cloudConnect: "cloud_connect",
+  cloudSyncNow: "cloud_sync_now",
+  cloudDisconnect: "cloud_disconnect",
   /** Ghost-Tabs (Sprint 4). */
   ghostStatus: "ghost_status",
   ghostRecipes: "ghost_recipes",
@@ -708,4 +713,11 @@ export interface WalletEntry {
   last4?: string;
   exp?: string;
   updatedAt: number;
+}
+
+/** Desktop ⇄ Kestrel Cloud link (no session or passphrase ever reaches the UI). */
+export interface CloudStatus {
+  connected: boolean;
+  url?: string | null;
+  username?: string | null;
 }

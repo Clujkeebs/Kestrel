@@ -17,6 +17,7 @@ pub mod appearance;
 pub mod audit;
 pub mod budget;
 pub mod cdp;
+pub mod cloud;
 pub mod docs;
 pub mod embed;
 pub mod files;

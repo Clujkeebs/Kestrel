@@ -19,6 +19,7 @@ import {
   type TeamAgent,
   type ToolGroup,
   type WalletEntry,
+  type CloudStatus,
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
@@ -415,6 +416,15 @@ export const sync = {
   setPassphrase: (passphrase: string): Promise<void> => call(Commands.syncSetPassphrase, { passphrase }),
   forgetPassphrase: (): Promise<void> => call(Commands.syncForgetPassphrase),
   now: (): Promise<SyncOutcome> => call(Commands.syncNow),
+};
+
+/** Desktop ⇄ Kestrel Cloud. Rust signs in and keeps the session + passphrase in the keychain. */
+export const cloud = {
+  status: (): Promise<CloudStatus> => (inTauri() ? call(Commands.cloudStatus) : Promise.resolve({ connected: false })),
+  connect: (url: string, username: string, password: string): Promise<SyncOutcome> =>
+    call(Commands.cloudConnect, { url, username, password }),
+  now: (): Promise<SyncOutcome> => call(Commands.cloudSyncNow),
+  disconnect: (): Promise<void> => call(Commands.cloudDisconnect),
 };
 
 export async function onSync(handler: (o: SyncOutcome) => void): Promise<UnlistenFn> {

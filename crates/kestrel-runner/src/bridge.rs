@@ -25,6 +25,8 @@ const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 2 * 1024 * 1024;
 /// File uploads (base64 in JSON) get more room: 25 MB files.
 const MAX_UPLOAD_BODY: usize = 36 * 1024 * 1024;
+/// A desktop's encrypted sync snapshot.
+const MAX_SYNC_BODY: usize = 128 * 1024 * 1024;
 
 pub struct Bridge {
     pub accounts: Arc<Accounts>,
@@ -169,6 +171,8 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
     }
     let limit = if path == "/v1/ipc/files_upload" {
         MAX_UPLOAD_BODY
+    } else if path.starts_with("/v1/sync/files/") {
+        MAX_SYNC_BODY
     } else {
         MAX_BODY
     };
@@ -631,8 +635,128 @@ impl Bridge {
                 Err(e) => Reply::json(400, json!({ "error": e })),
             };
         }
+        if route.starts_with("/v1/sync/") {
+            return self.handle_cloud_sync(req, &route, acct).await;
+        }
         let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
+    }
+
+    /// Kestrel Cloud ⇄ desktop: the same end-to-end encrypted snapshots as folder sync,
+    /// through this account's private inbox (`users/<id>/sync`). The account's passphrase
+    /// is generated here and lives in its vault; the desktop fetches it once at sign-in.
+    async fn handle_cloud_sync(&self, req: Request, route: &str, acct: Account) -> Reply {
+        let (host, vault) = match self.accounts.host(&acct.id) {
+            Ok(h) => h,
+            Err(e) => return Reply::json(500, json!({ "error": e })),
+        };
+        let dir = self.accounts.user_dir(&acct.id).join("sync");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return Reply::json(500, json!({ "error": e.to_string() }));
+        }
+        let passphrase = || -> Result<String, String> {
+            if let Some(p) = vault.sync_passphrase().map_err(|e| e.to_string())? {
+                return Ok(p.to_string());
+            }
+            let p = kestrel_core::realms::random_hex(24);
+            vault.set_sync_passphrase(&p).map_err(|e| e.to_string())?;
+            Ok(p)
+        };
+        // Merge whatever the desktop sent and refresh this server's own snapshot.
+        let round = |store: Arc<kestrel_core::realms::RealmStore>,
+                     dir: std::path::PathBuf,
+                     pass: String| async move {
+            tokio::task::spawn_blocking(move || {
+                store
+                    .sync_folder_now(&dir, &pass)
+                    .map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        };
+        let valid = |name: &str| {
+            name.strip_suffix(".kestrel-sync").is_some_and(|stem| {
+                !stem.is_empty()
+                    && stem.len() <= 64
+                    && stem
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            })
+        };
+        match (req.method.as_str(), route) {
+            ("GET", "/v1/sync/passphrase") => match passphrase() {
+                Ok(p) => Reply::json(200, json!({ "passphrase": p })),
+                Err(e) => Reply::json(500, json!({ "error": e })),
+            },
+            ("GET", "/v1/sync/files") => {
+                let pass = match passphrase() {
+                    Ok(p) => p,
+                    Err(e) => return Reply::json(500, json!({ "error": e })),
+                };
+                if let Err(e) = round(host.store.clone(), dir.clone(), pass).await {
+                    return Reply::json(500, json!({ "error": e }));
+                }
+                let files: Vec<Value> = std::fs::read_dir(&dir)
+                    .map(|rd| {
+                        rd.flatten()
+                            .filter_map(|e| {
+                                let name = e.file_name().to_str()?.to_string();
+                                let m = e.metadata().ok()?;
+                                valid(&name).then(|| json!({ "name": name, "size": m.len() }))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Reply::json(200, json!({ "files": files }))
+            }
+            (method, r) if r.starts_with("/v1/sync/files/") => {
+                let name = &r["/v1/sync/files/".len()..];
+                if !valid(name) {
+                    return Reply::json(400, json!({ "error": "Not a Kestrel sync file name." }));
+                }
+                let path = dir.join(name);
+                match method {
+                    "GET" => match std::fs::read(&path) {
+                        Ok(bytes) => Reply {
+                            status: 200,
+                            content_type: "application/octet-stream",
+                            body: bytes,
+                            set_cookie: None,
+                            csp: None,
+                            frameable: false,
+                            immutable: false,
+                        },
+                        Err(_) => Reply::json(404, json!({ "error": "No such file." })),
+                    },
+                    "PUT" => {
+                        // Never let a device overwrite the server's own snapshot.
+                        let me = host.store.device_id().unwrap_or_default();
+                        if name == format!("{me}.kestrel-sync") {
+                            return Reply::json(
+                                400,
+                                json!({ "error": "That name belongs to the server." }),
+                            );
+                        }
+                        let tmp = dir.join(format!(".{name}.part"));
+                        if let Err(e) = std::fs::write(&tmp, &req.body)
+                            .and_then(|_| std::fs::rename(&tmp, &path))
+                        {
+                            return Reply::json(500, json!({ "error": e.to_string() }));
+                        }
+                        let pass = match passphrase() {
+                            Ok(p) => p,
+                            Err(e) => return Reply::json(500, json!({ "error": e })),
+                        };
+                        match round(host.store.clone(), dir.clone(), pass).await {
+                            Ok(out) => Reply::json(200, json!({ "ok": true, "outcome": out })),
+                            Err(e) => Reply::json(400, json!({ "error": e })),
+                        }
+                    }
+                    _ => Reply::json(405, json!({ "error": "Use GET or PUT." })),
+                }
+            }
+            _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+        }
     }
 
     async fn handle_api(&self, req: Request, route: &str, acct: Account) -> (u16, Value) {
