@@ -18,6 +18,25 @@ needs approval is ever done from the browser; those steps come back as "needs yo
 The service only needs the container built from `Dockerfile.runner`, a volume at `/data` and a public domain.
 It can be uploaded straight from the code with the Railway CLI (`railway up`), so no GitHub link is required.
 
+### No GitHub and no CLI either: the boot loader
+
+`deploy/railway-boot.py` runs Kestrel on the public `python:3.13-slim` image, so nothing has to be built on
+Railway. Service settings:
+
+- Source image: `python:3.13-slim`. Volume at `/data`.
+- Start command: `sh -c 'printf "%s" "$KESTREL_BOOT" > /tmp/kestrel-boot.py && exec python3 -u /tmp/kestrel-boot.py'`
+- Variables:
+  - `KESTREL_BOOT`: the script's text.
+  - `KESTREL_SHA256`: the program's SHA-256.
+  - `KESTREL_UPLOAD_TOKEN`: a random secret of 32+ characters, set only while installing or updating.
+
+If `/data/bin/kestrel-runner` matches `KESTREL_SHA256`, it starts at once. Otherwise the service accepts one
+upload, `PUT /upload` with header `X-Upload-Token`. It checks the hash, saves the program and starts it.
+Build the program with `cargo build --release -p kestrel-runner` on Ubuntu 24.04 or newer, because the image has
+glibc 2.41.
+
+To update: set the new `KESTREL_SHA256` and a fresh token, upload, then clear the token.
+
 Optional settings (Variables):
 - `KESTREL_SIGNUP=closed`: only the first account can be created, which makes it a private server.
 - `KESTREL_MAX_ACCOUNTS`: the maximum number of accounts (default 100).
