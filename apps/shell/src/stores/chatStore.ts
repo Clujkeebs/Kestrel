@@ -21,6 +21,8 @@ export interface SendOptions {
   provider: ProviderId;
   model: string;
   realmId: string;
+  /** A specialist on the team (null = Kestrel, the base agent). */
+  agentId?: string | null;
 }
 
 interface ChatState {
@@ -96,7 +98,14 @@ export const useChat = create<ChatState>()((set, get) => ({
     set((s) => ({ streams: { ...s.streams, [requestId]: { realm, messageId } }, activeStreams: s.activeStreams + 1 }));
     try {
       // Rust assembles history from this realm's database rows — never from UI state.
-      await chatStart({ requestId, realmId: opts.realmId, provider: opts.provider, model: opts.model, text });
+      await chatStart({
+        requestId,
+        realmId: opts.realmId,
+        provider: opts.provider,
+        model: opts.model,
+        text,
+        agentId: opts.agentId ?? null,
+      });
     } catch (e) {
       get().handleToken({ requestId, delta: "", done: true, error: e instanceof Error ? e.message : String(e) });
     }

@@ -16,6 +16,8 @@ import {
   type Appearance,
   type AppearanceChange,
   type RuleCard,
+  type TeamAgent,
+  type ToolGroup,
   type BootInfo,
   type ChatStartArgs,
   type KillSwitchResult,
@@ -363,6 +365,18 @@ export const forge = {
 
 export async function onApps(handler: (e: { open: boolean }) => void): Promise<UnlistenFn> {
   return on<{ open: boolean }>(Events.apps, handler);
+}
+
+/** Agent teams: specialists with a role, tool groups and an optional model. */
+export const teamApi = {
+  list: (): Promise<TeamAgent[]> => call(Commands.teamList),
+  save: (name: string, role: string, tools: ToolGroup[], provider = "", model = ""): Promise<TeamAgent> =>
+    call(Commands.teamSave, { name, role, tools, provider, model }),
+  remove: (id: string): Promise<boolean> => call(Commands.teamDelete, { id }),
+};
+
+export async function onTeam(handler: () => void): Promise<UnlistenFn> {
+  return on(Events.team, () => handler());
 }
 
 /** Rule cards. Agents can only draft them; activating, pausing and deleting happen here. */

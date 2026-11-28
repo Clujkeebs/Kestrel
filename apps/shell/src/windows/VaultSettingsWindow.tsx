@@ -15,6 +15,7 @@ import {
   ScrollText,
   UserRound,
   Scale,
+  UsersRound,
 } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -26,6 +27,7 @@ import { fetchBootInfo, hasHost, inServer, MOD } from "../lib/host";
 import { AccountPane } from "./AccountPane";
 import { LookPane } from "./LookPane";
 import { RulesPane } from "./RulesPane";
+import { TeamPane } from "./TeamPane";
 import { formatUptime } from "../lib/time";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -45,6 +47,7 @@ type Section =
   | "account"
   | "providers"
   | "rules"
+  | "team"
   | "connections"
   | "realms"
   | "memory"
@@ -59,6 +62,7 @@ const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "account", label: "Account", icon: UserRound },
   { id: "providers", label: "Providers", icon: KeyRound },
   { id: "rules", label: "Rules", icon: Scale },
+  { id: "team", label: "Team", icon: UsersRound },
   { id: "connections", label: "Connections", icon: Plug },
   { id: "realms", label: "Realms", icon: Layers },
   { id: "memory", label: "Memory", icon: Brain },
@@ -617,6 +621,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
           {section === "account" && <AccountPane />}
           {section === "providers" && <Providers />}
           {section === "rules" && <RulesPane />}
+          {section === "team" && <TeamPane />}
           {section === "connections" && <ConnectionsPane />}
           {section === "realms" && <Realms />}
           {section === "memory" && <MemoryPane />}

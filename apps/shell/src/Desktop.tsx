@@ -17,6 +17,7 @@ import {
   fetchBootInfo,
   onAppearance,
   onRules,
+  onTeam,
   onApps,
   onApproval,
   onGhost,
@@ -32,6 +33,7 @@ import { openForged, useForge } from "./stores/forgeStore";
 import { useChat } from "./stores/chatStore";
 import { useDocs } from "./stores/docsStore";
 import { useAppearance } from "./stores/appearanceStore";
+import { useTeam } from "./stores/teamStore";
 import { useVault } from "./stores/vaultStore";
 import { useShortcuts } from "./lib/useShortcuts";
 import { useActiveRealm, useRealms } from "./stores/realmStore";
@@ -113,6 +115,9 @@ export function Desktop() {
     void onGhost((e) => useGhostTabs.getState().handle(e)).then(keep);
     // An agent restyled the OS (set_appearance): load the validated look and apply it.
     void onAppearance(() => void useAppearance.getState().load()).then(keep);
+    // The team: specialists the operator (or Kestrel) set up.
+    void useTeam.getState().load();
+    void onTeam(() => void useTeam.getState().load()).then(keep);
     // An agent drafted a rule card: it does nothing until the operator approves it.
     void onRules(() =>
       useShell

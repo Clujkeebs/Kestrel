@@ -40,6 +40,7 @@ pub mod sse;
 pub mod streams;
 pub mod sync;
 pub mod system;
+pub mod team;
 pub mod turn;
 pub mod update;
 pub mod vault;

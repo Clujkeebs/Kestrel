@@ -504,6 +504,25 @@ function installFakeTauri() {
       emit("kestrel:widgets", null);
       return m.widget;
     },
+    // Agent teams: same validation shape as kestrel-core::team.
+    team_list: () => db.team ?? [],
+    team_save: ({ name, role, tools }) => {
+      if (!/^[\p{L}\p{N} _-]{2,32}$/u.test(name.trim())) throw "Name the agent with 2–32 letters, numbers, spaces or dashes.";
+      if (name.trim().toLowerCase() === "kestrel") throw '"Kestrel" is the base agent — pick another name.';
+      if (!role.trim()) throw "Describe the agent's role (up to 4000 characters).";
+      const team = db.team ?? [];
+      const existing = team.find((a) => a.name.toLowerCase() === name.trim().toLowerCase());
+      const agent = { id: existing?.id ?? "agent_" + Math.random().toString(16).slice(2, 8), name: name.trim(), role: role.trim(), tools: [...new Set(tools)].sort(), provider: "", model: "", createdAt: existing?.createdAt ?? Date.now() };
+      db.team = [...team.filter((a) => a.id !== agent.id), agent];
+      save();
+      return agent;
+    },
+    team_delete: ({ id }) => {
+      const before = (db.team ?? []).length;
+      db.team = (db.team ?? []).filter((a) => a.id !== id);
+      save();
+      return db.team.length < before;
+    },
     // Rule cards: drafts come from agents; only these calls (the operator's UI) activate them.
     rules_list: () => db.rules ?? [],
     rules_set_status: ({ id, status }) => {

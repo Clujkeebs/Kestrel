@@ -53,6 +53,10 @@ export const Commands = {
   ghostWindowOpen: "ghost_window_open",
   ghostWindowClose: "ghost_window_close",
   ghostRecipeSave: "ghost_recipe_save",
+  /** Agent teams: specialists with a role, tool groups and an optional model. */
+  teamList: "team_list",
+  teamSave: "team_save",
+  teamDelete: "team_delete",
   /** Rule cards: the operator's limits (kestrel-core::rules). Only the operator activates them. */
   rulesList: "rules_list",
   rulesSetStatus: "rules_set_status",
@@ -138,6 +142,8 @@ export const Events = {
   /** A sync round finished (manual or the 5-minute background timer). */
   sync: "kestrel:sync",
   ghost: "kestrel:ghost",
+  /** The base agent set up or changed a specialist: reload team_list. */
+  team: "kestrel:team",
   /** An agent proposed a rule card (a draft waiting for approval): reload rules_list. */
   rules: "kestrel:rules",
   /** The look changed (an agent used set_appearance): reload it with appearance_get. */
@@ -185,6 +191,8 @@ export interface ChatStartArgs {
   provider: ProviderId;
   model: string;
   text: string;
+  /** Talk to a specialist on the team (TeamAgent.id) instead of the base agent. */
+  agentId?: string | null;
 }
 
 export interface StoredMessage {
@@ -388,6 +396,19 @@ export type GhostRemoteInput =
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
   | { kind: "navigate"; url: string };
+
+export type ToolGroup = "files" | "shell" | "web" | "memory" | "build" | "routines" | "rules" | "look" | "connectors";
+
+/** A specialist on the operator's Kestrel team. */
+export interface TeamAgent {
+  id: string;
+  name: string;
+  role: string;
+  tools: ToolGroup[];
+  provider: string;
+  model: string;
+  createdAt: number;
+}
 
 /** One rule card. `reads` is Kestrel's deterministic plain-language reading of `rule`. */
 export interface RuleCard {

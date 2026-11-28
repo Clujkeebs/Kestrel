@@ -16,6 +16,7 @@ import {
   Search,
   Shield,
   Sparkles,
+  UsersRound,
   Wand2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -141,6 +142,15 @@ function buildResults(query: string): Result[] {
         useDocs.getState().create();
         openApp("docs");
       },
+    },
+    {
+      id: "act-team",
+      group: "Actions",
+      title: "Your Agent Team",
+      sub: "Specialists with their own role and tools — or describe your work and Kestrel builds a team",
+      icon: UsersRound,
+      keywords: "team agents specialists helpers crew staff assistants",
+      run: () => openApp("vault", { section: "team" }),
     },
     {
       id: "act-rules",

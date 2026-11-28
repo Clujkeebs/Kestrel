@@ -25,6 +25,7 @@ import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useAppearance } from "../stores/appearanceStore";
+import { useTeam } from "../stores/teamStore";
 import { useVault } from "../stores/vaultStore";
 
 const PROVIDER_LABEL: Record<ProviderId, string> = {
@@ -215,6 +216,32 @@ function AssistantBubble({ m }: { m: ChatMessage }) {
   );
 }
 
+/** Who you're talking to: Kestrel (the base agent) or a specialist on your team. */
+function AgentPicker() {
+  const agents = useTeam((s) => s.agents);
+  const activeId = useTeam((s) => s.activeId);
+  if (agents.length === 0) return <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>;
+  return (
+    <div className="min-w-0 flex-1">
+      <select
+        aria-label="Talk to"
+        value={activeId ?? ""}
+        onChange={(e) => useTeam.getState().setActive(e.target.value || null)}
+        className="max-w-full cursor-pointer truncate rounded-[6px] bg-transparent py-0.5 pr-1 text-[13px] font-semibold tracking-[-0.01em] text-ink outline-none hover:bg-white/[0.06]"
+      >
+        <option value="" className="bg-surface">
+          Kestrel
+        </option>
+        {agents.map((a) => (
+          <option key={a.id} value={a.id} className="bg-surface">
+            {a.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function AiDrawer() {
   // Pinned (Appearance → chat: pinned): always open at the side, windows make room for it.
   const pinned = useAppearance((s) => s.appearance.chat === "pinned");
@@ -282,7 +309,9 @@ export function AiDrawer() {
       setPicker(true);
       return;
     }
-    void useChat.getState().send(realm.slug, prompt, { provider: aiProvider, model, realmId: realm.id });
+    void useChat
+      .getState()
+      .send(realm.slug, prompt, { provider: aiProvider, model, realmId: realm.id, agentId: useTeam.getState().activeId });
   };
 
   const sendRef = useRef(send);
@@ -314,7 +343,7 @@ export function AiDrawer() {
       {/* Header */}
       <div className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
         <Orb size={18} live={streaming} />
-        <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>
+        <AgentPicker />
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
         <span className="flex h-[20px] items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
           <span className="size-[5px] rounded-full bg-realm" />

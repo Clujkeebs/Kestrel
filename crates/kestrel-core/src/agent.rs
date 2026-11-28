@@ -104,6 +104,9 @@ pub struct AgentCtx {
     pub budget_left: Option<u64>,
     /// false for shared servers (web accounts): no shell tool at all.
     pub allow_shell: bool,
+    /// A specialist's tool allowlist (tool-name patterns like `browse` or `mcp__*`).
+    /// `None` = every tool (the base agent).
+    pub tools: Option<Vec<String>>,
 }
 
 impl AgentCtx {
@@ -136,7 +139,8 @@ fn risk_of(name: &str) -> Risk {
         "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
         | "schedule_routine" | "set_appearance" => Risk::Create,
         // Drafting a rule changes nothing until the operator approves it.
-        "propose_rule" | "list_rules" => Risk::Read,
+        "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
+        "create_agent" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         _ => Risk::High,
     }
@@ -272,6 +276,24 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "create_agent".into(),
+            description: "Set up (or update, by name) a specialist on the operator's Kestrel team — e.g. a Lister, Researcher, Bookkeeper or Trader — when they ask for help with a job or a \"team of agents\". Give it a clear role (what it does, how, what to avoid, what good output looks like) and only the tool groups it needs: files, shell, web, memory, build (widgets/apps), routines, rules (draft rule cards), look (appearance), connectors (MCP). The operator talks to it from the chat's agent picker. Specialists follow the same rule cards and autonomy dial and can never create agents themselves.".into(),
+            schema: obj(
+                json!({
+                    "name": { "type": "string", "description": "Short name, e.g. Lister" },
+                    "role": { "type": "string", "description": "Its instructions" },
+                    "tools": { "type": "array", "items": { "type": "string", "enum": ["files", "shell", "web", "memory", "build", "routines", "rules", "look", "connectors"] } },
+                    "model": { "type": "string", "description": "Optional model id; omit to use the operator's model" }
+                }),
+                &["name", "role", "tools"],
+            ),
+        },
+        ToolSpec {
+            name: "list_agents".into(),
+            description: "List the operator's Kestrel team (specialists, their roles and tool groups).".into(),
+            schema: obj(json!({}), &[]),
+        },
+        ToolSpec {
             name: "list_rules".into(),
             description: "List the operator's rule cards (active, off, and drafts waiting for approval) with their plain-language reading.".into(),
             schema: obj(json!({}), &[]),
@@ -393,6 +415,8 @@ fn summary(c: &ToolCall) -> String {
             s(i, "title").chars().take(80).collect::<String>()
         ),
         "list_rules" => "Read your rule cards".to_string(),
+        "create_agent" => format!("Set up agent {}", s(i, "name")),
+        "list_agents" => "Read your Kestrel team".to_string(),
         "set_appearance" => match s(i, "note") {
             "" => "Change the look of Kestrel".to_string(),
             n => format!(
@@ -658,6 +682,70 @@ async fn execute(
             }
             Ok(out)
         }
+        "create_agent" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Agent teams aren't available here.".to_string())?;
+            if ctx.unattended || ctx.tools.is_some() {
+                return Err(
+                    "Only the base agent, with the operator present, can set up agents.".into(),
+                );
+            }
+            let tools: Vec<String> = i
+                .get("tools")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let model = s(i, "model");
+            let provider = if model.is_empty() {
+                String::new()
+            } else {
+                crate::Provider::for_model(model)
+                    .map(|p| p.id().to_string())
+                    .unwrap_or_default()
+            };
+            let a = store
+                .save_team_agent(
+                    s(i, "name"),
+                    s(i, "role"),
+                    &tools,
+                    &provider,
+                    if provider.is_empty() { "" } else { model },
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{} is on the team (tools: {}). The operator can talk to it from the chat's agent picker, or change it in Settings → Team.",
+                a.name,
+                if a.tools.is_empty() { "none".into() } else { a.tools.join(", ") }
+            ))
+        }
+        "list_agents" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Agent teams aren't available here.".to_string())?;
+            let team = store.team().map_err(|e| e.to_string())?;
+            if team.is_empty() {
+                return Ok("No specialists yet — only you (Kestrel).".into());
+            }
+            Ok(team
+                .iter()
+                .map(|a| {
+                    format!(
+                        "- {} [{}]: {}",
+                        a.name,
+                        a.tools.join(", "),
+                        a.role.chars().take(160).collect::<String>()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
         "list_rules" => {
             let (store, _) = ctx
                 .memory
@@ -808,6 +896,13 @@ async fn handle_call(
         status,
         output: output.map(|o| o.chars().take(2000).collect()),
     };
+    if let Some(allow) = &ctx.tools {
+        if !crate::team::tool_allowed(allow, &call.name) {
+            let msg = format!("{} isn't one of this agent's tools.", call.name);
+            events.tool(ev("denied", Some(msg.clone())));
+            return (msg, true);
+        }
+    }
     if call.input.get("_invalid_json").is_some() {
         let msg = "The tool input wasn't valid JSON — please retry the call.".to_string();
         events.tool(ev("error", Some(msg.clone())));
@@ -976,6 +1071,9 @@ pub async fn run(
     if let Some(hub) = &ctx.mcp {
         specs.extend(hub.specs());
     }
+    if let Some(allow) = &ctx.tools {
+        specs.retain(|t| crate::team::tool_allowed(allow, &t.name));
+    }
     let mut messages: Vec<Value> = history
         .iter()
         .map(|m| {
@@ -1081,6 +1179,7 @@ mod tests {
                 secrets: vec![],
                 budget_left: None,
                 allow_shell: true,
+                tools: None,
             },
             dir,
         )

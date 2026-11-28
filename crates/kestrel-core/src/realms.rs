@@ -364,6 +364,12 @@ const MIGRATIONS: &[&str] = &[
         at INTEGER NOT NULL
      );
      CREATE INDEX idx_rules_ledger ON rules_ledger(realm_id, at);",
+    // v18: agent teams (specialists with a role, tool groups and an optional model).
+    "CREATE TABLE team_agents (
+        id TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+     );",
 ];
 
 type RealmSeed = (

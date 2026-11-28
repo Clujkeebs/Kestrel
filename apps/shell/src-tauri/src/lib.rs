@@ -125,6 +125,9 @@ impl AgentEvents for TauriEvents {
         if event.status == "done" && event.name == "propose_rule" {
             let _ = self.app.emit("kestrel:rules", ());
         }
+        if event.status == "done" && event.name == "create_agent" {
+            let _ = self.app.emit("kestrel:team", ());
+        }
         if event.status == "done" && event.name == "create_app" {
             // The shell opens the most recently forged app.
             let _ = self
@@ -204,6 +207,9 @@ struct ChatStartArgs {
     provider: String,
     model: String,
     text: String,
+    /// Talk to a specialist on the operator's team instead of the base agent.
+    #[serde(default)]
+    agent_id: Option<String>,
 }
 
 const HISTORY_TURNS: u32 = 40;
@@ -715,6 +721,25 @@ async fn chat_stream_start(
     if text.is_empty() || text.len() > 1_000_000 {
         return Err("Message is empty or too large.".into());
     }
+    let agent = match args.agent_id.as_deref().filter(|x| !x.is_empty()) {
+        Some(id) => Some(
+            state
+                .realms
+                .team_agent(id)
+                .map_err(|e| e.to_string())?
+                .ok_or("That agent isn't on your team anymore.")?,
+        ),
+        None => None,
+    };
+    let mut args = args;
+    if let Some(a) = agent
+        .as_ref()
+        .filter(|a| !a.provider.is_empty() && !a.model.is_empty())
+    {
+        args.provider = a.provider.clone();
+        args.model = a.model.clone();
+    }
+    let agent_tools = agent.as_ref().map(|a| a.allowed_tools());
     let p = provider(&args.provider)?;
     let vault = state.vault.clone();
     let cred = blocking(move || vault.credential(p))
@@ -768,7 +793,14 @@ async fn chat_stream_start(
     let req = ChatRequest {
         provider: p,
         model: args.model.clone(),
-        system: persona::system_prompt(Some(&realm.name), Some(&realm.system_rules)),
+        system: {
+            let mut sys = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
+            if let Some(a) = &agent {
+                sys.push_str("\n\n");
+                sys.push_str(&a.prompt());
+            }
+            sys
+        },
         messages,
     };
     let gateway = state.gateway.clone();
@@ -808,6 +840,7 @@ async fn chat_stream_start(
                 secrets,
                 budget_left,
                 allow_shell: true,
+                tools: agent_tools,
             };
             let r = agent::run(
                 &gateway,
@@ -1183,6 +1216,45 @@ async fn ghost_recipe_save(
     })
     .await?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::team::TeamAgent>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.team()).await?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_save(
+    state: State<'_, AppState>,
+    name: String,
+    role: String,
+    tools: Vec<String>,
+    provider: Option<String>,
+    model: Option<String>,
+) -> Result<kestrel_core::team::TeamAgent, String> {
+    let r = state.realms.clone();
+    blocking(move || {
+        r.save_team_agent(
+            &name,
+            &role,
+            &tools,
+            provider.as_deref().unwrap_or(""),
+            model.as_deref().unwrap_or(""),
+        )
+    })
+    .await?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_team_agent(&id))
+        .await?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1887,6 +1959,9 @@ pub fn run() {
             docs_list,
             appearance_get,
             rules_list,
+            team_list,
+            team_save,
+            team_delete,
             rules_set_status,
             rules_delete,
             rules_set_spending,

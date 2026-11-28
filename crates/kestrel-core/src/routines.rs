@@ -486,6 +486,7 @@ impl RoutineHost {
             secrets: self.vault.secret_values(),
             budget_left,
             allow_shell: self.allow_shell,
+            tools: None,
         };
         let mut ev = Collect {
             text: String::new(),

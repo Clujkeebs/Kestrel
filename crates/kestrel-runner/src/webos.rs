@@ -88,6 +88,9 @@ struct ChatStartArgs {
     provider: String,
     model: String,
     text: String,
+    /// Talk to a specialist on the operator's team instead of the base agent.
+    #[serde(default)]
+    agent_id: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -166,6 +169,9 @@ impl AgentEvents for WebEvents {
         }
         if event.status == "done" && event.name == "propose_rule" {
             self.os.emit("kestrel:rules", ());
+        }
+        if event.status == "done" && event.name == "create_agent" {
+            self.os.emit("kestrel:team", ());
         }
         if event.status == "done" && event.name == "create_app" {
             self.os.emit("kestrel:apps", json!({ "open": true }));
@@ -497,6 +503,29 @@ impl UserOs {
                 Ok(Value::Null)
             }
             "files_open" => Err("Opening a file in another app isn't possible from a browser. Use the preview in Files.".into()),
+
+            // ── Agent teams ──────────────────────────────────────────────
+            "team_list" => db!(|r: &RealmStore| r.team()),
+            "team_save" => {
+                let (name, role, tools, provider, model): (String, String, Vec<String>, Option<String>, Option<String>) = (
+                    arg(&a, "name")?,
+                    arg(&a, "role")?,
+                    arg(&a, "tools")?,
+                    arg(&a, "provider")?,
+                    arg(&a, "model")?,
+                );
+                db!(move |r: &RealmStore| r.save_team_agent(
+                    &name,
+                    &role,
+                    &tools,
+                    provider.as_deref().unwrap_or(""),
+                    model.as_deref().unwrap_or("")
+                ))
+            }
+            "team_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete_team_agent(&id))
+            }
 
             // ── Rule cards (only the operator activates them) ────────────
             "rules_list" => db!(|r: &RealmStore| r.rule_cards()),
@@ -865,6 +894,24 @@ impl UserOs {
                 "Kestrel is already working on a few things — wait for one to finish.".into(),
             );
         }
+        let agent = match args.agent_id.as_deref().filter(|x| !x.is_empty()) {
+            Some(id) => Some(
+                self.store
+                    .team_agent(id)
+                    .map_err(s)?
+                    .ok_or("That agent isn't on your team anymore.")?,
+            ),
+            None => None,
+        };
+        let mut args = args;
+        if let Some(a) = agent
+            .as_ref()
+            .filter(|a| !a.provider.is_empty() && !a.model.is_empty())
+        {
+            args.provider = a.provider.clone();
+            args.model = a.model.clone();
+        }
+        let agent_tools = agent.as_ref().map(|a| a.allowed_tools());
         let p = provider(&args.provider)?;
         let v = self.vault.clone();
         let cred = blocking(move || v.credential(p))
@@ -907,7 +954,14 @@ impl UserOs {
         let req = ChatRequest {
             provider: p,
             model: args.model.clone(),
-            system: persona::system_prompt(Some(&realm.name), Some(&realm.system_rules)),
+            system: {
+                let mut sys = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
+                if let Some(a) = &agent {
+                    sys.push_str("\n\n");
+                    sys.push_str(&a.prompt());
+                }
+                sys
+            },
             messages,
         };
         let v = self.vault.clone();
@@ -938,6 +992,7 @@ impl UserOs {
                     secrets,
                     budget_left,
                     allow_shell: os.owner,
+                    tools: agent_tools,
                 };
                 let r = agent::run(
                     &os.gateway,
