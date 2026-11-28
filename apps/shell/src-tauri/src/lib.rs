@@ -777,6 +777,7 @@ async fn chat_stream_start(
     let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
     let vault_for_secrets = state.vault.clone();
     let secrets = blocking(move || vault_for_secrets.secret_values()).await?;
+    let vault = state.vault.clone();
 
     tauri::async_runtime::spawn(async move {
         let mut ev = TauriEvents {
@@ -824,6 +825,40 @@ async fn chat_stream_start(
         } else {
             let mut on_delta = |d: &str| ev.text(d);
             gateway.stream(&req, &cred, &cancel, &mut on_delta).await
+        };
+        // Offline mode: the cloud model was unreachable before saying anything →
+        // answer with the local model instead, and say so.
+        let (mut provider_id, mut model) = (provider_id, model);
+        let result = match result {
+            Err(GatewayError::Network { .. })
+                if p != Provider::Ollama && ev.full.is_empty() && !cancel.is_cancelled() =>
+            {
+                let local = match vault.credential(Provider::Ollama) {
+                    Ok(Some(c)) => gateway.local_model(&c).await.map(|m| (c, m)),
+                    _ => None,
+                };
+                match local {
+                    Some((lcred, lmodel)) => {
+                        ev.text(&format!(
+                            "_Offline — {p} couldn't be reached, so your local model **{lmodel}** answered. Nothing left this machine._\n\n"
+                        ));
+                        let local_req = ChatRequest {
+                            provider: Provider::Ollama,
+                            model: lmodel.clone(),
+                            ..req.clone()
+                        };
+                        let mut on_delta = |d: &str| ev.text(d);
+                        let r = gateway
+                            .stream(&local_req, &lcred, &cancel, &mut on_delta)
+                            .await;
+                        provider_id = "ollama".into();
+                        model = lmodel;
+                        r
+                    }
+                    None => result,
+                }
+            }
+            other => other,
         };
         streams.finish(&id);
         let (status, err, usage) = match &result {

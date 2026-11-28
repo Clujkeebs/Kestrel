@@ -543,6 +543,18 @@ impl Gateway {
         Ok(false)
     }
 
+    /// Offline fallback: the first chat model a local Ollama has, if it answers within 3s.
+    pub async fn local_model(&self, cred: &Credential) -> Option<String> {
+        let list = tokio::time::timeout(
+            Duration::from_secs(3),
+            self.list_models(Provider::Ollama, cred),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        list.into_iter().find(|m| !m.contains("embed"))
+    }
+
     /// Ask the provider which models this key can use. No guessing model ids.
     pub async fn list_models(
         &self,
@@ -1026,5 +1038,34 @@ mod tests {
             .embed(Provider::Openai, &key(), "../../x", &texts)
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn offline_fallback_picks_a_local_chat_model() {
+        let (base, _req) = serve(
+            200,
+            "application/json",
+            r#"{"models":[{"name":"nomic-embed-text:latest"},{"name":"llama3.2:latest"}]}"#.into(),
+        )
+        .await;
+        let m = gw(&base)
+            .local_model(&Credential::Endpoint(base.clone()))
+            .await;
+        assert_eq!(
+            m.as_deref(),
+            Some("llama3.2:latest"),
+            "embedding models are skipped"
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(
+            gw("http://127.0.0.1:9")
+                .local_model(&Credential::Endpoint("http://127.0.0.1:9".into()))
+                .await,
+            None
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "never stalls a chat"
+        );
     }
 }

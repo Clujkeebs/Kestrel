@@ -41,7 +41,7 @@ part, it's named — we build the glue and the taste, not the wheel.
 12. ⭐ **Least-privilege Tauri capabilities per window** (generated apps get none by default).
 13. ⭐ **Fuzz the parsers** (SSE, markdown, `.seed`) with `cargo-fuzz` in CI.
 14. 🔥 **Crash reports you control**: opt-in, PII-scrubbed, self-hostable ([GlitchTip](https://glitchtip.com)).
-15. ⭐ **Boot health check**: if three boots crash in a row, start in Safe Mode with widgets disabled automatically.
+15. ✅ **Boot health check** *(shipped)*: if three boots crash in a row, start in Safe Mode with widgets disabled automatically.
 
 ## B. Context Engine & models (16–32)
 
@@ -60,7 +60,7 @@ part, it's named — we build the glue and the taste, not the wheel.
 28. 🌱 **Local model manager**: pull and run [Ollama](https://ollama.com) / [llama.cpp](https://github.com/ggml-org/llama.cpp) models from Settings, with RAM/VRAM fit hints.
 29. 🌱 **Personal fine-tunes** (LoRA) from your own corrections, opt-in, trained locally or on rented GPUs.
 30. ⭐ **Conversation branches**: fork any message, compare branches, merge the good one back.
-31. ⭐ **Offline mode**: if the network drops, the drawer falls back to your local model automatically and says so.
+31. ✅ **Offline mode** *(shipped: falls back to your local Ollama model and says so)*: if the network drops, the drawer falls back to your local model automatically and says so.
 32. 🌱 **Evals for your workflows** with [promptfoo](https://github.com/promptfoo/promptfoo): know a model upgrade didn't break your automations.
 
 ## C. Desktop shell & the little things (33–55)

@@ -18,7 +18,7 @@ within 72 hours. We credit reporters in release notes unless you ask us not to.
 | Kill Switch stops every in-flight stream | Deterministic `StreamRegistry::cancel_all` in Rust | `streams::tests`, e2e `Stop and the Kill Switch…` |
 | Hostile input can't reach URLs or headers | Model ids, request ids and endpoints are validated before use | `gateway::tests::rejects_hostile_model_ids…` |
 | A crashing app can't take down the desktop | Per-window error boundaries, root safe mode | e2e + manual |
-| Corrupt saved state can't brick boot | Shape-validated rehydration of every persisted store | e2e `corrupted saved state self-heals…` |
+| Corrupt saved state can't brick boot | Shape-validated rehydration of every persisted store; three failed starts in a row boot into Safe Mode (layout reset, widgets off) | e2e `corrupted saved state self-heals…` |
 | Markdown can't inject script | Renderer emits React elements only; no raw HTML, only `http(s)`/`mailto` links | `lib.test.tsx` |
 | Agent actions obey the autonomy dial | Deterministic `risk::decide` + hard-deny list in Rust, before any tool runs | `risk::tests`, `agent::tests`, e2e `agent.test.mjs` |
 | Agents stay in your home folder and never overwrite | `files.rs` canonicalized paths, `create_new` writes | `agent::tests::agents_never_overwrite_and_stay_in_home` |

@@ -8,6 +8,7 @@ import { SpotlightPalette } from "./components/SpotlightPalette";
 import { Toasts } from "./components/Toasts";
 import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
+import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
 import { WindowManager } from "./components/WindowManager";
 import { openApp } from "./lib/actions";
 import { inkFor } from "./lib/color";
@@ -57,6 +58,7 @@ function BootVeil() {
 }
 
 export function Desktop() {
+  useEffect(markHealthy, []);
   useThemeVars();
   useShortcuts();
 
@@ -161,7 +163,7 @@ export function Desktop() {
       }}
     >
       <WallpaperCanvas />
-      <WidgetLayer />
+      {inSafeMode() ? <SafeModeBanner /> : <WidgetLayer />}
       <WindowManager />
       <MenuBar />
       <Dock />
@@ -171,5 +173,22 @@ export function Desktop() {
       <Popovers />
       <BootVeil />
     </main>
+  );
+}
+
+/** Shown instead of desktop widgets after repeated failed starts. */
+function SafeModeBanner() {
+  return (
+    <div
+      role="status"
+      className="k-glass k-shadow-pop fixed top-[44px] left-1/2 z-[5] flex -translate-x-1/2 items-center gap-3 rounded-[12px] px-4 py-2.5 text-[12.5px]"
+    >
+      <span className="size-2 rounded-full bg-accent" />
+      <span className="text-ink">Safe Mode</span>
+      <span className="text-mute">Kestrel didn't start cleanly 3 times, so the window layout was reset and desktop widgets are off.</span>
+      <button className="k-btn !h-7 !text-[11.5px]" onClick={leaveSafeMode}>
+        Leave Safe Mode
+      </button>
+    </div>
   );
 }

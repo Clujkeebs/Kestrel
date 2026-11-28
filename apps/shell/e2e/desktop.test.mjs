@@ -147,3 +147,19 @@ test("Spotlight finds files, this realm's chats and memory — and opens Files a
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Boot health check: three failed starts in a row boot into Safe Mode", async () => {
+  const { page, context, errors } = await openPage(browser);
+  assert.equal(await page.getByRole("status").filter({ hasText: "Safe Mode" }).count(), 0, "a normal boot is not safe mode");
+  // Two earlier boots never became healthy; this third one does Safe Mode.
+  await page.evaluate(() => localStorage.setItem("kestrel.boot", JSON.stringify({ attempts: 2 })));
+  await page.reload();
+  const banner = page.getByRole("status").filter({ hasText: "Safe Mode" });
+  await banner.waitFor();
+  assert.match(await banner.innerText(), /didn't start cleanly 3 times/);
+  await banner.getByRole("button", { name: "Leave Safe Mode" }).click();
+  await page.waitForTimeout(1300);
+  assert.equal(await page.getByRole("status").filter({ hasText: "Safe Mode" }).count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
