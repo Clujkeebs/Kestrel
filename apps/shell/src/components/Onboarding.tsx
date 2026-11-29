@@ -7,6 +7,7 @@ import { serverMe } from "../lib/server";
 import { useChat } from "../stores/chatStore";
 import { useActiveRealm } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
+import { useWindows } from "../stores/windowStore";
 import { ApprovalCard, AssistantBubble } from "./AiDrawer";
 import { KestrelGlyph } from "./KestrelGlyph";
 import { MicButton } from "./MicButton";
@@ -141,8 +142,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   const finish = () => {
     markOnboardingDone();
+    // Land on Home (Today), not inside whatever app the guide just opened.
+    useWindows.getState().showHome();
     onDone();
   };
+
+  // Once the guide has built something, setup counts as done: a reload goes to the desktop.
+  useEffect(() => {
+    if (built && !streaming) markOnboardingDone();
+  }, [built, streaming]);
 
   return (
     <div

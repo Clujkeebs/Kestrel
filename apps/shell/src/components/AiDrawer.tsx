@@ -174,15 +174,13 @@ export function AssistantBubble({ m }: { m: ChatMessage }) {
   return (
     <div className="group animate-k-fade">
       <div className="mb-1 flex items-center gap-2 text-[10.5px] text-faint">
+        {/* Model and token counts live in the tooltip, not on every reply. */}
         <span
+          title={`${m.model ?? "kestrel"}${m.usage ? ` · ${fmt(m.usage.inputTokens)} in · ${fmt(m.usage.cachedTokens)} cached · ${fmt(m.usage.outputTokens)} out` : ""}`}
+          data-testid="reply-info"
           className={`size-[6px] rounded-full ${streaming ? "animate-k-pulse bg-accent" : m.status === "error" ? "bg-danger" : "bg-ghost"}`}
         />
-        <span className="font-mono">{m.model ?? "kestrel"}</span>
-        {m.usage && (
-          <span className="font-mono tabular-nums" title="input · cached · output tokens">
-            {fmt(m.usage.inputTokens)} in · {fmt(m.usage.cachedTokens)} cached · {fmt(m.usage.outputTokens)} out
-          </span>
-        )}
+        <span>Kestrel</span>
         {m.status === "stopped" && <span>stopped</span>}
         {m.content && !streaming && (
           <button
@@ -307,11 +305,24 @@ export function AiDrawer() {
     if (picker) void vault.loadModels(aiProvider);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picker, aiProvider]);
+  // Opening the chat (or switching spaces) shows the newest messages, not the oldest.
+  useEffect(() => {
+    if (!open) return;
+    const jump = () => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    };
+    jump();
+    const r = requestAnimationFrame(() => requestAnimationFrame(jump));
+    return () => cancelAnimationFrame(r);
+  }, [open, realm.slug, messages.length > 0]);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // Stick to the bottom while streaming unless the user scrolled up to read.
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
+    // Your own message always scrolls into view; replies stick to the bottom while
+    // streaming unless you scrolled up to read.
+    const last = messages[messages.length - 1];
+    if (last?.role === "user" || el.scrollHeight - el.scrollTop - el.clientHeight < 240) el.scrollTop = el.scrollHeight;
   }, [messages]);
   useEffect(() => {
     const el = inputRef.current;
@@ -622,7 +633,7 @@ export function AiDrawer() {
             </div>
           </div>
         </div>
-        <div className="mt-2 flex items-center justify-between px-1 text-[10.5px] text-faint">
+        <div className="mt-2 flex items-center justify-between px-1 text-[10.5px] text-faint [@media(pointer:coarse)]:hidden">
           <span>Enter to send · Shift+Enter for a new line</span>
           <span className="k-kbd">{MOD}J</span>
         </div>

@@ -30,6 +30,11 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         &["create_app", "create_widget", "remove_widget"],
     ),
     (
+        "appdata",
+        "read and change the data inside the operator's apps",
+        &["read_app", "add_to_app", "update_app_item"],
+    ),
+    (
         "look",
         "change colors, fonts, layout, wallpaper",
         &["set_appearance"],
@@ -92,6 +97,26 @@ const CUES: &[(&str, &[&str])] = &[
             "log where",
             "a tool",
             "checklist",
+        ],
+    ),
+    (
+        "appdata",
+        &[
+            "inventory",
+            "profit",
+            "sold",
+            "how much",
+            "how many",
+            "total",
+            "my app",
+            "in the app",
+            "log ",
+            "to ship",
+            "expenses",
+            "spent",
+            "entries",
+            "mark ",
+            "add a card",
         ],
     ),
     (
@@ -257,12 +282,18 @@ pub fn more_tools_help(loaded: &[&str]) -> String {
 /// Whether every group of work the request is about (build, look, schedule…) has had at
 /// least one call this turn. Groups that only read (none today) don't count.
 pub fn request_covered(ask: &str, called: &[String]) -> bool {
-    route(&[ask]).iter().all(|g| {
-        GROUPS
-            .iter()
-            .find(|(name, _, _)| name == g)
-            .is_none_or(|(_, _, tools)| called.iter().any(|c| tools.contains(&c.as_str())))
-    })
+    // Only groups that mean "make something" must have had a call; reading data or a web
+    // page may or may not be needed.
+    const ACTIONS: &[&str] = &["build", "look", "schedule", "rules", "team"];
+    route(&[ask])
+        .iter()
+        .filter(|g| ACTIONS.contains(g))
+        .all(|g| {
+            GROUPS
+                .iter()
+                .find(|(name, _, _)| name == g)
+                .is_none_or(|(_, _, tools)| called.iter().any(|c| tools.contains(&c.as_str())))
+        })
 }
 
 /// Last message verbatim count, and the budget (chars) for everything older.

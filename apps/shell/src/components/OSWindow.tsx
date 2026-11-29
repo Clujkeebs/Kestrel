@@ -293,7 +293,10 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
           <div
             className="absolute top-0 left-0"
             style={{
-              zoom: "var(--k-content-zoom, 1)",
+              // A scale transform, not CSS zoom: engines disagree on how zoom treats the
+              // percentages below, which left a dead band on the right and bottom.
+              transform: "scale(var(--k-content-zoom, 1))",
+              transformOrigin: "0 0",
               width: "calc(100% / var(--k-content-zoom, 1))",
               height: "calc(100% / var(--k-content-zoom, 1))",
             }}

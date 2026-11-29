@@ -252,6 +252,8 @@ export type FieldDef = {
   key: string;
   label: string;
   type?: "text" | "number" | "money" | "date" | "select" | "note" | "checkbox";
+  /** Worked out from the other fields, never typed in: (row) => row.price - row.paid. */
+  compute?: (row: Record<string, unknown>) => unknown;
   options?: string[];
   required?: boolean;
   placeholder?: string;
@@ -312,19 +314,43 @@ export function Tracker({
   const filterField = fields.find((f) => f.key === filterBy && f.options?.length);
   const main = fields.find((f) => !f.type || f.type === "text") ?? fields[0]!;
 
+  const num0 = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
+  // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
+  const rows = useMemo(
+    () =>
+      list.items.map((x) => {
+        const r: Record<string, unknown> = { ...x };
+        for (const f of fields) {
+          if (!f.compute) continue;
+          try {
+            const proxy = new Proxy(r, {
+              get: (t, k: string) => {
+                const def = fields.find((d) => d.key === k);
+                return def && (def.type === "money" || def.type === "number") ? num0(t[k]) : t[k];
+              },
+            });
+            r[f.key] = f.compute(proxy);
+          } catch {
+            r[f.key] = "";
+          }
+        }
+        return r as (typeof list.items)[number];
+      }),
+    [list.items, fields],
+  );
   const shown = useMemo(
-    () => (filterField && filter !== "All" ? list.items.filter((x) => x[filterField.key] === filter) : list.items),
-    [list.items, filter, filterField],
+    () => (filterField && filter !== "All" ? rows.filter((x) => x[filterField.key] === filter) : rows),
+    [rows, filter, filterField],
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
-    const rows = list.items.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => x[k] === v));
+    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => x[k] === v));
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
-      const s = rows.reduce((a, x) => a + num(x[t.sum!]), 0);
+      const s = picked.reduce((a, x) => a + num(x[t.sum!]), 0);
       return f?.type === "money" ? money(s) : s.toLocaleString();
     }
-    return rows.length.toLocaleString();
+    return picked.length.toLocaleString();
   };
 
   const add = () => {
@@ -367,11 +393,13 @@ export function Tracker({
       )}
       <Section title={`Add ${itemName}`}>
         <Row>
-          {fields.map((f) => (
-            <Field key={f.key} label={f.label + (f.required ? "" : "")} className={f.type === "note" ? "basis-full" : undefined}>
-              {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
-            </Field>
-          ))}
+          {fields
+            .filter((f) => !f.compute)
+            .map((f) => (
+              <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
+                {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
+              </Field>
+            ))}
           <Button variant="primary" onClick={add}>
             Add
           </Button>

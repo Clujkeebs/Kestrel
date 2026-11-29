@@ -142,6 +142,166 @@ impl AgentCtx {
     }
 }
 
+/// The app a model means by `what` (its name or title, any case, or a unique part of it).
+fn find_app(store: &crate::realms::RealmStore, what: &str) -> Option<crate::forge::ForgedApp> {
+    let w = what.trim().to_lowercase();
+    let apps = store.apps().ok()?;
+    if let Some(a) = apps
+        .iter()
+        .find(|a| a.name.to_lowercase() == w || a.title.to_lowercase() == w)
+    {
+        return Some(a.clone());
+    }
+    let hits: Vec<_> = apps
+        .iter()
+        .filter(|a| {
+            !w.is_empty()
+                && (a.name.to_lowercase().contains(&w) || a.title.to_lowercase().contains(&w))
+        })
+        .collect();
+    (hits.len() == 1).then(|| hits[0].clone())
+}
+
+/// The storage key of an app's main list: the one given, the Tracker/useList key in its
+/// source, or the only key holding a list.
+fn list_key(
+    app: &crate::forge::ForgedApp,
+    data: &std::collections::BTreeMap<String, String>,
+    given: &str,
+) -> Option<String> {
+    if !given.trim().is_empty() {
+        return Some(given.trim().to_string());
+    }
+    for pat in ["storageKey=\"", "storageKey='", "useList(\"", "useList('"] {
+        if let Some(i) = app.source.find(pat) {
+            let rest = &app.source[i + pat.len()..];
+            if let Some(end) = rest.find(['"', '\'']) {
+                return Some(rest[..end].to_string());
+            }
+        }
+    }
+    let lists: Vec<_> = data
+        .iter()
+        .filter(|(_, v)| v.trim_start().starts_with('['))
+        .map(|(k, _)| k.clone())
+        .collect();
+    (lists.len() == 1).then(|| lists[0].clone())
+}
+
+fn app_data_tool(
+    store: &crate::realms::RealmStore,
+    tool: &str,
+    i: &Value,
+) -> Result<String, String> {
+    let s = |k: &str| i.get(k).and_then(Value::as_str).unwrap_or("");
+    let name = s("app");
+    if tool == "read_app" && name.trim().is_empty() {
+        let apps = store.apps().map_err(|e| e.to_string())?;
+        return Ok(if apps.is_empty() {
+            "No apps yet.".into()
+        } else {
+            apps.iter()
+                .map(|a| format!("- {} (name {})", a.title, a.name))
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+    }
+    let app = find_app(store, name).ok_or_else(|| {
+        let names: Vec<String> = store
+            .apps()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.title)
+            .collect();
+        format!(
+            "No app called \"{name}\". Apps: {}",
+            if names.is_empty() {
+                "none".into()
+            } else {
+                names.join(", ")
+            }
+        )
+    })?;
+    let data = store.app_data(&app.name).map_err(|e| e.to_string())?;
+    match tool {
+        "read_app" => {
+            if data.is_empty() {
+                return Ok(format!("{} has no saved data yet.", app.title));
+            }
+            let mut out = format!("{} — saved data:\n", app.title);
+            for (k, v) in &data {
+                let shown: String = v.chars().take(6000).collect();
+                let count = serde_json::from_str::<Value>(v)
+                    .ok()
+                    .and_then(|x| x.as_array().map(Vec::len))
+                    .map(|n| format!(" ({n} entries)"))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "{k}{count}: {shown}{}\n",
+                    if v.len() > 6000 { " …" } else { "" }
+                ));
+            }
+            Ok(out)
+        }
+        _ => {
+            let key = list_key(&app, &data, s("key")).ok_or_else(|| {
+                format!(
+                    "{} has more than one list — say which with `key` (call read_app to see them).",
+                    app.title
+                )
+            })?;
+            let mut list: Vec<Value> = data
+                .get(&key)
+                .map(|v| serde_json::from_str::<Value>(v).map_err(|e| e.to_string()))
+                .transpose()?
+                .map(|v| {
+                    v.as_array()
+                        .cloned()
+                        .ok_or_else(|| format!("`{key}` in {} isn't a list.", app.title))
+                })
+                .transpose()?
+                .unwrap_or_default();
+            let msg = if tool == "add_to_app" {
+                let Some(item) = i.get("item").and_then(Value::as_object) else {
+                    return Err("`item` must be an object of field values.".into());
+                };
+                let mut item = item.clone();
+                item.insert("id".into(), json!(crate::realms::random_hex(4)));
+                item.insert("createdAt".into(), json!(crate::realms::now_ms()));
+                list.insert(0, Value::Object(item));
+                format!("Added an entry to {} ({} now).", app.title, list.len())
+            } else {
+                let id = s("id");
+                let Some(changes) = i.get("changes").and_then(Value::as_object) else {
+                    return Err("`changes` must be an object of field values.".into());
+                };
+                let row = list
+                    .iter_mut()
+                    .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+                    .ok_or_else(|| {
+                        format!(
+                            "No entry with id {id} in {} — call read_app for the ids.",
+                            app.title
+                        )
+                    })?;
+                if let Some(obj) = row.as_object_mut() {
+                    for (k, v) in changes {
+                        if k != "id" {
+                            obj.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+                format!("Updated the entry in {}.", app.title)
+            };
+            let text = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+            store
+                .set_app_data(&app.name, &key, Some(&text))
+                .map_err(|e| e.to_string())?;
+            Ok(msg)
+        }
+    }
+}
+
 /// Kestrel's own one-line report for an action that speaks for itself, written from the call
 /// that just succeeded — so a simple "add a task" needs one model call, not two. `None`
 /// for anything the model has to follow up on (reads, searches, web pages…).
@@ -162,7 +322,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
                 .unwrap_or_default();
             format!("Added “{}” to your tasks{when}.", s("title"))
         }
-        "complete_task" => output.to_string(),
+        "complete_task" | "add_to_app" | "update_app_item" => output.to_string(),
         "remember" => format!("Saved to memory: {}", s("content")),
         "write_file" => format!("{}.", output.trim_end_matches('.')),
         "set_appearance" => {
@@ -245,11 +405,12 @@ fn untrusted_source(name: &str) -> bool {
 
 fn risk_of(name: &str) -> Risk {
     match name {
-        "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" | "list_tasks" => {
-            Risk::Read
-        }
+        "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" | "list_tasks"
+        | "read_app" => Risk::Read,
         // The to-do list is the operator's own and every change is one tap to undo.
         "add_task" | "complete_task" => Risk::Create,
+        // Entries in the operator's own apps: easy to see and change back in the app.
+        "add_to_app" | "update_app_item" => Risk::Create,
         "save_ghost_tab" => Risk::Create,
         // Typing a saved login only works on its own site, and the agent never sees it.
         "fill_saved_login" => Risk::Create,
@@ -266,7 +427,8 @@ fn risk_of(name: &str) -> Risk {
 }
 
 /// The contract generated widgets must follow — enforced by kestrel-core::mutator and the iframe sandbox.
-const WIDGET_CONTRACT: &str = "Create or replace a live desktop widget (the Live Mutation Engine). It appears on the operator's desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
+const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. It appears on the operator's desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
+A widget can't read app data yet: it must show something real by itself (the time, a date, a countdown to a day they named, a short note). Never build one that says \"open the app for the list\" — put lists and totals in an app instead.
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
@@ -300,9 +462,10 @@ Rules (violations are rejected):
   Example — a complete card inventory app:
   import { Tracker } from \"@kestrel/widget-sdk\";
   export default function Cards() { return <Tracker storageKey=\"cards\" title=\"Card Inventory\" itemName=\"card\" filterBy=\"status\"
-    fields={[{key:\"name\",label:\"Card\",required:true},{key:\"paid\",label:\"Paid\",type:\"money\"},{key:\"price\",label:\"Sold for\",type:\"money\"},{key:\"platform\",label:\"Where\",type:\"select\",options:[\"eBay\",\"Whatnot\"]},{key:\"status\",label:\"Status\",type:\"select\",options:[\"In stock\",\"Listed\",\"Sold\",\"Shipped\"]},{key:\"shipBy\",label:\"Ship by\",type:\"date\"}]}
-    totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Sold\",sum:\"price\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
-  Field types: text, number, money, date, select (with options), note, checkbox. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
+    fields={[{key:\"name\",label:\"Card\",required:true},{key:\"paid\",label:\"Paid\",type:\"money\"},{key:\"price\",label:\"Sold for\",type:\"money\"},{key:\"platform\",label:\"Where\",type:\"select\",options:[\"eBay\",\"Whatnot\"]},{key:\"status\",label:\"Status\",type:\"select\",options:[\"In stock\",\"Listed\",\"Sold\",\"Shipped\"]},{key:\"shipBy\",label:\"Ship by\",type:\"date\"},{key:\"profit\",label:\"Profit\",type:\"money\",compute:(r)=>r.price ? r.price - r.paid : \"\"}]}
+    totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Profit\",sum:\"profit\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
+  Field types: text, number, money, date, select (with options), note, checkbox. Anything that can be worked out (profit, totals, days left) is a field with compute — never a box they type into.
+  Changing an existing app: keep its storageKey and every existing field key (add fields, don't rename them) — saved entries are matched by key, and a renamed key loses its data. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
 - Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Dark obsidian look, one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
 
@@ -349,7 +512,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "add_task".into(),
-            description: "Add a to-do to the operator's task list (their Today screen): reminders, follow-ups, open items. One action per task, starting with a verb. due only if a day was given: YYYY-MM-DD, or just the words (friday, tomorrow, in 3 days) and Kestrel works out the date".into(),
+            description: "Add a to-do to the operator's task list (their Today screen): reminders, follow-ups, open items. One action per task, starting with a verb; keep the day and time out of the title (the day goes in due, a time in notes). due only if a day was given: YYYY-MM-DD, or just the words (friday, tomorrow, in 3 days) and Kestrel works out the date".into(),
             schema: obj(
                 json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD, a weekday, tomorrow, in N days, or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Space (realm) name; default this one" } }),
                 &["title"],
@@ -364,6 +527,27 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             name: "complete_task".into(),
             description: "Tick off a task the operator says is done (or that you just did). `task` is its id or a unique part of its title.".into(),
             schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
+        },
+        ToolSpec {
+            name: "read_app".into(),
+            description: "Read the data saved in one of the operator's apps (e.g. every card in Card Inventory, with prices and status) to answer questions or work with it. `app` is its name or title; empty lists the apps.".into(),
+            schema: obj(json!({ "app": { "type": "string" } }), &[]),
+        },
+        ToolSpec {
+            name: "add_to_app".into(),
+            description: "Add one entry to a list in an app (a card to the inventory, an expense to a log). `item` uses the app's field keys — call read_app first to see them. `key` is the list's storage key (optional when the app has one list).".into(),
+            schema: obj(
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "object" } }),
+                &["app", "item"],
+            ),
+        },
+        ToolSpec {
+            name: "update_app_item".into(),
+            description: "Change fields of one entry in an app's list (mark a card Sold, set a price). `id` comes from read_app; `changes` holds only the fields to change.".into(),
+            schema: obj(
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "id": { "type": "string" }, "changes": { "type": "object" } }),
+                &["app", "id", "changes"],
+            ),
         },
         ToolSpec {
             name: "create_widget".into(),
@@ -586,6 +770,12 @@ fn summary(c: &ToolCall) -> String {
             }
         }
         "list_tasks" => "Look at your tasks".into(),
+        "read_app" => match s(i, "app") {
+            "" => "Look at your apps".into(),
+            a => format!("Read {a}"),
+        },
+        "add_to_app" => format!("Add to {}", s(i, "app")),
+        "update_app_item" => format!("Update an entry in {}", s(i, "app")),
         "complete_task" => format!("Tick off: {}", s(i, "task")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
         "create_app" => format!("Build app {}", s(i, "title")),
@@ -1139,6 +1329,13 @@ async fn execute(
                 .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in My Apps.", a.title, a.version))
                 .map_err(|e| e.to_string())
         }
+        "read_app" | "add_to_app" | "update_app_item" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            app_data_tool(&store, &call.name, i)
+        }
         "add_task" | "list_tasks" | "complete_task" => {
             let (store, realm) = ctx
                 .memory
@@ -1484,7 +1681,20 @@ pub async fn run(
             .take(2)
             .map(|m| m.content.rsplit("\n\n---\n\n").next().unwrap_or(&m.content))
             .collect();
-        crate::context::route(&asks)
+        let mut groups = crate::context::route(&asks);
+        // Naming one of their apps ("what's in Card Inventory?") brings its data tools.
+        if !groups.contains(&"appdata") {
+            if let Some((store, _)) = &ctx.memory {
+                let said = asks.join(" ").to_lowercase();
+                let named = store.apps().unwrap_or_default().iter().any(|a| {
+                    said.contains(&a.title.to_lowercase()) || said.contains(&a.name.to_lowercase())
+                });
+                if named {
+                    groups.push("appdata");
+                }
+            }
+        }
+        groups
     } else {
         Vec::new()
     };
@@ -1809,6 +2019,44 @@ fn promises_action(t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_read_and_change_the_data_in_apps() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        store
+            .save_app(
+                "CardInventory",
+                "Card Inventory",
+                "",
+                r#"import { Tracker } from "@kestrel/widget-sdk"; export default function C() { return <Tracker storageKey="cards" title="Cards" fields={[]} />; }"#,
+                "",
+            )
+            .unwrap();
+        let add = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
+        assert!(add.contains("1 now"), "{add}");
+        let read = app_data_tool(&store, "read_app", &json!({ "app": "Card Inventory" })).unwrap();
+        assert!(
+            read.contains("cards (1 entries)") && read.contains("Charizard"),
+            "{read}"
+        );
+        let id = serde_json::from_str::<Value>(&store.app_data("CardInventory").unwrap()["cards"])
+            .unwrap()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        app_data_tool(&store, "update_app_item", &json!({ "app": "Card Inventory", "id": id, "changes": { "status": "Sold", "price": 80 } })).unwrap();
+        let read = app_data_tool(&store, "read_app", &json!({ "app": "Card Inventory" })).unwrap();
+        assert!(
+            read.contains("\"status\":\"Sold\"") && read.contains("\"price\":80"),
+            "{read}"
+        );
+        assert!(app_data_tool(&store, "read_app", &json!({ "app": "nope" }))
+            .unwrap_err()
+            .contains("Card Inventory"));
+        assert!(app_data_tool(&store, "read_app", &json!({}))
+            .unwrap()
+            .contains("Card Inventory"));
+    }
 
     #[test]
     fn claims_of_work_are_recognized() {

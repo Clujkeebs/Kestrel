@@ -24,7 +24,9 @@ test("AI drawer streams a reply token-by-token through the IPC contract", async 
   await page.waitForTimeout(800);
   const text = await drawer(page).innerText();
   assert.match(text, /Hello from Kestrel\./);
-  assert.match(text, /2\.0k cached/);
+  // Token counts sit in the reply's tooltip, not in the text.
+  assert.doesNotMatch(text, /cached/);
+  assert.match(await drawer(page).getByTestId("reply-info").last().getAttribute("title"), /2\.0k cached/);
 
   const sent = await page.evaluate(() => window.__fake.log[0]);
   // Everyone starts on Kilo's free models: no key needed.
