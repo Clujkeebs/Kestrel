@@ -1,4 +1,16 @@
-import { AlarmClock, Sparkles, FileText, FolderOpen, Ghost, Globe, Hammer, LayoutGrid, Settings2, SquareTerminal } from "lucide-react";
+import {
+  AlarmClock,
+  AudioLines,
+  Sparkles,
+  FileText,
+  FolderOpen,
+  Ghost,
+  Globe,
+  Hammer,
+  LayoutGrid,
+  Settings2,
+  SquareTerminal,
+} from "lucide-react";
 import type { AppDef, AppId } from "./types";
 import { TerminalWindow } from "../windows/TerminalWindow";
 import { DocsWindow } from "../windows/DocsWindow";
@@ -9,6 +21,7 @@ import { BrowserWindow } from "../windows/BrowserWindow";
 import { AppForgeWindow } from "../windows/AppForgeWindow";
 import { ForgedAppWindow } from "../windows/ForgedAppWindow";
 import { RoutinesWindow } from "../windows/RoutinesWindow";
+import { MeetingsWindow } from "../windows/MeetingsWindow";
 import { SetupAssistant } from "../windows/SetupAssistant";
 import { useShell } from "../stores/shellStore";
 
@@ -82,6 +95,17 @@ export const APPS: Record<AppId, AppDef> = {
     minSize: { w: 520, h: 360 },
     singleton: true,
     keywords: ["schedule", "cron", "automation", "daily", "metal", "runner", "background"],
+  },
+  meetings: {
+    id: "meetings",
+    name: "Meetings",
+    blurb: "Take notes in a meeting: live transcript, then a summary and tasks",
+    icon: AudioLines,
+    component: MeetingsWindow,
+    size: { w: 820, h: 560 },
+    minSize: { w: 420, h: 360 },
+    singleton: true,
+    keywords: ["meeting", "notes", "notetaker", "transcript", "record", "call", "minutes", "dictation"],
   },
   "app-forge": {
     id: "app-forge",

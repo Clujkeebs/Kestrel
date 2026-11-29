@@ -12,6 +12,7 @@ export type AppId =
   | "vault"
   | "forged"
   | "routines"
+  | "meetings"
   | "setup";
 
 export interface AppProps {

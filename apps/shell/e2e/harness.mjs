@@ -158,7 +158,7 @@ function installFakeTauri() {
     // Fake home folder: { path: { dir: bool, text?: string } }
     files_places: () => [{ name: "Home", path: "/home/op" }, { name: "Documents", path: "/home/op/Documents" }],
     files_list: ({ path }) => {
-      const dir = path || "/home/op";
+      const dir = !path ? "/home/op" : path.startsWith("/") ? path : "/home/op/" + path;
       if (!fs[dir]?.dir) throw "Not found: " + dir;
       const entries = Object.keys(fs)
         .filter((p) => p !== dir && p.slice(0, p.lastIndexOf("/")) === dir)
@@ -173,7 +173,11 @@ function installFakeTauri() {
     files_upload: ({ folder, name, dataBase64 }) => {
       db.uploads = [...(db.uploads ?? []), { folder, name, size: atob(dataBase64).length }];
       save();
-      return `/home/op/${folder}/${name}`;
+      // Like kestrel-core: the file lands in the folder (created if needed) and can be listed and read.
+      const dir = `/home/op/${folder}`;
+      fs[dir] ??= { dir: true };
+      fs[`${dir}/${name}`] = { text: new TextDecoder().decode(Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0))) };
+      return `${dir}/${name}`;
     },
     // Passwords & cards — mirrors kestrel-core::wallet: the UI only ever gets masked entries.
     wallet_list: () => (db.wallet ?? []).map(({ secret, ...e }) => e),

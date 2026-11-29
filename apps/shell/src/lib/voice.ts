@@ -99,3 +99,78 @@ export function speak(text: string) {
 export function stopSpeaking() {
   if (canSpeak()) window.speechSynthesis.cancel();
 }
+
+/**
+ * Keep listening until stopped (meetings). Each finished phrase goes to `onLine`; the words
+ * being said right now go to `onLive`. Safari and Chrome end recognition after a pause or
+ * about a minute, so it restarts itself while recording. Returns a stop function.
+ */
+export function record(onLine: (text: string) => void, onLive: (text: string) => void, onStop: (error?: string) => void): () => void {
+  const C = ctor();
+  if (!C) {
+    onStop("This browser can't turn speech into text. Safari on iPad/iPhone and Chrome can.");
+    return () => {};
+  }
+  let active = true;
+  let fatal: string | undefined;
+  let r: Rec | null = null;
+  let quickEnds = 0;
+  let started = 0;
+  const begin = () => {
+    const rec = new C();
+    r = rec;
+    rec.lang = navigator.language || "en-US";
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      let live = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i]!;
+        const t = (res[0]?.transcript ?? "").trim();
+        if (res.isFinal) {
+          if (t) onLine(t);
+        } else live += (live ? " " : "") + t;
+      }
+      onLive(live);
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+        fatal = ERRORS[e.error];
+        active = false;
+      }
+    };
+    rec.onend = () => {
+      onLive("");
+      // An end within a second of starting, several times in a row, means the device refused.
+      quickEnds = Date.now() - started < 1000 ? quickEnds + 1 : 0;
+      if (active && quickEnds < 5) {
+        started = Date.now();
+        try {
+          begin();
+          return;
+        } catch {
+          fatal = "The microphone stopped. Tap Record to go on.";
+        }
+      } else if (active) fatal = "The microphone keeps stopping. Tap Record to go on.";
+      active = false;
+      onStop(fatal);
+    };
+    started = Date.now();
+    rec.start();
+  };
+  try {
+    begin();
+  } catch {
+    onStop("Couldn't start the microphone. Try again.");
+    return () => {};
+  }
+  return () => {
+    active = false;
+    try {
+      r?.stop();
+    } catch {
+      /* already stopped */
+    }
+  };
+}

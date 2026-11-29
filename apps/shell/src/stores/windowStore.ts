@@ -18,6 +18,7 @@ const KNOWN: Record<AppId, true> = {
   vault: true,
   forged: true,
   routines: true,
+  meetings: true,
   setup: true,
 };
 const KNOWN_APPS = Object.keys(KNOWN) as AppId[];
