@@ -32,6 +32,24 @@ tokens.textContent = `
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
 html.k-app, html.k-app body, html.k-app #root { height: 100%; width: 100%; }
 html.k-app #root { display: block !important; }
+/* Plain fields and buttons look like fields and buttons even when generated code forgets
+   to style them (the reset leaves them invisible). Utilities still override these. */
+@layer base {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), textarea, select {
+    min-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #ececef;
+    background-color: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); outline: none;
+  }
+  textarea { padding: 8px 10px; }
+  input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
+  input::placeholder, textarea::placeholder { color: #5d5d69; }
+  button { cursor: pointer; min-height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
+    color: #ececef; background-color: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--k-accent); }
+}
+.k-btn:hover, button:hover:not(:disabled) { background-color: rgb(255 255 255 / .1); }
+.k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
+.k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }
 .k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #ececef; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
 `;
 document.head.appendChild(tokens);
