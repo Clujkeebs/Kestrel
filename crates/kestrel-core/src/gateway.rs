@@ -238,8 +238,13 @@ impl Gateway {
         }
         let body = resp.text().await.unwrap_or_default();
         let message = redact(&provider_message(&body), cred);
+        let keyless = matches!(cred, Credential::ApiKey(k) if k.is_empty());
         Err(match status {
             401 | 403 => GatewayError::Auth { provider, status },
+            // Everyone without a key shares Kilo's free allowance: say how to get your own.
+            429 if keyless => GatewayError::BadRequest(
+                "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → Providers → Kilo Gateway. Or try again in a few minutes.".into(),
+            ),
             429 => GatewayError::RateLimited {
                 provider,
                 status,
@@ -923,6 +928,23 @@ mod tests {
         let msg = res.unwrap_err().to_string();
         assert!(
             msg.contains("[redacted]") && !msg.contains("SECRETKEY"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn keyless_kilo_rate_limit_says_how_to_get_your_own_key() {
+        let (base, _srv) = serve(
+            429,
+            "application/json",
+            r#"{"error":{"message":"slow down"}}"#.into(),
+        )
+        .await;
+        let anon = Credential::ApiKey(Zeroizing::new(String::new()));
+        let (res, _) = collect(&gw(&base), &req(Provider::Kilo, "kilo-auto/free"), &anon).await;
+        let msg = res.unwrap_err().to_string();
+        assert!(
+            msg.contains("kilo.ai") && msg.contains("Settings → Providers"),
             "{msg}"
         );
     }
