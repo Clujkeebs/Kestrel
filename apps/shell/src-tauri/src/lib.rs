@@ -611,6 +611,35 @@ async fn routine_list(
 }
 
 #[tauri::command]
+async fn mail_status(state: State<'_, AppState>) -> Result<kestrel_core::mail::MailStatus, String> {
+    let (v, st) = (state.vault.clone(), state.realms.clone());
+    blocking(move || kestrel_core::mail::status(&v, &st)).await
+}
+
+#[tauri::command]
+async fn mail_connect(
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    host: Option<String>,
+) -> Result<kestrel_core::mail::MailStatus, String> {
+    kestrel_core::mail::connect(
+        &state.vault,
+        &state.realms,
+        &email,
+        &password,
+        host.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn mail_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    let (v, st) = (state.vault.clone(), state.realms.clone());
+    blocking(move || kestrel_core::mail::disconnect(&v, &st)).await?
+}
+
+#[tauri::command]
 async fn routine_save(state: State<'_, AppState>, draft: RoutineDraft) -> Result<Routine, String> {
     let r = state.realms.clone();
     blocking(move || r.save_routine(&draft))
@@ -2251,6 +2280,9 @@ pub fn run() {
             update_check,
             update_install,
             routine_list,
+            mail_status,
+            mail_connect,
+            mail_disconnect,
             routine_save,
             routine_delete,
             routine_run_now,

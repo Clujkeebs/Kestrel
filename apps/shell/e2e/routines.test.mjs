@@ -68,3 +68,46 @@ test("Routines: schedule a recipe, run it now, see the result; risky ones wait f
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Routines with triggers: when an email from Whatnot arrives, and when a web address is called", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("routines");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label="Routines"]');
+  await w.getByRole("button", { name: "New routine" }).click();
+  await w.getByLabel("Routine name").fill("Whatnot orders");
+  await w.getByLabel("Routine prompt").fill("Add a task to pack and ship the order in this email");
+  await w.getByLabel("Schedule").selectOption("email");
+  // Needs a filter before it can be saved.
+  assert.equal(await w.getByRole("button", { name: "Save routine" }).isDisabled(), true);
+  await w.getByLabel("Email from").fill("whatnot.com");
+  await w.getByLabel("Email subject").fill("sold");
+
+  // Connect the mailbox right in the form; a normal password is refused with how to fix it.
+  const box = w.getByTestId("mail-connect");
+  await box.getByLabel("Email address").fill("sam@aol.com");
+  await box.getByLabel("App password").fill("wrong");
+  await box.getByRole("button", { name: "Connect" }).click();
+  await box.locator(".text-danger").getByText(/refused the sign-in/).waitFor();
+  await box.getByLabel("App password").fill("abcd efgh ijkl mnop");
+  await box.getByRole("button", { name: "Connect" }).click();
+  await w.getByTestId("mail-connected").getByText("sam@aol.com").waitFor();
+
+  await w.getByRole("button", { name: "Save routine" }).click();
+  const list = w.getByRole("list", { name: "Routines" });
+  await list.getByText("Whatnot orders").waitFor();
+  assert.match(await list.innerText(), /when a matching email arrives[\s\S]*from whatnot\.com · subject has “sold”/);
+  assert.doesNotMatch(await list.innerText(), /next /, "nothing scheduled on the clock");
+
+  await w.getByRole("button", { name: "New routine" }).click();
+  await w.getByLabel("Routine name").fill("Zapier hook");
+  await w.getByLabel("Routine prompt").fill("Summarize what was sent and add a task if it needs me");
+  await w.getByLabel("Schedule").selectOption("webhook");
+  await w.getByRole("button", { name: "Save routine" }).click();
+  await list.getByText("Zapier hook").waitFor();
+  // The desktop app has no public address: it says where the address comes from.
+  assert.match(await w.getByTestId("routine-hook").innerText(), /Kestrel server/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

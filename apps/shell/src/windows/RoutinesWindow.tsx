@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlarmClock, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
-import type { GhostRecipe, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
-import { ghost, hasHost, onRoutine, routines } from "../lib/host";
+import { AlarmClock, Copy, Link2, Mail, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
+import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
+import { ghost, hasHost, inServer, mail, onRoutine, routines } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -15,7 +15,115 @@ export function describeSchedule(s: string): string {
     return m % 60 === 0 ? `every ${m / 60} h` : `every ${m} min`;
   }
   const daily = /^daily:(\d\d):(\d\d)$/.exec(s);
-  return daily ? `daily at ${daily[1]}:${daily[2]}` : s;
+  if (daily) return `daily at ${daily[1]}:${daily[2]}`;
+  if (s === "on:email") return "when a matching email arrives";
+  if (s === "on:webhook") return "when its web address is called";
+  return s;
+}
+
+/** A webhook routine's address (served by the Kestrel server this page came from). */
+export function hookUrl(r: Routine): string | null {
+  const t = r.inputs?.token;
+  return r.schedule === "on:webhook" && t && inServer() ? `${location.origin}/v1/hooks/${t}` : null;
+}
+
+/** The mailbox email triggers read: connect once with an app password. */
+export function MailPanel({ compact = false }: { compact?: boolean }) {
+  const [st, setSt] = useState<MailStatus | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [host, setHost] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    void mail
+      .status()
+      .then(setSt)
+      .catch(() => setSt(null));
+  }, []);
+  useEffect(load, [load]);
+  if (!hasHost()) return null;
+  if (st?.connected) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-[10px] bg-white/[0.03] px-3 py-2 text-[12px]" data-testid="mail-connected">
+        <Mail className="size-3.5 text-mute" />
+        <span className="text-ink">{st.user}</span>
+        <span className="text-faint">
+          {st.lastCheck ? `checked ${relativeTime(st.lastCheck)}` : "connected"} · every 2 min while a routine waits on email
+        </span>
+        {st.lastError && <span className="w-full text-danger">{st.lastError}</span>}
+        {!compact && (
+          <button
+            className="k-btn ml-auto !h-7"
+            onClick={() =>
+              void mail
+                .disconnect()
+                .then(load)
+                .catch((e) => setError(err(e)))
+            }
+          >
+            Disconnect
+          </button>
+        )}
+      </div>
+    );
+  }
+  const domain = email.split("@")[1]?.toLowerCase() ?? "";
+  const known = /^(gmail|googlemail|aol|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|mac|fastmail)\./.test(domain);
+  const connect = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSt(await mail.connect(email, password, known ? undefined : host));
+      setPassword("");
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-[10px] bg-white/[0.03] p-3 text-[12px]" data-testid="mail-connect">
+      <div className="text-ink">Connect your email</div>
+      <p className="text-[11.5px] leading-relaxed text-faint">
+        Kestrel only reads: who it's from, the subject and the start of new mail. It never marks, moves or sends anything. Use an{" "}
+        <span className="text-ink">app password</span>, not your normal one — AOL: Account Security → Generate app password · Gmail:
+        myaccount.google.com/apppasswords (needs 2-Step Verification) · Yahoo: Account Security → App passwords.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          className="k-input min-w-[200px] flex-1"
+          aria-label="Email address"
+          placeholder="you@aol.com"
+          autoCapitalize="none"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <input
+          className="k-input min-w-[160px] flex-1"
+          type="password"
+          aria-label="App password"
+          placeholder="App password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {domain && !known && (
+          <input
+            className="k-input min-w-[160px] flex-1"
+            aria-label="Mail server"
+            placeholder="imap.yourprovider.com"
+            autoCapitalize="none"
+            value={host}
+            onChange={(e) => setHost(e.target.value)}
+          />
+        )}
+        <button className="k-btn k-btn-accent" disabled={busy || !email.includes("@") || !password} onClick={() => void connect()}>
+          {busy ? "Checking…" : "Connect"}
+        </button>
+      </div>
+      {error && <p className="text-danger">{error}</p>}
+    </div>
+  );
 }
 
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -31,7 +139,9 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
   const [kind, setKind] = useState<RoutineKind>(recipes.length ? "recipe" : "prompt");
   const [target, setTarget] = useState(recipes[0]?.name ?? "");
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<"every" | "daily">("daily");
+  const [mode, setMode] = useState<"every" | "daily" | "email" | "webhook">("daily");
+  const [fromFilter, setFromFilter] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("");
   const [every, setEvery] = useState(60);
   const [at, setAt] = useState("08:00");
   const [runner, setRunner] = useState<RoutineRunner>("desktop");
@@ -47,8 +157,11 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
         name: name.trim() || (kind === "recipe" ? target : "Routine"),
         kind,
         target,
-        inputs: kind === "recipe" ? inputs : {},
-        schedule: mode === "every" ? `every:${every}` : `daily:${at}`,
+        inputs: {
+          ...(kind === "recipe" ? inputs : {}),
+          ...(mode === "email" ? { from: fromFilter.trim(), subject: subjectFilter.trim() } : {}),
+        },
+        schedule: mode === "every" ? `every:${every}` : mode === "daily" ? `daily:${at}` : mode === "email" ? "on:email" : "on:webhook",
         runner,
         provider: aiProvider,
         model: aiModels[aiProvider] ?? "",
@@ -121,7 +234,7 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
             aria-label="Schedule"
             className="k-input !w-[110px]"
             value={mode}
-            onChange={(e) => setMode(e.target.value as "every" | "daily")}
+            onChange={(e) => setMode(e.target.value as "every" | "daily" | "email" | "webhook")}
           >
             <option value="daily" className="bg-surface">
               Daily at
@@ -129,8 +242,20 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
             <option value="every" className="bg-surface">
               Every
             </option>
+            <option value="email" className="bg-surface">
+              An email arrives
+            </option>
+            <option value="webhook" className="bg-surface">
+              Its web address is called
+            </option>
           </select>
-          {mode === "daily" ? (
+          {mode === "email" ? (
+            <span className="text-[11.5px] text-faint">from or about…</span>
+          ) : mode === "webhook" ? (
+            <span className="text-[11.5px] text-faint">
+              {inServer() ? "you get a private address after saving" : "needs your Kestrel server (a public address)"}
+            </span>
+          ) : mode === "daily" ? (
             <input type="time" aria-label="Time" className="k-input !w-[120px]" value={at} onChange={(e) => setAt(e.target.value)} />
           ) : (
             <select aria-label="Interval" className="k-input !w-[120px]" value={every} onChange={(e) => setEvery(Number(e.target.value))}>
@@ -142,6 +267,28 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
             </select>
           )}
         </div>
+        {mode === "email" && (
+          <>
+            <span className="text-mute">From</span>
+            <input
+              className="k-input"
+              aria-label="Email from"
+              placeholder="whatnot.com, ebay (any of these)"
+              value={fromFilter}
+              onChange={(e) => setFromFilter(e.target.value)}
+            />
+            <span className="text-mute">Subject has</span>
+            <input
+              className="k-input"
+              aria-label="Email subject"
+              placeholder="sold, order (optional)"
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+            />
+            <span />
+            <MailPanel compact />
+          </>
+        )}
         <span className="text-mute">Where</span>
         <div className="flex gap-1.5">
           {(
@@ -174,7 +321,11 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
         </p>
       )}
       <div className="flex gap-2">
-        <button className="k-btn k-btn-accent" onClick={() => void save()} disabled={!target.trim()}>
+        <button
+          className="k-btn k-btn-accent"
+          onClick={() => void save()}
+          disabled={!target.trim() || (mode === "email" && !fromFilter.trim() && !subjectFilter.trim())}
+        >
           Save routine
         </button>
         <button className="k-btn" onClick={onDone}>
@@ -263,6 +414,11 @@ export function RoutinesWindow() {
             No routines in this realm yet. Turn a Ghost-Tab recipe or a recurring question into one.
           </p>
         )}
+        {items.some((r) => r.schedule === "on:email") && (
+          <div className="mb-3">
+            <MailPanel />
+          </div>
+        )}
         <ul className="space-y-1.5" aria-label="Routines">
           {items.map((r) => {
             const st = STATUS[r.lastStatus] ?? STATUS[""]!;
@@ -314,6 +470,34 @@ export function RoutinesWindow() {
                     <Trash2 className="size-3" />
                   </button>
                 </div>
+                {r.schedule === "on:email" && (
+                  <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute">
+                    <Mail className="size-3" />
+                    {[r.inputs.from && `from ${r.inputs.from}`, r.inputs.subject && `subject has “${r.inputs.subject}”`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
+                {r.schedule === "on:webhook" && (
+                  <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute" data-testid="routine-hook">
+                    <Link2 className="size-3 shrink-0" />
+                    {hookUrl(r) ? (
+                      <>
+                        <span className="min-w-0 truncate font-mono text-ink/80 select-text">{hookUrl(r)}</span>
+                        <button
+                          className="k-btn !h-6 shrink-0 !px-1.5"
+                          aria-label={`Copy ${r.name}'s address`}
+                          onClick={() => void navigator.clipboard?.writeText(hookUrl(r) ?? "")}
+                        >
+                          <Copy className="size-3" />
+                        </button>
+                        <span className="shrink-0 text-faint">POST or GET; anything sent is handed to the run</span>
+                      </>
+                    ) : (
+                      <span>Web addresses come from your Kestrel server — open Kestrel there to get this one.</span>
+                    )}
+                  </div>
+                )}
                 {open === r.id && (
                   <pre
                     className="mx-3.5 mb-3 max-h-[220px] overflow-auto rounded-[8px] bg-black/30 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-ink/85"

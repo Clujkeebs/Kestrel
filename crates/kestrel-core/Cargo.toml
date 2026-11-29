@@ -30,6 +30,8 @@ oxc_parser = "0.96.0"
 oxc_semantic = "0.96.0"
 oxc_allocator = "0.96.0"
 oxc_span = "0.96.0"
+tokio-rustls = "0.26"
+rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

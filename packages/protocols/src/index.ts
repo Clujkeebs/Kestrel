@@ -117,6 +117,10 @@ export const Commands = {
   mcpReconnect: "mcp_reconnect",
   /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
   routineList: "routine_list",
+  /** Email triggers for routines: one mailbox (IMAP, app password in the vault). */
+  mailStatus: "mail_status",
+  mailConnect: "mail_connect",
+  mailDisconnect: "mail_disconnect",
   routineSave: "routine_save",
   routineDelete: "routine_delete",
   routineRunNow: "routine_run_now",
@@ -635,6 +639,15 @@ export interface UpdateInfo {
 export type RoutineKind = "recipe" | "prompt";
 export type RoutineRunner = "desktop" | "metal";
 export type RoutineStatus = "" | "ok" | "error" | "needs_you";
+
+/** The mailbox email triggers read (never the password). */
+export interface MailStatus {
+  connected: boolean;
+  user: string;
+  host: string;
+  lastCheck: number | null;
+  lastError: string;
+}
 
 export interface Routine {
   id: string;

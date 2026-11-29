@@ -61,6 +61,7 @@ import {
   type SyncInfo,
   type SyncOutcome,
   type StoredDoc,
+  type MailStatus,
   type Task,
   type StoredMessage,
   type ProviderId,
@@ -557,6 +558,14 @@ export const routines = {
   save: (draft: RoutineDraft): Promise<Routine> => call(Commands.routineSave, { draft }),
   remove: (id: string): Promise<boolean> => call(Commands.routineDelete, { id }),
   runNow: (id: string): Promise<void> => call(Commands.routineRunNow, { id }),
+};
+
+/** The mailbox that email-triggered routines watch. */
+export const mail = {
+  status: (): Promise<MailStatus | null> => (hasHost() ? call(Commands.mailStatus) : Promise.resolve(null)),
+  connect: (email: string, password: string, host?: string): Promise<MailStatus> =>
+    call(Commands.mailConnect, { email, password, host: host || null }),
+  disconnect: (): Promise<void> => call(Commands.mailDisconnect),
 };
 
 export async function onRoutine(handler: (r: RoutineRun) => void): Promise<UnlistenFn> {

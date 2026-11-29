@@ -379,14 +379,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "schedule_routine".into(),
-            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more) or \"daily:HH:MM\" (24h, local). runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on the operator's kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. The operator can pause or delete it in the Routines app — just set it up.".into(),
+            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on the operator's kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. The operator can pause or delete it in the Routines app — just set it up.".into(),
             schema: obj(
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["recipe", "prompt"] },
                     "target": { "type": "string", "description": "Recipe name, or the instruction for the agent" },
                     "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "schedule": { "type": "string" },
+                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | on:email | on:webhook" },
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }
                 }),
                 &["name", "kind", "target", "schedule"],

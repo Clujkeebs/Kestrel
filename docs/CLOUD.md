@@ -101,6 +101,16 @@ A server without Stripe never limits anyone. To sell Kestrel Cloud plans, set th
   subscription ids in `billing.db`; webhooks are verified (HMAC, 5-minute replay window) and de-duplicated.
 - People manage or cancel from Settings → Account → "Change plan, card or cancel" (Stripe's billing portal).
 
+## Routine triggers
+
+- **When an email arrives** (`on:email`): connect a mailbox in Routines with an app password (stored in
+  the account's vault). Kestrel opens the inbox read-only every 2 minutes while such a routine exists and
+  fires routines whose "from"/"subject" words match new mail. Mail from before you connected never fires.
+- **When its web address is called** (`on:webhook`): each routine gets `https://<server>/v1/hooks/<token>`.
+  POST (or GET) to it from Zapier, IFTTT, Stripe, GitHub or a phone shortcut; the body is handed to the run.
+- What triggered a run reaches the model marked as untrusted, and the run starts tainted: anything that
+  would modify, delete, send or spend is declined and reported as "needs you".
+
 ## Security
 
 - **Passwords:** hashed with argon2id. Sign-in compares in the same time whether or not the user exists, and

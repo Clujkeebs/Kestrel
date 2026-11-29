@@ -706,6 +706,41 @@ impl Bridge {
                     json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 }),
                 );
             }
+            // A routine's private web address ("when something happens"): the long random token
+            // is the key, so any service (Zapier, IFTTT, Stripe, a phone shortcut) can call it.
+            ("POST", p) | ("GET", p) if p.starts_with("/v1/hooks/") => {
+                let token: String = p["/v1/hooks/".len()..]
+                    .split(['?', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .filter(|c| c.is_ascii_hexdigit())
+                    .collect();
+                for acct in self.accounts.all() {
+                    let Ok(os) = self.os(&acct.id) else { continue };
+                    let Ok(Some(r)) = os.store.routine_by_hook(&token) else {
+                        continue;
+                    };
+                    let body = String::from_utf8_lossy(&req.body);
+                    let payload = format!(
+                        "Web address called ({})\n\n{}",
+                        req.method,
+                        if body.trim().is_empty() {
+                            "(no body)"
+                        } else {
+                            body.trim()
+                        }
+                    );
+                    return match os.store.fire_event(&r.id, &payload) {
+                        Ok(true) => Reply::json(202, json!({ "ok": true, "routine": r.name })),
+                        Ok(false) => {
+                            Reply::json(409, json!({ "error": "That routine is paused." }))
+                        }
+                        Err(e) => Reply::json(500, json!({ "error": e.to_string() })),
+                    };
+                }
+                return Reply::json(404, json!({ "error": "No routine has this address." }));
+            }
             // Stripe calls this; it's authenticated by its signature, not a session.
             ("POST", "/v1/billing/webhook") => {
                 let Some(b) = self.billing.clone() else {

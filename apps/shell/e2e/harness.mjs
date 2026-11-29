@@ -441,16 +441,35 @@ function installFakeTauri() {
     // Routines — mirrors kestrel-core::routines (schedule validation, claim-once, unattended runs).
     routine_list: ({ realmId }) => (db.routines ?? []).filter((r) => !realmId || r.realmId === realmId),
     routine_save: ({ draft }) => {
-      if (!/^(every:\d+|daily:\d\d:\d\d)$/.test(draft.schedule)) throw "Schedules are \"every:<minutes>\" (15 or more) or \"daily:HH:MM\".";
+      if (!/^(every:\d+|daily:\d\d:\d\d|on:email|on:webhook)$/.test(draft.schedule)) throw "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"on:email\" or \"on:webhook\".";
+      if (draft.schedule === "on:email" && !(draft.inputs?.from || draft.inputs?.subject)) throw "Say which emails start this routine: who they're from, words in the subject, or both.";
       if (/^every:/.test(draft.schedule) && Number(draft.schedule.slice(6)) < 15) throw "Routines run at most every 15 minutes.";
       if (draft.kind === "recipe" && !(db.recipes ?? []).some((x) => x.realmId === draft.realmId && x.name === draft.target)) throw "There's no Ghost-Tab recipe called " + draft.target + " in this realm.";
       if (draft.kind === "prompt" && !draft.model) throw "Pick the model this routine should use.";
       db.routines ||= [];
       const prev = db.routines.find((x) => x.id === draft.id);
-      const r = { lastRunAt: null, lastStatus: "", lastOutput: "", ...prev, ...draft, id: draft.id ?? "rt_" + ++db.seq, inputs: draft.inputs ?? {}, enabled: draft.enabled ?? true, provider: draft.provider ?? "", model: draft.model ?? "", nextRunAt: Date.now() + 3600000, updatedAt: Date.now() };
+      const event = draft.schedule.startsWith("on:");
+      const inputs = { ...(draft.inputs ?? {}) };
+      if (draft.schedule === "on:webhook") inputs.token = prev?.inputs?.token ?? "ab".repeat(16);
+      const r = { lastRunAt: null, lastStatus: "", lastOutput: "", ...prev, ...draft, id: draft.id ?? "rt_" + ++db.seq, inputs, enabled: draft.enabled ?? true, provider: draft.provider ?? "", model: draft.model ?? "", nextRunAt: event ? null : Date.now() + 3600000, updatedAt: Date.now() };
       db.routines = db.routines.filter((x) => x.id !== r.id).concat(r);
       save();
       return r;
+    },
+    // Email triggers — mirrors kestrel-core::mail (the password never comes back).
+    mail_status: () => ({ connected: !!db.mail, user: db.mail?.user ?? "", host: db.mail?.host ?? "", lastCheck: db.mail?.at ?? null, lastError: "" }),
+    mail_connect: ({ email, password, host }) => {
+      if (!email.includes("@")) throw "Enter the full email address.";
+      if (password === "wrong") throw "The mail server refused the sign-in (AUTHENTICATIONFAILED). Use an app password, not your normal one.";
+      const known = { "aol.com": "imap.aol.com", "gmail.com": "imap.gmail.com" }[email.split("@")[1]];
+      if (!known && !host) throw "Kestrel doesn't know this provider's mail server — enter it (e.g. imap.example.com).";
+      db.mail = { user: email, host: known ?? host, at: Date.now() };
+      save();
+      return { connected: true, user: email, host: db.mail.host, lastCheck: db.mail.at, lastError: "" };
+    },
+    mail_disconnect: () => {
+      delete db.mail;
+      save();
     },
     routine_delete: ({ id }) => {
       db.routines = (db.routines ?? []).filter((x) => x.id !== id);

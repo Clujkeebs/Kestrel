@@ -382,6 +382,14 @@ const MIGRATIONS: &[&str] = &[
         done_at INTEGER
      );
      CREATE INDEX idx_tasks_open ON tasks(done_at, due);",
+    // v20: routine triggers — what happened (an email, a web call) waits here for the run.
+    "CREATE TABLE routine_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+        payload TEXT NOT NULL,
+        at INTEGER NOT NULL
+     );
+     CREATE INDEX idx_routine_events ON routine_events(routine_id, id);",
 ];
 
 type RealmSeed = (

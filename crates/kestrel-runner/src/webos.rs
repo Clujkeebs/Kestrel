@@ -827,6 +827,24 @@ impl UserOs {
                 db!(move |r: &RealmStore| r.set_app_data(&n, &k, v.as_deref()))
             }
 
+            // ── Email triggers ───────────────────────────────────────────
+            "mail_status" => {
+                let (v, st) = (self.vault.clone(), self.store.clone());
+                to_value(blocking(move || kestrel_core::mail::status(&v, &st)).await?)
+            }
+            "mail_connect" => {
+                let (email, password, host): (String, String, Option<String>) =
+                    (arg(&a, "email")?, arg(&a, "password")?, arg(&a, "host").unwrap_or(None));
+                to_value(
+                    kestrel_core::mail::connect(&self.vault, &self.store, &email, &password, host.as_deref())
+                        .await?,
+                )
+            }
+            "mail_disconnect" => {
+                let (v, st) = (self.vault.clone(), self.store.clone());
+                to_value(blocking(move || kestrel_core::mail::disconnect(&v, &st)).await??)
+            }
+
             // ── Routines ─────────────────────────────────────────────────
             "routine_list" => {
                 let id: Option<String> = arg(&a, "realmId")?;
