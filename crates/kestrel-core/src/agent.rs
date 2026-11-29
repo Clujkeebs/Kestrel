@@ -1329,9 +1329,10 @@ pub async fn run(
     let mut did_tools = false;
     let mut nudged = false;
     let mut model: String = model.to_string();
-    // Specialists and the setup guide exist to use tools: on Kilo's free tier, start on a
-    // free model known to call them instead of the auto-router.
-    if ctx.tools.is_some()
+    // On Kilo's free tier the auto-router sometimes lands on a model that can't call tools
+    // (it answers "Adding both now." and does nothing). Agent turns start on a free model
+    // known to call them; the fallback chain covers it when that one is busy.
+    if !specs.is_empty()
         && p == crate::Provider::Kilo
         && model == crate::Provider::KILO_FREE_DEFAULT
     {
@@ -1431,9 +1432,72 @@ fn claims_action(text: &str) -> bool {
         "are ready",
         "done.",
         "all set",
+        "i've ticked",
+        "ticked off",
+        "added to your",
+        "on your list",
     ]
     .iter()
     .any(|k| t.contains(k))
+        || promises_action(&t)
+}
+
+/// "Adding both now." / "I'll set that up." — a promise to act, then the turn ends with no
+/// tool call: weaker free models do this. A question ("I'll add it — want a date?") is fine.
+fn promises_action(t: &str) -> bool {
+    let t = t.trim();
+    if t.is_empty() || t.ends_with('?') {
+        return false;
+    }
+    let starts = [
+        "adding",
+        "creating",
+        "building",
+        "setting up",
+        "scheduling",
+        "saving",
+        "making",
+        "writing",
+        "on it",
+        "doing it",
+        "doing that",
+        "will do",
+        "sure, adding",
+        "sure — adding",
+        "got it, adding",
+        "ok, adding",
+        "okay, adding",
+    ];
+    let anywhere = [
+        "i'll add",
+        "i will add",
+        "let me add",
+        "i'll create",
+        "i will create",
+        "let me create",
+        "i'll build",
+        "i will build",
+        "let me build",
+        "i'll set",
+        "i will set",
+        "let me set",
+        "i'll schedule",
+        "let me schedule",
+        "i'll save",
+        "let me save",
+        "i'll make",
+        "let me make",
+        "i'll write",
+        "let me write",
+        "doing it now",
+        "adding it now",
+        "adding them now",
+        "adding both now",
+        "right away",
+        "one moment",
+        "give me a sec",
+    ];
+    starts.iter().any(|k| t.starts_with(k)) || anywhere.iter().any(|k| t.contains(k))
 }
 
 #[cfg(test)]
@@ -1446,6 +1510,13 @@ mod tests {
         assert!(claims_action("I've created a ShipDays widget."));
         assert!(!claims_action("What do you sell, and where?"));
         assert!(!claims_action("Here's what I'd set up for you — build it?"));
+        // Promises with no tool call are caught too; questions are not.
+        assert!(claims_action("Adding both now."));
+        assert!(claims_action("On it — I'll add that to your list."));
+        assert!(claims_action("Let me create that app for you."));
+        assert!(!claims_action("I'll add it — want a due date?"));
+        assert!(!claims_action("Monday, Wednesday, Friday."));
+        assert!(!claims_action("$40.80."));
     }
 
     struct Rec(Vec<String>);
