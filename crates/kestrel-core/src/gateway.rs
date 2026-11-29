@@ -60,6 +60,9 @@ pub enum GatewayError {
     MissingKey(Provider),
     #[error("{0}")]
     BadRequest(String),
+    /// Kilo's shared free allowance is busy (keyless 429). Worth another free model.
+    #[error("{0}")]
+    FreeBusy(String),
     #[error("{provider} rejected the key ({status}). Update it in Vault & Settings → Providers.")]
     Auth { provider: Provider, status: u16 },
     #[error("{provider} is rate-limiting this key right now ({status}). Give it a moment and retry.{detail}")]
@@ -89,13 +92,50 @@ pub enum GatewayError {
 }
 
 impl GatewayError {
-    fn retryable(&self) -> bool {
+    pub(crate) fn retryable(&self) -> bool {
         match self {
-            GatewayError::RateLimited { .. } => true,
+            GatewayError::RateLimited { .. } | GatewayError::FreeBusy(_) => true,
             GatewayError::Http { status, .. } => matches!(status, 500 | 502 | 503 | 504 | 529),
             GatewayError::Network { source, .. } => source.is_connect() || source.is_timeout(),
             _ => false,
         }
+    }
+}
+
+/// The free Kilo models to fall back to, in order, for a keyless request on a free model
+/// (empty for anything else: a paid model or your own key fails as itself).
+pub(crate) fn free_chain(p: Provider, model: &str, cred: &Credential) -> Vec<&'static str> {
+    let keyless = matches!(cred, Credential::ApiKey(k) if k.is_empty());
+    if p != Provider::Kilo || !keyless || !Provider::is_kilo_free(model) {
+        return Vec::new();
+    }
+    Provider::KILO_FREE_FALLBACKS
+        .iter()
+        .copied()
+        .filter(|m| *m != model)
+        .collect()
+}
+
+/// Which failures move a free request on to the next free model: anything except being
+/// stopped or a request that no model could take.
+pub(crate) fn switches_free_model(e: &GatewayError) -> bool {
+    !matches!(e, GatewayError::Cancelled | GatewayError::MissingKey(_))
+}
+
+/// After the free models all failed: report "busy" (with how to get your own key) over
+/// whatever the last one said, unless text was already shown or it was stopped.
+pub(crate) fn prefer_busy(
+    busy: Option<GatewayError>,
+    last: GatewayError,
+    emitted: bool,
+) -> GatewayError {
+    match busy {
+        Some(b)
+            if !emitted && !matches!(last, GatewayError::Cancelled | GatewayError::FreeBusy(_)) =>
+        {
+            b
+        }
+        _ => last,
     }
 }
 
@@ -198,6 +238,12 @@ impl Gateway {
             return Err(GatewayError::BadRequest("Nothing to send.".into()));
         }
         let mut attempt = 0u32;
+        let chain = free_chain(req.provider, &req.model, cred);
+        let mut next = 0usize;
+        // If every free model fails, "busy — here's how to get your own key" beats the last error.
+        let mut busy: Option<GatewayError> = None;
+        let mut owned;
+        let mut req = req;
         loop {
             let mut emitted = false;
             let mut sink = |d: &str| {
@@ -208,7 +254,26 @@ impl Gateway {
                 _ = cancel.cancelled() => Err(GatewayError::Cancelled),
                 r = self.stream_once(req, cred, &mut sink) => r,
             };
+            if let Err(e) = &res {
+                println!("[gateway] {} {} failed: {e}", req.provider, req.model);
+            }
             match res {
+                // Kilo's free tier: a busy or failing free model hands over to the next one.
+                Err(e) if !emitted && next < chain.len() && switches_free_model(&e) => {
+                    if busy.is_none() && matches!(e, GatewayError::FreeBusy(_)) {
+                        busy = Some(e);
+                    }
+                    owned = ChatRequest {
+                        model: chain[next].to_string(),
+                        ..req.clone()
+                    };
+                    next += 1;
+                    req = &owned;
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                        _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                    }
+                }
                 Err(e) if !emitted && e.retryable() && attempt < 2 => {
                     attempt += 1;
                     let wait = Duration::from_millis(600 * 3u64.pow(attempt - 1));
@@ -217,7 +282,8 @@ impl Gateway {
                         _ = tokio::time::sleep(wait) => {}
                     }
                 }
-                other => return other,
+                Err(e) => return Err(prefer_busy(busy.take(), e, emitted)),
+                ok => return ok,
             }
         }
     }
@@ -242,7 +308,7 @@ impl Gateway {
         Err(match status {
             401 | 403 => GatewayError::Auth { provider, status },
             // Everyone without a key shares Kilo's free allowance: say how to get your own.
-            429 if keyless => GatewayError::BadRequest(
+            429 if keyless => GatewayError::FreeBusy(
                 "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → Providers → Kilo Gateway. Or try again in a few minutes.".into(),
             ),
             429 => GatewayError::RateLimited {
@@ -930,6 +996,117 @@ mod tests {
             msg.contains("[redacted]") && !msg.contains("SECRETKEY"),
             "{msg}"
         );
+    }
+
+    /// Serves one response per connection, in order, and reports the model each request asked for.
+    async fn serve_seq(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let mut models = Vec::new();
+            for (status, body) in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let s = String::from_utf8_lossy(&req);
+                    if let Some(h) = s.find("\r\n\r\n") {
+                        let len = s[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            let b: Value = serde_json::from_str(&s[h + 4..]).unwrap_or(Value::Null);
+                            models.push(b["model"].as_str().unwrap_or("").to_string());
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let ctype = if status == 200 {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+            models
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    const OK_SSE: &str =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hi there\"}}]}\n\ndata: [DONE]\n\n";
+    const BUSY: &str = r#"{"error":{"message":"slow down"}}"#;
+
+    fn anon() -> Credential {
+        Credential::ApiKey(Zeroizing::new(String::new()))
+    }
+
+    #[tokio::test]
+    async fn busy_free_model_hands_over_to_the_next_free_one() {
+        let (base, srv) = serve_seq(vec![(429, BUSY), (502, "{}"), (200, OK_SSE)]).await;
+        let (res, out) = collect(&gw(&base), &req(Provider::Kilo, "kilo-auto/free"), &anon()).await;
+        res.unwrap();
+        assert_eq!(out, "Hi there");
+        let models = srv.await.unwrap();
+        assert_eq!(models[0], "kilo-auto/free");
+        assert_eq!(&models[1..], &Provider::KILO_FREE_FALLBACKS[..2]);
+    }
+
+    #[tokio::test]
+    async fn agent_turn_survives_a_busy_free_model_and_keeps_the_one_that_answered() {
+        let (base, srv) = serve_seq(vec![(503, "{}"), (200, OK_SSE)]).await;
+        let mut out = String::new();
+        let (turn, used) = gw(&base)
+            .turn_resilient(
+                Provider::Kilo,
+                Provider::KILO_FREE_TOOL_MODEL,
+                "sys",
+                &[json!({ "role": "user", "content": "hi" })],
+                &[],
+                &anon(),
+                &mut |d: &str| out.push_str(d),
+            )
+            .await
+            .unwrap();
+        assert_eq!(turn.text, "Hi there");
+        assert_eq!(used, Provider::KILO_FREE_FALLBACKS[1]);
+        assert_eq!(srv.await.unwrap()[0], Provider::KILO_FREE_TOOL_MODEL);
+    }
+
+    #[tokio::test]
+    async fn agent_turn_retries_a_hiccup_on_your_own_key_without_switching_models() {
+        let (base, srv) = serve_seq(vec![(502, "{}"), (200, OK_SSE)]).await;
+        let (turn, used) = gw(&base)
+            .turn_resilient(
+                Provider::Kilo,
+                "anthropic/claude-sonnet-5-5",
+                "sys",
+                &[json!({ "role": "user", "content": "hi" })],
+                &[],
+                &key(),
+                &mut |_: &str| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(turn.text, "Hi there");
+        assert_eq!(used, "anthropic/claude-sonnet-5-5");
+        assert_eq!(srv.await.unwrap(), vec!["anthropic/claude-sonnet-5-5"; 2]);
     }
 
     #[tokio::test]

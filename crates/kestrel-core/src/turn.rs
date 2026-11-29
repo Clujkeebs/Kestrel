@@ -74,6 +74,65 @@ pub fn tool_results(
 }
 
 impl Gateway {
+    /// [`Gateway::turn`] that rides out a busy provider. Transient failures (429, 5xx, a
+    /// dropped connection) are retried before any text is shown; on Kilo's free tier a busy
+    /// or failing model hands over to the next free one. Returns the model that answered,
+    /// so the rest of the conversation stays on a model that works.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn turn_resilient(
+        &self,
+        p: Provider,
+        model: &str,
+        system: &str,
+        messages: &[Value],
+        tools: &[ToolSpec],
+        cred: &Credential,
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<(Turn, String), GatewayError> {
+        let chain = crate::gateway::free_chain(p, model, cred);
+        let mut current = model.to_string();
+        let mut next = 0usize;
+        let mut attempt = 0u32;
+        let mut busy: Option<GatewayError> = None;
+        loop {
+            let mut emitted = false;
+            let res = {
+                let mut sink = |d: &str| {
+                    emitted = true;
+                    on_delta(d);
+                };
+                self.turn(p, &current, system, messages, tools, cred, &mut sink)
+                    .await
+            };
+            let e = match res {
+                Ok(t) => return Ok((t, current)),
+                Err(e) => e,
+            };
+            println!("[gateway] {p} {current} failed: {e}");
+            if emitted || matches!(e, GatewayError::Cancelled) {
+                return Err(e);
+            }
+            if next < chain.len() && crate::gateway::switches_free_model(&e) {
+                if busy.is_none() && matches!(e, GatewayError::FreeBusy(_)) {
+                    busy = Some(e);
+                }
+                current = chain[next].to_string();
+                next += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                continue;
+            }
+            if e.retryable() && attempt < 2 {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    600 * 3u64.pow(attempt - 1),
+                ))
+                .await;
+                continue;
+            }
+            return Err(crate::gateway::prefer_busy(busy, e, false));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn turn(
         &self,

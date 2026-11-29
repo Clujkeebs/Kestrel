@@ -63,6 +63,22 @@ impl Provider {
     /// Free models checked to call tools reliably. Kilo's auto-router sometimes lands on
     /// one that can't; agent turns retry here when that happens (see `agent::run`).
     pub const KILO_FREE_TOOL_MODEL: &'static str = "nvidia/nemotron-3.5-super-vl:free";
+    /// Free Kilo models that call tools, tried in this order when the one in use is busy,
+    /// failing or gone. Ends on the auto-router, which Kilo keeps pointed at what's up.
+    pub const KILO_FREE_FALLBACKS: &'static [&'static str] = &[
+        "nvidia/nemotron-3.5-super-vl:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "baidu/ernie-5.5-flash-preview:free",
+        "reflection/beam-free",
+        "kilo-auto/free",
+    ];
+
+    /// A model on Kilo's free tier (no key needed).
+    pub fn is_kilo_free(model: &str) -> bool {
+        model == Self::KILO_FREE_DEFAULT
+            || model.ends_with(":free")
+            || Self::KILO_FREE_FALLBACKS.contains(&model)
+    }
 
     pub fn parse(s: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|p| p.id() == s)

@@ -1228,14 +1228,14 @@ pub async fn run(
     // nudge to actually do them, then is corrected out loud. Deterministic, not a prompt.
     let mut did_tools = false;
     let mut nudged = false;
-    let mut model = model;
+    let mut model: String = model.to_string();
     // Specialists and the setup guide exist to use tools: on Kilo's free tier, start on a
     // free model known to call them instead of the auto-router.
     if ctx.tools.is_some()
         && p == crate::Provider::Kilo
         && model == crate::Provider::KILO_FREE_DEFAULT
     {
-        model = crate::Provider::KILO_FREE_TOOL_MODEL;
+        model = crate::Provider::KILO_FREE_TOOL_MODEL.to_string();
     }
     for step in 0..MAX_STEPS {
         if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
@@ -1246,9 +1246,11 @@ pub async fn run(
             let mut on_delta = |d: &str| events.text(d);
             tokio::select! {
                 _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-                r = gw.turn(p, model, system, &messages, &specs, cred, &mut on_delta) => r?,
+                r = gw.turn_resilient(p, &model, system, &messages, &specs, cred, &mut on_delta) => r?,
             }
         };
+        let (turn, used) = turn;
+        model = used;
         total.input_tokens += turn.usage.input_tokens;
         total.cached_tokens += turn.usage.cached_tokens;
         total.output_tokens += turn.usage.output_tokens;
@@ -1261,7 +1263,7 @@ pub async fn run(
                     // Kilo's free auto-router may have picked a model without tool use:
                     // retry on a free model known to call tools.
                     if p == crate::Provider::Kilo && model == crate::Provider::KILO_FREE_DEFAULT {
-                        model = crate::Provider::KILO_FREE_TOOL_MODEL;
+                        model = crate::Provider::KILO_FREE_TOOL_MODEL.to_string();
                     }
                     let note =
                         "\n\n_Checking that: nothing has actually been done yet — doing it now._";
