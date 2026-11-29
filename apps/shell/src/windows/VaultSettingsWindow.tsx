@@ -64,22 +64,22 @@ type Section =
   | "appearance"
   | "about";
 
-const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
-  { id: "account", label: "Account", icon: UserRound },
-  { id: "providers", label: "Providers", icon: KeyRound },
-  { id: "wallet", label: "Passwords & cards", icon: LockKeyhole },
-  { id: "rules", label: "Rules", icon: Scale },
-  { id: "team", label: "Team", icon: UsersRound },
-  { id: "connections", label: "Connections", icon: Plug },
-  { id: "realms", label: "Spaces", icon: Layers },
-  { id: "memory", label: "Memory", icon: Brain },
-  { id: "activity", label: "Activity", icon: ScrollText },
-  { id: "widgets", label: "Widgets", icon: Shapes },
-  { id: "sync", label: "Sync", icon: RefreshCw },
-  { id: "seeds", label: "Seeds", icon: Sprout },
-  { id: "gallery", label: "Gallery", icon: Store },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "about", label: "About", icon: Info },
+const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound; group: string }[] = [
+  { id: "account", label: "Account", icon: UserRound, group: "You" },
+  { id: "appearance", label: "Appearance", icon: Palette, group: "You" },
+  { id: "wallet", label: "Passwords & cards", icon: LockKeyhole, group: "You" },
+  { id: "providers", label: "AI models", icon: KeyRound, group: "Kestrel" },
+  { id: "realms", label: "Spaces", icon: Layers, group: "Kestrel" },
+  { id: "rules", label: "Rules", icon: Scale, group: "Kestrel" },
+  { id: "team", label: "Team", icon: UsersRound, group: "Kestrel" },
+  { id: "memory", label: "Memory", icon: Brain, group: "Kestrel" },
+  { id: "connections", label: "Connections", icon: Plug, group: "More" },
+  { id: "gallery", label: "Gallery", icon: Store, group: "More" },
+  { id: "activity", label: "Activity", icon: ScrollText, group: "More" },
+  { id: "widgets", label: "Widget history", icon: Shapes, group: "More" },
+  { id: "sync", label: "Sync", icon: RefreshCw, group: "More" },
+  { id: "seeds", label: "Export & import", icon: Sprout, group: "More" },
+  { id: "about", label: "About", icon: Info, group: "More" },
 ];
 
 /** On a server there's no folder to sync (the data already lives there); on a desktop there's no account. */
@@ -248,7 +248,7 @@ function Providers() {
   return (
     <>
       <SectionHeader
-        title="Model Providers"
+        title="AI models"
         sub={
           inServer()
             ? "Kilo's free models work without a key. Add your own key for other models or higher limits: it's encrypted on your Kestrel server, only sent to that provider, and this page only ever sees a masked preview."
@@ -611,20 +611,22 @@ export function VaultSettingsWindow({ props }: AppProps) {
     <div className="flex h-full bg-[#0c0c0f]/70">
       {/* Phones: icons only, so the page keeps the width. */}
       <nav className="w-[188px] shrink-0 overflow-y-auto border-r border-white/[0.06] bg-black/20 p-2.5 max-sm:w-[52px] max-sm:p-1.5">
-        <div className="k-label px-2 pt-1 pb-2 max-sm:hidden">Settings</div>
-        {SECTIONS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setSection(id)}
-            aria-label={label}
-            title={label}
-            className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors max-sm:h-10 max-sm:justify-center max-sm:px-0 ${
-              section === id ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
-            }`}
-          >
-            <Icon className={`size-[15px] shrink-0 ${section === id ? "text-accent" : ""}`} strokeWidth={1.75} />
-            <span className="max-sm:sr-only">{label}</span>
-          </button>
+        {SECTIONS.map(({ id, label, icon: Icon, group }, i) => (
+          <div key={id} className="contents">
+            {SECTIONS[i - 1]?.group !== group && <div className={`k-label px-2 pb-1.5 max-sm:hidden ${i ? "pt-4" : "pt-1"}`}>{group}</div>}
+            <button
+              key={id}
+              onClick={() => setSection(id)}
+              aria-label={label}
+              title={label}
+              className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors max-sm:h-10 max-sm:justify-center max-sm:px-0 ${
+                section === id ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
+              }`}
+            >
+              <Icon className={`size-[15px] shrink-0 ${section === id ? "text-accent" : ""}`} strokeWidth={1.75} />
+              <span className="max-sm:sr-only">{label}</span>
+            </button>
+          </div>
         ))}
       </nav>
       <div key={section} className="min-h-0 min-w-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7 max-sm:px-4 max-sm:py-5">

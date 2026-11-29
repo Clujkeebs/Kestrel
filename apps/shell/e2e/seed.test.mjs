@@ -18,7 +18,7 @@ async function openSeeds(page) {
   await page.keyboard.type("vault");
   await page.keyboard.press("Enter");
   const w = page.locator('[role=dialog][aria-label="Settings"]');
-  await w.getByRole("button", { name: "Seeds" }).click();
+  await w.getByRole("button", { name: "Export & import" }).click();
   return w;
 }
 
@@ -35,7 +35,7 @@ test("Seeds: export scrubs, import previews, adds new realms and never overwrite
   assert.match(await w.innerText(), /Never included: chats, memory, app data, API keys/);
 
   await w.getByLabel("Seed name").fill("Reseller OS");
-  await w.getByRole("button", { name: "Export" }).click();
+  await w.getByRole("button", { name: "Export", exact: true }).click();
   const done = w.getByTestId("seed-exported");
   await done.waitFor();
   assert.match(await done.innerText(), /Reseller-OS\.seed — 3 realms.*Scrubbed 0 secrets, 1 emails/s);

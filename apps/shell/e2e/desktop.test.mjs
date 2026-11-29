@@ -101,7 +101,7 @@ test("corrupted saved state self-heals instead of crashing", async () => {
 test("browser preview is honest: vault and streaming say they need the desktop app", async () => {
   const { page, context } = await openPage(browser);
   await page.keyboard.press("Control+,");
-  await page.getByRole("button", { name: "Providers" }).click();
+  await page.getByRole("button", { name: "AI models" }).click();
   await page.waitForTimeout(200);
   assert.match(await win(page, "Settings").innerText(), /browser preview/i);
   await context.close();

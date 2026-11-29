@@ -68,7 +68,7 @@ test("Stop and the Kill Switch both halt an in-flight stream", async () => {
 test("vault saves a key, clears the field, and only ever shows a masked preview", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.keyboard.press("Control+Shift+Comma");
-  await page.getByRole("button", { name: "Providers" }).click();
+  await page.getByRole("button", { name: "AI models" }).click();
   const field = page.getByLabel("OpenAI API key");
   await field.fill("sk-proj-SUPERSECRETVALUE-1234");
   await field.press("Enter");
