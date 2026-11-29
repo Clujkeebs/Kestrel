@@ -39,7 +39,7 @@ import type { SearchResults } from "@kestrel/protocols";
 
 interface Result {
   id: string;
-  group: "Command" | "Apps" | "Realms" | "Actions" | "Docs" | "Files" | "Chats" | "Memory";
+  group: "Command" | "Apps" | "Spaces" | "Actions" | "Docs" | "Files" | "Chats" | "Memory";
   title: string;
   sub?: string;
   icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -104,7 +104,7 @@ function buildResults(query: string): Result[] {
     ...realms.realms.map(
       (r, i): Result => ({
         id: `realm-${r.slug}`,
-        group: "Realms",
+        group: "Spaces",
         title: `Switch to ${r.name}`,
         sub: r.slug === realms.activeSlug ? "Active realm" : r.slug,
         icon: () => <span className="size-2 rounded-full" style={{ background: r.accentColor, boxShadow: `0 0 10px ${r.accentColor}` }} />,
@@ -224,7 +224,7 @@ function buildResults(query: string): Result[] {
       id: "act-activity",
       group: "Actions",
       title: "What did my agents do?",
-      sub: "Tamper-evident activity log for this realm",
+      sub: "Everything agents did in this space, in order",
       icon: Layers,
       keywords: "activity audit log history actions agent did",
       run: () => openApp("vault", { section: "activity" }),
@@ -260,7 +260,7 @@ function buildResults(query: string): Result[] {
       id: "act-memory",
       group: "Actions",
       title: "What Kestrel knows",
-      sub: "Memory for the active realm",
+      sub: "What Kestrel remembers in this space",
       icon: Brain,
       keywords: "memory remember facts preferences knowledge",
       run: () => openApp("vault", { section: "memory" }),
@@ -268,7 +268,8 @@ function buildResults(query: string): Result[] {
     {
       id: "act-realms",
       group: "Actions",
-      title: "Manage Realms…",
+      title: "Manage spaces…",
+      keywords: "manage realms spaces workspaces budget",
       icon: Layers,
       run: () => openApp("vault", { section: "realms" }),
     },
@@ -439,7 +440,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
                 setSpotlight(false);
               }
             }}
-            placeholder="Search apps, realms, actions — or /mutate anything"
+            placeholder="Search apps, spaces, files and chats"
             spellCheck={false}
             aria-label="Spotlight query"
             className="h-full flex-1 bg-transparent text-[17px] font-[450] tracking-[-0.01em] text-ink outline-none placeholder:text-faint"

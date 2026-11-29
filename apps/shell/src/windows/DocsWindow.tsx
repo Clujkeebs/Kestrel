@@ -1,3 +1,4 @@
+import { touchLayout } from "../lib/layout";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Columns2, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import type { AppProps } from "../apps/types";
@@ -11,7 +12,8 @@ type Mode = "write" | "split" | "read";
 
 export function DocsWindow({ windowId }: AppProps) {
   const { docs, activeId, create, update, remove, setActive, error: saveError } = useDocs();
-  const [mode, setMode] = useState<Mode>("split");
+  // Side-by-side needs room; an iPad or phone opens on the formatted page.
+  const [mode, setMode] = useState<Mode>(() => (touchLayout() ? "read" : "split"));
   const [query, setQuery] = useState("");
   const [, tick] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);

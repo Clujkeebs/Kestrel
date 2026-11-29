@@ -50,8 +50,8 @@ export function AppForgeWindow() {
           <Hammer className="size-4 text-accent" strokeWidth={1.75} /> My Apps
         </div>
         <p className="mb-3 max-w-[560px] text-[12px] leading-relaxed text-mute">
-          Describe a tool and Kestrel builds it as a real app with its own window and saved data. Apps run in the same locked sandbox as
-          widgets — no network, no files, no keys — and you can undo any change or remove them here.
+          Say what you need — a tracker, a log, a calculator, a checklist — and Kestrel builds it in a few seconds. Apps keep their own
+          data, can't reach anything else, and you can undo any change or remove them here.
         </p>
         <form
           className="flex gap-2"

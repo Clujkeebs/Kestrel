@@ -30,7 +30,7 @@ test("Routines: schedule a recipe, run it now, see the result; risky ones wait f
   await page.keyboard.type("routines");
   await page.keyboard.press("Enter");
   const w = page.locator('[role=dialog][aria-label="Routines"]');
-  await w.getByText("No routines in this realm yet.").waitFor();
+  await w.getByTestId("routine-presets").waitFor();
 
   await w.getByRole("button", { name: "New routine" }).click();
   await w.getByLabel("Routine name").fill("Morning comps");
@@ -53,11 +53,11 @@ test("Routines: schedule a recipe, run it now, see the result; risky ones wait f
   await w.getByLabel("Recipe").selectOption("relist_item");
   await w.getByLabel("Schedule").selectOption("every");
   await w.getByLabel("Interval").selectOption("30");
-  await w.getByRole("button", { name: /Metal/ }).click();
+  await w.getByRole("button", { name: /Your server/ }).click();
   assert.match(await w.getByTestId("new-routine").innerText(), /kestrel-runner --sync/);
   await w.getByRole("button", { name: "Save routine" }).click();
   await w.getByTestId("routine-status-Relist").waitFor();
-  assert.match(await list.innerText(), /Metal[\s\S]*every 30 min/);
+  assert.match(await list.innerText(), /Your server[\s\S]*every 30 min/);
   await w.getByRole("button", { name: "Run Relist now" }).click();
   await page.waitForFunction(() => document.querySelector('[data-testid="routine-status-Relist"]')?.textContent?.startsWith("needs you"));
 
@@ -108,6 +108,22 @@ test("Routines with triggers: when an email from Whatnot arrives, and when a web
   await list.getByText("Zapier hook").waitFor();
   // The desktop app has no public address: it says where the address comes from.
   assert.match(await w.getByTestId("routine-hook").innerText(), /Kestrel server/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Routines: an empty list offers starting points that fill the form", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("routines");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label="Routines"]');
+  await w.getByTestId("routine-presets").getByRole("button", { name: /Plan my day/ }).click();
+  assert.equal(await w.getByLabel("Routine name").inputValue(), "Plan my day");
+  assert.match(await w.getByLabel("Routine prompt").inputValue(), /plan for today/);
+  assert.equal(await w.getByLabel("Time").inputValue(), "08:00");
+  await w.getByRole("button", { name: "Save routine" }).click();
+  await w.getByRole("list", { name: "Routines" }).getByText("Plan my day").waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

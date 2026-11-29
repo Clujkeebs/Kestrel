@@ -133,17 +133,68 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   "": { label: "not run yet", tone: "text-faint" },
 };
 
-function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: GhostRecipe[]; onDone: () => void }) {
+type Mode = "every" | "daily" | "email" | "webhook";
+interface Preset {
+  name: string;
+  prompt: string;
+  mode: Mode;
+  at?: string;
+  every?: number;
+  hint: string;
+}
+
+/** One-tap starting points (they only fill the form — nothing runs until you save). */
+const PRESETS: Preset[] = [
+  {
+    name: "Plan my day",
+    mode: "daily",
+    at: "08:00",
+    hint: "Every morning at 8",
+    prompt:
+      "Look at my tasks and today's date. Write my plan for today: overdue first, then what's due, then the 3 things to do next. Add a task for anything I clearly need to do that isn't on the list yet.",
+  },
+  {
+    name: "Order emails → tasks",
+    mode: "email",
+    hint: "When an order or sale email arrives",
+    prompt: "An order or sale email came in. Add a task to ship it, with the buyer, the item and the ship-by date from the email.",
+  },
+  {
+    name: "Weekly review",
+    mode: "every",
+    every: 10080,
+    hint: "Once a week",
+    prompt: "Review my week: what got done, what's overdue, and what to drop. Keep it to five lines and add tasks for the next steps.",
+  },
+  {
+    name: "When something happens",
+    mode: "webhook",
+    hint: "A private web address for Zapier, IFTTT or a Shortcut",
+    prompt: "Something happened (details below). If it needs me, add a task for it; otherwise remember the important part.",
+  },
+];
+
+function NewRoutine({
+  realmId,
+  recipes,
+  onDone,
+  preset,
+}: {
+  realmId: string;
+  recipes: GhostRecipe[];
+  onDone: () => void;
+  preset?: Preset | null;
+}) {
   const { aiProvider, aiModels } = useSettings();
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<RoutineKind>(recipes.length ? "recipe" : "prompt");
-  const [target, setTarget] = useState(recipes[0]?.name ?? "");
+  const [name, setName] = useState(preset?.name ?? "");
+  const [kind, setKind] = useState<RoutineKind>(preset ? "prompt" : recipes.length ? "recipe" : "prompt");
+  const [target, setTarget] = useState(preset?.prompt ?? recipes[0]?.name ?? "");
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<"every" | "daily" | "email" | "webhook">("daily");
+  const [mode, setMode] = useState<Mode>(preset?.mode ?? "daily");
   const [fromFilter, setFromFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
-  const [every, setEvery] = useState(60);
-  const [at, setAt] = useState("08:00");
+  const [every, setEvery] = useState(preset?.every ?? 60);
+  const [at, setAt] = useState(preset?.at ?? "08:00");
   const [runner, setRunner] = useState<RoutineRunner>("desktop");
   const [error, setError] = useState<string | null>(null);
   const recipe = recipes.find((r) => r.name === target);
@@ -259,9 +310,9 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
             <input type="time" aria-label="Time" className="k-input !w-[120px]" value={at} onChange={(e) => setAt(e.target.value)} />
           ) : (
             <select aria-label="Interval" className="k-input !w-[120px]" value={every} onChange={(e) => setEvery(Number(e.target.value))}>
-              {[15, 30, 60, 120, 240, 720].map((m) => (
+              {[15, 30, 60, 120, 240, 720, 1440, 10080].map((m) => (
                 <option key={m} value={m} className="bg-surface">
-                  {m < 60 ? `${m} min` : `${m / 60} h`}
+                  {m < 60 ? `${m} min` : m === 1440 ? "day" : m === 10080 ? "week" : `${m / 60} h`}
                 </option>
               ))}
             </select>
@@ -291,11 +342,12 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
         )}
         <span className="text-mute">Where</span>
         <div className="flex gap-1.5">
-          {(
-            [
-              ["desktop", "This computer", "while Kestrel is open"],
-              ["metal", "Metal", "kestrel-runner, 24/7"],
-            ] as const
+          {(inServer()
+            ? ([["desktop", "Your Kestrel server", "always on"]] as const)
+            : ([
+                ["desktop", "This computer", "while Kestrel is open"],
+                ["metal", "Your server", "kestrel-runner, always on"],
+              ] as const)
           ).map(([id, label, sub]) => (
             <button
               key={id}
@@ -310,8 +362,8 @@ function NewRoutine({ realmId, recipes, onDone }: { realmId: string; recipes: Gh
       </div>
       {kind === "prompt" && (
         <p className="mb-3 text-[11.5px] text-faint">
-          Uses {aiProvider} · {aiModels[aiProvider] || "pick a model in the AI drawer"}. Unattended runs follow this realm's autonomy dial —
-          anything that would ask you is skipped and reported as “needs you”.
+          Uses {aiProvider} · {aiModels[aiProvider] || "pick a model in the AI drawer"}. Runs on its own and follows this space's safety
+          setting — anything that would ask you is skipped and reported as “needs you”.
         </p>
       )}
       {runner === "metal" && (
@@ -343,6 +395,7 @@ export function RoutinesWindow() {
   const [items, setItems] = useState<Routine[]>([]);
   const [recipes, setRecipes] = useState<GhostRecipe[]>([]);
   const [adding, setAdding] = useState(false);
+  const [preset, setPreset] = useState<Preset | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const desktop = hasHost();
@@ -386,7 +439,7 @@ export function RoutinesWindow() {
         <div className="flex-1">
           <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Routines · {realm.name}</div>
           <div className="text-[11.5px] text-mute">
-            Recipes and agent tasks on a schedule — on this computer, or on Metal while it sleeps.
+            Things Kestrel does on its own: on a schedule, when an email arrives, or when something happens.
           </div>
         </div>
         <button className="k-btn" disabled={!desktop || adding} onClick={() => setAdding(true)}>
@@ -395,24 +448,41 @@ export function RoutinesWindow() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {!desktop && (
-          <p className="text-[12.5px] text-mute">
-            Routines run in the desktop app (and on kestrel-runner) — they're stored in kestrel-core's realm database.
-          </p>
+          <p className="text-[12.5px] text-mute">Routines need Kestrel behind this page — open it on your server or in the desktop app.</p>
         )}
         {adding && (
           <NewRoutine
+            key={preset?.name ?? "blank"}
             realmId={realm.id}
             recipes={recipes}
+            preset={preset}
             onDone={() => {
               setAdding(false);
+              setPreset(null);
               void load();
             }}
           />
         )}
         {desktop && items.length === 0 && !adding && (
-          <p className="text-[12.5px] text-faint">
-            No routines in this realm yet. Turn a Ghost-Tab recipe or a recurring question into one.
-          </p>
+          <div data-testid="routine-presets">
+            <p className="mb-3 text-[13px] text-mute">Nothing here yet. Start from one of these — you can change anything before saving.</p>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2.5">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.name}
+                  onClick={() => {
+                    setPreset(p);
+                    setAdding(true);
+                  }}
+                  className="rounded-[12px] bg-white/[0.03] p-3.5 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.06]"
+                >
+                  <div className="text-[13.5px] font-medium text-ink">{p.name}</div>
+                  <div className="mt-0.5 text-[11.5px] text-accent">{p.hint}</div>
+                  <div className="mt-1.5 line-clamp-2 text-[12px] leading-snug text-mute">{p.prompt}</div>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {items.some((r) => r.schedule === "on:email") && (
           <div className="mb-3">
@@ -430,7 +500,7 @@ export function RoutinesWindow() {
                       {r.name}
                       <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
                         {r.runner === "metal" ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
-                        {r.runner === "metal" ? "Metal" : "This computer"}
+                        {r.runner === "metal" ? "Your server" : inServer() ? "Always on" : "This computer"}
                       </span>
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
                     </div>

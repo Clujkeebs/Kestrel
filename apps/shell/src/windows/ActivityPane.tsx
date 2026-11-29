@@ -80,7 +80,7 @@ export function ActivityPane() {
           )}
         </div>
       )}
-      {hasHost() && items.length === 0 && <p className="text-[12.5px] text-faint">No agent actions in this realm yet.</p>}
+      {hasHost() && items.length === 0 && <p className="text-[12.5px] text-faint">Nothing done in this space yet.</p>}
       <ul className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" aria-label="Activity">
         {items.map((e, i) => {
           const o = OUTCOME[e.outcome] ?? { label: e.outcome, tone: "text-mute" };

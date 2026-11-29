@@ -71,7 +71,7 @@ const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "rules", label: "Rules", icon: Scale },
   { id: "team", label: "Team", icon: UsersRound },
   { id: "connections", label: "Connections", icon: Plug },
-  { id: "realms", label: "Realms", icon: Layers },
+  { id: "realms", label: "Spaces", icon: Layers },
   { id: "memory", label: "Memory", icon: Brain },
   { id: "activity", label: "Activity", icon: ScrollText },
   { id: "widgets", label: "Widgets", icon: Shapes },
@@ -310,12 +310,12 @@ function NewRealm() {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="New realm name — e.g. Trading Lab"
-          aria-label="New realm name"
+          placeholder="New space name — e.g. Halflight"
+          aria-label="New space name"
           maxLength={40}
           className="k-input flex-1"
         />
-        <div className="flex gap-1.5" role="radiogroup" aria-label="Realm color">
+        <div className="flex gap-1.5" role="radiogroup" aria-label="Space color">
           {REALM_COLORS.map((c) => (
             <button
               key={c}
@@ -334,13 +334,13 @@ function NewRealm() {
         value={rules}
         onChange={(e) => setRules(e.target.value)}
         rows={2}
-        placeholder="Rules for this realm (optional) — how should Kestrel behave here?"
-        aria-label="New realm rules"
+        placeholder="How should Kestrel act in this space? (optional)"
+        aria-label="New space rules"
         className="k-input !h-auto resize-none !py-2 leading-relaxed"
       />
       <div className="mt-3 flex justify-end">
         <button type="submit" disabled={busy || !name.trim()} className="k-btn k-btn-accent">
-          {busy ? "Creating…" : "Create realm"}
+          {busy ? "Creating…" : "Create space"}
         </button>
       </div>
     </form>
@@ -353,13 +353,13 @@ function Realms() {
   return (
     <>
       <SectionHeader
-        title="Context Realms"
-        sub="Hard-walled workspaces. Each realm keeps its own memory, rules, model routing and Ghost-Tab cookie jar. Nothing crosses unless you bridge it."
+        title="Spaces"
+        sub="Separate spaces for separate parts of your life — a business, school, a side project. Each keeps its own chats, memory, rules and sign-ins. Nothing crosses unless you bridge it."
       />
       <p className="-mt-3 mb-4 flex items-center gap-1.5 text-[11px] text-faint">
         <ShieldCheck className="size-3.5" />
         {fromCore
-          ? "Stored in kestrel-core's realm database. Model requests only ever see their own realm's history."
+          ? "Stored in kestrel-core's realm database. Kestrel only ever sees the chats of the space you're in."
           : "Browser preview: realms are stored locally. The desktop app keeps them in kestrel-core's database."}
       </p>
       {error && <div className="mb-3 rounded-[10px] bg-danger/10 px-3.5 py-2.5 text-[12px] text-danger">{error}</div>}
@@ -391,7 +391,7 @@ function Realms() {
                         } else setConfirm(r.slug);
                       }}
                     >
-                      {confirm === r.slug ? "Delete realm + history?" : "Delete"}
+                      {confirm === r.slug ? "Delete space + history?" : "Delete"}
                     </button>
                   )}
                   {active ? (
@@ -514,7 +514,7 @@ function Appearance() {
         <Row title="Altitude contours" sub="Topographic flight lines in the wallpaper">
           <Toggle label="Altitude contours" on={s.contours} onChange={(contours) => s.set({ contours })} />
         </Row>
-        <Row title="Realm glow" sub="How strongly the active realm tints the horizon">
+        <Row title="Space glow" sub="How strongly the current space tints the background">
           <input
             type="range"
             min={0}
@@ -522,7 +522,7 @@ function Appearance() {
             step={0.05}
             value={s.glow}
             onChange={(e) => s.set({ glow: Number(e.target.value) })}
-            aria-label="Realm glow"
+            aria-label="Space glow"
             className="w-[160px] accent-[var(--k-accent)]"
           />
         </Row>
@@ -553,7 +553,7 @@ function About() {
     [`${MOD}K`, "Spotlight"],
     [`${MOD}J`, "AI Drawer"],
     ["F3", "Mission Control"],
-    [`${MOD}1–3`, "Switch realm"],
+    [`${MOD}1–3`, "Switch space"],
     [`${MOD}W`, "Close window"],
     [`${MOD}M`, "Minimize window"],
   ];

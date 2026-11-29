@@ -11,31 +11,31 @@ export interface Doc {
   updatedAt: number;
 }
 
-const WELCOME = `# Welcome to Kestrel OS
+const WELCOME = `# Welcome to Kestrel
 
-A computer that does the work: real windows, files, a terminal and a browser — and agents that act for you inside limits you set.
+Kestrel is a computer that runs your day. Tell it what you need in plain words and it does the work: your to-do list, your files, apps you need, reminders, and jobs that repeat.
 
-## Fly it
+## Getting around
 
-- <kbd>${MOD}K</kbd> Spotlight — launch apps, switch realms, run actions
-- <kbd>${MOD}J</kbd> AI Drawer — chat with your agent; it can use files, the shell, the web and your memory
-- <kbd>F3</kbd> Mission Control — every window at once
-- <kbd>${MOD}1</kbd> <kbd>${MOD}2</kbd> <kbd>${MOD}3</kbd> switch Realms — separate worlds with their own rules, memory and logins
-- Drag a window to the **left or right edge** to snap it, or the **top** to maximize
+- **Home** (first in the dock) shows **Today**: your tasks, what's due and what's late.
+- **Ask Kestrel** (the bar under your list, or the orange dot in the top bar) — ask anything or tell it to do something. Tap the mic to talk instead of typing.
+- **The dock** opens apps. On an iPad each one opens full screen; Home brings you back.
+- **Spaces** (the pill in the top bar) keep parts of your life apart — a business, school, a side project — each with its own chats, memory and rules.
+- With a keyboard: <kbd>${MOD}K</kbd> searches everything, <kbd>${MOD}J</kbd> opens the chat.
 
-## First five minutes
+## Things to try
 
-1. You start on Kilo's free models — no key needed. Add your own key any time in **Settings → Providers**.
-2. Ask the drawer something real: *"what's in my Downloads folder?"*
-3. Ask for a widget on your desktop, or describe a tool in **My Apps** and it gets built.
-4. Teach a web routine once in **Ghost-Tab Studio → Record**, then put it on a schedule in **Routines**.
-5. **Settings → Sync** keeps your other machines (and kestrel-runner on Metal) in step, end-to-end encrypted.
+1. *"Remind me Friday to order hoodie samples"* — it lands on Today with the date.
+2. *"Build me an app to track what I paid for cards and what they sold for"* — it opens a few seconds later.
+3. *"Every morning at 8, plan my day"* — a routine that runs on its own.
+4. *"When an email from Whatnot comes in, add a task to ship the order"* — connect your email once in Routines.
+5. Tap the mic in **Meetings** and it writes down what's said, then turns it into notes and tasks.
 
-## The safety dial
+## What it won't do without you
 
-Each realm has an autonomy setting: *ask always*, *ask for risky* (default) or *autopilot*. Reading and creating just happen; deleting, sending and anything irreversible asks first. The **Kill Switch** in the menu bar stops every agent, stream and routine at once.
+Adding tasks, notes, apps and reminders just happens, and all of it can be undone. Spending money, sending anything as you, deleting things or anything that can't be undone **asks first** — and that's enforced in code, not left to the AI. The square in the top-right corner stops everything at once.
 
-> Stop renting apps. Ask for the one you need.
+You start on free AI models with no key. Add your own in **Settings → Providers** any time.
 `;
 
 const NOTES = `# Field notes

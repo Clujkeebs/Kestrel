@@ -113,14 +113,14 @@ test("conversations persist across restarts and stay inside their realm", async 
 test("realms can be created and deleted from Settings", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.keyboard.press("Control+Shift+Comma");
-  await page.getByRole("button", { name: "Realms" }).click();
-  await page.getByLabel("New realm name").fill("Trading Lab");
-  await page.getByRole("button", { name: "Create realm" }).click();
+  await page.getByRole("button", { name: "Spaces" }).click();
+  await page.getByLabel("New space name").fill("Trading Lab");
+  await page.getByRole("button", { name: "Create space" }).click();
   await page.waitForTimeout(300);
   assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /Trading Lab/);
   const del = page.locator("[role=dialog]").getByRole("button", { name: "Delete" }).last();
   await del.click();
-  await page.getByRole("button", { name: "Delete realm + history?" }).click();
+  await page.getByRole("button", { name: "Delete space + history?" }).click();
   await page.waitForTimeout(300);
   assert.doesNotMatch(await page.locator("[role=dialog][aria-label='Settings']").innerText(), /Trading Lab/);
   assert.deepEqual(errors, []);

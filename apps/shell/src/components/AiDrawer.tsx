@@ -330,7 +330,7 @@ export function AiDrawer() {
     const t = text.trim();
     if (!t || streaming) return;
     setDraft("");
-    const prompt = t.startsWith("/mutate") ? `Build a desktop widget: ${t.slice(7).trim() || "something useful for this realm"}` : t;
+    const prompt = t.startsWith("/mutate") ? `Build a desktop widget: ${t.slice(7).trim() || "something useful for this space"}` : t;
     if (!model) {
       setPicker(true);
       return;

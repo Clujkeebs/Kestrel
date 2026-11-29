@@ -62,7 +62,7 @@ function RealmMenu() {
   const { realms, activeSlug } = useRealms();
   return (
     <>
-      <div className="k-label px-2.5 pt-1 pb-1.5">Context Realms</div>
+      <div className="k-label px-2.5 pt-1 pb-1.5">Spaces</div>
       {realms.map((r, i) => (
         <Item key={r.slug} hint={`${MOD}${i + 1}`} onSelect={() => switchRealm(r.slug)}>
           <span className="grid w-3 place-items-center">{r.slug === activeSlug && <Check className="size-3" strokeWidth={2.5} />}</span>
@@ -73,7 +73,7 @@ function RealmMenu() {
       <Sep />
       <Item onSelect={() => openApp("vault", { section: "realms" })}>
         <span className="w-3" />
-        Manage Realms…
+        Manage spaces…
       </Item>
     </>
   );

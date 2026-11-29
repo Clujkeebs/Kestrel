@@ -177,7 +177,7 @@ function Studio() {
           </button>
           <button
             type="button"
-            title="Open a visible window on this realm's profile to sign in — background runs reuse the cookies"
+            title="Open a window to sign in — background runs reuse the sign-in"
             disabled={!browser || recording}
             onClick={() => void openWindow(false)}
             className="k-btn !h-7"
