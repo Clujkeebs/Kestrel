@@ -1,0 +1,371 @@
+//! The Context Engine: what goes into each model call, so a mid-size model sees only what
+//! the step needs — fewer tokens, fewer wrong tools, steadier answers.
+//!
+//! - **Tool routing.** A small core set is always there; heavier groups (building apps,
+//!   the look, schedules, rules, the web…) are added when the request is about them, and
+//!   the model can load any group itself with `more_tools`. Deterministic: plain word
+//!   matching, no extra model call.
+//! - **History compaction.** Recent turns go in word for word; older ones are trimmed and
+//!   the oldest dropped past a budget.
+
+use crate::gateway::{ChatMessage, Role};
+
+/// Always offered: the everyday tools.
+pub const CORE: &[&str] = &[
+    "add_task",
+    "list_tasks",
+    "complete_task",
+    "remember",
+    "recall",
+    "list_files",
+    "read_file",
+    "write_file",
+];
+
+/// Groups that are offered when a request is about them (or the model asks with `more_tools`).
+pub const GROUPS: &[(&str, &str, &[&str])] = &[
+    (
+        "build",
+        "build or change an app or a desktop widget",
+        &["create_app", "create_widget", "remove_widget"],
+    ),
+    (
+        "look",
+        "change colors, fonts, layout, wallpaper",
+        &["set_appearance"],
+    ),
+    (
+        "schedule",
+        "recurring work on a schedule (routines)",
+        &["schedule_routine"],
+    ),
+    (
+        "rules",
+        "standing rules and limits for agents",
+        &["propose_rule", "list_rules"],
+    ),
+    (
+        "web",
+        "open websites, read pages, run saved web routines",
+        &[
+            "browse",
+            "run_ghost_tab",
+            "list_ghost_tabs",
+            "save_ghost_tab",
+        ],
+    ),
+    (
+        "folders",
+        "make folders, move files to the Trash",
+        &["create_folder", "move_to_trash"],
+    ),
+    (
+        "team",
+        "specialist agents and new spaces",
+        &["create_agent", "list_agents", "create_realm"],
+    ),
+    (
+        "accounts",
+        "type a saved login or card into the open browser page",
+        &["fill_saved_login", "fill_saved_card"],
+    ),
+    ("shell", "run a command on the computer", &["run_command"]),
+];
+
+/// Words that bring a group in. Lowercase; matched against the request (and the turn before
+/// it, so "yes, do it" keeps the tools the last message was about).
+const CUES: &[(&str, &[&str])] = &[
+    (
+        "build",
+        &[
+            "app",
+            "widget",
+            "build",
+            "tracker",
+            "dashboard",
+            "calculator",
+            "timer",
+            "counter",
+            "planner",
+            "make me a",
+            "make me an",
+            "log where",
+            "a tool",
+            "checklist",
+        ],
+    ),
+    (
+        "look",
+        &[
+            "color",
+            "colour",
+            "accent",
+            "theme",
+            "font",
+            "dark mode",
+            "light mode",
+            "look",
+            "wallpaper",
+            "bigger text",
+            "smaller text",
+            "layout",
+            "background",
+        ],
+    ),
+    (
+        "schedule",
+        &[
+            "every day",
+            "every morning",
+            "every night",
+            "every week",
+            "each day",
+            "each morning",
+            "daily",
+            "weekly",
+            "hourly",
+            "every hour",
+            "every monday",
+            "every friday",
+            "routine",
+            "schedule",
+            "recurring",
+            "at 9",
+            "at 8",
+            "at 7",
+            "at 10",
+            "am every",
+            "pm every",
+            "every ",
+        ],
+    ),
+    (
+        "rules",
+        &[
+            "rule",
+            "never ",
+            "always ask",
+            "without asking",
+            "limit",
+            "budget",
+            "allowed",
+            "permission",
+            "approve",
+            "approval",
+            "don't let",
+            "do not let",
+        ],
+    ),
+    (
+        "web",
+        &[
+            "http",
+            "www.",
+            ".com",
+            "website",
+            "web page",
+            "webpage",
+            "browse",
+            "look up",
+            "search for",
+            "google",
+            "ebay",
+            "tcgplayer",
+            "whatnot",
+            "etsy",
+            "amazon",
+            "price of",
+            "sold",
+            "comps",
+            "online",
+            "site",
+        ],
+    ),
+    ("folders", &["folder", "trash", "delete the file", "move "]),
+    (
+        "team",
+        &[
+            "agent",
+            "specialist",
+            "assistant for",
+            "team",
+            "new space",
+            "realm",
+            "workspace",
+        ],
+    ),
+    (
+        "accounts",
+        &[
+            "log in", "login", "sign in", "password", "checkout", "pay with", "my card",
+        ],
+    ),
+    (
+        "shell",
+        &[
+            "terminal", "command", "npm", "git ", "install", "script", "pip ", "cargo",
+        ],
+    ),
+];
+
+/// The groups a request calls for.
+pub fn route(texts: &[&str]) -> Vec<&'static str> {
+    let t = texts.join("\n").to_lowercase();
+    CUES.iter()
+        .filter(|(_, words)| words.iter().any(|w| t.contains(w)))
+        .map(|(g, _)| *g)
+        .collect()
+}
+
+/// Every tool in these groups (plus the core set).
+pub fn tools_for(groups: &[&str]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = CORE.to_vec();
+    for (g, _, tools) in GROUPS {
+        if groups.contains(g) {
+            out.extend_from_slice(tools);
+        }
+    }
+    out
+}
+
+/// Whether routing governs this tool at all (MCP tools and anything unknown always pass).
+pub fn routed(tool: &str) -> bool {
+    CORE.contains(&tool) || GROUPS.iter().any(|(_, _, t)| t.contains(&tool))
+}
+
+/// The `more_tools` description: one line per group not yet loaded.
+pub fn more_tools_help(loaded: &[&str]) -> String {
+    let lines: Vec<String> = GROUPS
+        .iter()
+        .filter(|(g, _, _)| !loaded.contains(g))
+        .map(|(g, what, _)| format!("{g}: {what}"))
+        .collect();
+    format!(
+        "Load more tools when the request needs something you don't have a tool for. Groups:\n{}",
+        lines.join("\n")
+    )
+}
+
+/// Last message verbatim count, and the budget (chars) for everything older.
+pub const KEEP_VERBATIM: usize = 8;
+pub const OLDER_BUDGET: usize = 6_000;
+const OLDER_MSG_MAX: usize = 400;
+
+/// Keep the last [`KEEP_VERBATIM`] messages as they are. Everything older is folded into
+/// one short digest, marked as already handled so the model doesn't redo it, with each
+/// message trimmed and the oldest dropped past [`OLDER_BUDGET`].
+pub fn compact_history(history: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    if history.len() <= KEEP_VERBATIM {
+        return history;
+    }
+    let mut split = history.len() - KEEP_VERBATIM;
+    // The verbatim part must start with the operator's message.
+    while split < history.len() && history[split].role != Role::User {
+        split += 1;
+    }
+    let (older, recent) = history.split_at(split);
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for m in older.iter().rev() {
+        let who = if m.role == Role::User {
+            "Operator"
+        } else {
+            "Kestrel"
+        };
+        let line = format!(
+            "{who}: {}",
+            trim_to(&m.content.replace('\n', " "), OLDER_MSG_MAX)
+        );
+        if used + line.len() > OLDER_BUDGET {
+            break;
+        }
+        used += line.len();
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return recent.to_vec();
+    }
+    lines.reverse();
+    let mut out = vec![
+        ChatMessage {
+            role: Role::User,
+            content: format!(
+                "[Earlier in this conversation — already handled, for context only. Don't act on it again.]\n{}",
+                lines.join("\n")
+            ),
+        },
+        ChatMessage {
+            role: Role::Assistant,
+            content: "Noted.".into(),
+        },
+    ];
+    out.extend(recent.iter().cloned());
+    out
+}
+
+fn trim_to(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut cut = max;
+    while !s.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{} …[trimmed]", s[..cut].trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_by_what_the_request_is_about() {
+        assert!(route(&["Remind me Friday to order samples"]).is_empty());
+        assert_eq!(route(&["Build me an app called Price Log"]), vec!["build"]);
+        assert_eq!(route(&["Make my accent color green"]), vec!["look"]);
+        assert!(route(&["Every day at 9am, remind me to check offers"]).contains(&"schedule"));
+        assert!(route(&["Make it a rule: never send messages as me"]).contains(&"rules"));
+        // "yes do it" keeps the groups the previous message was about.
+        assert_eq!(route(&["Build me a habit tracker?", "yes"]), vec!["build"]);
+        let t = tools_for(&["look"]);
+        assert!(
+            t.contains(&"set_appearance") && t.contains(&"add_task") && !t.contains(&"create_app")
+        );
+        assert!(routed("create_app") && !routed("mcp__github__issue"));
+    }
+
+    #[test]
+    fn compaction_keeps_recent_turns_and_trims_old_ones() {
+        let msg = |i: usize| ChatMessage {
+            role: if i.is_multiple_of(2) {
+                Role::User
+            } else {
+                Role::Assistant
+            },
+            content: format!("{i} {}", "word ".repeat(300)),
+        };
+        let h: Vec<_> = (0..40).map(msg).collect();
+        let c = compact_history(h.clone());
+        assert_eq!(c.first().unwrap().role, Role::User);
+        assert!(c[0]
+            .content
+            .starts_with("[Earlier in this conversation — already handled"));
+        assert_eq!(c[1].role, Role::Assistant);
+        assert_eq!(
+            c[2].role,
+            Role::User,
+            "verbatim part starts with the operator"
+        );
+        let tail: Vec<_> = c.iter().rev().take(KEEP_VERBATIM).collect();
+        assert!(
+            tail.iter().all(|m| m.content.len() > 1000),
+            "recent kept whole"
+        );
+        assert!(c[0].content.len() <= OLDER_BUDGET + 200);
+        let full: usize = h.iter().map(|m| m.content.len()).sum();
+        let now: usize = c.iter().map(|m| m.content.len()).sum();
+        assert!(now * 3 < full, "{now} vs {full}");
+        assert_eq!(compact_history(h[..5].to_vec()).len(), 5);
+    }
+}

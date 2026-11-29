@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
 pub struct ToolSpec {
     /// Static for built-in tools, owned for MCP tools discovered at runtime.
     pub name: std::borrow::Cow<'static, str>,

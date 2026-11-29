@@ -132,6 +132,72 @@ impl AgentCtx {
     }
 }
 
+/// Kestrel's own one-line report for an action that speaks for itself, written from the call
+/// that just succeeded — so a simple "add a task" needs one model call, not two. `None`
+/// for anything the model has to follow up on (reads, searches, web pages…).
+fn self_report(call: &ToolCall, output: &str) -> Option<String> {
+    let i = &call.input;
+    let s = |k: &str| {
+        i.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    Some(match call.name.as_str() {
+        "add_task" => {
+            let due = s("due");
+            let when = chrono::NaiveDate::parse_from_str(&due, "%Y-%m-%d")
+                .map(|d| format!(" — due {}", d.format("%a %b %-d")))
+                .unwrap_or_default();
+            format!("Added “{}” to your tasks{when}.", s("title"))
+        }
+        "complete_task" => output.to_string(),
+        "remember" => format!("Saved to memory: {}", s("content")),
+        "write_file" => format!("{}.", output.trim_end_matches('.')),
+        "set_appearance" => {
+            "Changed the look. Undo it any time in Settings → Appearance.".to_string()
+        }
+        "schedule_routine" => format!(
+            "Scheduled “{}” ({}). Pause or change it in Routines.",
+            s("name"),
+            crate::routines::describe_schedule(&s("schedule"))
+        ),
+        "propose_rule" => format!(
+            "Drafted a rule: “{}”. It applies once you approve it in Settings → Rules.",
+            s("title")
+        ),
+        "create_app" => format!(
+            "Built {}. It's open in its own window; undo or remove it in My Apps.",
+            s("title")
+        ),
+        "create_widget" => format!(
+            "Put the {} widget on your desktop. One click reverts it if you don't want it.",
+            s("name")
+        ),
+        _ => return None,
+    })
+}
+
+/// The Context Engine's `more_tools`: load a tool group the request turned out to need.
+fn more_tools_spec(loaded: &[&str]) -> ToolSpec {
+    let names: Vec<&str> = crate::context::GROUPS
+        .iter()
+        .map(|(g, _, _)| *g)
+        .filter(|g| !loaded.contains(g))
+        .collect();
+    ToolSpec {
+        name: "more_tools".into(),
+        description: crate::context::more_tools_help(loaded).into(),
+        schema: json!({
+            "type": "object",
+            "properties": { "groups": { "type": "array", "items": { "type": "string", "enum": names } } },
+            "required": ["groups"],
+            "additionalProperties": false
+        }),
+    }
+}
+
 /// Tools whose output comes from outside the operator's control.
 fn untrusted_source(name: &str) -> bool {
     matches!(name, "browse" | "run_ghost_tab" | "read_file") || name.starts_with("mcp__")
@@ -221,7 +287,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "remember".into(),
-            description: "Save a lasting fact, preference or note to this realm's long-term memory. Use when the operator tells you something worth keeping (\"I always ship USPS\", \"our API is at api.acme.dev\"). One short, self-contained sentence per memory.".into(),
+            description: "Save a lasting fact or preference to this realm's memory. One short sentence".into(),
             schema: obj(
                 json!({ "content": { "type": "string" }, "kind": { "type": "string", "enum": ["fact", "preference", "note"] } }),
                 &["content"],
@@ -234,9 +300,9 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "add_task".into(),
-            description: "Add a task to the operator's to-do list (shown on their Today screen). Use it whenever something needs doing: things they ask you to remind them of, follow-ups from a meeting, to-dos in their files. One concrete action per task, starting with a verb (\"Order hoodie samples\"). Set due (YYYY-MM-DD) only when a day was said or is obvious; work it out from today's date. Just add it — don't ask first.".into(),
+            description: "Add a to-do to the operator's task list (their Today screen): reminders, follow-ups, open items. One action per task, starting with a verb. due = YYYY-MM-DD only if a day was given (work it out from today's date)".into(),
             schema: obj(
-                json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Name of the space (realm) it belongs to; default: this one" } }),
+                json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Space (realm) name; default this one" } }),
                 &["title"],
             ),
         },
@@ -1309,6 +1375,60 @@ pub async fn run(
     if let Some(allow) = &ctx.tools {
         specs.retain(|t| crate::team::tool_allowed(allow, &t.name));
     }
+    // Context Engine: the base agent gets the core tools plus the groups this request is
+    // about; it can load the rest with `more_tools`. Specialists keep their own allowlist.
+    // KESTREL_CONTEXT_ENGINE=off sends every tool and the full history (for comparisons).
+    let engine = std::env::var("KESTREL_CONTEXT_ENGINE").map_or(true, |v| v != "off");
+    let routing = engine && ctx.tools.is_none();
+    let latest_ask: String = history
+        .iter()
+        .rev()
+        .find(|m| m.role == Role::User)
+        .map(|m| {
+            m.content
+                .rsplit("\n\n---\n\n")
+                .next()
+                .unwrap_or(&m.content)
+                .to_string()
+        })
+        .unwrap_or_default();
+    let mut loaded: Vec<&'static str> = if routing {
+        let asks: Vec<&str> = history
+            .iter()
+            .rev()
+            .filter(|m| m.role == Role::User)
+            .take(2)
+            .map(|m| m.content.rsplit("\n\n---\n\n").next().unwrap_or(&m.content))
+            .collect();
+        crate::context::route(&asks)
+    } else {
+        Vec::new()
+    };
+    let all_specs = specs;
+    let active = |loaded: &[&'static str]| -> Vec<ToolSpec> {
+        if !routing {
+            return all_specs.clone();
+        }
+        let allowed = crate::context::tools_for(loaded);
+        let mut v: Vec<ToolSpec> = all_specs
+            .iter()
+            .filter(|t| !crate::context::routed(&t.name) || allowed.contains(&t.name.as_ref()))
+            .cloned()
+            .collect();
+        if crate::context::GROUPS
+            .iter()
+            .any(|(g, _, _)| !loaded.contains(g))
+        {
+            v.push(more_tools_spec(loaded));
+        }
+        v
+    };
+    let mut specs = active(&loaded);
+    let history = if engine {
+        crate::context::compact_history(history)
+    } else {
+        history
+    };
     let mut messages: Vec<Value> = history
         .iter()
         .map(|m| {
@@ -1397,9 +1517,56 @@ pub async fn run(
             if cancel.is_cancelled() {
                 return Err(GatewayError::Cancelled);
             }
+            if routing && call.name == "more_tools" {
+                let want: Vec<String> = call
+                    .input
+                    .get("groups")
+                    .and_then(|g| g.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mut added = Vec::new();
+                for (g, _, _) in crate::context::GROUPS {
+                    if want.iter().any(|w| w == g) && !loaded.contains(g) {
+                        loaded.push(g);
+                        added.push(*g);
+                    }
+                }
+                specs = active(&loaded);
+                let out = if added.is_empty() {
+                    "Nothing new to load: use the tools you have.".to_string()
+                } else {
+                    format!("Loaded: {}. Use them now.", added.join(", "))
+                };
+                results.push((call.id.clone(), out, false));
+                continue;
+            }
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
             results.push((call.id.clone(), out, err));
+        }
+        // Fast finish: every call in this step was a self-reporting action and all succeeded,
+        // and the operator didn't ask a question — Kestrel reports it, no second model call.
+        if engine && !latest_ask.contains('?') && !turn.calls.is_empty() {
+            let reports: Option<Vec<String>> = turn
+                .calls
+                .iter()
+                .zip(&results)
+                .map(|(c, (_, out, err))| if *err { None } else { self_report(c, out) })
+                .collect();
+            if let Some(lines) = reports {
+                let mut note = String::new();
+                if !text.is_empty() && !text.ends_with("\n\n") {
+                    note.push_str("\n\n");
+                }
+                note.push_str(&lines.join("\n"));
+                events.text(&note);
+                text.push_str(&note);
+                return Ok((text, total));
+            }
         }
         let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
         messages.extend(tool_results(p, &results, &names));
@@ -2100,11 +2267,16 @@ mod tests {
         assert_eq!(msgs[2]["content"][0]["type"], "tool_result");
         assert_eq!(msgs[2]["content"][0]["tool_use_id"], "tu_9");
         assert_eq!(msgs[2]["content"][0]["content"], "hello");
-        assert!(second["tools"]
+        // Context Engine: the everyday tools plus `more_tools`, not every heavy tool.
+        let names: Vec<&str> = second["tools"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["name"] == "run_command"));
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"read_file") && names.contains(&"add_task"));
+        assert!(names.contains(&"more_tools"));
+        assert!(!names.contains(&"create_app") && !names.contains(&"run_command"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
