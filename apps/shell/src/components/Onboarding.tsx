@@ -46,6 +46,13 @@ export function restartOnboarding() {
 const OPENING =
   "Hi — I'm Kestrel. I'll set this computer up around you, then build it.\n\n**What do you do, and what do you want off your plate?** Work, school, a business, a side hustle — say it however it comes out. Add files (notes, a resume, a price list, a syllabus) and I'll read them.";
 
+const STARTERS = [
+  "I run a small business and I'm behind on everything",
+  "I'm a student juggling classes and a job",
+  "I make videos and posts and want to post more",
+  "I freelance and lose track of clients and invoices",
+];
+
 interface Uploaded {
   name: string;
   status: "uploading" | "done" | "error";
@@ -158,6 +165,22 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <div className="animate-k-fade text-[15px] leading-relaxed text-ink [&_p]:my-2">
             <Markdown source={OPENING} />
           </div>
+          {mine.length === 0 && (
+            <div className="flex flex-wrap gap-2 pt-1" aria-label="Starting points">
+              {STARTERS.map((t) => (
+                <button
+                  key={t}
+                  className="rounded-full bg-white/[0.05] px-3.5 py-2 text-[13px] text-ink/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.09] hover:text-ink"
+                  onClick={() => {
+                    setDraft(t);
+                    input.current?.focus();
+                  }}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
           {mine.map((m) =>
             m.role === "user" ? (
               <div key={m.id} className="flex justify-end">

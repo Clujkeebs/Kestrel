@@ -87,6 +87,12 @@ export const Commands = {
   docsList: "docs_list",
   docsSave: "docs_save",
   docsDelete: "docs_delete",
+  /** Tasks: the to-do list on the Today screen (agents add with add_task). */
+  taskList: "task_list",
+  taskAdd: "task_add",
+  taskEdit: "task_edit",
+  taskDone: "task_done",
+  taskDelete: "task_delete",
   /** Remote control of a sign-in/recording window running headless (on a server). */
   ghostRemoteFrame: "ghost_remote_frame",
   ghostRemoteInput: "ghost_remote_input",
@@ -149,6 +155,8 @@ export const Events = {
   ptyOutput: "kestrel:pty",
   tool: "kestrel:tool",
   widgetsChanged: "kestrel:widgets",
+  /** The task list changed (an agent added or ticked off a task). */
+  tasks: "kestrel:tasks",
   /** Forged apps changed. `open: true` = the agent just forged one; open it. */
   apps: "kestrel:apps",
   /** A routine finished on this computer. */
@@ -211,6 +219,8 @@ export interface ChatStartArgs {
   text: string;
   /** Talk to a specialist on the team (TeamAgent.id) instead of the base agent. */
   agentId?: string | null;
+  /** The operator's day on their device, e.g. "Sunday, 2026-11-29 (America/Los_Angeles)". */
+  localDay?: string;
 }
 
 export interface StoredMessage {
@@ -470,6 +480,18 @@ export interface AppearanceChange {
   id: number;
   note: string;
   createdAt: number;
+}
+
+/** A to-do on the Today screen. `due` is "YYYY-MM-DD" or "". */
+export interface Task {
+  id: string;
+  realmId: string;
+  title: string;
+  notes: string;
+  due: string;
+  source: "you" | "agent";
+  createdAt: number;
+  doneAt: number | null;
 }
 
 /** A Docs app document (Markdown). The title is derived from the first line. */

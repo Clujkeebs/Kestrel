@@ -29,3 +29,19 @@ pub fn system_prompt(realm_name: Option<&str>, realm_rules: Option<&str>) -> Str
     }
     s
 }
+
+/// "Today is …" for the system prompt, so agents can turn "Friday" into a date. `local` is
+/// the operator's own day as their device reports it ("Sunday, 2026-11-29 (America/Los_Angeles)");
+/// without it, the server's UTC date. Day-level only, so the prompt stays cacheable all day.
+pub fn today_line(local: Option<&str>) -> String {
+    let local = local
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.len() <= 80 && !l.contains(['\n', '\r']));
+    match local {
+        Some(l) => format!("Today is {l}. Due dates are YYYY-MM-DD."),
+        None => format!(
+            "Today is {} (UTC). Due dates are YYYY-MM-DD.",
+            chrono::Utc::now().format("%A, %Y-%m-%d")
+        ),
+    }
+}

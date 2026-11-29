@@ -294,7 +294,7 @@ function buildResults(query: string): Result[] {
         id: `doc-${d.id}`,
         group: "Docs",
         title: d.title,
-        sub: "Kestrel Docs",
+        sub: "Docs",
         icon: APPS.docs.icon,
         run: () => {
           useDocs.getState().setActive(d.id);

@@ -18,7 +18,7 @@ test("Memory pane: teach, pin, forget — scoped to the active realm", async () 
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("what kestrel knows");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   await w.getByLabel("New memory").fill("We never sell below $20");
   await w.getByRole("button", { name: "Remember" }).click();
   await page.waitForTimeout(200);
@@ -48,7 +48,7 @@ test("Semantic recall is opt-in, says what leaves the machine, and indexes on de
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("what kestrel knows");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   await w.getByLabel("New memory").fill("Never list items below twenty dollars");
   await w.getByRole("button", { name: "Remember" }).click();
   await w.getByLabel("New memory").fill("Ship on Tuesdays");

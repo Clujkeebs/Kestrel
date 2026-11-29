@@ -25,7 +25,7 @@ A computer that does the work: real windows, files, a terminal and a browser —
 
 ## First five minutes
 
-1. You start on Kilo's free models — no key needed. Add your own key any time in **Vault & Settings → Providers**.
+1. You start on Kilo's free models — no key needed. Add your own key any time in **Settings → Providers**.
 2. Ask the drawer something real: *"what's in my Downloads folder?"*
 3. Ask for a widget on your desktop, or describe a tool in **My Apps** and it gets built.
 4. Teach a web routine once in **Ghost-Tab Studio → Record**, then put it on a schedule in **Routines**.

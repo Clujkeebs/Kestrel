@@ -42,7 +42,7 @@ export function notesPrompt(path: string): string {
   return (
     `I just recorded a meeting. Read the transcript at ${path}. ` +
     'Write me: a three-line summary, the decisions, and every task with who owns it and when it\'s due (say "no date" if nobody said). ' +
-    'Save that as a new file next to the transcript, ending in " — notes.md", remember the tasks, and add any follow-ups to my plan. ' +
+    'Save that as a new file next to the transcript, ending in " — notes.md", and add each of my tasks to my task list (with the due date if one was said). ' +
     "Dictation gets names and numbers wrong sometimes, so flag anything that looks misheard instead of guessing. " +
     "Don't send anything to anyone — draft follow-up messages and ask me first."
   );

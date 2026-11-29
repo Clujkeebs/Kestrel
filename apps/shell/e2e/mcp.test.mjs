@@ -18,7 +18,7 @@ test("Connections: add an MCP server with a keychain secret, see its tools, remo
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("connect an mcp");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   await w.getByText(/your API keys are never passed in/).waitFor();
 
   await w.getByRole("button", { name: "Add a server" }).click();

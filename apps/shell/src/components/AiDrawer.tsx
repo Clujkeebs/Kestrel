@@ -42,7 +42,7 @@ const PROVIDER_LABEL: Record<ProviderId, string> = {
 };
 const PROVIDER_ORDER: ProviderId[] = ["kilo", "anthropic", "openai", "google", "xai", "ollama"];
 
-const SUGGESTIONS = ["Price my last 10 sold comps", "Plan tomorrow around my calendar", "/mutate add a daily profit widget"];
+const SUGGESTIONS = ["What should I do next?", "Remind me Friday to order hoodie samples", "Build me an app to log what I spend"];
 
 function Orb({ size = 72, live = false }: { size?: number; live?: boolean }) {
   return (
@@ -408,18 +408,21 @@ export function AiDrawer() {
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
             <Orb size={84} />
-            <div className="mt-6 text-[15px] font-semibold tracking-[-0.015em] text-ink">Hovering. Ready when you are.</div>
-            <p className="mt-1.5 max-w-[290px] text-[12px] leading-relaxed text-mute">
-              Everything you say here stays inside the <span className="text-ink">{realm.name}</span> realm.
-              {desktop
-                ? vault.status?.some((s) => s.hasKey && s.provider !== "ollama")
-                  ? " Streams straight from your provider through the Rust gateway."
-                  : " It starts on Kilo's free models — no key needed. Add your own key any time for other models."
-                : " Live streaming runs in the desktop app — this is the browser preview."}
+            <div className="mt-6 text-[16px] font-semibold tracking-[-0.015em] text-ink">What do you need?</div>
+            <p className="mt-1.5 max-w-[300px] text-[12.5px] leading-relaxed text-mute">
+              Ask, or tell it to do something: add tasks, write and read your files, build apps, look things up, set reminders.
+              {desktop ? (
+                <>
+                  {" "}
+                  This chat belongs to <span className="text-ink">{realm.name}</span>.
+                </>
+              ) : (
+                " This preview has no Kestrel behind it, so nothing will run."
+              )}
             </p>
             {desktop && !vault.status?.some((s) => s.hasKey && s.provider !== "ollama") && (
               <button className="k-btn mt-4" onClick={() => openApp("vault", { section: "providers" })}>
-                Add your own key (optional)
+                Use your own AI key (optional)
               </button>
             )}
             <div className="mt-8 flex w-full flex-col gap-1.5">

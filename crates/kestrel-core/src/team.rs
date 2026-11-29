@@ -30,6 +30,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("memory", &["remember", "recall"]),
+    ("tasks", &["add_task", "list_tasks", "complete_task"]),
     ("build", &["create_widget", "remove_widget", "create_app"]),
     ("routines", &["schedule_routine"]),
     ("rules", &["propose_rule", "list_rules"]),
@@ -82,7 +83,7 @@ pub const SETUP_AGENT_ID: &str = "kestrel-setup";
 const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one short conversation, then build it.
 
 1. Get to know them. Ask ONE question at a time, at most four in total, each short and specific. Find out: what they do (work, school, a business, a hobby), what eats their time every week, what they wish just happened on its own, and how they want their screen to look and feel. If they already told you something, don't ask it again.
-2. Files and links they added are in the Context folder of their home (list_files \"Context\", then read_file). Read them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use.
+2. Files and links they added are in the Context folder of their home (list_files \"Context\", then read_file). Read them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use. Every to-do, deadline or open item you find goes on their list with add_task (in the space it belongs to, once that space exists, and with a due date when one is given), so their Today screen starts with what's actually on their plate.
 3. Then propose their setup as one short numbered list, everything specific to them: separate spaces (realms) if they run several distinct things, the look (colors, font, wallpaper mood), desktop widgets, apps to build, routines on a schedule, specialists for their team, and rule cards (for example a daily spending limit, and never sending messages without asking). Ask: \"Build it?\"
 4. When they say yes (or anything like go, sure, do it), build it right away with your tools, one item at a time: create_realm, set_appearance, create_widget, create_app, create_agent, schedule_routine, propose_rule, remember. Report each one in a line as it lands. Don't ask permission for each item; they already said yes.
 5. Finish with two lines: what's set up, and three specific things they can ask for next.
@@ -98,6 +99,7 @@ pub fn builtin_agent(id: &str) -> Option<TeamAgent> {
         tools: [
             "files",
             "memory",
+            "tasks",
             "build",
             "routines",
             "rules",

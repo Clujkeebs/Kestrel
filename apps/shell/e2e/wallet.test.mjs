@@ -18,7 +18,7 @@ test("Passwords & cards: save a login and a card; the screen only ever shows mas
   await page.keyboard.press("Control+k");
   await page.keyboard.type("vault");
   await page.keyboard.press("Enter");
-  const win = page.locator('[role=dialog][aria-label="Vault & Settings"]');
+  const win = page.locator('[role=dialog][aria-label="Settings"]');
   await win.getByRole("button", { name: "Passwords & cards" }).click();
   const pane = win.getByTestId("wallet-pane");
   await pane.getByText("Nothing saved yet.").waitFor();

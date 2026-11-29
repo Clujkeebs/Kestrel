@@ -21,6 +21,7 @@ function Tile({
   children,
   anchorKey,
   tileRef,
+  shortLabel,
 }: {
   id: string;
   size: number;
@@ -31,13 +32,16 @@ function Tile({
   children: ReactNode;
   anchorKey: string;
   tileRef: (el: HTMLElement | null) => void;
+  /** The word under the icon (defaults to the full label). */
+  shortLabel?: string;
 }) {
   const [hover, setHover] = useState(false);
   const [bounce, setBounce] = useState(0);
+  const short = shortLabel ?? label;
   const reg = anchorRef(anchorKey);
   return (
     <div className="relative flex flex-col items-center" data-tile={id}>
-      {hover && (
+      {hover && short !== label && (
         <div className="k-glass-strong k-shadow-pop pointer-events-none absolute bottom-full mb-3 animate-k-fade rounded-[7px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-ink">
           {label}
         </div>
@@ -66,7 +70,13 @@ function Tile({
         </span>
       </button>
       <span
-        className={`absolute -bottom-[5px] size-[4px] rounded-full bg-accent shadow-[0_0_6px_var(--k-accent)] transition-opacity duration-300 ${
+        className={`mt-[3px] max-w-[64px] truncate text-[10.5px] leading-[13px] tracking-[0.01em] transition-colors ${running ? "text-ink" : "text-mute"}`}
+        aria-hidden
+      >
+        {short}
+      </span>
+      <span
+        className={`absolute -bottom-[4px] size-[4px] rounded-full bg-accent shadow-[0_0_6px_var(--k-accent)] transition-opacity duration-300 ${
           running ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -151,7 +161,7 @@ export function Dock() {
       onMouseMove={(e) => onMove(e.clientX)}
       onMouseLeave={() => setScales({})}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex h-[62px] items-end gap-[7px] rounded-[20px] px-[9px] pb-[8px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex items-end gap-[10px] rounded-[22px] px-[12px] pt-[8px] pb-[6px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       {DOCK_ORDER.map(appTile)}
@@ -168,6 +178,7 @@ export function Dock() {
             id={key}
             size={size}
             label={w.title}
+            shortLabel={APPS[w.appId].name}
             running={false}
             anchorKey={key}
             tileRef={refFor(key)}

@@ -125,6 +125,9 @@ impl AgentEvents for TauriEvents {
         if event.status == "done" && event.name == "propose_rule" {
             let _ = self.app.emit("kestrel:rules", ());
         }
+        if event.status == "done" && matches!(event.name.as_str(), "add_task" | "complete_task") {
+            let _ = self.app.emit("kestrel:tasks", ());
+        }
         if event.status == "done" && event.name == "create_realm" {
             let _ = self.app.emit("kestrel:realms", ());
         }
@@ -213,6 +216,9 @@ struct ChatStartArgs {
     /// Talk to a specialist on the operator's team instead of the base agent.
     #[serde(default)]
     agent_id: Option<String>,
+    /// The operator's day as their device sees it ("Sunday, 2026-11-29 (America/Los_Angeles)").
+    #[serde(default)]
+    local_day: Option<String>,
 }
 
 const HISTORY_TURNS: u32 = 40;
@@ -873,6 +879,8 @@ async fn chat_stream_start(
         model: args.model.clone(),
         system: {
             let mut sys = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
+            sys.push_str("\n\n");
+            sys.push_str(&persona::today_line(args.local_day.as_deref()));
             if let Some(a) = &agent {
                 sys.push_str("\n\n");
                 sys.push_str(&a.prompt());
@@ -1557,6 +1565,58 @@ async fn docs_delete(state: State<'_, AppState>, id: String) -> Result<bool, Str
         .map_err(|e| e.to_string())
 }
 
+type Task = kestrel_core::tasks::Task;
+
+#[tauri::command]
+async fn task_list(state: State<'_, AppState>) -> Result<Vec<Task>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.tasks(12 * 3600 * 1000))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn task_add(
+    state: State<'_, AppState>,
+    realm_id: String,
+    title: String,
+    due: String,
+) -> Result<Task, String> {
+    let r = state.realms.clone();
+    blocking(move || r.add_task(&realm_id, &title, &due, "", "you"))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn task_edit(
+    state: State<'_, AppState>,
+    id: String,
+    title: Option<String>,
+    due: Option<String>,
+) -> Result<Task, String> {
+    let r = state.realms.clone();
+    blocking(move || r.edit_task(&id, title.as_deref(), due.as_deref()))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn task_done(state: State<'_, AppState>, id: String, done: bool) -> Result<Task, String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_task_done(&id, done))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn task_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let r = state.realms.clone();
+    blocking(move || r.delete_task(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn ghost_remote_frame(
     state: State<'_, AppState>,
@@ -2152,6 +2212,11 @@ pub fn run() {
             ghost_recipe_save,
             ghost_remote_frame,
             docs_list,
+            task_list,
+            task_add,
+            task_edit,
+            task_done,
+            task_delete,
             appearance_get,
             rules_list,
             team_list,

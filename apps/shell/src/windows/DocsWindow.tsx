@@ -23,7 +23,7 @@ export function DocsWindow({ windowId }: AppProps) {
   }, []);
 
   useEffect(() => {
-    useWindows.getState().setTitle(windowId, doc ? `${doc.title} — Docs` : "Kestrel Docs");
+    useWindows.getState().setTitle(windowId, doc ? `${doc.title} — Docs` : "Docs");
   }, [doc?.title, windowId]);
 
   const filtered = useMemo(() => {

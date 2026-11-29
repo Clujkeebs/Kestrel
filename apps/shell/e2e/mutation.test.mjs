@@ -119,7 +119,7 @@ test("Widget history: diff any change and undo it, even when it isn't the last o
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("widget history");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   const list = w.getByRole("list", { name: "Widget history" });
   await list.getByText("say v2").click();
   const detail = w.getByTestId("mutation-detail");

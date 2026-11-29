@@ -15,7 +15,7 @@ after(async () => {
 
 test("Docs are saved to kestrel-core and come back after the browser forgets them", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
-  await dockOpen(page, "Kestrel Docs");
+  await dockOpen(page, "Docs");
   const docs = page.locator('[role=dialog][aria-label*="Docs"]');
   await docs.locator('button[title="New doc"]').first().click();
   await docs.getByLabel("Document source").fill("# Restock plan\n\nOrder 40 sleeves");

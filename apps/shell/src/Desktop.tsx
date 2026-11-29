@@ -8,6 +8,7 @@ import { SpotlightPalette } from "./components/SpotlightPalette";
 import { Toasts } from "./components/Toasts";
 import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
+import { TodayPanel } from "./components/TodayPanel";
 import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
 import { Onboarding, onboardingDone } from "./components/Onboarding";
 import { WindowManager } from "./components/WindowManager";
@@ -134,7 +135,7 @@ export function Desktop() {
     void onUpdate((u) =>
       useShell
         .getState()
-        .toast({ title: `Kestrel ${u.latest} is available`, body: "Vault & Settings → About → Download & verify", tone: "accent" }),
+        .toast({ title: `Kestrel ${u.latest} is available`, body: "Settings → About → Download & verify", tone: "accent" }),
     ).then(keep);
     // The agent just forged (or changed) an app: refresh, and open the newest one.
     void onApps(
@@ -185,6 +186,9 @@ export function Desktop() {
       }}
     >
       <WallpaperCanvas />
+      <div className="pointer-events-none absolute inset-0 z-[1]">
+        <TodayPanel />
+      </div>
       {inSafeMode() ? <SafeModeBanner /> : <WidgetLayer />}
       <WindowManager />
       <MenuBar />

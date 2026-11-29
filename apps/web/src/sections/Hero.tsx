@@ -29,22 +29,22 @@ export function Hero() {
                 <span className="absolute inset-0 animate-k-ping rounded-full bg-accent" />
                 <span className="relative size-full rounded-full bg-accent" />
               </span>
-              PREVIEW
+              NEW
             </span>
-            Developer preview · see what's shipped
+            Meetings, voice and a Today list · see what it does
             <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </a>
 
           <h1 id="hero-title" className="k-display k-reveal mt-8 text-[clamp(2.75rem,8.4vw,6.5rem)] [--k-delay:80ms] sm:mt-10">
-            <span className="k-ink-fade block pb-[0.06em]">Stop renting apps.</span>
+            <span className="k-ink-fade block pb-[0.06em]">Tell it what you do.</span>
             <span className="k-ink-fade block pb-[0.08em]">
-              Mutate your OS<span className="text-accent">.</span>
+              It builds the rest<span className="text-accent">.</span>
             </span>
           </h1>
 
           <p className="k-lede k-reveal mt-7 max-w-[640px] text-[clamp(1.0625rem,1.6vw,1.25rem)] [--k-delay:160ms]">
-            A computer that sets itself up around you. Tell it what you do and it builds your apps, agents and routines, then changes
-            anything you ask. In your browser, on your iPad and phone, and on your desktop.
+            Kestrel is a computer that runs your day: your to-dos, your meetings, the apps your work needs and the jobs that repeat.
+            Talk to it and it does the work — and asks before it spends money or speaks for you.
           </p>
 
           <div className="k-reveal mt-10 flex w-full flex-col items-stretch justify-center gap-3 [--k-delay:240ms] sm:w-auto sm:flex-row sm:items-center">

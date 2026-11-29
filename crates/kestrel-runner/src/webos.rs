@@ -93,6 +93,9 @@ struct ChatStartArgs {
     /// Talk to a specialist on the operator's team instead of the base agent.
     #[serde(default)]
     agent_id: Option<String>,
+    /// The operator's day as their device sees it ("Sunday, 2026-11-29 (America/Los_Angeles)").
+    #[serde(default)]
+    local_day: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -171,6 +174,9 @@ impl AgentEvents for WebEvents {
         }
         if event.status == "done" && event.name == "propose_rule" {
             self.os.emit("kestrel:rules", ());
+        }
+        if event.status == "done" && matches!(event.name.as_str(), "add_task" | "complete_task") {
+            self.os.emit("kestrel:tasks", ());
         }
         if event.status == "done" && event.name == "create_realm" {
             self.os.emit("kestrel:realms", ());
@@ -710,6 +716,28 @@ impl UserOs {
                 db!(move |r: &RealmStore| r.delete_doc(&id))
             }
 
+            // ── Tasks ────────────────────────────────────────────────────
+            "task_list" => db!(|r: &RealmStore| r.tasks(12 * 3600 * 1000)),
+            "task_add" => {
+                let (realm, title, due): (String, String, String) =
+                    (arg(&a, "realmId")?, arg(&a, "title")?, arg(&a, "due")?);
+                db!(move |r: &RealmStore| r.add_task(&realm, &title, &due, "", "you"))
+            }
+            "task_edit" => {
+                let id: String = arg(&a, "id")?;
+                let title: Option<String> = arg(&a, "title").ok();
+                let due: Option<String> = arg(&a, "due").ok();
+                db!(move |r: &RealmStore| r.edit_task(&id, title.as_deref(), due.as_deref()))
+            }
+            "task_done" => {
+                let (id, done): (String, bool) = (arg(&a, "id")?, arg(&a, "done")?);
+                db!(move |r: &RealmStore| r.set_task_done(&id, done))
+            }
+            "task_delete" => {
+                let id: String = arg(&a, "id")?;
+                db!(move |r: &RealmStore| r.delete_task(&id))
+            }
+
             // ── Memory ───────────────────────────────────────────────────
             "memory_list" => {
                 let id: String = arg(&a, "realmId")?;
@@ -1098,6 +1126,8 @@ impl UserOs {
             model: args.model.clone(),
             system: {
                 let mut sys = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
+                sys.push_str("\n\n");
+                sys.push_str(&persona::today_line(args.local_day.as_deref()));
                 if let Some(a) = &agent {
                     sys.push_str("\n\n");
                     sys.push_str(&a.prompt());

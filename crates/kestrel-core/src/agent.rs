@@ -139,7 +139,11 @@ fn untrusted_source(name: &str) -> bool {
 
 fn risk_of(name: &str) -> Risk {
     match name {
-        "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" => Risk::Read,
+        "list_files" | "read_file" | "recall" | "browse" | "list_ghost_tabs" | "list_tasks" => {
+            Risk::Read
+        }
+        // The to-do list is the operator's own and every change is one tap to undo.
+        "add_task" | "complete_task" => Risk::Create,
         "save_ghost_tab" => Risk::Create,
         // Typing a saved login only works on its own site, and the agent never sees it.
         "fill_saved_login" => Risk::Create,
@@ -229,6 +233,24 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(json!({ "query": { "type": "string" } }), &["query"]),
         },
         ToolSpec {
+            name: "add_task".into(),
+            description: "Add a task to the operator's to-do list (shown on their Today screen). Use it whenever something needs doing: things they ask you to remind them of, follow-ups from a meeting, to-dos in their files. One concrete action per task, starting with a verb (\"Order hoodie samples\"). Set due (YYYY-MM-DD) only when a day was said or is obvious; work it out from today's date. Just add it — don't ask first.".into(),
+            schema: obj(
+                json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Name of the space (realm) it belongs to; default: this one" } }),
+                &["title"],
+            ),
+        },
+        ToolSpec {
+            name: "list_tasks".into(),
+            description: "The operator's open tasks (and ones finished today), with ids, due dates and which space each is in.".into(),
+            schema: obj(json!({}), &[]),
+        },
+        ToolSpec {
+            name: "complete_task".into(),
+            description: "Tick off a task the operator says is done (or that you just did). `task` is its id or a unique part of its title.".into(),
+            schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
+        },
+        ToolSpec {
             name: "create_widget".into(),
             description: WIDGET_CONTRACT.into(),
             schema: obj(
@@ -293,7 +315,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 json!({
                     "name": { "type": "string", "description": "Short name, e.g. Lister" },
                     "role": { "type": "string", "description": "Its instructions" },
-                    "tools": { "type": "array", "items": { "type": "string", "enum": ["files", "shell", "web", "memory", "build", "routines", "rules", "look", "connectors"] } },
+                    "tools": { "type": "array", "items": { "type": "string", "enum": ["files", "shell", "web", "memory", "tasks", "build", "routines", "rules", "look", "connectors"] } },
                     "model": { "type": "string", "description": "Optional model id; omit to use the operator's model" }
                 }),
                 &["name", "role", "tools"],
@@ -437,6 +459,16 @@ fn summary(c: &ToolCall) -> String {
             s(i, "content").chars().take(100).collect::<String>()
         ),
         "recall" => format!("Search memory for “{}”", s(i, "query")),
+        "add_task" => {
+            let due = s(i, "due");
+            if due.is_empty() {
+                format!("Add task: {}", s(i, "title"))
+            } else {
+                format!("Add task: {} (due {due})", s(i, "title"))
+            }
+        }
+        "list_tasks" => "Look at your tasks".into(),
+        "complete_task" => format!("Tick off: {}", s(i, "task")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
         "create_app" => format!("Build app {}", s(i, "title")),
         "schedule_routine" => format!(
@@ -975,6 +1007,74 @@ async fn execute(
                 .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), s(i, "source"), &format!("agent: {}", s(i, "title")))
                 .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in My Apps.", a.title, a.version))
                 .map_err(|e| e.to_string())
+        }
+        "add_task" | "list_tasks" | "complete_task" => {
+            let (store, realm) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Tasks aren't available here.".to_string())?;
+            match call.name.as_str() {
+                "add_task" => {
+                    let space = s(i, "space").trim().to_lowercase();
+                    let target = if space.is_empty() {
+                        realm.clone()
+                    } else {
+                        store
+                            .list()
+                            .map_err(|e| e.to_string())?
+                            .into_iter()
+                            .find(|r| r.name.to_lowercase() == space)
+                            .map(|r| r.id)
+                            .unwrap_or_else(|| realm.clone())
+                    };
+                    store
+                        .add_task(&target, s(i, "title"), s(i, "due"), s(i, "notes"), "agent")
+                        .map(|t| format!("Added “{}” to their tasks (id {}).", t.title, t.id))
+                        .map_err(|e| e.to_string())
+                }
+                "list_tasks" => {
+                    let realms = store.list().map_err(|e| e.to_string())?;
+                    let name = |id: &str| {
+                        realms
+                            .iter()
+                            .find(|r| r.id == id)
+                            .map(|r| r.name.clone())
+                            .unwrap_or_default()
+                    };
+                    let list = store.tasks(12 * 3600 * 1000).map_err(|e| e.to_string())?;
+                    Ok(if list.is_empty() {
+                        "No tasks.".into()
+                    } else {
+                        list.iter()
+                            .map(|t| {
+                                format!(
+                                    "- [{}] {} · id {}{}{} · {}",
+                                    if t.done_at.is_some() { "x" } else { " " },
+                                    t.title,
+                                    t.id,
+                                    if t.due.is_empty() { "" } else { " · due " },
+                                    t.due,
+                                    name(&t.realm_id)
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                }
+                _ => {
+                    let t = store
+                        .find_open_task(s(i, "task"))
+                        .map_err(|e| e.to_string())?
+                        .ok_or_else(|| {
+                            "No single open task matches that — call list_tasks and use the id."
+                                .to_string()
+                        })?;
+                    store
+                        .set_task_done(&t.id, true)
+                        .map(|t| format!("Ticked off “{}”.", t.title))
+                        .map_err(|e| e.to_string())
+                }
+            }
         }
         "remember" | "recall" => {
             let (store, realm) = ctx

@@ -370,6 +370,18 @@ const MIGRATIONS: &[&str] = &[
         json TEXT NOT NULL,
         created_at INTEGER NOT NULL
      );",
+    // v19: the to-do list (Today screen + agent tools), across every realm.
+    "CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        realm_id TEXT NOT NULL REFERENCES realms(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        due TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'you',
+        created_at INTEGER NOT NULL,
+        done_at INTEGER
+     );
+     CREATE INDEX idx_tasks_open ON tasks(done_at, due);",
 ];
 
 type RealmSeed = (

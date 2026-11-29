@@ -61,6 +61,7 @@ import {
   type SyncInfo,
   type SyncOutcome,
   type StoredDoc,
+  type Task,
   type StoredMessage,
   type ProviderId,
   type TokenEvent,
@@ -247,9 +248,22 @@ export async function listModels(provider: ProviderId): Promise<string[]> {
   return call(Commands.gatewayListModels, { providerId: provider });
 }
 
+/** "Sunday, 2026-11-29 (America/Los_Angeles)": the operator's own day, so agents date things right. */
+export function localDay(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const weekday = d.toLocaleDateString("en-US", { weekday: "long" });
+  let zone = "";
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    /* no time zone info */
+  }
+  return `${weekday}, ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}${zone ? ` (${zone})` : ""}`;
+}
+
 export async function chatStart(args: ChatStartArgs): Promise<void> {
   if (!hasHost()) throw new NeedsDesktopError("Live model streaming");
-  return call(Commands.chatStreamStart, { args });
+  return call(Commands.chatStreamStart, { args: { localDay: localDay(), ...args } });
 }
 
 export async function chatCancel(requestId: string): Promise<boolean> {
@@ -492,6 +506,19 @@ export async function onAppearance(handler: () => void): Promise<UnlistenFn> {
 }
 
 /** Docs app documents, stored in kestrel-core (follows the account across devices). */
+/** The to-do list. Empty (not faked) without Kestrel behind the page. */
+export const tasksApi = {
+  list: (): Promise<Task[]> => (hasHost() ? call(Commands.taskList) : Promise.resolve([])),
+  add: (realmId: string, title: string, due = ""): Promise<Task> => call(Commands.taskAdd, { realmId, title, due }),
+  edit: (id: string, patch: { title?: string; due?: string }): Promise<Task> => call(Commands.taskEdit, { id, ...patch }),
+  done: (id: string, done: boolean): Promise<Task> => call(Commands.taskDone, { id, done }),
+  remove: (id: string): Promise<boolean> => call(Commands.taskDelete, { id }),
+};
+
+export async function onTasks(handler: () => void): Promise<UnlistenFn> {
+  return on(Events.tasks, () => handler());
+}
+
 export const docsApi = {
   list: (): Promise<StoredDoc[]> => call(Commands.docsList),
   save: (id: string, body: string): Promise<StoredDoc> => call(Commands.docsSave, { id, body }),

@@ -122,7 +122,7 @@ test("Activity: every agent action is listed, and the log verifies", async () =>
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("what did my agents do");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   const list = w.getByRole("list", { name: "Activity" });
   await list.getByText("Run rm -rf ~").waitFor();
   const text = await list.innerText();

@@ -72,7 +72,7 @@ test("spotlight launches apps and switches realms", async () => {
   await page.keyboard.type("vault");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  assert.equal(await win(page, "Vault").count(), 1);
+  assert.equal(await win(page, "Settings").count(), 1);
   await page.keyboard.press("Control+k");
   await page.keyboard.type("saas");
   await page.keyboard.press("Enter");
@@ -103,7 +103,7 @@ test("browser preview is honest: vault and streaming say they need the desktop a
   await page.keyboard.press("Control+,");
   await page.getByRole("button", { name: "Providers" }).click();
   await page.waitForTimeout(200);
-  assert.match(await win(page, "Vault").innerText(), /browser preview/i);
+  assert.match(await win(page, "Settings").innerText(), /browser preview/i);
   await context.close();
 });
 

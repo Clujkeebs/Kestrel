@@ -45,7 +45,7 @@ test("Appearance: palettes, pinned chat and undo apply live and come from kestre
 
 test("Every window has a ✦ Make this better button that asks Kestrel", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
-  await dockOpen(page, "Kestrel Docs");
+  await dockOpen(page, "Docs");
   const btn = page.getByRole("button", { name: /^Make .* better$/ }).first();
   await btn.click();
   await page.waitForTimeout(500);

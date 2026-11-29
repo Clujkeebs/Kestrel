@@ -17,7 +17,7 @@ async function openSeeds(page) {
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("vault");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   await w.getByRole("button", { name: "Seeds" }).click();
   return w;
 }

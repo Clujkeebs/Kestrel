@@ -54,7 +54,7 @@ export const APPS: Record<AppId, AppDef> = {
   },
   docs: {
     id: "docs",
-    name: "Kestrel Docs",
+    name: "Docs",
     blurb: "Local-first markdown workspace",
     icon: FileText,
     component: DocsWindow,
@@ -153,16 +153,16 @@ export const APPS: Record<AppId, AppDef> = {
   },
   vault: {
     id: "vault",
-    name: "Vault & Settings",
-    blurb: "Providers, realms, appearance",
+    name: "Settings",
+    blurb: "Account, AI models, passwords & cards, spaces, look",
     icon: Settings2,
     component: VaultSettingsWindow,
     size: { w: 820, h: 560 },
     minSize: { w: 560, h: 380 },
     singleton: true,
-    keywords: ["settings", "preferences", "keys", "api", "accent", "theme", "realms"],
+    keywords: ["settings", "preferences", "keys", "api", "accent", "theme", "realms", "vault"],
   },
 };
 
-export const DOCK_ORDER: AppId[] = ["terminal", "files", "docs", "mission-control", "ghost-tab", "routines", "app-forge", "browser"];
+export const DOCK_ORDER: AppId[] = ["browser", "files", "docs", "meetings", "app-forge", "routines", "terminal"];
 export const DOCK_SYSTEM: AppId[] = ["vault"];

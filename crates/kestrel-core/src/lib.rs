@@ -41,6 +41,7 @@ pub mod sse;
 pub mod streams;
 pub mod sync;
 pub mod system;
+pub mod tasks;
 pub mod team;
 pub mod turn;
 pub mod update;

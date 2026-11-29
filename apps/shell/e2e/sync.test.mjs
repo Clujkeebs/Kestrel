@@ -18,7 +18,7 @@ test("Sync: folder + passphrase (keychain only), sync now brings in another devi
   await page.keyboard.press("Control+Shift+k");
   await page.keyboard.type("sync devices");
   await page.keyboard.press("Enter");
-  const w = page.locator('[role=dialog][aria-label*="Vault"]');
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
   const syncNow = w.getByRole("button", { name: "Sync now" });
   assert.equal(await syncNow.isDisabled(), true, "needs a folder and passphrase first");
 
@@ -57,7 +57,7 @@ test("Kestrel Cloud: sign in with your server account and your setup comes to th
   await page.keyboard.press("Control+k");
   await page.keyboard.type("vault");
   await page.keyboard.press("Enter");
-  const win = page.locator('[role=dialog][aria-label="Vault & Settings"]');
+  const win = page.locator('[role=dialog][aria-label="Settings"]');
   await win.getByRole("button", { name: "Sync" }).click();
   const box = win.getByTestId("kestrel-cloud");
   await box.getByLabel("Kestrel Cloud address").fill("my-kestrel.up.railway.app");

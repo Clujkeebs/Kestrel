@@ -122,7 +122,7 @@ test("realms can be created and deleted from Settings", async () => {
   await del.click();
   await page.getByRole("button", { name: "Delete realm + history?" }).click();
   await page.waitForTimeout(300);
-  assert.doesNotMatch(await page.locator("[role=dialog][aria-label*='Vault']").innerText(), /Trading Lab/);
+  assert.doesNotMatch(await page.locator("[role=dialog][aria-label='Settings']").innerText(), /Trading Lab/);
   assert.deepEqual(errors, []);
   await context.close();
 });

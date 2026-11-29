@@ -229,18 +229,20 @@ export function MenuBar() {
 
       {/* Right */}
       <div className="flex h-full items-center gap-1">
-        <button
-          onClick={(e) => toggle("roi", anchor(e, "right"))}
-          title="Token ROI — money saved by the Context Engine this month"
-          className={`flex h-[20px] items-center gap-1.5 rounded-full px-2 font-mono text-[11px] tabular-nums shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${
-            menu?.kind === "roi" ? "bg-white/[0.1]" : "bg-white/[0.04]"
-          }`}
-        >
-          <span className={roi.live ? "text-accent" : "text-ink/80"}>${roi.savedUsdMonth.toFixed(2)}</span>
-          <span className="font-sans text-faint">saved</span>
-          <span className="text-faint">·</span>
-          <span className="text-mute">{roi.efficiencyMultiplier.toFixed(1)}×</span>
-        </button>
+        {(roi.live || roi.savedUsdMonth >= 0.01) && (
+          <button
+            onClick={(e) => toggle("roi", anchor(e, "right"))}
+            title="Token ROI — money saved by the Context Engine this month"
+            className={`flex h-[20px] items-center gap-1.5 rounded-full px-2 font-mono text-[11px] tabular-nums shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${
+              menu?.kind === "roi" ? "bg-white/[0.1]" : "bg-white/[0.04]"
+            }`}
+          >
+            <span className={roi.live ? "text-accent" : "text-ink/80"}>${roi.savedUsdMonth.toFixed(2)}</span>
+            <span className="font-sans text-faint">saved</span>
+            <span className="text-faint">·</span>
+            <span className="text-mute">{roi.efficiencyMultiplier.toFixed(1)}×</span>
+          </button>
+        )}
         <button
           aria-label="Vault"
           title={keys ? `Vault — ${keys} provider${keys === 1 ? "" : "s"} connected` : "Vault — no providers connected"}

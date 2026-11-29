@@ -642,6 +642,43 @@ function installFakeTauri() {
     },
     appearance_history: () => [...(db.looks ?? [])].reverse().map(({ id, note, createdAt }) => ({ id, note, createdAt })),
     // Docs: same rules as kestrel-core::docs (title from the first non-empty line, 1 MB cap).
+    // Tasks — mirrors kestrel-core::tasks (dated first, soonest first; done ones last).
+    task_list: () => {
+      const since = Date.now() - 12 * 3600 * 1000;
+      return (db.tasks ?? [])
+        .filter((t) => !t.doneAt || t.doneAt >= since)
+        .sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt) || Number(a.due === "") - Number(b.due === "") || a.due.localeCompare(b.due) || b.createdAt - a.createdAt);
+    },
+    task_add: ({ realmId, title, due }) => {
+      const t = title.trim().replace(/\s+/g, " ");
+      if (!t) throw "A task needs a title.";
+      if (due && !/^\d{4}-\d\d-\d\d$/.test(due)) throw `“${due}” isn't a date. Use YYYY-MM-DD, or leave it empty.`;
+      const task = { id: "t_" + ++db.seq, realmId, title: t, notes: "", due: due ?? "", source: "you", createdAt: Date.now(), doneAt: null };
+      db.tasks = [...(db.tasks ?? []), task];
+      save();
+      return task;
+    },
+    task_edit: ({ id, title, due }) => {
+      const t = (db.tasks ?? []).find((x) => x.id === id);
+      if (!t) throw "That task is gone.";
+      if (title !== undefined) t.title = title;
+      if (due !== undefined) t.due = due;
+      save();
+      return t;
+    },
+    task_done: ({ id, done }) => {
+      const t = (db.tasks ?? []).find((x) => x.id === id);
+      if (!t) throw "That task is gone.";
+      t.doneAt = done ? Date.now() : null;
+      save();
+      return t;
+    },
+    task_delete: ({ id }) => {
+      const n = (db.tasks ?? []).length;
+      db.tasks = (db.tasks ?? []).filter((x) => x.id !== id);
+      save();
+      return db.tasks.length < n;
+    },
     docs_list: () => [...(db.docs ?? [])].sort((a, b) => b.updatedAt - a.updatedAt),
     docs_save: ({ id, body }) => {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw "Bad document id.";
