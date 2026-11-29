@@ -1495,6 +1495,8 @@ pub async fn run(
     let mut nudged = false;
     // One line per action that succeeded this turn (for a reply cut off by the network).
     let mut done: Vec<String> = Vec::new();
+    // Every tool called this turn (to know when the request has been covered).
+    let mut called: Vec<String> = Vec::new();
     let mut model: String = model.to_string();
     // On Kilo's free tier the auto-router sometimes lands on a model that can't call tools
     // (it answers "Adding both now." and does nothing). Agent turns start on a free model
@@ -1628,7 +1630,16 @@ pub async fn run(
         }
         // Fast finish: every call in this step was a self-reporting action and all succeeded,
         // and the operator didn't ask a question — Kestrel reports it, no second model call.
-        if engine && !latest_ask.contains('?') && !turn.calls.is_empty() {
+        for c in &turn.calls {
+            called.push(c.name.clone());
+        }
+        // Only the base agent, and only once every kind of work the request asked for has had
+        // a call: "set up my shop and build an inventory app" must not stop after `remember`.
+        if routing
+            && !latest_ask.contains('?')
+            && !turn.calls.is_empty()
+            && crate::context::request_covered(&latest_ask, &called)
+        {
             let reports: Option<Vec<String>> = turn
                 .calls
                 .iter()

@@ -246,6 +246,17 @@ pub fn more_tools_help(loaded: &[&str]) -> String {
     )
 }
 
+/// Whether every group of work the request is about (build, look, schedule…) has had at
+/// least one call this turn. Groups that only read (none today) don't count.
+pub fn request_covered(ask: &str, called: &[String]) -> bool {
+    route(&[ask]).iter().all(|g| {
+        GROUPS
+            .iter()
+            .find(|(name, _, _)| name == g)
+            .is_none_or(|(_, _, tools)| called.iter().any(|c| tools.contains(&c.as_str())))
+    })
+}
+
 /// Last message verbatim count, and the budget (chars) for everything older.
 pub const KEEP_VERBATIM: usize = 8;
 pub const OLDER_BUDGET: usize = 6_000;
@@ -333,6 +344,17 @@ mod tests {
             t.contains(&"set_appearance") && t.contains(&"add_task") && !t.contains(&"create_app")
         );
         assert!(routed("create_app") && !routed("mcp__github__issue"));
+        let called = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let ask = "I sell cards, remember that, and build me an inventory app";
+        assert!(
+            !request_covered(ask, &called(&["remember"])),
+            "the app is still to do"
+        );
+        assert!(request_covered(ask, &called(&["remember", "create_app"])));
+        assert!(request_covered(
+            "Remember I ship Fridays",
+            &called(&["remember"])
+        ));
     }
 
     #[test]
