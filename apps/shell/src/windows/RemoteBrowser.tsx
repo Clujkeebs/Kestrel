@@ -1,151 +1,239 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, CornerDownLeft, Delete, LoaderCircle, Send } from "lucide-react";
-import type { GhostRemoteFrame, GhostRemoteInput } from "@kestrel/protocols";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { ArrowLeft, Keyboard, LoaderCircle, RotateCw } from "lucide-react";
+import type { GhostRemoteInput } from "@kestrel/protocols";
 import { ghost } from "../lib/host";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+type Key = Extract<GhostRemoteInput, { kind: "key" }>["key"];
+const KEYS: Record<string, Key> = {
+  Enter: "Enter",
+  Tab: "Tab",
+  Escape: "Escape",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  ArrowDown: "ArrowDown",
+  ArrowUp: "ArrowUp",
+  ArrowLeft: "ArrowLeft",
+  ArrowRight: "ArrowRight",
+  Home: "Home",
+  End: "End",
+  PageUp: "PageUp",
+  PageDown: "PageDown",
+};
+
+interface Live {
+  frame: string;
+  url: string;
+  width: number;
+  height: number;
+}
+
 /**
- * A browser window running headless on the Kestrel server, shown here as live snapshots.
- * Taps on the picture, typed text and keys go to the real page, so you can sign in to a
- * site (or record a recipe) from an iPad or phone. Logins stay in this realm's profile.
+ * The Browser when Chromium runs on the Kestrel server: a live picture of the page (Chrome's
+ * screencast, pushed as it changes) that you use directly — tap to click, drag to scroll, and
+ * type with the keyboard straight into the page. Logins stay in this realm's profile.
  */
 export function RemoteBrowser({ realmId }: { realmId: string }) {
-  const [frame, setFrame] = useState<GhostRemoteFrame | null>(null);
+  const [url, setUrl] = useState("");
+  const [has, setHas] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const imgRef = useRef<HTMLImageElement>(null);
-  const alive = useRef(true);
-  const wake = useRef<() => void>(() => {});
+  const [keyboard, setKeyboard] = useState(false);
+  const img = useRef<HTMLImageElement>(null);
+  const size = useRef({ width: 1280, height: 800 });
+  const keys = useRef<HTMLInputElement>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  // Poll for snapshots: fast right after you act, slower while idle.
+  // Live frames: the server pushes one whenever the page changes. Falls back to snapshots.
   useEffect(() => {
-    alive.current = true;
-    let timer = 0;
-    let idle = 0;
-    const tick = async () => {
-      if (!alive.current) return;
-      try {
-        const f = await ghost.remoteFrame(realmId);
-        if (!alive.current) return;
-        setFrame(f);
+    let alive = true;
+    let poll = 0;
+    const show = (f: Live) => {
+      size.current = { width: f.width || size.current.width, height: f.height || size.current.height };
+      if (img.current) img.current.src = `data:image/jpeg;base64,${f.frame}`;
+      setHas(true);
+      setUrl(f.url);
+    };
+    const snapshots = () => {
+      const tick = async () => {
+        if (!alive) return;
+        try {
+          show(await ghost.remoteFrame(realmId));
+          setError(null);
+        } catch (e) {
+          setError(msg(e));
+        }
+        poll = window.setTimeout(() => void tick(), 700);
+      };
+      void tick();
+    };
+    let failures = 0;
+    let es: EventSource | null = null;
+    const connect = () => {
+      es = new EventSource(`/v1/browser/live?realm=${encodeURIComponent(realmId)}`, { withCredentials: true });
+      es.addEventListener("frame", (e) => {
+        failures = 0;
         setError(null);
-      } catch (e) {
-        if (alive.current) setError(msg(e));
-      }
-      idle += 1;
-      timer = window.setTimeout(() => void tick(), idle < 6 ? 450 : 1500);
+        try {
+          show(JSON.parse((e as MessageEvent).data) as Live);
+        } catch {
+          /* a broken frame: the next one replaces it */
+        }
+      });
+      es.addEventListener("closed", () => {
+        es?.close();
+        if (alive) setError("The page was closed. Type an address above to open one.");
+      });
+      es.onerror = () => {
+        failures += 1;
+        if (failures >= 3) {
+          es?.close();
+          es = null;
+          if (alive) snapshots();
+        }
+      };
     };
-    wake.current = () => {
-      idle = 0;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void tick(), 150);
-    };
-    void tick();
+    connect();
     return () => {
-      alive.current = false;
-      window.clearTimeout(timer);
+      alive = false;
+      es?.close();
+      window.clearTimeout(poll);
     };
   }, [realmId]);
 
-  const send = async (input: GhostRemoteInput) => {
-    setSending(true);
-    try {
-      await ghost.remoteInput(realmId, input);
-      setError(null);
-    } catch (e) {
-      setError(msg(e));
-    } finally {
-      setSending(false);
-      wake.current();
+  // Inputs go out one at a time, in order (typing fast must not reorder letters).
+  const send = (input: GhostRemoteInput) => {
+    queue.current = queue.current.then(() =>
+      ghost.remoteInput(realmId, input).then(
+        () => setError(null),
+        (e: unknown) => setError(msg(e)),
+      ),
+    );
+  };
+
+  // Tap = click; drag = scroll (finger up moves the page down, like any touch screen).
+  const drag = useRef<{ x: number; y: number; last: number; moved: boolean; pending: number; raf: number | null } | null>(null);
+  const toPage = (cx: number, cy: number) => {
+    const el = img.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return null;
+    return { x: ((cx - r.left) / r.width) * size.current.width, y: ((cy - r.top) / r.height) * size.current.height };
+  };
+  const down = (e: RPointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, last: e.clientY, moved: false, pending: 0, raf: null };
+  };
+  const move = (e: RPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+    d.moved = true;
+    const scale = img.current ? size.current.height / img.current.getBoundingClientRect().height : 1;
+    d.pending += (d.last - e.clientY) * scale;
+    d.last = e.clientY;
+    if (d.raf === null) {
+      d.raf = requestAnimationFrame(() => {
+        d.raf = null;
+        if (Math.abs(d.pending) >= 1) send({ kind: "scroll", dy: Math.round(d.pending) });
+        d.pending = 0;
+      });
     }
   };
-
-  const tap = (e: React.MouseEvent<HTMLImageElement>) => {
-    const img = imgRef.current;
-    if (!img || !frame) return;
-    const r = img.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * frame.width;
-    const y = ((e.clientY - r.top) / r.height) * frame.height;
-    void send({ kind: "click", x, y });
+  const up = (e: RPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.moved) return;
+    const p = toPage(e.clientX, e.clientY);
+    if (!p) return;
+    send({ kind: "click", ...p });
+    // Keep the keyboard on the page after a tap (on a field, typing just works).
+    if (keyboard) keys.current?.focus({ preventScroll: true });
+    else wrap.current?.focus({ preventScroll: true });
   };
+  const wrap = useRef<HTMLDivElement>(null);
 
-  const typeIt = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!text) return;
-    const t = text;
-    setText("");
-    void send({ kind: "type", text: t });
+  // A hardware keyboard (or the iPad's, via the hidden field) types straight into the page.
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = KEYS[e.key];
+    if (k) {
+      e.preventDefault();
+      send({ kind: "key", key: k });
+    } else if (e.key.length === 1 && e.target === wrap.current) {
+      e.preventDefault();
+      send({ kind: "type", text: e.key });
+    }
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="remote-browser">
       <div className="flex items-center gap-1.5 text-[11.5px]">
-        <button className="k-btn !h-7 !px-2" aria-label="Back" onClick={() => void send({ kind: "back" })}>
+        <button className="k-btn !h-7 !px-2" aria-label="Back" onClick={() => send({ kind: "back" })}>
           <ArrowLeft className="size-3.5" />
         </button>
-        <span className="min-w-0 flex-1 truncate font-mono text-mute">{frame?.url ?? "Opening…"}</span>
-        {sending && <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" />}
-        <button className="k-btn !h-7 !px-2" aria-label="Scroll up" onClick={() => void send({ kind: "scroll", dy: -500 })}>
-          <ArrowUp className="size-3.5" />
+        <button className="k-btn !h-7 !px-2" aria-label="Reload" onClick={() => url && send({ kind: "navigate", url })} disabled={!url}>
+          <RotateCw className="size-3.5" />
         </button>
-        <button className="k-btn !h-7 !px-2" aria-label="Scroll down" onClick={() => void send({ kind: "scroll", dy: 500 })}>
-          <ArrowDown className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate font-mono text-mute">{url || "Opening…"}</span>
+        <button
+          className={`k-btn !h-7 !px-2 ${keyboard ? "!bg-accent/20" : ""}`}
+          aria-label={keyboard ? "Hide keyboard" : "Keyboard"}
+          aria-pressed={keyboard}
+          onClick={() => {
+            const on = !keyboard;
+            setKeyboard(on);
+            if (on) keys.current?.focus({ preventScroll: true });
+            else keys.current?.blur();
+          }}
+        >
+          <Keyboard className="size-3.5" />
         </button>
       </div>
       <div
-        className="relative grid min-h-0 flex-1 place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+        ref={wrap}
+        tabIndex={0}
+        onKeyDown={onKey}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={() => (drag.current = null)}
         onWheel={(e) => {
-          if (Math.abs(e.deltaY) > 4) void send({ kind: "scroll", dy: e.deltaY });
+          if (Math.abs(e.deltaY) > 2) send({ kind: "scroll", dy: e.deltaY });
         }}
+        className="relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
+        aria-label="Web page — tap to click, drag to scroll, type to enter text"
       >
-        {frame ? (
-          <img
-            ref={imgRef}
-            alt={`Live page: ${frame.title || frame.url}`}
-            src={`data:image/jpeg;base64,${frame.frame}`}
-            onClick={tap}
-            className="max-h-full max-w-full cursor-pointer object-contain select-none"
-            draggable={false}
-          />
-        ) : (
-          <LoaderCircle className="size-5 animate-spin text-faint" />
-        )}
-      </div>
-      <form className="flex items-center gap-1.5" onSubmit={typeIt}>
+        <img
+          ref={img}
+          alt={url ? `Live page: ${url}` : "Live page"}
+          // Absolutely placed: a 1600px frame must never widen the window's layout.
+          className={`pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain select-none ${has ? "" : "hidden"}`}
+          draggable={false}
+        />
+        {!has && <LoaderCircle className="size-5 animate-spin text-faint" />}
+        {/* The iPad's on-screen keyboard needs a real text field: this one passes every
+            letter straight to the page and stays empty. */}
         <input
-          className="k-input !h-8 flex-1"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Tap a field on the page, then type here"
-          aria-label="Text to type into the page"
+          ref={keys}
+          aria-label="Type into the page"
+          className="absolute bottom-0 left-0 h-px w-px opacity-0"
           autoCapitalize="none"
           autoCorrect="off"
+          autoComplete="off"
           spellCheck={false}
+          value=""
+          onChange={(e) => {
+            const t = e.target.value;
+            if (t) send({ kind: "type", text: t });
+          }}
+          onKeyDown={onKey}
+          onBlur={() => setKeyboard(false)}
         />
-        <button type="submit" className="k-btn k-btn-accent !h-8" disabled={!text} aria-label="Type into the page">
-          <Send className="size-3.5" /> Type
-        </button>
-        <button
-          type="button"
-          className="k-btn !h-8 !px-2"
-          aria-label="Backspace"
-          onClick={() => void send({ kind: "key", key: "Backspace" })}
-        >
-          <Delete className="size-3.5" />
-        </button>
-        <button type="button" className="k-btn !h-8 !px-2" aria-label="Tab" onClick={() => void send({ kind: "key", key: "Tab" })}>
-          Tab
-        </button>
-        <button type="button" className="k-btn !h-8 !px-2" aria-label="Enter" onClick={() => void send({ kind: "key", key: "Enter" })}>
-          <CornerDownLeft className="size-3.5" />
-        </button>
-      </form>
+      </div>
       {error && <div className="rounded-[8px] bg-danger/15 px-3 py-2 text-[11.5px] text-ink">{error}</div>}
       <p className="text-[11px] text-faint">
-        This browser runs on your Kestrel server. Passwords you type go straight to the site; Kestrel keeps the signed-in session for this
-        realm's Ghost-Tabs.
+        Runs on your Kestrel server. Tap to click, drag to scroll, and use the keyboard button to type. Passwords go straight to the site.
       </p>
     </div>
   );

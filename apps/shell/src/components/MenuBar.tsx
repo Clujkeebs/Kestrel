@@ -191,7 +191,7 @@ export function MenuBar() {
     <header
       aria-label="Menu bar"
       data-tauri-drag-region
-      className="absolute inset-x-0 top-0 z-[9000] flex h-[30px] items-center justify-between border-b border-white/[0.07] bg-[#0A0A0C]/70 px-2 text-[12.5px] backdrop-blur-2xl backdrop-saturate-150"
+      className="absolute inset-x-0 top-0 z-[9000] flex h-[30px] items-center justify-between border-b border-white/[0.07] bg-[#0A0A0C]/85 px-2 text-[12.5px] backdrop-blur-md"
       style={{ animation: "k-slide-down 520ms var(--ease-out-quint) 380ms both" }}
     >
       {/* Left */}

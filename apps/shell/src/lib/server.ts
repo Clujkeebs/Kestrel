@@ -5,6 +5,8 @@
  */
 
 export interface ServerMe {
+  /** Unique per account (a new one if the account is recreated). */
+  id?: string;
   username: string;
   /** The server's owner (its first account) also gets the terminal and MCP servers. */
   owner: boolean;

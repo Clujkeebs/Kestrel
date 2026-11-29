@@ -50,6 +50,11 @@ To update: set the new `KESTREL_SHA256` and a fresh token, upload, then clear th
 Optional settings (Variables):
 - `KESTREL_RESET_ACCOUNTS=<word>`: a one-time fresh start. Existing accounts move to `/data/archive/<time>/`
   (never deleted), and the word is remembered so it runs only once.
+- `KESTREL_OWNER=<username>`: the account that owns the server (Terminal, Browser, MCP). Without it, the
+  oldest account. Set it whenever accounts can be wiped, so the next sign-up can never become the owner.
+- `KESTREL_WIPE_ON_UPDATE=<username>[,<username>]`: beta testing. Each new version (each new
+  `KESTREL_SHA256`) moves these accounts to `/data/archive/update-<time>/` (kept, not deleted), so
+  creating the account again runs the whole first-time setup.
 - `KESTREL_SIGNUP=closed`: only the first account can be created, which makes it a private server.
 - `KESTREL_MAX_ACCOUNTS`: the maximum number of accounts (default 100).
 - `KESTREL_KILO_URL`: use a different OpenAI-compatible gateway instead of Kilo.

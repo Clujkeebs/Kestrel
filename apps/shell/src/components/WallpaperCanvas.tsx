@@ -27,8 +27,33 @@ function contourPaths(cx: number, cy: number, rings: number, step: number, seed:
   return out;
 }
 
-const GRAIN =
-  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")";
+/**
+ * Film grain as a small pre-drawn noise tile (drawn once). An SVG turbulence filter with a
+ * blend mode re-composites the whole screen whenever anything above it changes.
+ */
+let grainUrl: string | null = null;
+function grainTile(): string {
+  if (grainUrl !== null) return grainUrl;
+  grainUrl = "";
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 160;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      const img = ctx.createImageData(160, 160);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = Math.random() * 255;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = 255 * 0.55 * Math.random();
+      }
+      ctx.putImageData(img, 0, 0);
+      grainUrl = `url(${c.toDataURL("image/png")})`;
+    }
+  } catch {
+    /* no canvas: no grain */
+  }
+  return grainUrl;
+}
 
 function WallpaperCanvasImpl() {
   const settings = useSettings();
@@ -40,7 +65,8 @@ function WallpaperCanvasImpl() {
   const paths = useMemo(() => [...contourPaths(1180, 360, 22, 44, 0.7), ...contourPaths(260, 900, 9, 38, 2.1)], []);
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-wall" aria-hidden>
+    // Its own compositing layer, so windows and the dock moving above it never repaint it.
+    <div className="absolute inset-0 overflow-hidden bg-wall [contain:strict] [transform:translateZ(0)]" aria-hidden>
       {/* Slate depth from the upper left */}
       <div
         className="absolute inset-0"
@@ -99,7 +125,7 @@ function WallpaperCanvasImpl() {
         className="absolute inset-0"
         style={{ background: "radial-gradient(130% 100% at 50% 40%, transparent 55%, rgb(0 0 0 / 0.55))" }}
       />
-      {grain && <div className="absolute inset-0 opacity-[0.055] mix-blend-screen" style={{ backgroundImage: GRAIN }} />}
+      {grain && <div className="absolute inset-0 opacity-[0.035]" style={{ backgroundImage: grainTile() }} />}
     </div>
   );
 }

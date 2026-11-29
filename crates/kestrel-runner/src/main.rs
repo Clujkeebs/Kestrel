@@ -251,6 +251,35 @@ async fn main() {
                 std::process::exit(1);
             }
         };
+        // Beta: a fresh start for these accounts on every new version
+        // (KESTREL_WIPE_ON_UPDATE=name[,name]). Archived under data/archive/, never deleted.
+        if let Ok(names) = std::env::var("KESTREL_WIPE_ON_UPDATE") {
+            let version = std::env::var("KESTREL_SHA256")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+            let tag: String = version
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(16)
+                .collect();
+            let marker = args.data.join(format!("wiped-{tag}.done"));
+            if !marker.exists() {
+                let dest = args
+                    .data
+                    .join("archive")
+                    .join(format!("update-{}", kestrel_core::realms::now_ms()));
+                for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    if let Some(to) = accounts.archive_user(name, &dest) {
+                        log(format!(
+                            "new version: account {name} archived in {} for a fresh start",
+                            to.display()
+                        ));
+                    }
+                }
+                let _ = std::fs::write(&marker, b"");
+            }
+        }
         match tokio::net::TcpListener::bind(addr).await {
             Ok(l) => {
                 log(format!(

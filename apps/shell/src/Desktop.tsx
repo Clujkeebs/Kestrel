@@ -175,7 +175,13 @@ export function Desktop() {
 
   return (
     <main
-      className="relative h-screen w-screen overflow-hidden select-none"
+      // overflow: clip, not hidden: a "hidden" box can still be scrolled when something near
+      // the screen edge gets focus, which slid the whole desktop sideways.
+      className="relative h-screen w-screen overflow-hidden [overflow:clip] select-none"
+      onScroll={(e) => {
+        e.currentTarget.scrollLeft = 0;
+        e.currentTarget.scrollTop = 0;
+      }}
       onContextMenu={(e) => {
         const t = e.target as HTMLElement;
         if (t.closest("input, textarea, [contenteditable=true]")) return;

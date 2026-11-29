@@ -240,8 +240,10 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
         style={{
           borderRadius: radius,
           background: "var(--k-win-bg, rgb(18 18 22 / 0.82))",
-          backdropFilter: "var(--k-win-blur, blur(36px) saturate(150%))",
-          WebkitBackdropFilter: "var(--k-win-blur, blur(36px) saturate(150%))",
+          // No backdrop blur while dragging or resizing: re-blurring the page behind a moving
+          // window every frame is what makes it stutter on an iPad.
+          backdropFilter: interacting ? "none" : "var(--k-win-blur, blur(36px) saturate(150%))",
+          WebkitBackdropFilter: interacting ? "none" : "var(--k-win-blur, blur(36px) saturate(150%))",
         }}
       >
         {/* Title bar */}
@@ -296,13 +298,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
               height: "calc(100% / var(--k-content-zoom, 1))",
             }}
           >
-            {AppBody ? (
-              <ErrorBoundary
-                fallback={(error, reset) => <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => close(id)} />}
-              >
-                <AppBody windowId={id} props={win.props} />
-              </ErrorBoundary>
-            ) : null}
+            {AppBody ? <WindowContent appId={win.appId} id={id} props={win.props} /> : null}
           </div>
         </div>
 
@@ -368,6 +364,30 @@ function WinDot({
 }
 
 export const OSWindow = memo(OSWindowImpl);
+
+/** The app inside a window. Memoized so moving or resizing the window doesn't redraw it. */
+const WindowContent = memo(function WindowContent({
+  appId,
+  id,
+  props,
+}: {
+  appId: keyof typeof APPS;
+  id: string;
+  props: Record<string, unknown>;
+}) {
+  const app = APPS[appId];
+  const AppBody = app.component;
+  if (!AppBody) return null;
+  return (
+    <ErrorBoundary
+      fallback={(error, reset) => (
+        <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => useWindows.getState().close(id)} />
+      )}
+    >
+      <AppBody windowId={id} props={props} />
+    </ErrorBoundary>
+  );
+});
 
 function AppCrash({ name, error, onRestart, onClose }: { name: string; error: Error; onRestart: () => void; onClose: () => void }) {
   return (

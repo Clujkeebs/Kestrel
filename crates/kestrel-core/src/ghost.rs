@@ -551,6 +551,18 @@ pub fn push_recorded(steps: &mut Vec<Step>, step: Step) {
     steps.push(step);
 }
 
+/// One frame of [`GhostManager::screencast`].
+#[derive(Debug, Clone, Serialize)]
+pub struct LiveFrame {
+    /// JPEG, base64.
+    pub frame: String,
+    /// The page's address (kept up to date as it navigates).
+    pub url: String,
+    /// The page's viewport in CSS pixels (taps use these).
+    pub width: u32,
+    pub height: u32,
+}
+
 /// What the remote viewer shows: the current page as a JPEG plus where it is.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -823,6 +835,103 @@ impl GhostManager {
             width: info.get("w").and_then(Value::as_u64).unwrap_or(1280) as u32,
             height: info.get("h").and_then(Value::as_u64).unwrap_or(800) as u32,
         })
+    }
+
+    /// Live view of the open Browser window: Chrome pushes a JPEG whenever the page changes
+    /// (its screencast), at most ~`max_fps` a second. The stream ends when the receiver is
+    /// dropped or the window closes. Frames carry the page's CSS size for taps.
+    pub async fn screencast(
+        &self,
+        realm_id: &str,
+        max_fps: u32,
+    ) -> Result<tokio::sync::mpsc::Receiver<LiveFrame>, String> {
+        let page = {
+            let recs = self.recordings.lock().await;
+            recs.get(realm_id)
+                .ok_or("No sign-in or recording window is open for this realm.")?
+                .page
+                .clone()
+        };
+        let mut events = page.subscribe();
+        page.cmd(
+            "Page.startScreencast",
+            json!({ "format": "jpeg", "quality": 60, "maxWidth": 1600, "maxHeight": 1600, "everyNthFrame": 1 }),
+        )
+        .await?;
+        let mut url = page
+            .eval("location.href")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let (tx, rx) = tokio::sync::mpsc::channel::<LiveFrame>(2);
+        let gap = Duration::from_millis(1000 / u64::from(max_fps.clamp(1, 30)));
+        tokio::spawn(async move {
+            let mut last = tokio::time::Instant::now() - gap;
+            loop {
+                let ev = match tokio::time::timeout(Duration::from_secs(20), events.recv()).await {
+                    Ok(Ok(ev)) => ev,
+                    Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+                    Ok(Err(_)) => break, // browser gone
+                    Err(_) => {
+                        // Nothing changed for a while: is anyone still watching?
+                        if tx.is_closed() {
+                            break;
+                        }
+                        continue;
+                    }
+                };
+                if ev.session.as_deref() != Some(page.session()) {
+                    continue;
+                }
+                if ev.method == "Page.frameNavigated" {
+                    let f = &ev.params["frame"];
+                    if f.get("parentId").is_none() {
+                        if let Some(u) = f.get("url").and_then(Value::as_str) {
+                            url = u.to_string();
+                        }
+                    }
+                    continue;
+                }
+                if ev.method != "Page.screencastFrame" {
+                    continue;
+                }
+                let p = &ev.params;
+                if let Some(id) = p.get("sessionId").and_then(Value::as_i64) {
+                    // Chrome sends the next frame only after this ack.
+                    let _ = page
+                        .cmd("Page.screencastFrameAck", json!({ "sessionId": id }))
+                        .await;
+                }
+                if last.elapsed() < gap {
+                    continue;
+                }
+                last = tokio::time::Instant::now();
+                let meta = p.get("metadata");
+                let num = |k: &str| {
+                    meta.and_then(|m| m.get(k))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                };
+                let frame = LiveFrame {
+                    frame: p
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    url: url.clone(),
+                    width: num("deviceWidth").round() as u32,
+                    height: num("deviceHeight").round() as u32,
+                };
+                match tx.try_send(frame) {
+                    Ok(()) => {}
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {} // viewer behind: skip
+                    Err(_) => break,                                           // viewer gone
+                }
+            }
+            let _ = page.cmd("Page.stopScreencast", json!({})).await;
+        });
+        Ok(rx)
     }
 
     /// The address of the open Browser / sign-in window, if one is open.

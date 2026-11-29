@@ -287,8 +287,24 @@ impl Accounts {
         self.get(&id).ok_or_else(|| "account vanished".into())
     }
 
-    /// The server's owner: the oldest account. Only the owner gets the terminal and MCP.
+    /// The server's owner: the account named in `KESTREL_OWNER` when that's set (so a wiped
+    /// owner account can never hand the terminal to whoever signs up next), otherwise the
+    /// oldest account. Only the owner gets the terminal and MCP.
     pub fn owner_id(&self) -> Option<String> {
+        if let Some(name) = std::env::var("KESTREL_OWNER")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            return self
+                .db()
+                .query_row("SELECT id FROM accounts WHERE username=?1", [name], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .ok()
+                .flatten();
+        }
         self.db()
             .query_row(
                 "SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1",
@@ -323,6 +339,39 @@ impl Accounts {
             .map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(self.dir.join("users").join(id));
         Ok(())
+    }
+
+    /// Move an account out of the way: its row is removed and its folder moved under `dest`
+    /// (kept, not deleted). Returns the archived folder. For the beta "fresh start on every
+    /// update" (`KESTREL_WIPE_ON_UPDATE`).
+    pub fn archive_user(&self, username: &str, dest: &Path) -> Option<PathBuf> {
+        let id: String = self
+            .db()
+            .query_row(
+                "SELECT id FROM accounts WHERE username=?1",
+                [username.trim()],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        if !id.starts_with("acct_") || !id[5..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&id);
+        self.db()
+            .execute("DELETE FROM accounts WHERE id=?1", [&id])
+            .ok()?;
+        let from = self.dir.join("users").join(&id);
+        let to = dest.join(&id);
+        let _ = std::fs::create_dir_all(dest);
+        if from.exists() {
+            std::fs::rename(&from, &to).ok()?;
+        }
+        Some(to)
     }
 
     pub fn sign_in(&self, username: &str, password: &str) -> Option<Account> {
@@ -407,6 +456,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("kestrel-accounts-{}", random_hex(6)));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn archive_user_keeps_the_files_and_frees_the_name() {
+        let dir = temp();
+        let a = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+        let sam = a.sign_up("sam@example.com", "correct horse").unwrap();
+        std::fs::create_dir_all(a.user_dir(&sam.id)).unwrap();
+        std::fs::write(a.user_dir(&sam.id).join("note.txt"), "keep me").unwrap();
+        let dest = dir.join("archive").join("t");
+        let to = a.archive_user("SAM@example.com", &dest).expect("archived");
+        assert_eq!(
+            std::fs::read_to_string(to.join("note.txt")).unwrap(),
+            "keep me"
+        );
+        assert!(a.get(&sam.id).is_none() && !a.user_dir(&sam.id).exists());
+        assert!(
+            a.sign_up("sam@example.com", "correct horse").is_ok(),
+            "name is free again"
+        );
+        assert!(a.archive_user("nobody", &dest).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

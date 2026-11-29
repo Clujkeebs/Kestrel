@@ -13,7 +13,9 @@ import { MicButton } from "./MicButton";
 
 /** Onboarding is per account on a server (several people share one), per device otherwise. */
 function doneKey(): string {
-  const who = inServer() ? serverMe()?.username : null;
+  // By account id: an account recreated under the same name gets the setup again.
+  const me = inServer() ? serverMe() : null;
+  const who = me ? (me.id ?? me.username) : null;
   return who ? `kestrel.onboarded:${who}` : "kestrel.onboarded";
 }
 

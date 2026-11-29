@@ -26,7 +26,7 @@ TOOLS = os.path.join(DATA, "tools")
 APT_CACHE = os.path.join(DATA, "apt", "archives")
 APT_LIST = os.path.join(HOME, ".kestrel", "apt-packages")
 # Always there: the browser for Ghost-Tabs and the basics a terminal needs.
-BASE_APT = ["chromium", "fonts-liberation", "fonts-dejavu-core", "fonts-noto-core", "fonts-noto-cjk", "fonts-noto-color-emoji", "git", "curl", "ca-certificates",
+BASE_APT = ["chromium", "xvfb", "fonts-liberation", "fonts-dejavu-core", "fonts-noto-core", "fonts-noto-cjk", "fonts-noto-color-emoji", "git", "curl", "ca-certificates",
             "procps", "less", "nano", "unzip", "xz-utils", "openssh-client", "build-essential"]
 NODE_MAJOR = "22"
 

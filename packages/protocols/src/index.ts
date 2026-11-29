@@ -422,7 +422,23 @@ export interface GhostRemoteFrame {
 export type GhostRemoteInput =
   | { kind: "click"; x: number; y: number }
   | { kind: "type"; text: string }
-  | { kind: "key"; key: "Enter" | "Tab" | "Escape" | "Backspace" | "ArrowDown" | "ArrowUp" }
+  | {
+      kind: "key";
+      key:
+        | "Enter"
+        | "Tab"
+        | "Escape"
+        | "Backspace"
+        | "Delete"
+        | "ArrowDown"
+        | "ArrowUp"
+        | "ArrowLeft"
+        | "ArrowRight"
+        | "Home"
+        | "End"
+        | "PageUp"
+        | "PageDown";
+    }
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
   | { kind: "navigate"; url: string };

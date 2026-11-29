@@ -58,8 +58,9 @@ function Tile({
           setBounce((b) => b + 1);
           onClick();
         }}
-        className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-[width,height] duration-[110ms] ease-out active:brightness-90"
-        style={{ width: size, height: size }}
+        className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
+        // Magnify with a transform (no layout, no re-blur of the dock), growing upward.
+        style={{ width: BASE, height: BASE, transform: size === BASE ? undefined : `scale(${size / BASE})`, transformOrigin: "50% 100%" }}
       >
         <span
           key={bounce}
@@ -106,8 +107,18 @@ export function Dock() {
     ),
   );
   const exposeOpen = useShell((s) => s.exposeOpen);
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
+  const frame = useRef<number | null>(null);
   const onMove = (x: number) => {
+    // Touch screens never hover: no magnification there. Elsewhere, one update per frame.
+    if (coarse || frame.current !== null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      magnify(x);
+    });
+  };
+  const magnify = (x: number) => {
     const next: Record<string, number> = {};
     tiles.current.forEach((el, key) => {
       const r = el.getBoundingClientRect();
@@ -150,7 +161,7 @@ export function Dock() {
           } else openApp(id);
         }}
       >
-        <Icon style={{ width: size * 0.44, height: size * 0.44 }} strokeWidth={1.6} />
+        <Icon style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
     );
   };
@@ -159,7 +170,11 @@ export function Dock() {
     <nav
       aria-label="Dock"
       onMouseMove={(e) => onMove(e.clientX)}
-      onMouseLeave={() => setScales({})}
+      onMouseLeave={() => {
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        frame.current = null;
+        setScales({});
+      }}
       // Centered in the window area: a pinned side chat takes the right edge.
       className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex items-end gap-[10px] rounded-[22px] px-[12px] pt-[8px] pb-[6px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
@@ -187,9 +202,9 @@ export function Dock() {
             <span className="relative grid place-items-center">
               <span
                 className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
-                style={{ width: size * 0.6, height: size * 0.46 }}
+                style={{ width: BASE * 0.6, height: BASE * 0.46 }}
               >
-                <Icon style={{ width: size * 0.26, height: size * 0.26 }} strokeWidth={1.75} className="text-mute" />
+                <Icon style={{ width: BASE * 0.26, height: BASE * 0.26 }} strokeWidth={1.75} className="text-mute" />
               </span>
             </span>
           </Tile>

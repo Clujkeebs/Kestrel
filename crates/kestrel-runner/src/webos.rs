@@ -53,7 +53,7 @@ pub struct UserOs {
     pty: Option<Arc<PtyManager>>,
     mcp: Option<Arc<McpHub>>,
     /// Ghost-Tabs: a headless browser on the server, driven remotely (owner only).
-    ghost: Option<Arc<GhostManager>>,
+    pub ghost: Option<Arc<GhostManager>>,
     file_index: Option<Arc<FileIndex>>,
     routine_cancel: Mutex<CancellationToken>,
     server_cancel: CancellationToken,

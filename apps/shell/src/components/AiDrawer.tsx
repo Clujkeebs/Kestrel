@@ -47,10 +47,16 @@ const SUGGESTIONS = ["What should I do next?", "Remind me Friday to order hoodie
 function Orb({ size = 72, live = false }: { size?: number; live?: boolean }) {
   return (
     <div className="relative grid place-items-center" style={{ width: size, height: size }}>
-      <span className="absolute inset-0 animate-k-ping rounded-full shadow-[inset_0_0_0_1px_var(--k-accent)]" />
+      {/* Rings a few times when the chat opens, then rests: an endless animation over the
+          desktop forces a repaint every frame. */}
+      <span
+        className="absolute inset-0 animate-k-ping rounded-full shadow-[inset_0_0_0_1px_var(--k-accent)]"
+        style={{ animationIterationCount: 2, animationFillMode: "forwards" }}
+      />
       <span className="absolute inset-[18%] rounded-full bg-accent/10 blur-md" />
       <span className="absolute inset-[22%] rounded-full shadow-[inset_0_0_0_1.5px_color-mix(in_oklab,var(--k-accent)_70%,transparent)]" />
-      <span className={`size-[22%] rounded-full bg-accent shadow-[0_0_24px_var(--k-accent)] ${live ? "" : "animate-k-pulse"}`} />
+      {/* Pulses only while a reply is coming in. */}
+      <span className={`size-[22%] rounded-full bg-accent shadow-[0_0_24px_var(--k-accent)] ${live ? "animate-k-pulse" : ""}`} />
     </div>
   );
 }

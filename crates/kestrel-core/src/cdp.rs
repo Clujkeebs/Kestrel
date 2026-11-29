@@ -34,6 +34,58 @@ pub struct Browser {
     events: broadcast::Sender<CdpEvent>,
 }
 
+/// A virtual screen for "headless" browsers on Linux servers: starts `Xvfb` once (1920×1080)
+/// and returns its DISPLAY, or `None` where there's no Xvfb (or KESTREL_XVFB=off).
+fn virtual_display() -> Option<String> {
+    use std::sync::OnceLock;
+    static DISPLAY: OnceLock<Option<String>> = OnceLock::new();
+    DISPLAY
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") || std::env::var("KESTREL_XVFB").is_ok_and(|v| v == "off")
+            {
+                return None;
+            }
+            let xvfb = ["/usr/bin/Xvfb", "/usr/local/bin/Xvfb"]
+                .into_iter()
+                .find(|p| Path::new(p).exists())?;
+            for n in 90..100 {
+                let display = format!(":{n}");
+                if Path::new(&format!("/tmp/.X11-unix/X{n}")).exists() {
+                    continue; // taken (maybe ours from before a restart: a fresh one is safer)
+                }
+                let child = std::process::Command::new(xvfb)
+                    .args([
+                        display.as_str(),
+                        "-screen",
+                        "0",
+                        "1920x1080x24",
+                        "-nolisten",
+                        "tcp",
+                        "-ac",
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+                let Ok(mut child) = child else { return None };
+                for _ in 0..50 {
+                    if Path::new(&format!("/tmp/.X11-unix/X{n}")).exists() {
+                        // Lives as long as Kestrel does.
+                        std::mem::forget(child);
+                        return Some(display);
+                    }
+                    if let Ok(Some(_)) = child.try_wait() {
+                        break; // it exited: try the next number
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                let _ = child.kill();
+            }
+            None
+        })
+        .clone()
+}
+
 fn running_as_root() -> bool {
     #[cfg(unix)]
     {
@@ -87,8 +139,20 @@ impl Browser {
                 "--mute-audio",
                 "--window-size=1280,800",
             ]);
+        // Sites (Google sign-in above all) refuse browsers that look automated.
+        cmd.arg("--disable-blink-features=AutomationControlled");
         if headless {
-            cmd.arg("--headless=new");
+            // A server has no screen: run a normal Chrome on a virtual one (Xvfb) instead of
+            // headless mode, which announces itself as "HeadlessChrome" with an impossible
+            // 800×600 screen. Without Xvfb (or with KESTREL_XVFB=off), plain headless.
+            match virtual_display() {
+                Some(display) => {
+                    cmd.env("DISPLAY", display);
+                }
+                None => {
+                    cmd.arg("--headless=new");
+                }
+            }
         }
         // Chrome refuses to sandbox as root (containers); normal users keep the sandbox.
         if running_as_root() {
@@ -300,6 +364,7 @@ impl Browser {
     }
 }
 
+#[derive(Clone)]
 pub struct Page {
     browser: Arc<Browser>,
     session: String,
@@ -309,6 +374,11 @@ pub struct Page {
 impl Page {
     pub fn session(&self) -> &str {
         &self.session
+    }
+
+    /// Every CDP event from this page's browser (filter on `session`).
+    pub fn subscribe(&self) -> broadcast::Receiver<CdpEvent> {
+        self.browser.subscribe()
     }
 
     pub async fn cmd(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -388,9 +458,17 @@ impl Page {
             "Escape" => ("Escape", 27),
             "ArrowDown" => ("ArrowDown", 40),
             "ArrowUp" => ("ArrowUp", 38),
+            "ArrowLeft" => ("ArrowLeft", 37),
+            "ArrowRight" => ("ArrowRight", 39),
+            "Backspace" => ("Backspace", 8),
+            "Delete" => ("Delete", 46),
+            "Home" => ("Home", 36),
+            "End" => ("End", 35),
+            "PageUp" => ("PageUp", 33),
+            "PageDown" => ("PageDown", 34),
             _ => {
                 return Err(format!(
-                    "Unsupported key '{key}' (Enter, Tab, Escape, ArrowDown, ArrowUp)."
+                    "Unsupported key '{key}' (Enter, Tab, Escape, Backspace, Delete, arrows, Home, End, PageUp, PageDown)."
                 ))
             }
         };

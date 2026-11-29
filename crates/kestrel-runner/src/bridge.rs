@@ -522,6 +522,70 @@ impl Bridge {
         }
     }
 
+    /// The Browser's live view as Server-Sent Events: `event: frame` with
+    /// `{frame, width, height}` whenever the page changes (Chrome's screencast, ≤12 a
+    /// second). Owner only, like the Browser itself. `GET /v1/browser/live?realm=<id>`.
+    pub async fn browser_live(&self, sock: &mut TcpStream, req: Request) {
+        let acct = req
+            .auth
+            .as_deref()
+            .or(req.session.as_deref())
+            .and_then(|sid| self.session_account(sid));
+        let Some(os) = acct.and_then(|id| self.os(&id).ok()) else {
+            return respond(
+                sock,
+                Reply::json(401, json!({ "error": "Please sign in." })),
+            )
+            .await;
+        };
+        let realm: String = req
+            .path
+            .split_once('?')
+            .map(|(_, q)| q)
+            .unwrap_or("")
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("realm="))
+            .unwrap_or("")
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let Some(ghost) = os.ghost.clone().filter(|_| os.owner) else {
+            return respond(
+                sock,
+                Reply::json(
+                    403,
+                    json!({ "error": "The Browser is for this server's owner." }),
+                ),
+            )
+            .await;
+        };
+        let mut rx = match ghost.screencast(&realm, 12).await {
+            Ok(rx) => rx,
+            Err(e) => return respond(sock, Reply::json(404, json!({ "error": e }))).await,
+        };
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-store\r\nx-accel-buffering: no\r\nx-content-type-options: nosniff\r\nconnection: keep-alive\r\n\r\nretry: 1000\n\n";
+        if sock.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let mut ping = tokio::time::interval(Duration::from_secs(15));
+        loop {
+            let chunk = tokio::select! {
+                f = rx.recv() => match f {
+                    Some(f) => format!("event: frame\ndata: {}\n\n", json!(f)),
+                    None => "event: closed\ndata: {}\n\n".to_string(),
+                },
+                _ = ping.tick() => ": ping\n\n".to_string(),
+            };
+            let done = chunk.starts_with("event: closed");
+            if sock.write_all(chunk.as_bytes()).await.is_err()
+                || sock.flush().await.is_err()
+                || done
+            {
+                break;
+            }
+        }
+    }
+
     fn session_account(&self, sid: &str) -> Option<String> {
         let now = kestrel_core::realms::now_ms();
         let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
@@ -1230,7 +1294,7 @@ impl Bridge {
                     .collect();
                 (
                     200,
-                    json!({ "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": self.accounts.owner_id().as_deref() == Some(acct.id.as_str()) }),
+                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": self.accounts.owner_id().as_deref() == Some(acct.id.as_str()) }),
                 )
             }
             ("POST", "/v1/keys") => {
@@ -1450,6 +1514,9 @@ impl Bridge {
                     };
                 if req.method == "GET" && req.path.split('?').next() == Some("/v1/events") {
                     return me.events(&mut sock, req).await;
+                }
+                if req.method == "GET" && req.path.split('?').next() == Some("/v1/browser/live") {
+                    return me.browser_live(&mut sock, req).await;
                 }
                 let reply = me.handle(req).await;
                 respond(&mut sock, reply).await;

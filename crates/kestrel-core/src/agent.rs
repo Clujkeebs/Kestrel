@@ -519,6 +519,9 @@ pub fn tool_specs() -> Vec<ToolSpec> {
 
 /// Risk can depend on the call itself: a Ghost-Tab recipe that clicks or types is high risk.
 fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
+    if call.name == "run_command" {
+        return crate::risk::command_risk(s(&call.input, "command"));
+    }
     if call.name.starts_with("mcp__") {
         return ctx
             .mcp
@@ -1852,7 +1855,8 @@ mod tests {
         });
         let mut ev = Rec(vec![]);
         let (out, err) = handle_call(
-            &call("run_command", json!({ "command": "echo hi" })),
+            // Running a program (not a read or an install) asks on the default dial.
+            &call("run_command", json!({ "command": "sh -c 'echo hi'" })),
             &c,
             &CancellationToken::new(),
             &mut ev,
