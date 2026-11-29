@@ -1238,6 +1238,23 @@ async fn execute(
 }
 
 /// Policy gate + execution for one call. Returns (output, is_error).
+/// Run one tool for an outside client (the Claude connector) through the same gate as
+/// Kestrel's own agents. Returns (output, is_error).
+pub async fn run_tool(name: &str, input: Value, ctx: &AgentCtx) -> (String, bool) {
+    struct Quiet;
+    impl AgentEvents for Quiet {
+        fn text(&mut self, _: &str) {}
+        fn tool(&mut self, _: ToolEvent) {}
+        fn approval(&mut self, _: ApprovalRequest) {}
+    }
+    let call = ToolCall {
+        id: format!("mcp_{}", crate::realms::random_hex(6)),
+        name: name.to_string(),
+        input,
+    };
+    handle_call(&call, ctx, &CancellationToken::new(), &mut Quiet).await
+}
+
 async fn handle_call(
     call: &ToolCall,
     ctx: &AgentCtx,

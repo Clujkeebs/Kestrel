@@ -340,6 +340,74 @@ impl UserOs {
             .ok_or_else(|| "No file area for this account.".to_string())
     }
 
+    /// The private part of this account's Claude connector address (made on first use;
+    /// `rotate` makes a new one, so the old address stops working).
+    pub fn connector_token(&self, rotate: bool) -> Result<String, String> {
+        if !rotate {
+            if let Some(t) = self
+                .store
+                .setting("connector.token")
+                .map_err(s)?
+                .filter(|t| t.len() >= 32)
+            {
+                return Ok(t);
+            }
+        }
+        let t = kestrel_core::realms::random_hex(20);
+        self.store.set_setting("connector.token", &t).map_err(s)?;
+        Ok(t)
+    }
+
+    /// Whether `token` is this account's connector key (constant-time compare).
+    pub fn connector_matches(&self, token: &str) -> bool {
+        let Ok(Some(t)) = self.store.setting("connector.token") else {
+            return false;
+        };
+        t.len() >= 32
+            && t.len() == token.len()
+            && t.bytes()
+                .zip(token.bytes())
+                .fold(0u8, |a, (x, y)| a | (x ^ y))
+                == 0
+    }
+
+    /// One MCP message from Claude (or another client) for this account. Runs in the first
+    /// space, unattended: anything that would ask is declined and waits for the operator.
+    pub async fn connector(&self, msg: &Value) -> Option<Value> {
+        let realm = self.store.list().ok()?.into_iter().next()?;
+        let ctx = AgentCtx {
+            files: self.files.clone(),
+            memory: Some((self.store.clone(), realm.id.clone())),
+            ghost: None,
+            approvals: self.approvals.clone(),
+            autonomy: Autonomy::parse(&realm.autonomy).unwrap_or_default(),
+            unattended: true,
+            model: Some(("kilo".into(), "kilo-auto/free".into())),
+            mcp: None,
+            tainted: Default::default(),
+            secrets: self.vault.secret_values(),
+            budget_left: None,
+            allow_shell: false,
+            wallet: None,
+            tools: None,
+            today: None,
+        };
+        let out = kestrel_core::connector::handle(msg, &ctx, &self.store).await;
+        if msg.get("method").and_then(Value::as_str) == Some("tools/call") {
+            // Whatever Claude changed shows up on the iPad right away.
+            for ev in [
+                "kestrel:tasks",
+                "kestrel:widgets",
+                "kestrel:appearance",
+                "kestrel:realms",
+            ] {
+                self.emit(ev, ());
+            }
+            self.emit("kestrel:apps", json!({ "open": false }));
+        }
+        out
+    }
+
     pub fn routine_host(&self) -> RoutineHost {
         RoutineHost {
             store: self.store.clone(),
@@ -825,6 +893,12 @@ impl UserOs {
             "forge_data_set" => {
                 let (n, k, v): (String, String, Option<String>) = (arg(&a, "name")?, arg(&a, "key")?, arg(&a, "value")?);
                 db!(move |r: &RealmStore| r.set_app_data(&n, &k, v.as_deref()))
+            }
+
+            // ── Claude connector ─────────────────────────────────────────
+            "connector_token" => {
+                let rotate: bool = arg(&a, "rotate").unwrap_or(false);
+                to_value(self.connector_token(rotate)?)
             }
 
             // ── Email triggers ───────────────────────────────────────────

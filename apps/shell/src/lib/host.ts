@@ -560,6 +560,14 @@ export const routines = {
   runNow: (id: string): Promise<void> => call(Commands.routineRunNow, { id }),
 };
 
+/** Kestrel as a connector in Claude: the private address (rotate = a new one, the old stops). */
+export const connector = {
+  url: async (rotate = false): Promise<string> => {
+    const token: string = await call(Commands.connectorToken, { rotate });
+    return `${location.origin}/v1/mcp/${token}`;
+  },
+};
+
 /** The mailbox that email-triggered routines watch. */
 export const mail = {
   status: (): Promise<MailStatus | null> => (hasHost() ? call(Commands.mailStatus) : Promise.resolve(null)),

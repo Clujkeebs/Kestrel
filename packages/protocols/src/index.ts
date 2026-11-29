@@ -118,6 +118,8 @@ export const Commands = {
   /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
   routineList: "routine_list",
   /** Email triggers for routines: one mailbox (IMAP, app password in the vault). */
+  /** This account's Claude connector address token (MCP at /v1/mcp/<token>). */
+  connectorToken: "connector_token",
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",

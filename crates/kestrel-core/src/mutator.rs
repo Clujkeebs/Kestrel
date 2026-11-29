@@ -120,6 +120,37 @@ pub fn check_syntax(source: &str) -> Result<(), RealmError> {
     )))
 }
 
+/// Every `import … from "x"` / `export … from "x"` in the module: (specifier, is a bare
+/// side-effect import). `None` if the code doesn't parse.
+fn module_specifiers(source: &str) -> Option<Vec<(String, bool)>> {
+    use oxc_allocator::Allocator;
+    use oxc_ast::ast::Statement;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+    let alloc = Allocator::default();
+    let ret = Parser::new(&alloc, source, SourceType::tsx()).parse();
+    if !ret.errors.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for st in &ret.program.body {
+        match st {
+            Statement::ImportDeclaration(d) => out.push((
+                d.source.value.to_string(),
+                d.specifiers.as_ref().is_none_or(|s| s.is_empty()),
+            )),
+            Statement::ExportNamedDeclaration(d) => {
+                if let Some(src) = &d.source {
+                    out.push((src.value.to_string(), false));
+                }
+            }
+            Statement::ExportAllDeclaration(d) => out.push((d.source.value.to_string(), false)),
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
 /// Static safety checks. Returns a human-readable reason on rejection.
 pub fn validate_source(source: &str) -> Result<(), RealmError> {
     if source.trim().is_empty() || source.len() > MAX_SOURCE {
@@ -135,31 +166,26 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
             )));
         }
     }
-    // Every import must come from an allowed module.
-    for line in source.lines() {
-        let l = line.trim_start();
-        if !(l.starts_with("import ") || l.starts_with("export ") && l.contains(" from ")) {
-            continue;
-        }
-        let Some(from) = l.split(" from ").nth(1) else {
-            if l.starts_with("import ") && (l.contains('"') || l.contains('\'')) {
-                return Err(RealmError::Invalid(
-                    "Side-effect imports aren't allowed in widgets.".into(),
-                ));
+    // Every import must come from an allowed module (read from the parsed code, so it
+    // doesn't matter how the source is laid out across lines).
+    match module_specifiers(source) {
+        Some(mods) => {
+            for (module, side_effect) in mods {
+                if side_effect {
+                    return Err(RealmError::Invalid(
+                        "Side-effect imports aren't allowed in widgets.".into(),
+                    ));
+                }
+                if !ALLOWED_IMPORTS.contains(&module.as_str()) {
+                    return Err(RealmError::Invalid(format!(
+                        "Widgets may only import from {}; found `{module}`.",
+                        ALLOWED_IMPORTS.join(" and ")
+                    )));
+                }
             }
-            continue;
-        };
-        let module = from
-            .trim()
-            .trim_end_matches(';')
-            .trim()
-            .trim_matches(|c| c == '"' || c == '\'');
-        if !ALLOWED_IMPORTS.contains(&module) {
-            return Err(RealmError::Invalid(format!(
-                "Widgets may only import from {}; found `{module}`.",
-                ALLOWED_IMPORTS.join(" and ")
-            )));
         }
+        // Code that doesn't parse is reported by check_syntax with the line.
+        None => {}
     }
     if !source.contains("export default") {
         return Err(RealmError::Invalid(
@@ -383,6 +409,23 @@ impl RealmStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn imports_are_checked_however_the_code_is_laid_out() {
+        let one_line = r#"import { Tracker } from "@kestrel/widget-sdk"; export default function A() { return <Tracker storageKey="x" title="X" fields={[]} />; }"#;
+        validate_source(one_line).unwrap();
+        let two = r#"import React from "react"; import { useClock } from "@kestrel/widget-sdk"; export default function A() { return null; }"#;
+        validate_source(two).unwrap();
+        let bad = r#"import { Tracker } from "@kestrel/widget-sdk"; import x from "fs"; export default function A() { return null; }"#;
+        assert!(validate_source(bad)
+            .unwrap_err()
+            .to_string()
+            .contains("`fs`"));
+        assert!(validate_source(
+            "import \"./evil\";\nexport default function A() { return null; }"
+        )
+        .is_err());
+    }
+
     #[test]
     fn check_syntax_catches_what_would_crash_the_window() {
         let dup = "import { useState } from \"react\";\nexport default function A() {\n  const [name, setName] = useState(\"\");\n  const setName = 1;\n  return <p>{name}</p>;\n}\n";

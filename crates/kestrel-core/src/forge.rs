@@ -75,7 +75,9 @@ impl RealmStore {
                 RealmError::Invalid(
                     e.to_string()
                         .replace("Widget", "App")
-                        .replace("widget", "app"),
+                        .replace("widget", "app")
+                        // …but the module name is what it is.
+                        .replace("@kestrel/app-sdk", "@kestrel/widget-sdk"),
                 )
             })?;
         let title = title.trim();

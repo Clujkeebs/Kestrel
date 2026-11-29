@@ -18,6 +18,7 @@ pub mod audit;
 pub mod budget;
 pub mod cdp;
 pub mod cloud;
+pub mod connector;
 pub mod context;
 pub mod docs;
 pub mod embed;

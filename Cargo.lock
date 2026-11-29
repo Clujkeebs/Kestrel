@@ -2956,6 +2956,7 @@ dependencies = [
  "keyring",
  "opener",
  "oxc_allocator",
+ "oxc_ast",
  "oxc_parser",
  "oxc_semantic",
  "oxc_span",

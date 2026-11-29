@@ -706,6 +706,59 @@ impl Bridge {
                     json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 }),
                 );
             }
+            // No OAuth here: the connector address carries its own key. Clients that look for
+            // OAuth metadata first must get "not found", not "sign in".
+            ("GET", p) if p.starts_with("/.well-known/oauth") => {
+                return Reply::json(404, json!({ "error": "not found" }));
+            }
+            // Kestrel as a Claude connector (MCP over HTTP): the address's token is the key.
+            ("GET", p) if p.starts_with("/v1/mcp/") => {
+                return Reply::json(
+                    405,
+                    json!({ "error": "POST JSON-RPC messages to this address." }),
+                );
+            }
+            ("POST", p) if p.starts_with("/v1/mcp/") => {
+                let token: String = p["/v1/mcp/".len()..]
+                    .split(['?', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .filter(|c| c.is_ascii_hexdigit())
+                    .collect();
+                let Some(os) = self.accounts.all().into_iter().find_map(|a| {
+                    self.os(&a.id)
+                        .ok()
+                        .filter(|os| os.connector_matches(&token))
+                }) else {
+                    return Reply::json(
+                        404,
+                        json!({ "error": "This connector address isn't active. Copy it again from Kestrel → Settings → Account." }),
+                    );
+                };
+                let Ok(body) = serde_json::from_slice::<Value>(&req.body) else {
+                    return Reply::json(
+                        400,
+                        json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } }),
+                    );
+                };
+                let out = match &body {
+                    Value::Array(batch) => {
+                        let mut v = Vec::new();
+                        for m in batch {
+                            if let Some(r) = os.connector(m).await {
+                                v.push(r);
+                            }
+                        }
+                        (!v.is_empty()).then_some(Value::Array(v))
+                    }
+                    m => os.connector(m).await,
+                };
+                return match out {
+                    Some(v) => Reply::json(200, v),
+                    None => Reply::json(202, json!({})),
+                };
+            }
             // A routine's private web address ("when something happens"): the long random token
             // is the key, so any service (Zapier, IFTTT, Stripe, a phone shortcut) can call it.
             ("POST", p) | ("GET", p) if p.starts_with("/v1/hooks/") => {

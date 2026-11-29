@@ -3,6 +3,70 @@ import { deleteAccount, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
+import { connector } from "../lib/host";
+
+/** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
+function ConnectClaude() {
+  const [url, setUrl] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const get = (rotate: boolean) =>
+    void connector
+      .url(rotate)
+      .then((u) => {
+        setUrl(u);
+        setShown(true);
+        setCopied(false);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  const copy = () =>
+    void navigator.clipboard?.writeText(url ?? "").then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="connect-claude">
+      <div className="text-[13px] font-medium text-ink">Use Kestrel from Claude</div>
+      <p className="mt-1 text-[12px] leading-relaxed text-mute">
+        Add Kestrel as a connector in Claude and the Claude you already use can see your tasks, memory, chats and files here — and add
+        tasks, build apps and set up routines for you, from any Claude chat. Risky steps still wait for you in Kestrel.
+      </p>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-[12px] text-mute">
+        <li>Copy your private address below.</li>
+        <li>
+          In claude.ai (or the Claude app): Settings → Connectors → <span className="text-ink">Add custom connector</span>, name it Kestrel,
+          paste the address.
+        </li>
+        <li>In a chat, turn Kestrel on in the tools menu and ask: “what's on my list today?”</li>
+      </ol>
+      {shown && url ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <code
+            className="min-w-0 flex-1 truncate rounded-[8px] bg-black/30 px-2.5 py-2 font-mono text-[11.5px] text-ink select-all"
+            data-testid="connector-url"
+          >
+            {url}
+          </code>
+          <button className="k-btn k-btn-accent" onClick={copy}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button className="k-btn" onClick={() => get(true)} title="Make a new address; the old one stops working">
+            New address
+          </button>
+        </div>
+      ) : (
+        <button className="k-btn k-btn-accent mt-3" onClick={() => get(false)}>
+          Show my connector address
+        </button>
+      )}
+      <p className="mt-2 text-[11px] text-faint">
+        Anyone with this address can use your Kestrel — keep it private. “New address” cuts off the old one.
+      </p>
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
 
 const gb = (n: number) =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`;
@@ -286,7 +350,7 @@ export function AccountPane() {
     <div data-testid="account-pane">
       <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">Account</h2>
       <p className="mt-1 mb-6 text-[12.5px] text-mute">
-        This Kestrel runs on a server. Your realms, widgets, apps, files, memory and keys belong to this account only.
+        This Kestrel runs on a server. Your spaces, widgets, apps, files, memory and keys belong to this account only.
       </p>
       <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
         <div className="k-label mb-1">Signed in as</div>
@@ -305,6 +369,8 @@ export function AccountPane() {
           </button>
         </div>
       </div>
+
+      <ConnectClaude />
 
       <Plans />
 
