@@ -7,7 +7,15 @@ const size = { w: 600, h: 400 };
 
 describe("windowStore", () => {
   beforeEach(() => {
+    // A desktop-sized screen: free windows (under 1280px apps open full screen).
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
     useWindows.setState({ windows: {}, zTop: 10 });
+  });
+
+  it("on an iPad-sized screen apps open full screen", () => {
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    const id = useWindows.getState().open("files", { title: "Files", size, singleton: false });
+    expect(useWindows.getState().windows[id]!.mode).toBe("maximized");
   });
 
   it("singleton apps focus the existing window instead of opening a second", () => {
