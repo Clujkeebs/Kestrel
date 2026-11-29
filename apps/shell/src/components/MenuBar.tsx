@@ -229,7 +229,7 @@ export function MenuBar() {
 
       {/* Right */}
       <div className="flex h-full items-center gap-1">
-        {(roi.live || roi.savedUsdMonth >= 0.01) && (
+        {roi.savedUsdMonth >= 0.01 && (
           <button
             onClick={(e) => toggle("roi", anchor(e, "right"))}
             title="Token ROI — money saved by the Context Engine this month"
