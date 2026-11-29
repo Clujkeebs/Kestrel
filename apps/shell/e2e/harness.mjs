@@ -41,8 +41,9 @@ export async function startServer() {
  * Opens a fresh page. `fakeTauri` installs a faithful stand-in for Tauri's IPC
  * bridge (invoke + event plugin) so the real UI code paths run end to end.
  */
-export async function openPage(browser, { fakeTauri = false, storage = null, onboarding = false } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+export async function openPage(browser, { fakeTauri = false, storage = null, onboarding = false, device = null } = {}) {
+  // `device`: a Playwright device descriptor (an iPad or phone, with touch) instead of a desktop.
+  const context = await browser.newContext(device ?? { viewport: { width: 1600, height: 1000 } });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

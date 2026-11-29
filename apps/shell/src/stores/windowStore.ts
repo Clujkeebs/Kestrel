@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AppId } from "../apps/types";
-import { clampRect, maximizedRect, MENU_H, snapRect, viewport, type Rect } from "../lib/layout";
+import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect } from "../lib/layout";
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
@@ -51,6 +51,8 @@ interface WindowState {
   zTop: number;
   seeded: boolean;
   open: (appId: AppId, opts: OpenOptions) => string;
+  /** Home: every window out of the way, so Today shows. */
+  showHome: () => void;
   close: (id: string) => void;
   focus: (id: string) => void;
   minimize: (id: string) => void;
@@ -100,11 +102,26 @@ export const useWindows = create<WindowState>()(
           h,
         });
         const id = uid("w_");
+        // iPad / phone: full screen, like an app (the free-window size is kept for later).
+        const full = touchLayout();
         set({
           zTop: s.zTop + 1,
           windows: {
             ...s.windows,
-            [id]: { id, appId, title, ...rect, z: s.zTop + 1, mode: "normal", minimized: false, props, openedAt: Date.now() },
+            [id]: full
+              ? {
+                  id,
+                  appId,
+                  title,
+                  ...maximizedRect(),
+                  restore: rect,
+                  z: s.zTop + 1,
+                  mode: "maximized",
+                  minimized: false,
+                  props,
+                  openedAt: Date.now(),
+                }
+              : { id, appId, title, ...rect, z: s.zTop + 1, mode: "normal", minimized: false, props, openedAt: Date.now() },
           },
         });
         return id;
@@ -129,6 +146,13 @@ export const useWindows = create<WindowState>()(
         if (!w || (w.z === s.zTop && !w.minimized)) return;
         set({ zTop: s.zTop + 1, windows: { ...s.windows, [id]: { ...w, z: s.zTop + 1, minimized: false } } });
       },
+
+      showHome: () =>
+        set((s) => {
+          const next: Record<string, OSWin> = {};
+          for (const [id, w] of Object.entries(s.windows)) next[id] = { ...w, minimized: true };
+          return { windows: next };
+        }),
 
       minimize: (id) =>
         set((s) => {
@@ -167,8 +191,10 @@ export const useWindows = create<WindowState>()(
           const { w: vw } = viewport();
           const edge = 8;
           const next: Record<string, OSWin> = {};
+          const full = touchLayout();
           for (const [id, w] of Object.entries(s.windows)) {
             if (w.mode === "maximized") next[id] = { ...w, ...maximizedRect() };
+            else if (full) next[id] = { ...w, ...maximizedRect(), mode: "maximized", restore: { x: w.x, y: w.y, w: w.w, h: w.h } };
             else if (w.mode === "snap-left") next[id] = { ...w, ...snapRect("left") };
             else if (w.mode === "snap-right") next[id] = { ...w, ...snapRect("right") };
             else {

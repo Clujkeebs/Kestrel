@@ -173,6 +173,20 @@ export function Desktop() {
     if (!w.seeded) w.markSeeded();
   }, []);
 
+  // Rotating an iPad or resizing the window re-fits every window (full screen on touch).
+  useEffect(() => {
+    let t = 0;
+    const on = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => useWindows.getState().fitToScreen(), 150);
+    };
+    window.addEventListener("resize", on);
+    return () => {
+      window.removeEventListener("resize", on);
+      window.clearTimeout(t);
+    };
+  }, []);
+
   return (
     <main
       // overflow: clip, not hidden: a "hidden" box can still be scrolled when something near

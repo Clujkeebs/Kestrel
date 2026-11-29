@@ -212,7 +212,7 @@ function FileBrowser({ windowId, props }: AppProps) {
 
   return (
     <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70 outline-none" tabIndex={0} onKeyDown={onKey}>
-      <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2">
+      <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2 max-sm:hidden">
         <div className="k-label px-2 pt-1 pb-2">Places</div>
         {places.map((p) => (
           <button
@@ -337,7 +337,7 @@ function FileBrowser({ windowId, props }: AppProps) {
           </div>
 
           {sel && !sel.isDir && (
-            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15">
+            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:hidden">
               <div className="border-b border-white/[0.06] p-3">
                 <div className="truncate text-[13px] font-medium text-ink">{sel.name}</div>
                 <div className="mt-0.5 text-[11px] text-faint">

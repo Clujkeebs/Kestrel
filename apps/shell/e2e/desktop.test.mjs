@@ -193,3 +193,28 @@ test("First run: the setup guide talks, reads your files, builds your setup, the
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("iPad and phone: apps open full screen, Home brings back Today", async () => {
+  const { devices } = await import("playwright");
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true, device: { ...devices["iPad Pro 11 landscape"] } });
+  await page.waitForTimeout(1000);
+  await page.locator('nav[aria-label=Dock] button[aria-label="Files"]').click();
+  const w = page.locator("[role=dialog]").first();
+  await w.waitFor();
+  await page.waitForTimeout(500);
+  const box = await w.boundingBox();
+  const vw = page.viewportSize().width;
+  assert.ok(box.width >= vw - 24, `full width (${box.width} of ${vw})`);
+  await page.locator('nav[aria-label=Dock] button[aria-label="Home"]').click();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator("[role=dialog]:visible").count(), 0, "every app out of the way");
+  assert.ok(await page.getByTestId("today").isVisible());
+  // Rotating to portrait re-fits it.
+  await page.locator('nav[aria-label=Dock] button[aria-label="Files"]').click();
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await page.waitForTimeout(600);
+  const b2 = await page.locator("[role=dialog]").first().boundingBox();
+  assert.ok(b2.width >= 834 - 24 && b2.width <= 834, `re-fit (${b2.width})`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

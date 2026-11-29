@@ -285,12 +285,13 @@ Pass 3–5 examples (action + fields) that show where the line is; Kestrel tests
 /// The OS's look and layout, as validated data (kestrel-core::appearance).
 const APPEARANCE_CONTRACT: &str = "Change how Kestrel OS looks and is laid out, live. Send only the fields to change; the change is validated (readable contrast, valid values) and the operator can undo it, so just do it when asked.
 Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loads that preset's colors), colors {wall, surface, raised, ink, mute, faint} as #RRGGBB (dark backgrounds only for now; text must stay readable), accent (#RRGGBB, the one highlight color), font (kestrel | system | serif | rounded | mono), fontScale (0.85–1.3), radius (window corners, 0–28 px), density (compact | comfortable | roomy), glass (0 solid – 1 most translucent), wallpaper (glow | contours | solid | grid), chat (drawer = slides over | pinned = AI chat always open at the side), dock (bottom | hidden).
-For anything beyond these (a new panel, a dashboard, a tool), build a widget or a Forge app instead.";
+Taste: \"dark\", \"clean\" or \"minimal\" means colors and accent — keep font kestrel and density comfortable. Use the mono font only when someone asks for a terminal or code look, and compact density only when they ask to fit more on screen.
+For anything beyond these (a new panel, a dashboard, a tool), build a widget or an app instead.";
 
 /// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
 const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it. Apps run offline: no network, no access to other apps or accounts — never build one that pretends to sync, connect or watch an outside service; say what would really do it (Ghost-Tabs, connectors, Telegram in Settings → Account).
 Rules (violations are rejected):
-- A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default).
+- A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default and full screen on an iPad or phone). It must fit at any width from 360px: no fixed widths, let rows wrap (flex-wrap, grid with minmax), inputs w-full or flex-1 min-w-0, long lists scroll inside (overflow-auto).
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
 - No <form> submissions: the sandbox blocks them, so a submit handler never runs. Use buttons with onClick and handle Enter in onKeyDown.
 - Persistence: const [value, setValue] = useAppStorage(key, initial) — JSON values, saved by Kestrel (keys: letters/digits/_-.:, up to 256 keys, 1 MB per app). Use it for anything the operator would expect to still be there tomorrow.
@@ -696,7 +697,20 @@ async fn execute(
     };
     match call.name.as_str() {
         "list_files" => {
-            let l = files()?.list(s(i, "path")).map_err(|e| e.to_string())?;
+            let path = s(i, "path");
+            let l = match files()?.list(path) {
+                Ok(l) => l,
+                // Nothing added yet is an answer, not an error.
+                Err(_)
+                    if path
+                        .trim()
+                        .trim_matches('/')
+                        .eq_ignore_ascii_case("context") =>
+                {
+                    return Ok("Context is empty: no files have been added yet.".into());
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             let mut out = format!("{} ({} items)\n", l.path, l.entries.len());
             for e in l.entries.iter().take(300) {
                 out.push_str(&format!(

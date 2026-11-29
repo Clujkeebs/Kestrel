@@ -609,22 +609,25 @@ export function VaultSettingsWindow({ props }: AppProps) {
 
   return (
     <div className="flex h-full bg-[#0c0c0f]/70">
-      <nav className="w-[188px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2.5">
-        <div className="k-label px-2 pt-1 pb-2">Settings</div>
+      {/* Phones: icons only, so the page keeps the width. */}
+      <nav className="w-[188px] shrink-0 overflow-y-auto border-r border-white/[0.06] bg-black/20 p-2.5 max-sm:w-[52px] max-sm:p-1.5">
+        <div className="k-label px-2 pt-1 pb-2 max-sm:hidden">Settings</div>
         {SECTIONS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             onClick={() => setSection(id)}
-            className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors ${
+            aria-label={label}
+            title={label}
+            className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors max-sm:h-10 max-sm:justify-center max-sm:px-0 ${
               section === id ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
             }`}
           >
-            <Icon className={`size-[15px] ${section === id ? "text-accent" : ""}`} strokeWidth={1.75} />
-            {label}
+            <Icon className={`size-[15px] shrink-0 ${section === id ? "text-accent" : ""}`} strokeWidth={1.75} />
+            <span className="max-sm:sr-only">{label}</span>
           </button>
         ))}
       </nav>
-      <div key={section} className="min-h-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7">
+      <div key={section} className="min-h-0 min-w-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7 max-sm:px-4 max-sm:py-5">
         <div className="mx-auto max-w-[640px]">
           {section === "account" && <AccountPane />}
           {section === "providers" && <Providers />}

@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { House } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
 import type { AppId } from "../apps/types";
@@ -107,6 +108,7 @@ export function Dock() {
     ),
   );
   const exposeOpen = useShell((s) => s.exposeOpen);
+  const anyVisible = useWindows((s) => Object.values(s.windows).some((w) => !w.minimized && !w.closing));
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
   const frame = useRef<number | null>(null);
@@ -176,9 +178,24 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex items-end gap-[10px] rounded-[22px] px-[12px] pt-[8px] pb-[6px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
+      <Tile
+        id="home"
+        size={BASE * (scales.home ?? 1)}
+        label="Home"
+        running={!anyVisible}
+        anchorKey="app:home"
+        tileRef={refFor("home")}
+        onClick={() => {
+          useShell.getState().setDrawer(false);
+          useShell.getState().setExpose(false);
+          useWindows.getState().showHome();
+        }}
+      >
+        <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
+      </Tile>
       {DOCK_ORDER.map(appTile)}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1]" />
       {DOCK_SYSTEM.map(appTile)}

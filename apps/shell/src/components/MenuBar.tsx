@@ -221,7 +221,7 @@ export function MenuBar() {
       {/* Center */}
       <div
         data-tauri-drag-region
-        className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2.5 text-[12px] font-medium"
+        className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2.5 text-[12px] font-medium max-sm:hidden"
       >
         <GhostTabDot />
         <Clock />

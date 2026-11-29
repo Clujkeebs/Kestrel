@@ -422,6 +422,8 @@ impl Accounts {
         let root = self.dir.join("users").join(id);
         let home = root.join("files");
         std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+        // Where files you add for Kestrel to read go (the setup guide looks here first).
+        let _ = std::fs::create_dir_all(home.join("Context"));
         let store =
             Arc::new(RealmStore::open(&root.join("kestrel_realms.db")).map_err(|e| e.to_string())?);
         let vault = Arc::new(Vault::new(Box::new(AccountKeys {

@@ -20,6 +20,16 @@ export function setLayoutInsets(next: { right: number; dock: boolean }): boolean
 }
 const dockReserve = () => (insets.dock ? DOCK_RESERVE : EDGE);
 
+/**
+ * iPad and phone layout: apps open full screen, one at a time, and the dock's Home shows
+ * Today. Touch screens and anything narrower than a laptop get it; desktops keep free windows.
+ */
+export function touchLayout(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  return window.innerWidth < 1280 || coarse;
+}
+
 /** The area windows live in (the screen minus a pinned side chat). */
 export const viewport = () => ({ w: Math.max(320, window.innerWidth - insets.right), h: window.innerHeight });
 
