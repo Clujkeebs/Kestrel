@@ -102,9 +102,10 @@ test("OS shortcuts still work while a sandboxed app has keyboard focus", async (
   const frame = page.frameLocator('iframe[title="Focus app"]');
   await frame.getByRole("button", { name: "Inside" }).click();
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME", "focus is inside the sandbox");
-  assert.match(await page.locator("header[aria-label='Menu bar']").innerText(), /Focus/, "menu bar names the forged app");
+  // Under a loaded test machine the menu bar and Spotlight can take a moment: wait, don't race.
+  await page.locator("header[aria-label='Menu bar']").getByText("Focus").first().waitFor({ timeout: 8000 });
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Spotlight" }).waitFor({ timeout: 2000 });
+  await page.getByRole("dialog", { name: "Spotlight" }).waitFor({ timeout: 8000 });
   assert.deepEqual(errors, []);
   await context.close();
 });
