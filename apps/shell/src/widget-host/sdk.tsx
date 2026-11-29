@@ -104,3 +104,4 @@ export function WidgetCard({ children, className = "" }: { children: ReactNode; 
 export function WidgetLabel({ children }: { children: ReactNode }) {
   return <div className="k-label">{children}</div>;
 }
+export * from "./kit";

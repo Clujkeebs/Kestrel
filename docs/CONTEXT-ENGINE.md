@@ -78,6 +78,21 @@ The rate limit is per call, not per token, and Kilo's keyless allowance is about
 hour per IP address, shared by every account on a server. Self-reporting actions halve the
 calls for everyday actions, which stretches it.
 
+## The app kit (Nov 29 2026)
+
+Apps used to be hand-written markup: long, often broken, plain-looking. The sandbox now ships a
+kit (`apps/shell/src/widget-host/kit.tsx`): `Tracker` (a whole tracker from a field list) plus
+App/Section/Row/Field/Input/Select/Button/Tabs/Stats/Badge/Empty and `useList`. The app
+instructions lead with it and include one complete example. "Build me an app called Price Log…"
+on the free model, 3 runs each:
+
+| | Time | Output tokens | Prompt tokens | Failed attempts |
+|---|---|---|---|---|
+| Before the kit | 11–32 s | 2,000–5,100 | 8,000–17,000 | up to 3 |
+| With the kit | 2.3–3.7 s | 260–450 | 3,400 | 0 |
+
+Plain fields and buttons in any app now look like fields and buttons even when unstyled.
+
 ## What's next
 
 - Count model calls per task in the eval (rate limits are per call, not per token).

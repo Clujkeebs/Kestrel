@@ -270,6 +270,11 @@ async fn main() {
                     .unwrap_or_default()
             );
         }
+        if std::env::var("SHOW_APPS").is_ok() {
+            for a in w.store.apps().unwrap_or_default() {
+                println!("--- app {} ---\n{}", a.title, a.source);
+            }
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
     let prompt_tokens = total.input_tokens + total.cached_tokens;

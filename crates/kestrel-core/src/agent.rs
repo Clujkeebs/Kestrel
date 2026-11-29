@@ -295,6 +295,14 @@ Rules (violations are rejected):
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
 - No <form> submissions: the sandbox blocks them, so a submit handler never runs. Use buttons with onClick and handle Enter in onKeyDown.
 - Persistence: const [value, setValue] = useAppStorage(key, initial) — JSON values, saved by Kestrel (keys: letters/digits/_-.:, up to 256 keys, 1 MB per app). Use it for anything the operator would expect to still be there tomorrow.
+- Use the app kit from \"@kestrel/widget-sdk\" instead of styling by hand — it looks right and fits any width:
+  Tracker (a whole tracker app from a field list — use it for any inventory, log, expenses, clients, orders, habits or list app), App (page with title/subtitle/actions), Section, Row, Field, Input, TextArea, Select{options,value,onChange}, Button{variant: primary|plain|danger|ghost}, Tabs, Stats, Stat{label,value,tone}, Badge, Empty, useList(key) → {items, add, update(id,patch), remove(id)}, money(n), shortDate(d), today().
+  Example — a complete card inventory app:
+  import { Tracker } from \"@kestrel/widget-sdk\";
+  export default function Cards() { return <Tracker storageKey=\"cards\" title=\"Card Inventory\" itemName=\"card\" filterBy=\"status\"
+    fields={[{key:\"name\",label:\"Card\",required:true},{key:\"paid\",label:\"Paid\",type:\"money\"},{key:\"price\",label:\"Sold for\",type:\"money\"},{key:\"platform\",label:\"Where\",type:\"select\",options:[\"eBay\",\"Whatnot\"]},{key:\"status\",label:\"Status\",type:\"select\",options:[\"In stock\",\"Listed\",\"Sold\",\"Shipped\"]},{key:\"shipBy\",label:\"Ship by\",type:\"date\"}]}
+    totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Sold\",sum:\"price\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
+  Field types: text, number, money, date, select (with options), note, checkbox. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
 - Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Dark obsidian look, one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
 

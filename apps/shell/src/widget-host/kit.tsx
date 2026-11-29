@@ -1,0 +1,427 @@
+/**
+ * The app kit: polished building blocks for apps Kestrel builds, so an app is a few lines
+ * of assembly instead of hand-styled markup — fewer tokens, fewer mistakes, one look.
+ * Everything here works at any width (an iPad, a phone, a resized window).
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { useAppStorage } from "./sdk";
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+
+// ── Formatting ───────────────────────────────────────────────────────────────
+export function money(n: unknown, currency = "USD"): string {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return "—";
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(v);
+  } catch {
+    return `$${v.toFixed(2)}`;
+  }
+}
+
+export function shortDate(d: unknown): string {
+  if (d === null || d === undefined || d === "") return "—";
+  const date = typeof d === "number" ? new Date(d) : new Date(String(d).length === 10 ? `${d}T12:00:00` : String(d));
+  if (Number.isNaN(date.getTime())) return String(d);
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function today(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// ── Data ─────────────────────────────────────────────────────────────────────
+export type Item<T = Record<string, unknown>> = T & { id: string; createdAt: number };
+
+/** A saved list (kept by Kestrel): add, update and remove items; each gets an id. */
+export function useList<T extends Record<string, unknown> = Record<string, unknown>>(key: string) {
+  const [items, setItems] = useAppStorage<Item<T>[]>(key, []);
+  return {
+    items,
+    add: (item: T) => {
+      const it = { ...item, id: Math.random().toString(36).slice(2, 10), createdAt: Date.now() } as Item<T>;
+      setItems((l) => [it, ...l]);
+      return it;
+    },
+    update: (id: string, patch: Partial<T>) => setItems((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x))),
+    remove: (id: string) => setItems((l) => l.filter((x) => x.id !== id)),
+    clear: () => setItems([]),
+  };
+}
+
+// ── Layout ───────────────────────────────────────────────────────────────────
+/** The whole window: a header (title, subtitle, actions) and a scrolling body. */
+export function App({
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex h-full min-h-0 flex-col text-ink">
+      {(title || actions) && (
+        <header className="flex shrink-0 flex-wrap items-end gap-3 px-5 pt-4 pb-3 max-sm:px-4">
+          <div className="min-w-0 flex-1">
+            {title && <h1 className="truncate text-[19px] font-semibold tracking-[-0.01em]">{title}</h1>}
+            {subtitle && <p className="mt-0.5 text-[12.5px] text-mute">{subtitle}</p>}
+          </div>
+          {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+        </header>
+      )}
+      <main className="min-h-0 flex-1 space-y-4 overflow-auto px-5 pb-5 max-sm:px-4">{children}</main>
+    </div>
+  );
+}
+
+export function Section({
+  title,
+  action,
+  children,
+  className,
+}: {
+  title?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cx("rounded-[14px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] max-sm:p-3", className)}>
+      {(title || action) && (
+        <div className="mb-3 flex items-center gap-2">
+          {title && <h2 className="flex-1 text-[11px] font-semibold tracking-[0.07em] text-faint uppercase">{title}</h2>}
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Lay children out in a row that wraps (forms, toolbars). */
+export function Row({ children, className }: { children?: ReactNode; className?: string }) {
+  return <div className={cx("flex flex-wrap items-end gap-2", className)}>{children}</div>;
+}
+
+// ── Controls ─────────────────────────────────────────────────────────────────
+export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <label className={cx("flex min-w-[140px] flex-1 flex-col gap-1", className)}>
+      <span className="text-[11px] text-mute">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
+export function Input({ className, ...p }: InputProps) {
+  return <input {...p} className={cx("k-input h-9 w-full min-w-0", className)} />;
+}
+
+export function TextArea({ className, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea rows={3} {...p} className={cx("k-input w-full min-w-0 py-2", className)} />;
+}
+
+export function Select({
+  options,
+  value,
+  onChange,
+  className,
+  placeholder,
+}: {
+  options: (string | { value: string; label: string })[];
+  value: string;
+  onChange: (v: string) => void;
+  className?: string;
+  placeholder?: string;
+}) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx("k-input h-9 w-full min-w-0", className)}>
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {options.map((o) => {
+        const v = typeof o === "string" ? o : o.value;
+        return (
+          <option key={v} value={v} className="bg-surface">
+            {typeof o === "string" ? o : o.label}
+          </option>
+        );
+      })}
+    </select>
+  );
+}
+
+export function Button({
+  variant = "plain",
+  className,
+  children,
+  ...p
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "plain" | "danger" | "ghost" }) {
+  const look = {
+    primary: "bg-accent text-accent-ink shadow-none hover:brightness-110",
+    plain: "",
+    danger: "text-danger",
+    ghost: "bg-transparent shadow-none text-mute hover:text-ink",
+  }[variant];
+  return (
+    <button
+      type="button"
+      {...p}
+      className={cx("inline-flex h-9 items-center justify-center gap-1.5 px-3.5 text-[12.5px] font-medium", look, className)}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Tabs({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
+  return (
+    <div className="inline-flex max-w-full flex-wrap gap-1 rounded-[10px] bg-white/[0.04] p-1">
+      {options.map((o) => (
+        <button
+          key={o}
+          type="button"
+          onClick={() => onChange(o)}
+          className={cx(
+            "h-7 rounded-[7px] px-3 text-[12px] shadow-none",
+            o === value ? "bg-white/[0.1] text-ink" : "bg-transparent text-mute hover:text-ink",
+          )}
+        >
+          {o}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ── Display ──────────────────────────────────────────────────────────────────
+export function Stat({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: "accent" | "good" | "bad";
+}) {
+  const color = tone === "accent" ? "text-accent" : tone === "good" ? "text-ok" : tone === "bad" ? "text-danger" : "text-ink";
+  return (
+    <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+      <div className="text-[11px] text-mute">{label}</div>
+      <div className={cx("mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.01em]", color)}>{value}</div>
+      {hint && <div className="mt-0.5 text-[11px] text-faint">{hint}</div>}
+    </div>
+  );
+}
+
+export function Stats({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap gap-3">{children}</div>;
+}
+
+export function Badge({ children, tone }: { children: ReactNode; tone?: "accent" | "good" | "bad" }) {
+  const look =
+    tone === "accent"
+      ? "bg-accent/15 text-accent"
+      : tone === "good"
+        ? "bg-ok/15 text-ok"
+        : tone === "bad"
+          ? "bg-danger/15 text-danger"
+          : "bg-white/[0.07] text-mute";
+  return <span className={cx("inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium", look)}>{children}</span>;
+}
+
+export function Empty({ title, hint, action }: { title: ReactNode; hint?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
+      <div className="text-[14px] text-ink">{title}</div>
+      {hint && <div className="max-w-[340px] text-[12.5px] text-mute">{hint}</div>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+// ── Tracker: a whole app from a description of its fields ─────────────────────
+export type FieldDef = {
+  key: string;
+  label: string;
+  type?: "text" | "number" | "money" | "date" | "select" | "note" | "checkbox";
+  options?: string[];
+  required?: boolean;
+  placeholder?: string;
+  default?: string | number | boolean;
+};
+export type TotalDef = {
+  label: string;
+  /** Add up this field (a number or money field)… */
+  sum?: string;
+  /** …or count items; `where` narrows either one: { status: "Sold" }. */
+  count?: boolean;
+  where?: Record<string, string | boolean>;
+  tone?: "accent" | "good" | "bad";
+};
+
+function fieldValue(f: FieldDef, raw: unknown) {
+  if (f.type === "money") return money(raw);
+  if (f.type === "date") return shortDate(raw);
+  if (f.type === "checkbox") return raw ? "Yes" : "No";
+  return raw === undefined || raw === "" ? "—" : String(raw);
+}
+
+/**
+ * A complete tracker (inventory, expenses, clients, habits, orders…): an add form built
+ * from `fields`, totals, filter tabs and a list where select fields can be changed in place.
+ * Saved by Kestrel under `storageKey`.
+ */
+export function Tracker({
+  storageKey,
+  title,
+  subtitle,
+  fields,
+  totals = [],
+  filterBy,
+  itemName = "item",
+  actions,
+}: {
+  storageKey: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  fields: FieldDef[];
+  totals?: TotalDef[];
+  filterBy?: string;
+  itemName?: string;
+  actions?: ReactNode;
+}) {
+  const list = useList(storageKey);
+  const blank = () =>
+    Object.fromEntries(
+      fields.map((f) => [
+        f.key,
+        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? (f.options?.[0] ?? "") : ""),
+      ]),
+    );
+  const [draft, setDraft] = useState<Record<string, unknown>>(blank);
+  const [filter, setFilter] = useState("All");
+  const [error, setError] = useState("");
+  const filterField = fields.find((f) => f.key === filterBy && f.options?.length);
+  const main = fields.find((f) => !f.type || f.type === "text") ?? fields[0]!;
+
+  const shown = useMemo(
+    () => (filterField && filter !== "All" ? list.items.filter((x) => x[filterField.key] === filter) : list.items),
+    [list.items, filter, filterField],
+  );
+  const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
+  const totalValue = (t: TotalDef) => {
+    const rows = list.items.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => x[k] === v));
+    if (t.sum) {
+      const f = fields.find((x) => x.key === t.sum);
+      const s = rows.reduce((a, x) => a + num(x[t.sum!]), 0);
+      return f?.type === "money" ? money(s) : s.toLocaleString();
+    }
+    return rows.length.toLocaleString();
+  };
+
+  const add = () => {
+    const missing = fields.find((f) => f.required && (draft[f.key] === "" || draft[f.key] === undefined));
+    if (missing) return setError(`Add the ${missing.label.toLowerCase()} first.`);
+    const clean = Object.fromEntries(
+      fields.map((f) => [f.key, f.type === "money" || f.type === "number" ? (draft[f.key] === "" ? "" : num(draft[f.key])) : draft[f.key]]),
+    );
+    list.add(clean);
+    setDraft(blank());
+    setError("");
+  };
+
+  const control = (f: FieldDef, value: unknown, set: (v: unknown) => void) => {
+    if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} onChange={set} />;
+    if (f.type === "checkbox")
+      return <input type="checkbox" className="size-5" checked={!!value} onChange={(e) => set(e.target.checked)} />;
+    if (f.type === "note")
+      return <TextArea value={String(value ?? "")} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />;
+    return (
+      <Input
+        type={f.type === "date" ? "date" : f.type === "number" || f.type === "money" ? "text" : "text"}
+        inputMode={f.type === "number" || f.type === "money" ? "decimal" : undefined}
+        placeholder={f.placeholder ?? (f.type === "money" ? "0.00" : "")}
+        value={String(value ?? "")}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && add()}
+      />
+    );
+  };
+
+  return (
+    <App title={title} subtitle={subtitle} actions={actions}>
+      {totals.length > 0 && (
+        <Stats>
+          {totals.map((t) => (
+            <Stat key={t.label} label={t.label} value={totalValue(t)} tone={t.tone} />
+          ))}
+        </Stats>
+      )}
+      <Section title={`Add ${itemName}`}>
+        <Row>
+          {fields.map((f) => (
+            <Field key={f.key} label={f.label + (f.required ? "" : "")} className={f.type === "note" ? "basis-full" : undefined}>
+              {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
+            </Field>
+          ))}
+          <Button variant="primary" onClick={add}>
+            Add
+          </Button>
+        </Row>
+        {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+      </Section>
+      <Section
+        title={`${shown.length} ${shown.length === 1 ? itemName : itemName + "s"}`}
+        action={filterField ? <Tabs value={filter} onChange={setFilter} options={["All", ...(filterField.options ?? [])]} /> : undefined}
+      >
+        {shown.length === 0 ? (
+          <Empty
+            title={list.items.length ? `Nothing ${filter.toLowerCase()} yet` : `No ${itemName}s yet`}
+            hint={list.items.length ? undefined : `Add your first ${itemName} above.`}
+          />
+        ) : (
+          <ul className="divide-y divide-white/[0.06]">
+            {shown.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
+                <div className="min-w-[160px] flex-1">
+                  <div className="text-[14px] text-ink">{fieldValue(main, x[main.key])}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
+                    {fields
+                      .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)
+                      .map((f) => (
+                        <span key={f.key}>
+                          <span className="text-faint">{f.label}</span> {fieldValue(f, x[f.key])}
+                        </span>
+                      ))}
+                  </div>
+                </div>
+                {fields
+                  .filter((f) => f.type === "select")
+                  .map((f) => (
+                    <div key={f.key} className="w-[130px]">
+                      <Select
+                        options={f.options ?? []}
+                        value={String(x[f.key] ?? "")}
+                        onChange={(v) => list.update(x.id, { [f.key]: v })}
+                      />
+                    </div>
+                  ))}
+                <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </App>
+  );
+}

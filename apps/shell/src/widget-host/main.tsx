@@ -44,10 +44,11 @@ html.k-app #root { display: block !important; }
   input::placeholder, textarea::placeholder { color: #5d5d69; }
   button { cursor: pointer; min-height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
     color: #ececef; background-color: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+  button:hover:not(:disabled) { background-color: rgb(255 255 255 / .1); }
   button:disabled { opacity: .45; cursor: default; }
   input[type=checkbox], input[type=radio] { accent-color: var(--k-accent); }
 }
-.k-btn:hover, button:hover:not(:disabled) { background-color: rgb(255 255 255 / .1); }
+.k-btn:hover { background-color: rgb(255 255 255 / .1); }
 .k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
 .k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }
 .k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #ececef; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
