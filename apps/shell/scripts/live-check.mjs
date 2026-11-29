@@ -121,6 +121,16 @@ await step("passwords & cards", async () => {
   await win.getByTestId("plans").waitFor({ timeout: 15000 });
   await shot(p, "5-account");
 });
+await step("gallery: starters listed and one installs", async () => {
+  const win = p.locator('[role=dialog][aria-label="Vault & Settings"]');
+  await win.getByRole("button", { name: "Gallery" }).click();
+  const g = win.getByTestId("gallery-pane");
+  await g.getByText("Student OS").waitFor({ timeout: 15000 });
+  await g.getByRole("button", { name: "Add Student OS" }).click();
+  await g.getByText(/Added Student OS/).waitFor({ timeout: 20000 });
+  const realms = await p.evaluate(async () => (await (await fetch("/v1/ipc/realm_list", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: "{}" })).json()).ok.map((r) => r.name));
+  if (!realms.includes("School")) throw new Error("no School space: " + realms.join(", "));
+});
 await step("realtime events stay connected", async () => {
   const ok = await p.evaluate(async () => {
     const r = await fetch("/v1/events", { credentials: "same-origin" });
