@@ -168,8 +168,9 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
     }
     // Every import must come from an allowed module (read from the parsed code, so it
     // doesn't matter how the source is laid out across lines).
-    match module_specifiers(source) {
-        Some(mods) => {
+    // (Code that doesn't parse is reported by check_syntax with the line.)
+    if let Some(mods) = module_specifiers(source) {
+        {
             for (module, side_effect) in mods {
                 if side_effect {
                     return Err(RealmError::Invalid(
@@ -184,8 +185,6 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
                 }
             }
         }
-        // Code that doesn't parse is reported by check_syntax with the line.
-        None => {}
     }
     if !source.contains("export default") {
         return Err(RealmError::Invalid(
