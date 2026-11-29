@@ -66,6 +66,20 @@ docker run -p 7171:7171 -v kestrel:/data kestrel-runner
 
 Keep `/data` on persistent storage, and serve it over HTTPS (the host's TLS, Tailscale or Caddy).
 
+## The homepage (kestrel-site)
+
+`apps/web` is served by a second Railway service on the same python image, with
+`deploy/site-boot.py` as its start script (`SITE_BOOT`) and the built site's SHA-256 pinned in
+`SITE_SHA256`. Build and ship it:
+
+```bash
+pnpm web:build && tar -czf site.tar.gz -C apps/web/dist .
+```
+
+Set `SITE_SHA256` to the archive's `sha256sum`, then `PUT` it to `https://<site>/upload`. Only
+that exact file is accepted; the volume keeps it across restarts. The homepage's "Start free"
+buttons open the Kestrel server with `?start`, which shows "Create account" first.
+
 ## Plans and billing (optional)
 
 A server without Stripe never limits anyone. To sell Kestrel Cloud plans, set these on the server:

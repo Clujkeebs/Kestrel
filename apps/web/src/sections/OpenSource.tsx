@@ -1,8 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { Contours } from "../components/Contours";
-import { GitHubMark } from "../components/marks";
 import { SectionHeader } from "../components/ui";
-import { LICENSE, REPO } from "../lib/links";
+import { LICENSE } from "../lib/links";
 
 const TERMS = [
   {
@@ -52,13 +51,9 @@ export function OpenSource() {
           </ul>
           <div className="relative flex flex-col items-start gap-4 border-t border-white/[0.07] p-7 sm:flex-row sm:items-center sm:justify-between sm:p-9">
             <p className="max-w-[520px] text-[15px] text-mute">
-              Issues, ideas and pull requests are welcome. The agent rules and sprint gates live in the repo too.
+              The source opens with the first public release, under Apache-2.0: run it yourself for free, forever.
             </p>
             <div className="flex flex-wrap gap-3">
-              <a href={REPO} className="k-btn" rel="noopener">
-                <GitHubMark size={16} />
-                Read the source
-              </a>
               <a href={LICENSE} className="k-btn" rel="noopener">
                 License
                 <ArrowUpRight size={15} aria-hidden="true" />

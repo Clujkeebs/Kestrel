@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
-import { GitHubMark, Wordmark } from "../components/marks";
-import { REPO } from "../lib/links";
+import { Wordmark } from "../components/marks";
+import { APP } from "../lib/links";
 
 const LINKS = [
   { href: "#features", label: "Features" },
   { href: "#roadmap", label: "Roadmap" },
   { href: "#open-source", label: "Open source" },
-  { href: "#download", label: "Download" },
+  { href: "#download", label: "Start" },
 ];
 
 export function Nav() {
@@ -57,10 +57,8 @@ export function Nav() {
         </ul>
 
         <div className="flex items-center gap-2">
-          <a href={REPO} className="k-btn k-btn-sm" rel="noopener">
-            <GitHubMark size={15} />
-            <span className="hidden sm:inline">GitHub</span>
-            <span className="sr-only sm:hidden">Kestrel on GitHub</span>
+          <a href={APP} className="k-btn k-btn-accent k-btn-sm">
+            Start free
           </a>
           <button
             type="button"

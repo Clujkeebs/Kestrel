@@ -1,3 +1,5 @@
+/** The live Kestrel Cloud: sign up and your OS opens in the browser. */
+export const APP = "https://kestrel-runner-production.up.railway.app/?start";
 export const REPO = "https://github.com/clujkeebs/kestrel";
 export const RELEASES = `${REPO}/releases/latest`;
 // The repo has no LICENSE file yet; point at the canonical Apache-2.0 text until it does.

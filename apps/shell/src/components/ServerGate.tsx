@@ -27,14 +27,16 @@ export function ServerGate({ children }: { children: ReactNode }) {
 
 function SignIn({ onDone }: { onDone: () => void }) {
   const [info, setInfo] = useState<ServerInfo | null>(null);
-  const [create, setCreate] = useState(false);
+  // Arriving from the homepage's "Start free" (?start): open on "Create account".
+  const fromStart = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("start");
+  const [create, setCreate] = useState(fromStart);
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const userRef = useRef<HTMLInputElement>(null);
   // Once the person picks "Create" or "Sign in", a slow server answer must not flip it back.
-  const chose = useRef(false);
+  const chose = useRef(fromStart);
 
   // A sign-in screen that's up is a healthy boot (Safe Mode only counts crashes).
   useEffect(markHealthy, []);

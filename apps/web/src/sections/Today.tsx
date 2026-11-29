@@ -4,7 +4,7 @@ import { SectionHeader } from "../components/ui";
 const SHIPPED: { title: string; keys?: string[]; body: string }[] = [
   { title: "Spotlight", keys: ["⌘", "K"], body: "Apps, Realms and actions, plus your files and this Realm's chats and memory." },
   { title: "Agents that do things", keys: ["⌘", "J"], body: "Files, a real shell, the web and any MCP server, behind a per-Realm autonomy dial." },
-  { title: "App Forge", body: "Describe a tool and get a real windowed app with saved data, in a locked sandbox." },
+  { title: "My Apps", body: "Describe a tool and get a real windowed app with saved data, in a locked sandbox." },
   { title: "Routines + Metal", body: "Recipes and agent tasks on a schedule, here or 24/7 on kestrel-runner." },
   { title: "Encrypted sync", body: "Every device in step through a folder you already sync. The host only sees ciphertext." },
   { title: "Kill Switch", body: "Hold the dot in the menu bar to stop every agent, stream, tab and routine at once." },
@@ -13,9 +13,9 @@ const SHIPPED: { title: string; keys?: string[]; body: string }[] = [
 const SHOTS = [
   {
     key: "forge",
-    label: "App Forge",
+    label: "My Apps",
     src: "/shot-app-forge.webp",
-    alt: "A forged Tally app running in its own Kestrel window, with its saved count of 41 loaded from the realm database.",
+    alt: "A Tally app running in its own Kestrel window, with its saved count of 41 loaded from the realm database.",
   },
   {
     key: "routines",
@@ -48,7 +48,7 @@ export function Today() {
             id="today-title"
             eyebrow="Shipped · developer preview"
             title="It is real. Fly it today."
-            lede="A working AI-native desktop, not a concept video. Install it, connect a model (or a free local one), and hit ⌘K."
+            lede="A working desktop, not a concept video. Install it, connect a model (or a free local one), and hit ⌘K."
           />
           <div
             role="tablist"

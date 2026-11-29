@@ -41,7 +41,7 @@ const STOPS: Stop[] = [
   },
   {
     sprint: "Sprint 7",
-    title: "App Forge + .seed setups",
+    title: "My Apps + .seed setups",
     body: "Describe a tool and get a real windowed app with saved data. Share your whole setup as one scrubbed .seed file.",
     status: "shipped",
   },

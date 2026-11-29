@@ -1,5 +1,5 @@
-import { GitHubMark, KestrelGlyph, Wordmark } from "../components/marks";
-import { ISSUES, LICENSE, RELEASES, REPO } from "../lib/links";
+import { KestrelGlyph, Wordmark } from "../components/marks";
+import { APP, LICENSE } from "../lib/links";
 
 const COLS = [
   {
@@ -8,15 +8,13 @@ const COLS = [
       { href: "/#features", label: "Features" },
       { href: "/#everywhere", label: "Everywhere" },
       { href: "/#roadmap", label: "Roadmap" },
-      { href: "/#download", label: "Download" },
+      { href: "/#download", label: "Start" },
     ],
   },
   {
     title: "Project",
     links: [
-      { href: REPO, label: "GitHub" },
-      { href: RELEASES, label: "Releases" },
-      { href: ISSUES, label: "Issues" },
+      { href: APP, label: "Sign in" },
       { href: LICENSE, label: "License" },
     ],
   },
@@ -29,10 +27,9 @@ export function Footer() {
         <div className="flex flex-col gap-12 md:flex-row md:justify-between">
           <div className="max-w-[340px]">
             <Wordmark />
-            <p className="mt-4 text-[15px] leading-[1.6] text-mute">Stop renting apps. Mutate your OS.</p>
-            <a href={REPO} className="k-btn k-btn-sm mt-6" rel="noopener">
-              <GitHubMark size={15} />
-              clujkeebs/kestrel
+            <p className="mt-4 text-[15px] leading-[1.6] text-mute">Stop renting apps. Ask for the one you need.</p>
+            <a href={APP} className="k-btn k-btn-accent k-btn-sm mt-6">
+              Start free
             </a>
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-10 sm:gap-20">

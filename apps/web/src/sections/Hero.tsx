@@ -1,7 +1,6 @@
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { Contours } from "../components/Contours";
-import { GitHubMark } from "../components/marks";
-import { REPO } from "../lib/links";
+import { APP } from "../lib/links";
 
 export function Hero() {
   return (
@@ -44,22 +43,22 @@ export function Hero() {
           </h1>
 
           <p className="k-lede k-reveal mt-7 max-w-[640px] text-[clamp(1.0625rem,1.6vw,1.25rem)] [--k-delay:160ms]">
-            An open-source, AI-native operating system that lives on your desktop, your phone and your dashboard. Bring any model. Reshape
-            anything.
+            A computer that sets itself up around you. Tell it what you do and it builds your apps, agents and routines, then changes
+            anything you ask. In your browser, on your iPad and phone, and on your desktop.
           </p>
 
           <div className="k-reveal mt-10 flex w-full flex-col items-stretch justify-center gap-3 [--k-delay:240ms] sm:w-auto sm:flex-row sm:items-center">
-            <a href="#download" className="k-btn k-btn-accent h-12 px-6 text-[15px]">
-              Download
-              <ArrowDown size={16} strokeWidth={2.2} aria-hidden="true" />
+            <a href={APP} className="k-btn k-btn-accent h-12 px-6 text-[15px]">
+              Start free in your browser
+              <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
             </a>
-            <a href={REPO} className="k-btn h-12 px-6 text-[15px]" rel="noopener">
-              <GitHubMark size={17} />
-              Star on GitHub
+            <a href="#features" className="k-btn h-12 px-6 text-[15px]">
+              See what it does
+              <ArrowDown size={16} strokeWidth={2.2} aria-hidden="true" />
             </a>
           </div>
           <p className="k-reveal mt-6 font-mono text-[12px] tracking-[0.02em] text-faint [--k-delay:300ms]">
-            Apache-2.0 · macOS · Windows · Linux
+            Free to start · no key needed · iPad, phone and any browser
           </p>
         </div>
 
