@@ -82,6 +82,44 @@ pub fn validate_name(name: &str) -> Result<(), RealmError> {
     }
 }
 
+/// Parse the source as TSX (what the sandbox runs) and check it the way a browser would:
+/// syntax errors and names declared twice. Catches the mistakes that would otherwise
+/// only show up as a blank window, and says where, so the agent can fix them in the
+/// same turn.
+pub fn check_syntax(source: &str) -> Result<(), RealmError> {
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_semantic::SemanticBuilder;
+    use oxc_span::SourceType;
+    let alloc = Allocator::default();
+    let ret = Parser::new(&alloc, source, SourceType::tsx()).parse();
+    let errors = if ret.errors.is_empty() {
+        SemanticBuilder::new()
+            .with_check_syntax_error(true)
+            .build(&ret.program)
+            .errors
+    } else {
+        ret.errors
+    };
+    let Some(e) = errors.first() else {
+        return Ok(());
+    };
+    let at = e
+        .labels
+        .as_ref()
+        .and_then(|l| l.last())
+        .map(|l| l.offset())
+        .unwrap_or(0)
+        .min(source.len());
+    let line = source[..at].matches('\n').count() + 1;
+    let text = source.lines().nth(line - 1).unwrap_or("").trim();
+    let text: String = text.chars().take(80).collect();
+    Err(RealmError::Invalid(format!(
+        "This code won't run: {} (line {line}: `{text}`). Fix it and try again.",
+        e.message
+    )))
+}
+
 /// Static safety checks. Returns a human-readable reason on rejection.
 pub fn validate_source(source: &str) -> Result<(), RealmError> {
     if source.trim().is_empty() || source.len() > MAX_SOURCE {
@@ -160,6 +198,7 @@ impl RealmStore {
     ) -> Result<Widget, RealmError> {
         validate_name(name)?;
         validate_source(source)?;
+        check_syntax(source)?;
         let prompt: String = prompt.chars().take(2000).collect();
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -344,6 +383,38 @@ impl RealmStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn check_syntax_catches_what_would_crash_the_window() {
+        let dup = "import { useState } from \"react\";\nexport default function A() {\n  const [name, setName] = useState(\"\");\n  const setName = 1;\n  return <p>{name}</p>;\n}\n";
+        let e = check_syntax(dup).unwrap_err().to_string();
+        assert!(e.contains("setName") && e.contains("line 4"), "{e}");
+        let broken = "export default function A() {\n  return <div>;\n}\n";
+        assert!(check_syntax(broken)
+            .unwrap_err()
+            .to_string()
+            .contains("won't run"));
+        let ts = "import { useState } from \"react\";\ntype Row = { id: string };\nexport default function A() {\n  const [rows] = useState<Row[]>([]);\n  return <ul>{rows.map((r) => <li key={r.id}>{r.id}</li>)}</ul>;\n}\n";
+        check_syntax(ts).unwrap();
+    }
+
+    #[test]
+    fn every_built_in_widget_and_starter_app_passes_check_syntax() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/shell/src");
+        let mut n = 0;
+        for dir in ["widgets", "starters"] {
+            for f in std::fs::read_dir(root.join(dir)).unwrap() {
+                let p = f.unwrap().path();
+                let name = p.file_name().unwrap().to_string_lossy().to_string();
+                if name.ends_with(".tsx") || name.ends_with(".tsx.txt") {
+                    let src = std::fs::read_to_string(&p).unwrap();
+                    check_syntax(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    n += 1;
+                }
+            }
+        }
+        assert!(n >= 3, "found {n}");
+    }
+
     use super::*;
 
     const GOOD: &str = r#"import { useState } from "react";

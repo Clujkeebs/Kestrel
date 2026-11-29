@@ -7,7 +7,7 @@
 //! a generated app can touch, brokered by Rust with hard size limits).
 //! Generated UI stays data, never shell code (CLAUDE.md rule 2).
 
-use crate::mutator::{validate_name, validate_source};
+use crate::mutator::{check_syntax, validate_name, validate_source};
 use crate::realms::{now_ms, RealmError, RealmStore};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -69,13 +69,15 @@ impl RealmStore {
                 "App names are PascalCase letters and digits, up to 40 (e.g. HabitTracker).".into(),
             )
         })?;
-        validate_source(source).map_err(|e| {
-            RealmError::Invalid(
-                e.to_string()
-                    .replace("Widget", "App")
-                    .replace("widget", "app"),
-            )
-        })?;
+        validate_source(source)
+            .and_then(|_| check_syntax(source))
+            .map_err(|e| {
+                RealmError::Invalid(
+                    e.to_string()
+                        .replace("Widget", "App")
+                        .replace("widget", "app"),
+                )
+            })?;
         let title = title.trim();
         if title.is_empty() || title.chars().count() > 40 {
             return Err(RealmError::Invalid(
