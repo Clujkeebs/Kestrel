@@ -16,6 +16,8 @@ interface SettingsState {
   reduceMotion: boolean;
   clock24: boolean;
   showSeconds: boolean;
+  /** Read chat replies aloud with the device's voice. */
+  speakReplies: boolean;
   widgetPositions: Record<string, { x: number; y: number }>;
   /** Drawer model routing (not secret). */
   aiProvider: ProviderId;
@@ -36,6 +38,7 @@ export const useSettings = create<SettingsState>()(
       reduceMotion: false,
       clock24: false,
       showSeconds: false,
+      speakReplies: false,
       widgetPositions: {},
       // Everyone starts free: Kilo's free models need no key.
       aiProvider: "kilo",

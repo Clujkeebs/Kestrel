@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
@@ -20,6 +22,8 @@ import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { hasHost, MOD } from "../lib/host";
 import { Markdown } from "../lib/markdown";
+import { canSpeak, speak, stopSpeaking } from "../lib/voice";
+import { MicButton } from "./MicButton";
 import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -254,6 +258,16 @@ export function AiDrawer() {
   const open = useShell((s) => s.drawerOpen) || pinned;
   const realm = useActiveRealm();
   const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
+  // Read each finished reply aloud once, when that's switched on.
+  const speakReplies = useSettings((st) => st.speakReplies);
+  const spoken = useRef<string | null>(null);
+  const lastMsg = messages[messages.length - 1];
+  useEffect(() => {
+    if (!speakReplies || !lastMsg || lastMsg.role !== "assistant" || lastMsg.status !== "done") return;
+    if (spoken.current === lastMsg.id) return;
+    spoken.current = lastMsg.id;
+    speak(lastMsg.content);
+  }, [speakReplies, lastMsg?.id, lastMsg?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const approvals = useChat((s) => s.approvals);
   const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
   const { aiProvider, aiModels, setAiModel } = useSettings();
@@ -555,25 +569,48 @@ export function AiDrawer() {
                 </form>
               </div>
             )}
-            {streaming ? (
-              <button
-                aria-label="Stop"
-                title="Stop"
-                onClick={stop}
-                className="grid size-[26px] place-items-center rounded-[8px] bg-white/[0.12] text-ink transition-transform active:scale-95"
-              >
-                <Square className="size-3" fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                aria-label="Send"
-                onClick={() => send()}
-                disabled={!draft.trim()}
-                className="grid size-[26px] place-items-center rounded-[8px] bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
-              >
-                <ArrowUp className="size-3.5" strokeWidth={2.5} />
-              </button>
-            )}
+            <div className="ml-auto flex items-center gap-1.5">
+              {canSpeak() && (
+                <button
+                  aria-label={speakReplies ? "Stop reading replies aloud" : "Read replies aloud"}
+                  aria-pressed={speakReplies}
+                  title={speakReplies ? "Replies are read aloud" : "Read replies aloud"}
+                  onClick={() => {
+                    if (speakReplies) stopSpeaking();
+                    useSettings.getState().set({ speakReplies: !speakReplies });
+                  }}
+                  className={`grid size-[26px] place-items-center rounded-[8px] text-[13px] transition-colors ${speakReplies ? "bg-accent/20 text-accent" : "bg-white/[0.08] text-mute hover:text-ink"}`}
+                >
+                  {speakReplies ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                </button>
+              )}
+              {!streaming && (
+                <MicButton
+                  onText={(t) => setDraft(t)}
+                  onDone={(t) => send(t)}
+                  onError={(m) => useShell.getState().toast({ tone: "danger", title: "Voice", body: m })}
+                />
+              )}
+              {streaming ? (
+                <button
+                  aria-label="Stop"
+                  title="Stop"
+                  onClick={stop}
+                  className="grid size-[26px] place-items-center rounded-[8px] bg-white/[0.12] text-ink transition-transform active:scale-95"
+                >
+                  <Square className="size-3" fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  aria-label="Send"
+                  onClick={() => send()}
+                  disabled={!draft.trim()}
+                  className="grid size-[26px] place-items-center rounded-[8px] bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
+                >
+                  <ArrowUp className="size-3.5" strokeWidth={2.5} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <div className="mt-2 flex items-center justify-between px-1 text-[10.5px] text-faint">

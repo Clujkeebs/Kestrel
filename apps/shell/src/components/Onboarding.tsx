@@ -9,6 +9,7 @@ import { useActiveRealm } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { ApprovalCard, AssistantBubble } from "./AiDrawer";
 import { KestrelGlyph } from "./KestrelGlyph";
+import { MicButton } from "./MicButton";
 
 /** Onboarding is per account on a server (several people share one), per device otherwise. */
 function doneKey(): string {
@@ -117,8 +118,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     if (pick.current) pick.current.value = "";
   };
 
-  const send = () => {
-    const t = draft.trim();
+  const send = (text?: string) => {
+    const t = (text ?? draft).trim();
     if (!t || streaming || !model) return;
     const fresh = uploads.filter((u) => u.status === "done").slice(mentioned);
     const note = fresh.length
@@ -225,11 +226,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 }
               }}
             />
+            {!streaming && <MicButton size={36} onText={(t) => setDraft(t)} onDone={(t) => send(t)} />}
             <button
               className="k-btn k-btn-accent !h-9 !w-9 shrink-0 !px-0"
               aria-label="Send"
               disabled={!draft.trim() || streaming || !model}
-              onClick={send}
+              onClick={() => send()}
             >
               {streaming ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
             </button>

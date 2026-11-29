@@ -154,3 +154,32 @@ test("Realm budgets: set a monthly token budget and see usage", async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("talk instead of typing: the mic fills the box, sends when you stop, and replies can be read aloud", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    // A fake microphone: says one sentence, then stops.
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      start() {
+        setTimeout(() => {
+          const res = [{ transcript: "list my home folder" }];
+          res.isFinal = true;
+          this.onresult?.({ resultIndex: 0, results: [res] });
+          this.onend?.();
+        }, 50);
+      }
+      stop() {}
+    };
+    window.__spoken = [];
+    window.speechSynthesis.speak = (u) => window.__spoken.push(u.text);
+  });
+  await openDrawer(page);
+  await drawer(page).getByRole("button", { name: "Read replies aloud" }).click();
+  await drawer(page).getByRole("button", { name: "Talk" }).click();
+  await drawer(page).getByText("You have Documents and notes.txt.").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(200);
+  const spoken = await page.evaluate(() => window.__spoken);
+  assert.ok(spoken.some((t) => t.includes("Documents and notes.txt")), JSON.stringify(spoken));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
