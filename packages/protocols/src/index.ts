@@ -120,6 +120,8 @@ export const Commands = {
   /** Email triggers for routines: one mailbox (IMAP, app password in the vault). */
   /** This account's Claude connector address token (MCP at /v1/mcp/<token>). */
   connectorToken: "connector_token",
+  /** Bring in a Claude data export (.zip or conversations.json, base64): chats become searchable, memories saved. */
+  claudeImport: "claude_import",
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",

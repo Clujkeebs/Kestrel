@@ -201,7 +201,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
             _ => {}
         }
     }
-    let limit = if path == "/v1/ipc/files_upload" {
+    let limit = if path == "/v1/ipc/files_upload" || path == "/v1/ipc/claude_import" {
         MAX_UPLOAD_BODY
     } else if path.starts_with("/v1/sync/files/") {
         MAX_SYNC_BODY
@@ -440,6 +440,7 @@ impl Bridge {
                 &acct.username,
                 owner,
                 files,
+                &host.store,
                 &self.accounts.user_dir(acct_id),
             );
         }
@@ -1578,6 +1579,7 @@ impl Bridge {
                         &a.username,
                         self.is_owner(&a.id),
                         files,
+                        &host.store,
                         &self.accounts.user_dir(&a.id),
                     );
                 }
@@ -1637,10 +1639,16 @@ fn dir_size(dir: &std::path::Path) -> u64 {
 /// `Context` folder the first time its OS starts, so the setup guide already knows them.
 /// Each file is written once: never again after it exists or was deleted, never overwritten.
 /// The key `@owner` matches the server's owner account, whatever its username.
+///
+/// Entries can also set the account up to work for them, delivered once each the same way:
+/// `{"agent": {"name", "role", "tools": [groups]}}` adds a specialist, and
+/// `{"routine": {"name", "prompt", "schedule"}}` adds a routine (in the first space, on the
+/// server's free model). Deleting one in the OS keeps it deleted.
 fn seed_welcome(
     username: &str,
     owner: bool,
     files: &kestrel_core::files::Files,
+    store: &kestrel_core::realms::RealmStore,
     user_dir: &std::path::Path,
 ) {
     let Ok(raw) = std::env::var("KESTREL_WELCOME") else {
@@ -1672,6 +1680,58 @@ fn seed_welcome(
         .map(|s| s.lines().map(str::to_string).collect())
         .unwrap_or_default();
     for f in list {
+        if let Some(a) = f.get("agent") {
+            let key = format!("agent:{}", field(a, "name"));
+            if !done.contains(&key) {
+                let tools: Vec<String> = a
+                    .get("tools")
+                    .and_then(Value::as_array)
+                    .map(|t| {
+                        t.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match store.save_team_agent(field(a, "name"), field(a, "role"), &tools, "", "") {
+                    Ok(t) => {
+                        println!("welcome: agent {} is on an account's team", t.name);
+                        done.push(key);
+                    }
+                    Err(e) => println!("welcome: couldn't add agent {}: {e}", field(a, "name")),
+                }
+            }
+            continue;
+        }
+        if let Some(r) = f.get("routine") {
+            let key = format!("routine:{}", field(r, "name"));
+            if !done.contains(&key) {
+                let Some(realm) = store.list().ok().and_then(|v| v.into_iter().next()) else {
+                    continue;
+                };
+                let draft = kestrel_core::routines::RoutineDraft {
+                    id: None,
+                    realm_id: realm.id,
+                    name: field(r, "name").to_string(),
+                    kind: "prompt".into(),
+                    target: field(r, "prompt").to_string(),
+                    inputs: Default::default(),
+                    schedule: field(r, "schedule").to_string(),
+                    runner: "metal".into(),
+                    enabled: true,
+                    provider: "kilo".into(),
+                    model: "kilo-auto/free".into(),
+                };
+                match store.save_routine(&draft) {
+                    Ok(saved) => {
+                        println!("welcome: routine {} is set up for an account", saved.name);
+                        done.push(key);
+                    }
+                    Err(e) => println!("welcome: couldn't add routine {}: {e}", draft.name),
+                }
+            }
+            continue;
+        }
         let (name, text) = (field(f, "name"), field(f, "text"));
         if name.is_empty() || text.is_empty() {
             continue;

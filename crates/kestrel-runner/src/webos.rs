@@ -896,6 +896,10 @@ impl UserOs {
             }
 
             // ── Claude connector ─────────────────────────────────────────
+            "claude_import" => {
+                let (st, data): (_, String) = (self.store.clone(), arg(&a, "dataBase64")?);
+                to_value(blocking(move || st.import_claude_export_base64(&data)).await?.map_err(s)?)
+            }
             "connector_token" => {
                 let rotate: bool = arg(&a, "rotate").unwrap_or(false);
                 to_value(self.connector_token(rotate)?)

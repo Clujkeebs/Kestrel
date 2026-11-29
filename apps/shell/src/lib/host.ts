@@ -568,6 +568,18 @@ export const connector = {
   },
 };
 
+export interface ClaudeImportSummary {
+  conversations: number;
+  messages: number;
+  projects: number;
+  memories: number;
+}
+
+/** Bring in a Claude data export (the .zip from claude.ai → Settings → Privacy → Export data). */
+export const claudeHistory = {
+  import: (dataBase64: string): Promise<ClaudeImportSummary> => call(Commands.claudeImport, { dataBase64 }),
+};
+
 /** The mailbox that email-triggered routines watch. */
 export const mail = {
   status: (): Promise<MailStatus | null> => (hasHost() ? call(Commands.mailStatus) : Promise.resolve(null)),

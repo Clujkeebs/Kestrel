@@ -83,6 +83,8 @@ fn yes() -> bool {
 pub enum Schedule {
     Every(i64),
     Daily(u32, u32),
+    /// "days:mon,thu:HH:MM": on those weekdays at that time (bit 0 = Monday).
+    Days(u8, u32, u32),
     /// "on:email": when a new email matches `inputs.from` / `inputs.subject`.
     OnEmail,
     /// "on:webhook": when the routine's private web address is called.
@@ -103,7 +105,7 @@ const MAX_EVENT_BYTES: usize = 8 * 1024;
 pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     let bad = || {
         RealmError::Invalid(
-            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
+            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
         )
     };
     match s.trim() {
@@ -120,6 +122,30 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
         }
         return Ok(Schedule::Every(m));
     }
+    if let Some(t) = s.trim().strip_prefix("days:") {
+        let (days, time) = t.split_once(':').ok_or_else(bad)?;
+        let (h, m) = time.split_once(':').ok_or_else(bad)?;
+        let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
+        if h > 23 || m > 59 {
+            return Err(bad());
+        }
+        let mut mask = 0u8;
+        for d in days.split(',') {
+            let i = DAYS
+                .iter()
+                .position(|x| d.trim().to_ascii_lowercase().starts_with(x))
+                .ok_or_else(bad)?;
+            mask |= 1 << i;
+        }
+        if mask == 0 {
+            return Err(bad());
+        }
+        return Ok(if mask == 0x7f {
+            Schedule::Daily(h, m)
+        } else {
+            Schedule::Days(mask, h, m)
+        });
+    }
     if let Some(t) = s.strip_prefix("daily:") {
         let (h, m) = t.split_once(':').ok_or_else(bad)?;
         let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
@@ -131,30 +157,40 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     Err(bad())
 }
 
+const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
 /// Next run strictly after `after` (ms). Daily times use the runner's local time zone.
 pub fn next_after(s: Schedule, after: i64) -> i64 {
     match s {
         // Not used for the clock: event routines wait (next_run_at NULL) until something happens.
         Schedule::OnEmail | Schedule::OnWebhook => after + 365 * 86_400_000,
         Schedule::Every(m) => after + m * 60_000,
-        Schedule::Daily(h, m) => {
-            let base = Local
-                .timestamp_millis_opt(after)
-                .single()
-                .unwrap_or_else(Local::now);
-            let t = NaiveTime::from_hms_opt(h, m, 0).unwrap_or_default();
-            let mut day = base.date_naive();
-            for _ in 0..3 {
-                if let Some(dt) = Local.from_local_datetime(&day.and_time(t)).earliest() {
-                    if dt.timestamp_millis() > after {
-                        return dt.timestamp_millis();
-                    }
-                }
-                day = day.succ_opt().unwrap_or(day);
-            }
-            after + 86_400_000
-        }
+        Schedule::Daily(h, m) => next_on(0x7f, h, m, after),
+        Schedule::Days(mask, h, m) => next_on(mask, h, m, after),
     }
+}
+
+/// The first time h:m on one of the `mask` weekdays strictly after `after` (local time).
+fn next_on(mask: u8, h: u32, m: u32, after: i64) -> i64 {
+    use chrono::Datelike;
+    let base = Local
+        .timestamp_millis_opt(after)
+        .single()
+        .unwrap_or_else(Local::now);
+    let t = NaiveTime::from_hms_opt(h, m, 0).unwrap_or_default();
+    let mut day = base.date_naive();
+    for _ in 0..9 {
+        let wd = day.weekday().num_days_from_monday();
+        if mask & (1 << wd) != 0 {
+            if let Some(dt) = Local.from_local_datetime(&day.and_time(t)).earliest() {
+                if dt.timestamp_millis() > after {
+                    return dt.timestamp_millis();
+                }
+            }
+        }
+        day = day.succ_opt().unwrap_or(day);
+    }
+    after + 7 * 86_400_000
 }
 
 pub fn describe_schedule(s: &str) -> String {
@@ -162,6 +198,19 @@ pub fn describe_schedule(s: &str) -> String {
         Ok(Schedule::Every(m)) if m % 60 == 0 => format!("every {} h", m / 60),
         Ok(Schedule::Every(m)) => format!("every {m} min"),
         Ok(Schedule::Daily(h, m)) => format!("daily at {h:02}:{m:02}"),
+        Ok(Schedule::Days(mask, h, m)) => {
+            let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            let days: Vec<&str> = (0..7)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| names[i])
+                .collect();
+            let days = if mask == 0x1f {
+                "weekdays".to_string()
+            } else {
+                days.join(", ")
+            };
+            format!("{days} at {h:02}:{m:02}")
+        }
         Ok(Schedule::OnEmail) => "when a matching email arrives".to_string(),
         Ok(Schedule::OnWebhook) => "when its web address is called".to_string(),
         Err(_) => s.to_string(),
@@ -977,6 +1026,22 @@ mod tests {
         );
         assert_eq!(describe_schedule("every:120"), "every 2 h");
         assert_eq!(describe_schedule("daily:07:30"), "daily at 07:30");
+        // Days of the week.
+        assert_eq!(
+            parse_schedule("days:mon,fri:09:15").unwrap(),
+            Schedule::Days(0b10001, 9, 15)
+        );
+        assert_eq!(describe_schedule("days:mon,fri:09:15"), "Mon, Fri at 09:15");
+        assert_eq!(
+            describe_schedule("days:mon,tue,wed,thu,fri:08:00"),
+            "weekdays at 08:00"
+        );
+        assert!(parse_schedule("days:funday:09:00").is_err());
+        let n = next_after(Schedule::Days(1 << 4, 9, 0), now);
+        let d = Local.timestamp_millis_opt(n).unwrap();
+        use chrono::Datelike;
+        assert_eq!(d.weekday(), chrono::Weekday::Fri);
+        assert!(n > now && n <= now + 8 * 86_400_000);
     }
 
     #[test]

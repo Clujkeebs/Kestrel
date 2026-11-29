@@ -42,12 +42,12 @@ fn extra_specs() -> Vec<Value> {
     vec![
         json!({
             "name": "kestrel_today",
-            "description": "Start here. The operator's Kestrel at a glance: today's date, open tasks (overdue, due, later), their spaces, recent memories and the apps and routines they have. Use it to get their context before helping.",
+            "description": "Start here. Their Kestrel at a glance: today's date, open tasks (overdue, due, later), their spaces, recent memories and the apps and routines they have. Use it to get their context before helping.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "search_chats",
-            "description": "Search the operator's past conversations with Kestrel (all spaces) for a word or phrase. Returns matching snippets with dates.",
+            "description": "Search their past conversations — with Kestrel (all spaces) and the Claude chats they brought in — for a word or phrase. Returns matching snippets with dates.",
             "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"], "additionalProperties": false }
         }),
     ]
@@ -131,6 +131,12 @@ fn today(store: &RealmStore) -> String {
                 .join(", ")
         ));
     }
+    let past = store.past_chat_count().unwrap_or(0);
+    if past > 0 {
+        out.push_str(&format!(
+            "\n{past} past Claude chats are brought in — search them with search_chats.\n"
+        ));
+    }
     let routines = store.routines(None).unwrap_or_default();
     if !routines.is_empty() {
         out.push_str("\nRoutines:\n");
@@ -155,6 +161,10 @@ fn search_chats(store: &RealmStore, query: &str) -> String {
                 .unwrap_or_default();
             out.push(format!("- {when} [{}] {}: {}", r.name, h.role, h.snippet));
         }
+    }
+    let past = store.search_past_chats(query, 10).unwrap_or_default();
+    if !past.is_empty() {
+        out.push(crate::chats_import::describe(&past));
     }
     if out.is_empty() {
         "No matching conversations.".into()
@@ -189,7 +199,7 @@ pub async fn handle(msg: &Value, ctx: &AgentCtx, store: &Arc<RealmStore>) -> Opt
                     "protocolVersion": if asked.is_empty() { PROTOCOL } else { asked },
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "kestrel", "title": "Kestrel", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "This is the operator's Kestrel: their tasks, memory, files, apps and routines. Call kestrel_today first for their context. Add to-dos with add_task, save lasting facts with remember, build tools with create_app. Risky actions are declined here and wait for the operator inside Kestrel."
+                    "instructions": "This is their Kestrel: their tasks, memory, files, apps and routines. Call kestrel_today first for their context. Add to-dos with add_task, save lasting facts with remember, build tools with create_app. Risky actions are declined here and wait for them inside Kestrel."
                 }),
             )
         }

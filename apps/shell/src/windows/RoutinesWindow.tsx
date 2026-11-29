@@ -8,6 +8,8 @@ import { useSettings } from "../stores/settingsStore";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
 export function describeSchedule(s: string): string {
   const every = /^every:(\d+)$/.exec(s);
   if (every) {
@@ -16,6 +18,17 @@ export function describeSchedule(s: string): string {
   }
   const daily = /^daily:(\d\d):(\d\d)$/.exec(s);
   if (daily) return `daily at ${daily[1]}:${daily[2]}`;
+  const days = /^days:([a-z,]+):(\d\d):(\d\d)$/.exec(s);
+  if (days) {
+    const list = (days[1] ?? "").split(",");
+    const label =
+      list.length === 5 && WEEKDAYS.slice(0, 5).every((d) => list.includes(d))
+        ? "weekdays"
+        : WEEKDAYS.filter((d) => list.includes(d))
+            .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+            .join(", ");
+    return `${label} at ${days[2]}:${days[3]}`;
+  }
   if (s === "on:email") return "when a matching email arrives";
   if (s === "on:webhook") return "when its web address is called";
   return s;
@@ -133,12 +146,13 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   "": { label: "not run yet", tone: "text-faint" },
 };
 
-type Mode = "every" | "daily" | "email" | "webhook";
+type Mode = "every" | "daily" | "days" | "email" | "webhook";
 interface Preset {
   name: string;
   prompt: string;
   mode: Mode;
   at?: string;
+  days?: string[];
   every?: number;
   hint: string;
 }
@@ -161,9 +175,10 @@ const PRESETS: Preset[] = [
   },
   {
     name: "Weekly review",
-    mode: "every",
-    every: 10080,
-    hint: "Once a week",
+    mode: "days",
+    days: ["fri"],
+    at: "16:00",
+    hint: "Fridays at 4 pm",
     prompt: "Review my week: what got done, what's overdue, and what to drop. Keep it to five lines and add tasks for the next steps.",
   },
   {
@@ -195,6 +210,7 @@ function NewRoutine({
   const [subjectFilter, setSubjectFilter] = useState("");
   const [every, setEvery] = useState(preset?.every ?? 60);
   const [at, setAt] = useState(preset?.at ?? "08:00");
+  const [days, setDays] = useState<string[]>(preset?.days ?? ["mon"]);
   const [runner, setRunner] = useState<RoutineRunner>("desktop");
   const [error, setError] = useState<string | null>(null);
   const recipe = recipes.find((r) => r.name === target);
@@ -212,7 +228,16 @@ function NewRoutine({
           ...(kind === "recipe" ? inputs : {}),
           ...(mode === "email" ? { from: fromFilter.trim(), subject: subjectFilter.trim() } : {}),
         },
-        schedule: mode === "every" ? `every:${every}` : mode === "daily" ? `daily:${at}` : mode === "email" ? "on:email" : "on:webhook",
+        schedule:
+          mode === "every"
+            ? `every:${every}`
+            : mode === "daily"
+              ? `daily:${at}`
+              : mode === "days"
+                ? `days:${WEEKDAYS.filter((d) => days.includes(d)).join(",") || "mon"}:${at}`
+                : mode === "email"
+                  ? "on:email"
+                  : "on:webhook",
         runner,
         provider: aiProvider,
         model: aiModels[aiProvider] ?? "",
@@ -281,14 +306,12 @@ function NewRoutine({
           ))}
         <span className="text-mute">When</span>
         <div className="flex items-center gap-2">
-          <select
-            aria-label="Schedule"
-            className="k-input !w-[110px]"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as "every" | "daily" | "email" | "webhook")}
-          >
+          <select aria-label="Schedule" className="k-input !w-[110px]" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
             <option value="daily" className="bg-surface">
               Daily at
+            </option>
+            <option value="days" className="bg-surface">
+              On these days
             </option>
             <option value="every" className="bg-surface">
               Every
@@ -306,6 +329,21 @@ function NewRoutine({
             <span className="text-[11.5px] text-faint">
               {inServer() ? "you get a private address after saving" : "needs your Kestrel server (a public address)"}
             </span>
+          ) : mode === "days" ? (
+            <div className="flex flex-wrap items-center gap-1">
+              {WEEKDAYS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={days.includes(d)}
+                  className={`h-7 w-9 rounded-[7px] text-[11px] ${days.includes(d) ? "bg-accent text-accent-ink" : "bg-white/[0.05] text-mute hover:text-ink"}`}
+                  onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}
+                >
+                  {d.charAt(0).toUpperCase() + d.slice(1, 2)}
+                </button>
+              ))}
+              <input type="time" aria-label="Time" className="k-input !w-[110px]" value={at} onChange={(e) => setAt(e.target.value)} />
+            </div>
           ) : mode === "daily" ? (
             <input type="time" aria-label="Time" className="k-input !w-[120px]" value={at} onChange={(e) => setAt(e.target.value)} />
           ) : (

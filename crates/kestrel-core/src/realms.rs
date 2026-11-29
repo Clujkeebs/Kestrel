@@ -390,6 +390,26 @@ const MIGRATIONS: &[&str] = &[
         at INTEGER NOT NULL
      );
      CREATE INDEX idx_routine_events ON routine_events(routine_id, id);",
+    // v21: conversations brought in from elsewhere (a Claude data export), searchable.
+    "CREATE TABLE past_chats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        ext_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        body TEXT NOT NULL
+     );
+     CREATE VIRTUAL TABLE past_chats_fts USING fts5(title, body, content='past_chats', content_rowid='id', tokenize='porter unicode61');
+     CREATE TRIGGER past_chats_ai AFTER INSERT ON past_chats BEGIN
+        INSERT INTO past_chats_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+     END;
+     CREATE TRIGGER past_chats_ad AFTER DELETE ON past_chats BEGIN
+        INSERT INTO past_chats_fts(past_chats_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+     END;
+     CREATE TRIGGER past_chats_au AFTER UPDATE ON past_chats BEGIN
+        INSERT INTO past_chats_fts(past_chats_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+        INSERT INTO past_chats_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+     END;",
 ];
 
 type RealmSeed = (

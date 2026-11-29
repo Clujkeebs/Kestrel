@@ -17,6 +17,7 @@ pub mod appearance;
 pub mod audit;
 pub mod budget;
 pub mod cdp;
+pub mod chats_import;
 pub mod cloud;
 pub mod connector;
 pub mod context;

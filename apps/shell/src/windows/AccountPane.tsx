@@ -3,7 +3,7 @@ import { deleteAccount, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
-import { connector } from "../lib/host";
+import { claudeHistory, connector, fileToBase64, type ClaudeImportSummary } from "../lib/host";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
 function ConnectClaude() {
@@ -63,6 +63,63 @@ function ConnectClaude() {
       <p className="mt-2 text-[11px] text-faint">
         Anyone with this address can use your Kestrel — keep it private. “New address” cuts off the old one.
       </p>
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
+
+/** Bring Claude history in: the data export becomes searchable past chats + memories. */
+function ClaudeHistory() {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<ClaudeImportSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setDone(null);
+    if (file.size > 25 * 1024 * 1024) {
+      setError("That file is over 25 MB. Open the zip and pick just conversations.json.");
+      return;
+    }
+    setBusy(true);
+    try {
+      setDone(await claudeHistory.import(await fileToBase64(file)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="claude-history">
+      <div className="text-[13px] font-medium text-ink">Bring your Claude chats here</div>
+      <p className="mt-1 text-[12px] leading-relaxed text-mute">
+        Kestrel reads your Claude export: every chat and project becomes searchable here, and what Claude remembered about you becomes
+        Kestrel memory, so its agents start out knowing you.
+      </p>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-[12px] text-mute">
+        <li>
+          In claude.ai: Settings → Privacy → <span className="text-ink">Export data</span>. Claude emails you a link to a .zip.
+        </li>
+        <li>Download it, then pick it below (on iPad it's in Files → Downloads).</li>
+      </ol>
+      <label className={`k-btn k-btn-accent mt-3 inline-flex cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`}>
+        {busy ? "Reading your chats…" : "Choose the export file"}
+        <input
+          type="file"
+          accept=".zip,.json,application/zip,application/json"
+          className="hidden"
+          data-testid="claude-history-file"
+          onChange={(e) => void pick(e.target.files?.[0])}
+        />
+      </label>
+      {done && (
+        <p className="mt-2 text-[12px] text-ink" data-testid="claude-history-done">
+          Brought in {done.conversations} chats ({done.messages} messages)
+          {done.projects ? `, ${done.projects} projects` : ""}
+          {done.memories ? ` and ${done.memories} memories` : ""}. Ask Kestrel about anything you discussed.
+        </p>
+      )}
       {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
     </div>
   );
@@ -371,6 +428,7 @@ export function AccountPane() {
       </div>
 
       <ConnectClaude />
+      <ClaudeHistory />
 
       <Plans />
 

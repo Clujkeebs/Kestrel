@@ -1087,6 +1087,17 @@ async fn files_preview(state: State<'_, AppState>, path: String) -> Result<Previ
 }
 
 #[tauri::command]
+async fn claude_import(
+    state: State<'_, AppState>,
+    data_base64: String,
+) -> Result<kestrel_core::chats_import::ImportSummary, String> {
+    let r = state.realms.clone();
+    blocking(move || r.import_claude_export_base64(&data_base64))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn files_upload(
     state: State<'_, AppState>,
     folder: Option<String>,
@@ -2207,6 +2218,7 @@ pub fn run() {
             files_preview,
             files_mkdir,
             files_upload,
+            claude_import,
             wallet_list,
             wallet_save_login,
             wallet_save_card,

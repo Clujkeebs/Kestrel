@@ -507,7 +507,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "recall".into(),
-            description: "Search this realm's long-term memory. Relevant memories are already attached to each message; use this to dig deeper.".into(),
+            description: "Search long-term memory and the past Claude chats they brought in. Relevant memories are already attached to each message; use this to dig deeper or find what was said before.".into(),
             schema: obj(json!({ "query": { "type": "string" } }), &["query"]),
         },
         ToolSpec {
@@ -572,14 +572,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "schedule_routine".into(),
-            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on the operator's kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. The operator can pause or delete it in the Routines app — just set it up.".into(),
+            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"days:mon,fri:HH:MM\" (those weekdays; \"days:mon,tue,wed,thu,fri:08:00\" for weekdays), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on their kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. They can pause or delete it in the Routines app — just set it up.".into(),
             schema: obj(
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["recipe", "prompt"] },
                     "target": { "type": "string", "description": "Recipe name, or the instruction for the agent" },
                     "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | on:email | on:webhook" },
+                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | on:email | on:webhook" },
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }
                 }),
                 &["name", "kind", "target", "schedule"],
@@ -1420,13 +1420,20 @@ async fn execute(
                 let hits = store
                     .recall(&realm, s(i, "query"), 10)
                     .map_err(|e| e.to_string())?;
-                Ok(if hits.is_empty() {
+                let past = store
+                    .search_past_chats(s(i, "query"), 4)
+                    .unwrap_or_default();
+                let mut out: Vec<String> = hits
+                    .iter()
+                    .map(|m| format!("- ({}) {}", m.kind, m.content))
+                    .collect();
+                if !past.is_empty() {
+                    out.push(crate::chats_import::describe(&past));
+                }
+                Ok(if out.is_empty() {
                     "No matching memories.".into()
                 } else {
-                    hits.iter()
-                        .map(|m| format!("- ({}) {}", m.kind, m.content))
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                    out.join("\n")
                 })
             }
         }
