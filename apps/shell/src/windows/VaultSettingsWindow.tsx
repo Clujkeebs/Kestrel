@@ -17,6 +17,7 @@ import {
   Scale,
   UsersRound,
   LockKeyhole,
+  Store,
 } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -44,11 +45,13 @@ import { BudgetRow } from "./BudgetRow";
 import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 import { WalletPane } from "./WalletPane";
+import { GalleryPane } from "./GalleryPane";
 
 type Section =
   | "account"
   | "providers"
   | "wallet"
+  | "gallery"
   | "rules"
   | "team"
   | "connections"
@@ -74,12 +77,13 @@ const ALL_SECTIONS: { id: Section; label: string; icon: typeof KeyRound }[] = [
   { id: "widgets", label: "Widgets", icon: Shapes },
   { id: "sync", label: "Sync", icon: RefreshCw },
   { id: "seeds", label: "Seeds", icon: Sprout },
+  { id: "gallery", label: "Gallery", icon: Store },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "about", label: "About", icon: Info },
 ];
 
 /** On a server there's no folder to sync (the data already lives there); on a desktop there's no account. */
-const SECTIONS = ALL_SECTIONS.filter((x) => (inServer() ? x.id !== "sync" : x.id !== "account"));
+const SECTIONS = ALL_SECTIONS.filter((x) => (inServer() ? x.id !== "sync" : x.id !== "account" && x.id !== "gallery"));
 
 const ALL_PROVIDERS: { id: ProviderId; name: string; models: string; placeholder: string; local?: boolean }[] = [
   { id: "anthropic", name: "Anthropic", models: "Claude Opus · Sonnet · Haiku 5.5", placeholder: "sk-ant-…" },
@@ -634,6 +638,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
           {section === "widgets" && <WidgetHistoryPane />}
           {section === "sync" && <SyncPane />}
           {section === "seeds" && <SeedsPane />}
+          {section === "gallery" && <GalleryPane />}
           {section === "appearance" && <Appearance />}
           {section === "about" && <About />}
         </div>

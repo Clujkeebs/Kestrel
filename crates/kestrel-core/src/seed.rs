@@ -350,10 +350,18 @@ impl RealmStore {
             accent: valid_hex(&seed.theme.accent).then(|| seed.theme.accent.to_uppercase()),
             ..Default::default()
         };
+        let mine: Vec<String> = self
+            .list()
+            .map(|l| l.into_iter().map(|r| r.name.to_lowercase()).collect())
+            .unwrap_or_default();
         for r in &seed.realms {
             if r.name.trim().is_empty() || r.name.chars().count() > 40 {
                 plan.skipped
                     .push(format!("realm '{}': invalid name", r.name));
+            } else if r.system_rules.trim().is_empty()
+                && mine.contains(&r.name.trim().to_lowercase())
+            {
+                // A plain space you already have (like Home): its things go into yours.
             } else {
                 plan.realms.push(r.name.clone());
             }
@@ -416,11 +424,19 @@ impl RealmStore {
     /// revertible mutations; invalid items are skipped, not trusted.
     pub fn import_seed(&self, seed: &Seed) -> Result<SeedPlan, RealmError> {
         let mut plan = self.plan_seed(seed);
-        let existing: Vec<String> = self.list()?.into_iter().map(|r| r.name).collect();
+        let mine = self.list()?;
+        let existing: Vec<String> = mine.iter().map(|r| r.name.clone()).collect();
         let mut slug_map = std::collections::HashMap::new();
         let mut imported_realms = Vec::new();
         for r in &seed.realms {
             if !plan.realms.contains(&r.name) {
+                // Merged into a same-name space the person already has (see plan_seed).
+                if let Some(m) = mine
+                    .iter()
+                    .find(|m| m.name.eq_ignore_ascii_case(r.name.trim()))
+                {
+                    slug_map.insert(r.slug.clone(), m.id.clone());
+                }
                 continue;
             }
             let mut name = r.name.trim().to_string();

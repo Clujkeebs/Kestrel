@@ -40,6 +40,8 @@ pub struct Bridge {
     pub push: Option<Arc<crate::push::Push>>,
     /// Plans and Stripe (limits only apply when the operator connected Stripe).
     pub billing: Option<Arc<crate::billing::Billing>>,
+    /// The setup gallery everyone on this server shares.
+    pub gallery: Option<Arc<crate::gallery::Gallery>>,
     /// Running Telegram bots, per account.
     telegram: Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
     /// Set once serving starts, so background work (Telegram) can hold the bridge.
@@ -317,6 +319,7 @@ impl Bridge {
             oses: Mutex::new(HashMap::new()),
             push: None,
             billing: None,
+            gallery: None,
             telegram: Mutex::new(HashMap::new()),
             me: std::sync::OnceLock::new(),
         }
@@ -399,6 +402,11 @@ impl Bridge {
         {
             c.cancel();
         }
+    }
+
+    pub fn with_gallery(mut self, gallery: Option<Arc<crate::gallery::Gallery>>) -> Self {
+        self.gallery = gallery;
+        self
     }
 
     pub fn with_billing(mut self, billing: Option<Arc<crate::billing::Billing>>) -> Self {
@@ -808,6 +816,9 @@ impl Bridge {
                 Err(e) => Reply::json(400, json!({ "error": e })),
             };
         }
+        if route.starts_with("/v1/gallery") {
+            return self.handle_gallery(req, &route, acct).await;
+        }
         if route.starts_with("/v1/telegram") {
             return self.handle_telegram(req, &route, acct).await;
         }
@@ -819,6 +830,160 @@ impl Bridge {
         }
         let (code, v) = self.handle_api(req, &route, acct).await;
         Reply::json(code, v)
+    }
+
+    async fn handle_gallery(&self, req: Request, route: &str, acct: Account) -> Reply {
+        let Some(g) = self.gallery.clone() else {
+            return Reply::json(
+                404,
+                json!({ "error": "The gallery isn't available on this server." }),
+            );
+        };
+        if req.method == "POST" && !req.csrf_header {
+            return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+        }
+        let (host, _) = match self.accounts.host(&acct.id) {
+            Ok(h) => h,
+            Err(e) => return Reply::json(500, json!({ "error": e })),
+        };
+        let store = host.store.clone();
+        let counts = |seed: &kestrel_core::seed::Seed| {
+            let v = serde_json::to_value(seed).unwrap_or_default();
+            let mut c = serde_json::Map::new();
+            for k in ["realms", "widgets", "apps", "recipes", "team", "rules"] {
+                let n = v
+                    .get(k)
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        // A plain Home space isn't something you're sharing.
+                        a.iter()
+                            .filter(|x| {
+                                k != "realms"
+                                    || x.get("name").and_then(Value::as_str) != Some("Home")
+                                    || x.get("system_rules")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|r| !r.trim().is_empty())
+                            })
+                            .count()
+                    })
+                    .unwrap_or(0);
+                if n > 0 {
+                    c.insert(k.into(), json!(n));
+                }
+            }
+            Value::Object(c)
+        };
+        match (req.method.as_str(), route) {
+            ("GET", "/v1/gallery") => {
+                let list: Vec<Value> = g.list().iter().map(|e| e.public(&acct.id)).collect();
+                Reply::json(200, json!({ "setups": list }))
+            }
+            ("POST", "/v1/gallery/publish") => {
+                let v = body_json(&req);
+                let (title, blurb, author) = (
+                    field(&v, "title").to_string(),
+                    field(&v, "blurb").to_string(),
+                    field(&v, "author").to_string(),
+                );
+                let (t2, a2, b2) = (title.clone(), author.clone(), blurb.clone());
+                let out = tokio::task::spawn_blocking(move || {
+                    store.export_seed(&t2, &a2, &b2, "#FF5500")
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()));
+                let (seed, report) = match out {
+                    Ok(x) => x,
+                    Err(e) => return Reply::json(400, json!({ "error": e })),
+                };
+                let c = counts(&seed);
+                let has_rules = seed
+                    .realms
+                    .iter()
+                    .any(|r| !r.system_rules.trim().is_empty());
+                let only_realms = c
+                    .as_object()
+                    .is_none_or(|m| m.keys().all(|k| k == "realms"));
+                if only_realms && !has_rules {
+                    return Reply::json(
+                        400,
+                        json!({ "error": "There's nothing to share yet — build some widgets, apps or rules first." }),
+                    );
+                }
+                let raw = match serde_json::to_string(&seed) {
+                    Ok(r) => r,
+                    Err(e) => return Reply::json(500, json!({ "error": e.to_string() })),
+                };
+                match g.publish(&acct.id, &title, &blurb, &author, &raw, c) {
+                    Ok(e) => Reply::json(
+                        200,
+                        json!({ "setup": e.public(&acct.id), "scrubbed": report }),
+                    ),
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                }
+            }
+            (method, r) if r.starts_with("/v1/gallery/") => {
+                let rest = &r["/v1/gallery/".len()..];
+                let (id, action) = rest.split_once('/').unwrap_or((rest, ""));
+                let Some(raw) = g.seed(id) else {
+                    return Reply::json(404, json!({ "error": "That setup is gone." }));
+                };
+                match (method, action) {
+                    ("GET", "") | ("POST", "preview") => {
+                        let plan =
+                            kestrel_core::seed::parse_seed(&raw).map(|s| store.plan_seed(&s));
+                        match plan {
+                            Ok(p) => Reply::json(200, json!({ "plan": p })),
+                            Err(e) => Reply::json(400, json!({ "error": e.to_string() })),
+                        }
+                    }
+                    ("POST", "install") => {
+                        if g.added(id, &acct.id) {
+                            return Reply::json(
+                                400,
+                                json!({ "error": "You already added this setup." }),
+                            );
+                        }
+                        let s2 = store.clone();
+                        let res = tokio::task::spawn_blocking(move || {
+                            kestrel_core::seed::parse_seed(&raw).and_then(|s| s2.import_seed(&s))
+                        })
+                        .await;
+                        match res {
+                            Ok(Ok(plan)) => {
+                                g.count_install(id, &acct.id);
+                                if let Ok(os) = self.os(&acct.id) {
+                                    if !plan.widgets.is_empty() {
+                                        os.emit("kestrel:widgets", ());
+                                    }
+                                    if !plan.apps.is_empty() {
+                                        os.emit("kestrel:apps", json!({ "open": false }));
+                                    }
+                                    if !plan.realms.is_empty() {
+                                        os.emit("kestrel:realms", ());
+                                    }
+                                    if !plan.team.is_empty() {
+                                        os.emit("kestrel:team", ());
+                                    }
+                                    if !plan.rules.is_empty() {
+                                        os.emit("kestrel:rules", ());
+                                    }
+                                }
+                                Reply::json(200, json!({ "plan": plan }))
+                            }
+                            Ok(Err(e)) => Reply::json(400, json!({ "error": e.to_string() })),
+                            Err(e) => Reply::json(500, json!({ "error": e.to_string() })),
+                        }
+                    }
+                    ("POST", "remove") => match g.remove(&acct.id, id) {
+                        Ok(()) => Reply::json(200, json!({ "ok": true })),
+                        Err(e) => Reply::json(400, json!({ "error": e })),
+                    },
+                    _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+                }
+            }
+            _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+        }
     }
 
     async fn handle_telegram(&self, req: Request, route: &str, acct: Account) -> Reply {

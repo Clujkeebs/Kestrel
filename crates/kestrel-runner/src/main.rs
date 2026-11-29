@@ -18,6 +18,7 @@
 mod accounts;
 mod billing;
 mod bridge;
+mod gallery;
 mod push;
 mod telegram;
 mod webos;
@@ -285,10 +286,12 @@ async fn main() {
                         None
                     }
                 };
+                let gallery = gallery::Gallery::open(&args.data).ok().map(Arc::new);
                 let b = Arc::new(
                     bridge::Bridge::new(accounts.clone())
                         .with_push(push)
-                        .with_billing(billing),
+                        .with_billing(billing)
+                        .with_gallery(gallery),
                 );
                 tokio::spawn(b.clone().serve(l));
                 Some(b)
