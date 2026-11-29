@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, LoaderCircle, Share2 } from "lucide-react";
 import type { SeedPlan } from "@kestrel/protocols";
-import { inServer } from "../lib/host";
+import { inServer, seeds } from "../lib/host";
+import { STARTERS } from "../lib/starters";
 import { serverMe } from "../lib/server";
 import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
@@ -73,6 +74,24 @@ export function GalleryPane() {
   const [title, setTitle] = useState("");
   const [blurb, setBlurb] = useState("");
   const [author, setAuthor] = useState(() => (serverMe()?.username ?? "").split("@")[0] ?? "");
+  // Which Kestrel starters this account added (a convenience so the button says "Added").
+  const starterKey = `kestrel.starters:${serverMe()?.username ?? ""}`;
+  const [addedStarters, setAddedStarters] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(starterKey) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const markStarter = (name: string) => {
+    const next = [...addedStarters, name];
+    setAddedStarters(next);
+    try {
+      localStorage.setItem(starterKey, JSON.stringify(next));
+    } catch {
+      /* storage blocked: the button just won't remember */
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -199,10 +218,77 @@ export function GalleryPane() {
       {note && <div className="mb-4 max-w-[620px] rounded-[8px] bg-accent/10 px-3 py-2 text-[12px] text-ink">{note}</div>}
       {error && <div className="mb-4 max-w-[620px] rounded-[8px] bg-danger/15 px-3 py-2 text-[12px] text-ink">{error}</div>}
 
+      <div className="k-label mb-2">From Kestrel</div>
+      <ul className="mb-6 max-w-[620px] space-y-2" aria-label="Starter setups">
+        {STARTERS.map((st) => {
+          const key = `starter:${st.seed.name}`;
+          const raw = JSON.stringify(st.seed);
+          return (
+            <li key={key} className="rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-medium text-ink">{st.seed.name}</div>
+                  <div className="text-[11.5px] text-faint">by Kestrel · for {st.who.toLowerCase()}</div>
+                  <p className="mt-1 text-[12px] text-mute">{st.what}</p>
+                </div>
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <button
+                    className="k-btn !h-8"
+                    disabled={!!busy}
+                    onClick={() =>
+                      void act(key, async () => {
+                        if (open === key) return setOpen(null);
+                        setPlan(await seeds.preview(raw));
+                        setOpen(key);
+                      })
+                    }
+                  >
+                    {open === key ? "Hide" : "What's in it"}
+                  </button>
+                  {addedStarters.includes(st.seed.name) ? (
+                    <span className="grid h-8 place-items-center px-2 text-[12px] text-faint">Added</span>
+                  ) : (
+                    <button
+                      className="k-btn k-btn-accent !h-8"
+                      disabled={!!busy}
+                      aria-label={`Add ${st.seed.name}`}
+                      onClick={() =>
+                        void act(key, async () => {
+                          const p = await seeds.importSeed(raw);
+                          await useRealms.getState().syncFromCore();
+                          await useMutations.getState().load();
+                          markStarter(st.seed.name);
+                          setOpen(null);
+                          setNote(
+                            `Added ${st.seed.name}: ${planLines(p)
+                              .filter((l) => !l.startsWith("Skipped"))
+                              .join(" · ")}`,
+                          );
+                        })
+                      }
+                    >
+                      {busy === key ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Add
+                    </button>
+                  )}
+                </div>
+              </div>
+              {open === key && plan && (
+                <ul className="mt-2 space-y-0.5 border-t border-white/[0.06] pt-2 text-[12px] text-mute">
+                  {planLines(plan).map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="k-label mb-2">Shared by people on this Kestrel</div>
       {list === null ? (
         <LoaderCircle className="size-5 animate-spin text-faint" />
       ) : list.length === 0 ? (
-        <p className="text-[12.5px] text-faint">Nothing shared yet. Be the first: share your setup above.</p>
+        <p className="text-[12.5px] text-faint">Nothing shared by people here yet. Be the first: share your setup above.</p>
       ) : (
         <ul className="max-w-[620px] space-y-2" aria-label="Shared setups">
           {list.map((s) => (

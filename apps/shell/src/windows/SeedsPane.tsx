@@ -7,16 +7,7 @@ import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useTeam } from "../stores/teamStore";
-import resellerOs from "../starters/reseller-os.seed.json";
-
-/** Ready-made setups, installed like any .seed: previewed first, rules arrive as drafts. */
-const STARTERS = [
-  {
-    seed: resellerOs,
-    who: "Card and collectibles resellers",
-    what: "Card Inventory app with profit after fees · Lister, Pricer and Bookkeeper agents · ask-first rules for payments and messages",
-  },
-];
+import { STARTERS } from "../lib/starters";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
