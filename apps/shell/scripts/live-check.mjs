@@ -107,7 +107,7 @@ await step("passwords & cards", async () => {
   await p.keyboard.press("Control+k");
   await p.keyboard.type("vault");
   await p.keyboard.press("Enter");
-  const win = p.locator('[role=dialog][aria-label="Vault & Settings"]');
+  const win = p.locator('[role=dialog][aria-label="Settings"]');
   await win.getByRole("button", { name: "Passwords & cards" }).click();
   const pane = win.getByTestId("wallet-pane");
   await pane.getByRole("button", { name: "Add a card" }).click();
@@ -122,7 +122,7 @@ await step("passwords & cards", async () => {
   await shot(p, "5-account");
 });
 await step("gallery: starters listed and one installs", async () => {
-  const win = p.locator('[role=dialog][aria-label="Vault & Settings"]');
+  const win = p.locator('[role=dialog][aria-label="Settings"]');
   await win.getByRole("button", { name: "Gallery" }).click();
   const g = win.getByTestId("gallery-pane");
   await g.getByText("Student OS").waitFor({ timeout: 15000 });
