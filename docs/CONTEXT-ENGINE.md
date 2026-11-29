@@ -18,9 +18,14 @@ tokens, fewer wrong moves, steadier answers. This page is how that's done and ho
    succeeded, Kestrel writes the confirmation from what actually happened instead of calling the
    model again. One model call instead of two: half the tokens, half the wait, and the report
    can't be wrong. Questions ("…and what's on my list?") still go back to the model.
-4. **A short system prompt.** The same rules in 362 tokens instead of 717, including "earlier
+4. **Dates in code.** `add_task` takes words ("friday", "tomorrow", "in 3 days") and Rust
+   works out the date from the operator's device date; if the operator named one day and the
+   model's date disagrees, the operator's day wins.
+5. **Cut-off recovery.** If the connection breaks after actions already ran, the reply lists what
+   was done instead of showing an error.
+6. **A short system prompt.** The same rules in 362 tokens instead of 717, including "earlier
    requests are already handled; act only on the latest message".
-5. **Reliability around the model** (earlier work, same goal): free-tier agent turns start on a
+7. **Reliability around the model** (earlier work, same goal): free-tier agent turns start on a
    model that calls tools; busy/failing models hand over to the next free one; promises with no
    action ("Adding both now.") and claims with no tool call are caught and retried; code the
    model writes is parsed before it's saved and errors go back to it with the line.
@@ -45,17 +50,33 @@ KESTREL_CONTEXT_ENGINE=off cargo run --release -p kestrel-core --example eval --
 
 `cargo run -p kestrel-core --example budget` prints where a call's tokens go.
 
-## Results (Nov 29 2026, Kilo free tier → nvidia/nemotron-3.5-super-vl:free)
+## Results (Nov 29 2026, Kilo free tier, no key)
+
+Main model: `kilo-auto/free` (agent turns run on nvidia/nemotron-3.5-super-vl:free).
+
+| Build | Pass | Prompt tokens per task | Time per task |
+|---|---|---|---|
+| Before (all 27 tools, full history, long prompt) | 24/24 | 11,928 | 4.4 s |
+| Routing + compaction | 23/24 | 6,414 | 4.4 s |
+| + digest marked "already handled", short prompt | 36/36 | 5,181 | 4.0 s |
+| + self-reporting actions, dates in code, cut-off recovery | **24/24** | **3,130 (−74%)** | **2.9 s** |
+
+A smaller, weaker free model (`nvidia/nemotron-3.5-lightning:free`) on the same 12 tasks:
 
 | Build | Pass | Prompt tokens per task |
 |---|---|---|
-| Before (all tools, full history, long prompt) | 24/24 | 11,928 |
-| Routing + compaction | 23/24 | 6,414 |
-| + digest marked "already handled", short prompt | 36/36 | 5,181 |
-| + self-reporting actions | 12/12 | ~3,900 (simple actions 1,700–2,300) |
+| Context Engine, before dates-in-code and the multi-part check | 10/12 | 3,663 |
+| Now | **24/24** | 3,405 |
 
-The last row is one run; later runs were cut off by Kilo's keyless rate limit (about 200
-requests an hour per IP address), so it will be re-measured.
+Its two misses were date arithmetic ("Friday" filed as Saturday) and doing one of two things
+asked. Both are now handled in code: due dates can be words ("friday", "in 3 days") that Rust
+resolves against the operator's own date, and if the operator named exactly one day, their
+day wins over the model's arithmetic; a multi-part task request handled with one call gets
+another step instead of Kestrel's short confirmation.
+
+The rate limit is per call, not per token, and Kilo's keyless allowance is about 200 calls an
+hour per IP address, shared by every account on a server. Self-reporting actions halve the
+calls for everyday actions, which stretches it.
 
 ## What's next
 

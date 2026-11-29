@@ -112,6 +112,16 @@ pub struct AgentCtx {
     /// A specialist's tool allowlist (tool-name patterns like `browse` or `mcp__*`).
     /// `None` = every tool (the base agent).
     pub tools: Option<Vec<String>>,
+    /// The operator's own date (from their device); "friday" in a due date counts from it.
+    /// `None` = the server's date.
+    pub today: Option<chrono::NaiveDate>,
+}
+
+impl AgentCtx {
+    fn today(&self) -> chrono::NaiveDate {
+        self.today
+            .unwrap_or_else(|| chrono::Local::now().date_naive())
+    }
 }
 
 impl AgentCtx {
@@ -135,7 +145,7 @@ impl AgentCtx {
 /// Kestrel's own one-line report for an action that speaks for itself, written from the call
 /// that just succeeded — so a simple "add a task" needs one model call, not two. `None`
 /// for anything the model has to follow up on (reads, searches, web pages…).
-fn self_report(call: &ToolCall, output: &str) -> Option<String> {
+fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Option<String> {
     let i = &call.input;
     let s = |k: &str| {
         i.get(k)
@@ -146,7 +156,7 @@ fn self_report(call: &ToolCall, output: &str) -> Option<String> {
     };
     Some(match call.name.as_str() {
         "add_task" => {
-            let due = s("due");
+            let due = crate::tasks::resolve_due(&s("due"), today).unwrap_or_default();
             let when = chrono::NaiveDate::parse_from_str(&due, "%Y-%m-%d")
                 .map(|d| format!(" — due {}", d.format("%a %b %-d")))
                 .unwrap_or_default();
@@ -177,6 +187,36 @@ fn self_report(call: &ToolCall, output: &str) -> Option<String> {
         ),
         _ => return None,
     })
+}
+
+/// For `add_task`: if the operator's message names exactly one day and the model's due date
+/// resolves to a different one, use the operator's day. `None` = leave the call as it is.
+fn fix_due(call: &ToolCall, ask: &str, today: chrono::NaiveDate) -> Option<ToolCall> {
+    if call.name != "add_task" {
+        return None;
+    }
+    let given = call.input.get("due").and_then(|v| v.as_str()).unwrap_or("");
+    let said = crate::tasks::day_named_in(ask)?;
+    let want = crate::tasks::resolve_due(&said, today).ok()?;
+    let have = crate::tasks::resolve_due(given, today).ok();
+    if given.trim().is_empty() || have.as_deref() == Some(want.as_str()) {
+        return None;
+    }
+    let mut input = call.input.clone();
+    input["due"] = serde_json::Value::String(want);
+    Some(ToolCall {
+        id: call.id.clone(),
+        name: call.name.clone(),
+        input,
+    })
+}
+
+/// A request with several parts ("buy the domain, and grab the handle").
+fn compound(ask: &str) -> bool {
+    let t = ask.to_lowercase();
+    [" and ", ", ", "; ", "\n", " also ", " then ", " plus "]
+        .iter()
+        .any(|k| t.contains(k))
 }
 
 /// The Context Engine's `more_tools`: load a tool group the request turned out to need.
@@ -300,9 +340,9 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "add_task".into(),
-            description: "Add a to-do to the operator's task list (their Today screen): reminders, follow-ups, open items. One action per task, starting with a verb. due = YYYY-MM-DD only if a day was given (work it out from today's date)".into(),
+            description: "Add a to-do to the operator's task list (their Today screen): reminders, follow-ups, open items. One action per task, starting with a verb. due only if a day was given: YYYY-MM-DD, or just the words (friday, tomorrow, in 3 days) and Kestrel works out the date".into(),
             schema: obj(
-                json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Space (realm) name; default this one" } }),
+                json!({ "title": { "type": "string" }, "due": { "type": "string", "description": "YYYY-MM-DD, a weekday, tomorrow, in N days, or empty" }, "notes": { "type": "string" }, "space": { "type": "string", "description": "Space (realm) name; default this one" } }),
                 &["title"],
             ),
         },
@@ -1093,8 +1133,10 @@ async fn execute(
                             .map(|r| r.id)
                             .unwrap_or_else(|| realm.clone())
                     };
+                    let due = crate::tasks::resolve_due(s(i, "due"), ctx.today())
+                        .map_err(|e| e.to_string())?;
                     store
-                        .add_task(&target, s(i, "title"), s(i, "due"), s(i, "notes"), "agent")
+                        .add_task(&target, s(i, "title"), &due, s(i, "notes"), "agent")
                         .map(|t| format!("Added “{}” to their tasks (id {}).", t.title, t.id))
                         .map_err(|e| e.to_string())
                 }
@@ -1448,6 +1490,8 @@ pub async fn run(
     // nudge to actually do them, then is corrected out loud. Deterministic, not a prompt.
     let mut did_tools = false;
     let mut nudged = false;
+    // One line per action that succeeded this turn (for a reply cut off by the network).
+    let mut done: Vec<String> = Vec::new();
     let mut model: String = model.to_string();
     // On Kilo's free tier the auto-router sometimes lands on a model that can't call tools
     // (it answers "Adding both now." and does nothing). Agent turns start on a free model
@@ -1467,8 +1511,24 @@ pub async fn run(
             let mut on_delta = |d: &str| events.text(d);
             tokio::select! {
                 _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-                r = gw.turn_resilient(p, &model, system, &messages, &specs, cred, &mut on_delta) => r?,
+                r = gw.turn_resilient(p, &model, system, &messages, &specs, cred, &mut on_delta) => r,
             }
+        };
+        // The connection broke after actions already ran: report what was done, not an error.
+        let turn = match turn {
+            Ok(t) => t,
+            Err(e) if !done.is_empty() && !matches!(e, GatewayError::Cancelled) => {
+                let note =
+                    format!(
+                    "{}{}\n\n_The model's reply was cut off ({e}), but the steps above are done._",
+                    if text.is_empty() || text.ends_with("\n\n") { "" } else { "\n\n" },
+                    done.join("\n")
+                );
+                events.text(&note);
+                text.push_str(&note);
+                return Ok((text, total));
+            }
+            Err(e) => return Err(e),
         };
         let (turn, used) = turn;
         model = used;
@@ -1544,8 +1604,23 @@ pub async fn run(
                 results.push((call.id.clone(), out, false));
                 continue;
             }
+            // The operator named one day and the model's date disagrees: their words win.
+            let fixed;
+            let call = match fix_due(call, &latest_ask, ctx.today()) {
+                Some(c) => {
+                    fixed = c;
+                    &fixed
+                }
+                None => call,
+            };
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
+            if !err {
+                done.push(
+                    self_report(call, &out, ctx.today())
+                        .unwrap_or_else(|| format!("Done: {}", summary(call))),
+                );
+            }
             results.push((call.id.clone(), out, err));
         }
         // Fast finish: every call in this step was a self-reporting action and all succeeded,
@@ -1555,8 +1630,19 @@ pub async fn run(
                 .calls
                 .iter()
                 .zip(&results)
-                .map(|(c, (_, out, err))| if *err { None } else { self_report(c, out) })
+                .map(|(c, (_, out, err))| {
+                    if *err {
+                        None
+                    } else {
+                        let fixed = fix_due(c, &latest_ask, ctx.today());
+                        self_report(fixed.as_ref().unwrap_or(c), out, ctx.today())
+                    }
+                })
                 .collect();
+            // "Add X and Y" handled with a single call: let the model finish the rest.
+            let reports = reports.filter(|_| {
+                turn.calls.len() > 1 || turn.calls[0].name != "add_task" || !compound(&latest_ask)
+            });
             if let Some(lines) = reports {
                 let mut note = String::new();
                 if !text.is_empty() && !text.ends_with("\n\n") {
@@ -1726,6 +1812,7 @@ mod tests {
                 allow_shell: true,
                 wallet: None,
                 tools: None,
+                today: None,
             },
             dir,
         )
@@ -2163,6 +2250,63 @@ mod tests {
         let rx = r.request("x");
         assert_eq!(r.deny_all(), 1);
         assert_eq!(rx.await, Ok(false));
+    }
+
+    /// The connection dies after a tool already ran: the operator gets what was done, not an error.
+    #[tokio::test]
+    async fn a_reply_cut_off_after_actions_reports_them_instead_of_failing() {
+        use crate::gateway::Endpoints;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let turn1 = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        // Answers the first call, then is gone (every later call fails to connect).
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 256 * 1024];
+            let _ = sock.read(&mut buf).await;
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", turn1.len());
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(turn1.as_bytes()).await.unwrap();
+        });
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base.clone(),
+            kilo: base,
+        });
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "what's in a.txt?".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, _) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &cred,
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .expect("not an error");
+        assert!(text.contains("Done: Read a.txt"), "{text}");
+        assert!(text.contains("cut off"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Full loop against a mock Anthropic server: tool_use → execute → tool_result → final text.

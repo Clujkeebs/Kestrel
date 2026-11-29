@@ -48,6 +48,117 @@ pub fn valid_due(due: &str) -> bool {
     (2000..=2200).contains(&y) && (1..=days).contains(&d)
 }
 
+/// The operator's day from the `localDay` their device sends ("Sunday, 2026-11-29 (…)").
+pub fn day_from(local_day: &str) -> Option<chrono::NaiveDate> {
+    let b = local_day.as_bytes();
+    (0..b.len().saturating_sub(9)).find_map(|i| {
+        let part = local_day.get(i..i + 10)?;
+        if !valid_due(part) || part.is_empty() {
+            return None;
+        }
+        chrono::NaiveDate::parse_from_str(part, "%Y-%m-%d").ok()
+    })
+}
+
+/// Turn what a model wrote for a due date into YYYY-MM-DD, doing the calendar math in code
+/// (smaller models get it wrong): "", a date, "today", "tomorrow", "friday" / "fri" /
+/// "next friday" (the next one after today), "in 3 days", "in 2 weeks", "next week".
+pub fn resolve_due(raw: &str, today: chrono::NaiveDate) -> Result<String, RealmError> {
+    use chrono::{Datelike, Duration, Weekday};
+    let t = raw.trim().to_lowercase();
+    let t = t.trim_start_matches("by ").trim_start_matches("on ").trim();
+    if t.is_empty() || t == "none" || t == "no date" {
+        return Ok(String::new());
+    }
+    if valid_due(t) {
+        return Ok(t.to_string());
+    }
+    let day = |d: chrono::NaiveDate| Ok(d.format("%Y-%m-%d").to_string());
+    match t {
+        "today" | "tonight" => return day(today),
+        "tomorrow" => return day(today + Duration::days(1)),
+        "next week" => {
+            let mut d = today + Duration::days(1);
+            while d.weekday() != Weekday::Mon {
+                d += Duration::days(1);
+            }
+            return day(d);
+        }
+        _ => {}
+    }
+    let words: Vec<&str> = t.split_whitespace().collect();
+    if let ["in", n, unit] = words.as_slice() {
+        if let Ok(n) = n.parse::<i64>() {
+            let days = match unit.trim_end_matches('s') {
+                "day" => n,
+                "week" => n * 7,
+                _ => -1,
+            };
+            if (0..=3650).contains(&days) {
+                return day(today + Duration::days(days));
+            }
+        }
+    }
+    let name = t
+        .trim_start_matches("next ")
+        .trim_start_matches("this ")
+        .trim_end_matches('.');
+    let wd = match name {
+        "monday" | "mon" => Some(Weekday::Mon),
+        "tuesday" | "tue" | "tues" => Some(Weekday::Tue),
+        "wednesday" | "wed" => Some(Weekday::Wed),
+        "thursday" | "thu" | "thur" | "thurs" => Some(Weekday::Thu),
+        "friday" | "fri" => Some(Weekday::Fri),
+        "saturday" | "sat" => Some(Weekday::Sat),
+        "sunday" | "sun" => Some(Weekday::Sun),
+        _ => None,
+    };
+    if let Some(wd) = wd {
+        let mut d = today + Duration::days(1);
+        while d.weekday() != wd {
+            d += Duration::days(1);
+        }
+        return day(d);
+    }
+    Err(RealmError::Invalid(format!(
+        "“{raw}” isn't a date. Use YYYY-MM-DD, a weekday, today, tomorrow or “in N days”."
+    )))
+}
+
+/// The one day the operator named in their message ("…on Friday", "tomorrow", "in 3 days"),
+/// if exactly one. Used to correct a model's calendar arithmetic with the operator's words.
+pub fn day_named_in(ask: &str) -> Option<String> {
+    let t = ask.to_lowercase();
+    let words: Vec<String> = t
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut found: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let phrase = match w.as_str() {
+            "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"
+            | "today" | "tonight" | "tomorrow" => Some(w.clone()),
+            "in" => match (words.get(i + 1), words.get(i + 2)) {
+                (Some(n), Some(u))
+                    if n.parse::<u32>().is_ok()
+                        && matches!(u.as_str(), "day" | "days" | "week" | "weeks") =>
+                {
+                    Some(format!("in {n} {u}"))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(p) = phrase {
+            if !found.contains(&p) {
+                found.push(p);
+            }
+        }
+    }
+    (found.len() == 1).then(|| found.remove(0))
+}
+
 fn clean_title(title: &str) -> Result<String, RealmError> {
     let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() {
@@ -218,6 +329,43 @@ impl RealmStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn due_words_become_dates_in_code() {
+        let sat = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        let r = |x: &str| resolve_due(x, sat).unwrap();
+        assert_eq!(r("friday"), "2026-12-04");
+        assert_eq!(r("Fri"), "2026-12-04");
+        assert_eq!(r("next Friday"), "2026-12-04");
+        assert_eq!(r("saturday"), "2026-12-05", "a weekday means the next one");
+        assert_eq!(r("today"), "2026-11-28");
+        assert_eq!(r("tomorrow"), "2026-11-29");
+        assert_eq!(r("in 3 days"), "2026-12-01");
+        assert_eq!(r("in 2 weeks"), "2026-12-12");
+        assert_eq!(r("next week"), "2026-11-30");
+        assert_eq!(r("2026-12-24"), "2026-12-24");
+        assert_eq!(r(""), "");
+        assert!(resolve_due("someday", sat).is_err());
+        assert_eq!(
+            day_from("Saturday, 2026-11-28 (America/Los_Angeles)"),
+            Some(sat)
+        );
+        assert_eq!(day_from("nope"), None);
+        assert_eq!(
+            day_named_in("Remind me Friday to order samples").as_deref(),
+            Some("friday")
+        );
+        assert_eq!(
+            day_named_in("do it in 3 days please").as_deref(),
+            Some("in 3 days")
+        );
+        assert_eq!(
+            day_named_in("Friday or Monday?"),
+            None,
+            "two days: no guess"
+        );
+        assert_eq!(day_named_in("buy the domain"), None);
+    }
 
     #[test]
     fn dates_are_real_dates_or_empty() {

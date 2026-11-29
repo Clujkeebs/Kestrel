@@ -38,9 +38,9 @@ pub fn today_line(local: Option<&str>) -> String {
         .map(str::trim)
         .filter(|l| !l.is_empty() && l.len() <= 80 && !l.contains(['\n', '\r']));
     match local {
-        Some(l) => format!("Today is {l}. Due dates are YYYY-MM-DD."),
+        Some(l) => format!("Today is {l}. For a due date, pass the words (friday, tomorrow, in 3 days); Kestrel works out the date."),
         None => format!(
-            "Today is {} (UTC). Due dates are YYYY-MM-DD.",
+            "Today is {} (UTC). For a due date, pass the words (friday, tomorrow, in 3 days); Kestrel works out the date.",
             chrono::Utc::now().format("%A, %Y-%m-%d")
         ),
     }

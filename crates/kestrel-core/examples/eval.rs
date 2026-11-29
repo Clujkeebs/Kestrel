@@ -185,6 +185,7 @@ async fn main() {
             allow_shell: false,
             wallet: None,
             tools: None,
+            today: Some(chrono::Local::now().date_naive()),
         };
         for (name, prompt, check) in tasks() {
             if only

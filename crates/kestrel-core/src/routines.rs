@@ -488,6 +488,7 @@ impl RoutineHost {
             allow_shell: self.allow_shell,
             wallet: Some(self.vault.clone()),
             tools: None,
+            today: None,
         };
         let mut ev = Collect {
             text: String::new(),

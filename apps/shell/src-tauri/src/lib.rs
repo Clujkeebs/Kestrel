@@ -892,6 +892,10 @@ async fn chat_stream_start(
     let gateway = state.gateway.clone();
     let streams = state.streams.clone();
     let realms = state.realms.clone();
+    let today = args
+        .local_day
+        .as_deref()
+        .and_then(kestrel_core::tasks::day_from);
     let id = args.request_id;
     let (provider_id, model) = (args.provider, args.model);
 
@@ -928,6 +932,7 @@ async fn chat_stream_start(
                 allow_shell: true,
                 wallet: Some(vault.clone()),
                 tools: agent_tools,
+                today,
             };
             let r = agent::run(
                 &gateway,

@@ -1140,6 +1140,10 @@ impl UserOs {
         let secrets = blocking(move || v.secret_values()).await?;
         let autonomy = Autonomy::parse(&realm.autonomy).unwrap_or_default();
         let os = self.clone();
+        let today = args
+            .local_day
+            .as_deref()
+            .and_then(kestrel_core::tasks::day_from);
         let (id, provider_id, model) = (args.request_id, args.provider, args.model);
 
         tokio::spawn(async move {
@@ -1166,6 +1170,7 @@ impl UserOs {
                     allow_shell: os.owner,
                     wallet: Some(os.vault.clone()),
                     tools: agent_tools,
+                    today,
                 };
                 let r = agent::run(
                     &os.gateway,
