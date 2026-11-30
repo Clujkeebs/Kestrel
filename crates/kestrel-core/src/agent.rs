@@ -1638,7 +1638,8 @@ async fn execute(
                     let want = norm(s(i, "title"));
                     if let Some(t) = store.tasks(0).unwrap_or_default().into_iter().find(|t| {
                         t.done_at.is_none()
-                            && norm(&t.title) == want
+                            && (norm(&t.title) == want
+                                || crate::tasks::same_task(&t.title, s(i, "title")))
                             && (t.due == due || t.due.is_empty() || due.is_empty())
                     }) {
                         return Ok(format!(

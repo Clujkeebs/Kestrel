@@ -194,7 +194,10 @@ impl RealmStore {
     }
 
     /// Ask for a run on the next tick.
+    /// "Now" on Today: run at the next tick, even outside the daytime window
+    /// (that window only keeps the schedule from running while you sleep).
     pub fn initiative_soon(&self) -> Result<(), RealmError> {
+        self.set_setting("initiative.force", "1")?;
         self.set_setting("initiative.next", &now_ms().to_string())
     }
 
@@ -328,8 +331,9 @@ fn prompt(store: &RealmStore, context_files: &[String]) -> String {
         .collect();
     let mut p = String::from(
         "Work on my goals on your own for a while — I'm not here.\n\n\
-         1. Get my context: list_tasks, and read the files in Context/ you haven't read (About me, my company, my to-dos). Use recall for anything else.\n\
-         2. Pick the 1–3 most useful things you can move forward yourself right now, without me: draft something I'll need (a post, an email, a plan), research a decision on the web and write up the answer, build or fill in an app that tracks something I care about, break a big task into steps with due dates, tidy my list. Prefer finishing one thing fully over starting many.\n\
+         1. Get my context: what you know about me and my open tasks are below; read the files in Context/ you haven't read (About me, my company, my to-dos). Use recall for anything else.\n\
+         2. Pick the 1–3 most useful things you can move forward yourself right now, without me, and do the work itself: write the thing a task asks for (descriptions, a post, an email, a plan), research a decision on the web and write up the answer with sources, fill in an app that tracks something I care about. Use what you know about me (where I am, what I sell, how I like to write) instead of saying you don't know it. Prefer finishing one thing fully over starting many.\n\
+         Don't split my tasks into sub-tasks or add tasks for work you could do yourself — do it. Add a task only for a real next step only I can take. Don't build a new app unless my tasks or notes ask to track something. Don't write files about research that failed; just drop it.\n\
          Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
          Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
          Only report what you did in THIS run: something already set up (see \"Already set up\") is not new work, and never ask me to set up a routine or app that's already listed there.\n\
@@ -339,6 +343,41 @@ fn prompt(store: &RealmStore, context_files: &[String]) -> String {
          ## Done for you\n- what you did — where it is (file, app or task)\n\
          ## Needs you\n- only decisions or steps that truly need me (or \"- nothing\")\n",
     );
+    let mut known: Vec<String> = Vec::new();
+    for r in store.list().unwrap_or_default() {
+        for m in store
+            .memories(&r.id)
+            .unwrap_or_default()
+            .into_iter()
+            .take(12)
+        {
+            known.push(format!("- {}", m.content.replace('\n', " ")));
+        }
+    }
+    if !known.is_empty() {
+        p.push_str("\nWhat you know about me:\n");
+        p.push_str(&known.into_iter().take(20).collect::<Vec<_>>().join("\n"));
+        p.push('\n');
+    }
+    let open: Vec<String> = store
+        .tasks(0)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| t.done_at.is_none())
+        .take(25)
+        .map(|t| {
+            if t.due.is_empty() {
+                format!("- {}", t.title)
+            } else {
+                format!("- {} (due {})", t.title, t.due)
+            }
+        })
+        .collect();
+    if !open.is_empty() {
+        p.push_str("\nMy open tasks:\n");
+        p.push_str(&open.join("\n"));
+        p.push('\n');
+    }
     if !context_files.is_empty() {
         p.push_str(&format!(
             "\nFiles in Context/: {}\n",
@@ -407,8 +446,18 @@ impl RoutineHost {
             return None;
         }
         let zone = self.store.zone();
+        let forced = self
+            .store
+            .setting("initiative.force")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1");
+        if forced {
+            let _ = self.store.set_setting("initiative.force", "0");
+        }
         let slot = next_slot_in(now, zone);
-        if slot > now {
+        if slot > now && !forced {
             let _ = self.store.set_setting("initiative.next", &slot.to_string());
             return None;
         }
@@ -525,6 +574,20 @@ mod tests {
         assert_eq!(s.initiative_log(1000).unwrap().len() as i64, KEEP);
         // The prompt carries what was already done, so it isn't repeated.
         assert!(prompt(&s, &["About me.md".into()]).contains("thing 64"));
+        // What it knows about you and your open list are in the prompt, not left to recall.
+        s.remember(
+            &realm,
+            "fact",
+            "Runs a ceramics studio in Portland.",
+            "operator",
+        )
+        .unwrap();
+        s.add_task(&realm, "Price the 12oz planters", "", "", "you")
+            .unwrap();
+        let p = prompt(&s, &[]);
+        assert!(
+            p.contains("ceramics studio in Portland") && p.contains("- Price the 12oz planters")
+        );
         // A chat job that hit the step limit is picked up first.
         s.append_user(&realm, "build my whole shop setup").unwrap();
         s.append_reply(
