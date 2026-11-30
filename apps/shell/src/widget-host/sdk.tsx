@@ -76,6 +76,42 @@ export function initStorage(data: Record<string, string> | undefined, isApp: boo
   }
 }
 
+// Other apps' data, read-only (a desktop widget showing your inventory total).
+const appData: Record<string, Record<string, unknown>> = {};
+const asked = new Set<string>();
+const appListeners = new Set<() => void>();
+
+export function receiveAppData(app: string, data: Record<string, string>) {
+  const parsed: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data ?? {})) {
+    try {
+      parsed[k] = JSON.parse(v);
+    } catch {
+      /* skip corrupt values */
+    }
+  }
+  appData[app] = parsed;
+  appListeners.forEach((l) => l());
+}
+
+/**
+ * Read a value one of your apps saved (read-only), e.g.
+ * `const cards = useAppData("CardInventory", "items", [])`. Stays live as the app changes.
+ */
+export function useAppData<T>(app: string, key: string, fallback: T): T {
+  if (!asked.has(app)) {
+    asked.add(app);
+    post({ type: "readApp", app });
+  }
+  return useSyncExternalStore(
+    (l) => {
+      appListeners.add(l);
+      return () => appListeners.delete(l);
+    },
+    () => (appData[app] && key in appData[app] ? (appData[app][key] as T) : fallback),
+  );
+}
+
 /** New data from outside (an agent changed it): swap the snapshot, re-render readers. */
 export function replaceStorage(data: Record<string, string>) {
   const next: Record<string, unknown> = {};

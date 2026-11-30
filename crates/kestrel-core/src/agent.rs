@@ -429,12 +429,13 @@ fn risk_of(name: &str) -> Risk {
 }
 
 /// The contract generated widgets must follow — enforced by kestrel-core::mutator and the iframe sandbox.
-const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. It appears on the operator's desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
-A widget can't read app data yet: it must show something real by itself (the time, a date, a countdown to a day they named, a short note). Never build one that says \"open the app for the list\" — put lists and totals in an app instead.
+const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. It appears on their desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
+A widget must show something real: live data from one of their apps via useAppData (read_app first to learn the app's name and storage key), or the time, a date, a countdown to a day they named. Never build one that says \"open the app for the list\".
+Example — a desktop total for an app whose Tracker uses storageKey \"cards\": `const rows = useAppData(\"CardInventory\", \"cards\", []); const profit = rows.reduce((n, r) => n + (Number(r.price) || 0) - (Number(r.paid) || 0), 0);` — it stays live as the app changes.
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live).
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -1932,7 +1933,15 @@ pub async fn run(
             let reports = reports.filter(|_| {
                 turn.calls.len() > 1 || turn.calls[0].name != "add_task" || !compound(&latest_ask)
             });
-            if let Some(lines) = reports {
+            if let Some(mut lines) = reports {
+                // Earlier steps did work too ("added 2 cards", then "built the widget"): the
+                // report covers the whole turn, not just the last step.
+                if step > 0 {
+                    let earlier = done.len().saturating_sub(lines.len());
+                    let mut all: Vec<String> = done[..earlier].to_vec();
+                    all.append(&mut lines);
+                    lines = all;
+                }
                 let mut note = String::new();
                 if !text.is_empty() && !text.ends_with("\n\n") {
                     note.push_str("\n\n");

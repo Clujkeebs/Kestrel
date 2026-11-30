@@ -10,7 +10,7 @@ import * as JsxRuntime from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
 import { transform } from "sucrase";
 import * as sdk from "./sdk";
-import { initStorage, post, replaceStorage, setState } from "./sdk";
+import { initStorage, post, receiveAppData, replaceStorage, setState } from "./sdk";
 import type { ToFrame } from "./protocol";
 
 // Design tokens so generated Tailwind classes match the OS.
@@ -118,6 +118,7 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
   const msg = e.data;
   if (msg.type === "state") return setState(msg.state);
   if (msg.type === "data") return replaceStorage(msg.data ?? {});
+  if (msg.type === "appData") return receiveAppData(msg.app, msg.data ?? {});
   if (msg.type !== "init" || started) return;
   started = true;
   const isApp = msg.mode === "app";

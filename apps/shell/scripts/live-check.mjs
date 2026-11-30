@@ -131,6 +131,20 @@ await step("gallery: starters listed and one installs", async () => {
   const realms = await p.evaluate(async () => (await (await fetch("/v1/ipc/realm_list", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: "{}" })).json()).ok.map((r) => r.name));
   if (!realms.includes("School")) throw new Error("no School space: " + realms.join(", "));
 });
+await step("works on its own: switch, schedule and server status", async () => {
+  const st = await p.evaluate(async () => {
+    const r = await fetch("/v1/ipc/initiative_status", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: "{}" });
+    return (await r.json()).ok;
+  });
+  if (!st || st.enabled !== true) throw new Error("initiative not on: " + JSON.stringify(st));
+  const card = p.getByTestId("initiative");
+  if (!(await card.count())) {
+    await p.getByRole("button", { name: "Home" }).first().click().catch(() => {});
+  }
+  await card.getByTestId("initiative-status").waitFor({ timeout: 10000 });
+  const text = await card.innerText();
+  if (!/On its own/i.test(text) || !/every few hours|Working on your goals/.test(text)) throw new Error("card: " + text.slice(0, 200));
+});
 await step("realtime events stay connected", async () => {
   const ok = await p.evaluate(async () => {
     const r = await fetch("/v1/events", { credentials: "same-origin" });

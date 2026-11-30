@@ -21,7 +21,9 @@ export type ToFrame =
     }
   | { type: "state"; state: WidgetState }
   /** App storage changed outside the frame (an agent edited the app's data): the new snapshot. */
-  | { type: "data"; data: Record<string, string> };
+  | { type: "data"; data: Record<string, string> }
+  /** A widget asked to read one of your apps' data (read-only): that app's snapshot. */
+  | { type: "appData"; app: string; data: Record<string, string> };
 
 export type FromFrame =
   | { type: "ready" }
@@ -32,4 +34,6 @@ export type FromFrame =
   /** An OS shortcut pressed while the frame has focus (modifier combos and F3 only). */
   | { type: "key"; key: string; code: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean }
   /** App storage write (JSON text, or null to delete). The shell validates and Rust enforces limits. */
-  | { type: "store"; key: string; value: string | null };
+  | { type: "store"; key: string; value: string | null }
+  /** Read one of your apps' data (widgets: read-only, by app name). */
+  | { type: "readApp"; app: string };

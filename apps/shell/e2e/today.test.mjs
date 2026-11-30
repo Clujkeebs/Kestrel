@@ -68,6 +68,10 @@ test("Today: Kestrel works on its own — a run's Done for you and Needs you sho
   await card.getByText("Kestrel/Drafts/launch.md").waitFor();
   await card.getByTestId("initiative-needs").getByText("Pick the hoodie blank").waitFor();
   assert.match(await card.innerText(), /2 done · 1 need you/);
+  // "Do it" hands the item to the chat, where approvals work.
+  await card.getByTestId("initiative-needs").getByRole("button", { name: "Do it" }).click();
+  await page.getByText(/You raised this while working on your own: "Pick the hoodie blank/).waitFor();
+  await page.keyboard.press("Escape");
   await card.getByRole("switch", { name: "Kestrel works on its own" }).click();
   await card.getByText(/^Off\. Turn it on/).waitFor();
   assert.equal(await card.getByRole("button", { name: /Now/ }).count(), 0);

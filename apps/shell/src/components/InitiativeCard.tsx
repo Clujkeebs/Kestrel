@@ -3,6 +3,7 @@ import { Check, ChevronDown, CircleDot, Play } from "lucide-react";
 import type { InitiativeEntry, InitiativeStatus } from "@kestrel/protocols";
 import { hasHost, initiative, onInitiative, onTasks } from "../lib/host";
 import { relativeTime } from "../lib/time";
+import { useShell } from "../stores/shellStore";
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -18,18 +19,34 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
   const [open, setOpen] = useState(false);
   const Icon = needs ? CircleDot : Check;
   return (
-    <button
-      className="flex w-full gap-2 rounded-[6px] py-1 text-left text-[13px] leading-snug hover:bg-white/[0.03]"
-      onClick={() => setOpen(!open)}
-      data-testid={needs ? "initiative-needs" : undefined}
-    >
-      <Icon className={`mt-[3px] size-3.5 shrink-0 ${needs ? "text-mute" : "text-accent"}`} />
-      <span className="min-w-0">
-        {needs && <span className="text-mute">Needs you · </span>}
-        <span className="text-ink">{head}</span>
-        {rest && <span className={`text-[12px] text-mute ${open ? "block" : "line-clamp-1"}`}>{rest}</span>}
-      </span>
-    </button>
+    <div className="group/item flex items-start gap-1" data-testid={needs ? "initiative-needs" : undefined}>
+      <button
+        className="flex min-w-0 flex-1 gap-2 rounded-[6px] py-1 text-left text-[13px] leading-snug hover:bg-white/[0.03]"
+        onClick={() => setOpen(!open)}
+      >
+        <Icon className={`mt-[3px] size-3.5 shrink-0 ${needs ? "text-mute" : "text-accent"}`} />
+        <span className="min-w-0">
+          {needs && <span className="text-mute">Needs you · </span>}
+          <span className="text-ink">{head}</span>
+          {rest && <span className={`text-[12px] text-mute ${open ? "block" : "line-clamp-1"}`}>{rest}</span>}
+        </span>
+      </button>
+      {needs && (
+        <button
+          className="mt-0.5 h-6 shrink-0 rounded-[6px] bg-white/[0.06] px-2 text-[11.5px] text-ink hover:bg-white/[0.1]"
+          onClick={() =>
+            useShell
+              .getState()
+              .askDrawer(
+                `You raised this while working on your own: "${text}". Let's handle it now — do every part you can, and ask me only for what truly needs me.`,
+                true,
+              )
+          }
+        >
+          Do it
+        </button>
+      )}
+    </div>
   );
 }
 

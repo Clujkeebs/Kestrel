@@ -13,7 +13,9 @@ import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame, WidgetState } from "../widget-host/protocol";
-import { widgetHostUrl } from "../lib/host";
+import { forge, onAppData, widgetHostUrl } from "../lib/host";
+
+const APP_NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
 
 /**
  * Installed builds serve the sandbox from the dedicated kwidget:// origin (Rust-served,
@@ -54,6 +56,12 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const state = useWidgetState();
   const stateRef = useRef(state);
   stateRef.current = state;
+  const reads = useRef(new Set<string>());
+  const sendApp = (app: string) =>
+    void forge
+      .data(app)
+      .catch(() => ({}))
+      .then((data) => frame.current?.contentWindow?.postMessage({ type: "appData", app, data }, "*"));
 
   useEffect(() => {
     const onMsg = (e: MessageEvent<FromFrame>) => {
@@ -81,13 +89,23 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
         case "ask":
           if (typeof m.text === "string") useShell.getState().askDrawer(m.text.slice(0, 2000));
           break;
+        case "readApp":
+          if (typeof m.app === "string" && APP_NAME.test(m.app) && reads.current.size < 8) {
+            reads.current.add(m.app);
+            sendApp(m.app);
+          }
+          break;
       }
     };
     window.addEventListener("message", onMsg);
+    // Apps the widget reads stay live: an agent or the app itself changed the data.
+    let offData: (() => void) | undefined;
+    void onAppData(() => reads.current.forEach(sendApp)).then((u) => (offData = u));
     const t = window.setTimeout(() => setReady((r) => (r ? r : (setError("The widget didn't start in time."), false))), READY_TIMEOUT);
     return () => {
       window.removeEventListener("message", onMsg);
       window.clearTimeout(t);
+      offData?.();
     };
   }, [widget.name, widget.source]);
 

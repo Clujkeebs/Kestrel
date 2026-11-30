@@ -273,6 +273,7 @@ fn prompt(store: &RealmStore, context_files: &[String]) -> String {
          2. Pick the 1–3 most useful things you can move forward yourself right now, without me: draft something I'll need (a post, an email, a plan), research a decision on the web and write up the answer, build or fill in an app that tracks something I care about, break a big task into steps with due dates, tidy my list. Prefer finishing one thing fully over starting many.\n\
          Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
          3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
+         Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you — you can't change routines yourself here.\n\
          4. End with exactly this report, short, in plain words:\n\
          ## Done for you\n- what you did — where it is (file, app or task)\n\
          ## Needs you\n- only decisions or steps that truly need me (or \"- nothing\")\n",
@@ -286,6 +287,26 @@ fn prompt(store: &RealmStore, context_files: &[String]) -> String {
     if !routines.is_empty() {
         p.push_str("\nWhat my routines reported lately (use it, don't redo it):\n");
         p.push_str(&routines.join("\n"));
+        p.push('\n');
+    }
+    // Chat jobs that hit the step limit ("Paused after 30 tool steps"): finish them.
+    let day_ago = now_ms() - 86_400_000;
+    let mut paused: Vec<String> = Vec::new();
+    for r in store.list().unwrap_or_default() {
+        for h in store
+            .search_messages(&r.id, "paused tool steps continue", 3)
+            .unwrap_or_default()
+        {
+            if h.at > day_ago && h.role == "assistant" && h.snippet.contains("Paused") {
+                paused.push(format!("- [{}] {}", r.name, h.snippet.replace('\n', " ")));
+            }
+        }
+    }
+    if !paused.is_empty() {
+        p.push_str(
+            "\nUnfinished chat jobs (they hit the step limit) — finishing these comes first:\n",
+        );
+        p.push_str(&paused.join("\n"));
         p.push('\n');
     }
     if !recent.is_empty() {
@@ -423,6 +444,21 @@ mod tests {
         assert_eq!(s.initiative_log(1000).unwrap().len() as i64, KEEP);
         // The prompt carries what was already done, so it isn't repeated.
         assert!(prompt(&s, &["About me.md".into()]).contains("thing 64"));
+        // A chat job that hit the step limit is picked up first.
+        s.append_user(&realm, "build my whole shop setup").unwrap();
+        s.append_reply(
+            &realm,
+            crate::realms::Reply {
+                content: "Built the inventory app.\n\n_Paused after 30 tool steps. Say \"continue\" to keep going._",
+                provider: "kilo",
+                model: "m",
+                status: "done",
+                error: None,
+                usage: None,
+            },
+        )
+        .unwrap();
+        assert!(prompt(&s, &[]).contains("Unfinished chat jobs"));
     }
 
     #[test]

@@ -73,3 +73,8 @@ export function useAppStorage<T>(_key: string, initial: T): [T, (next: T | ((pre
   const [v, setV] = useState<T>(initial);
   return [v, (next) => setV((prev) => (typeof next === "function" ? (next as (p: T) => T)(prev) : next))];
 }
+
+/** API parity with the sandbox SDK: built-in widgets read nothing from apps (they ship no app). */
+export function useAppData<T>(_app: string, _key: string, fallback: T): T {
+  return fallback;
+}

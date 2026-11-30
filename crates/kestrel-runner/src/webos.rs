@@ -62,6 +62,7 @@ pub struct UserOs {
     push: Option<(Arc<crate::push::Push>, String)>,
     /// The initiative engine is working right now (one run at a time per account).
     initiative_busy: Arc<std::sync::atomic::AtomicBool>,
+    last_seen: std::sync::atomic::AtomicI64,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -292,6 +293,7 @@ impl UserOs {
             file_index,
             routine_cancel: Mutex::new(server_cancel.child_token()),
             initiative_busy: Default::default(),
+            last_seen: Default::default(),
             server_cancel,
             events,
             push,
@@ -458,11 +460,39 @@ impl UserOs {
         n
     }
 
+    /// Note that the person is using Kestrel (saved at most every 10 minutes).
+    fn seen(&self) {
+        use std::sync::atomic::Ordering;
+        let now = kestrel_core::realms::now_ms();
+        if now - self.last_seen.load(Ordering::Relaxed) < 600_000 {
+            return;
+        }
+        self.last_seen.store(now, Ordering::Relaxed);
+        let _ = self
+            .store
+            .set_setting("account.last_seen", &now.to_string());
+    }
+
+    /// Used Kestrel in the last 3 days (or never recorded: a brand-new or just-updated account).
+    fn recently_active(&self) -> bool {
+        match self
+            .store
+            .setting("account.last_seen")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            Some(t) => kestrel_core::realms::now_ms() - t < 3 * 86_400_000,
+            None => true,
+        }
+    }
+
     /// The initiative engine: on by default on a server (free model), off when turned off.
     /// Runs in the background so routines and other accounts never wait on it.
     pub fn initiative(self: &Arc<Self>) {
         use std::sync::atomic::Ordering;
-        if self.initiative_busy.swap(true, Ordering::SeqCst) {
+        // Nobody's been here for days: don't spend the shared free model on an empty room.
+        if !self.recently_active() || self.initiative_busy.swap(true, Ordering::SeqCst) {
             return;
         }
         let me = self.clone();
@@ -521,6 +551,7 @@ impl UserOs {
 
     /// Run one IPC command. Same names and arguments as the Tauri host.
     pub async fn dispatch(self: &Arc<Self>, cmd: &str, a: Value) -> Res {
+        self.seen();
         let r = self.store.clone();
         macro_rules! db {
             ($body:expr) => {{
