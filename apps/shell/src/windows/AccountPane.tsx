@@ -406,7 +406,12 @@ function Recovery() {
           <div className="rounded-[10px] bg-black/30 px-3 py-2.5 text-center font-mono text-[15px] tracking-[0.08em] text-ink select-all">
             {code}
           </div>
-          <p className="mt-2 text-[11.5px] text-faint">Save it now (password manager or Notes): it won't be shown again.</p>
+          <div className="mt-2 flex items-center gap-2">
+            <button className="k-btn !h-7" onClick={() => void navigator.clipboard?.writeText(code).catch(() => {})}>
+              Copy
+            </button>
+            <p className="text-[11.5px] text-faint">Save it now (password manager or Notes): it won't be shown again.</p>
+          </div>
         </div>
       ) : (
         <button

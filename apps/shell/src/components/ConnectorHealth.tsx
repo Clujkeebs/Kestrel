@@ -32,16 +32,16 @@ export function ConnectorHealth() {
   if (broken.length === 0) return null;
   return (
     <div
-      className="mb-2 rounded-[12px] bg-danger/[0.07] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(229_72_77/0.25)]"
+      className="mb-2 rounded-[12px] bg-white/[0.035] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
       data-testid="connector-health"
     >
       {broken.map((m) => {
         const signIn = m.error?.startsWith("needs sign-in") || m.config.auth === "oauth";
         return (
           <div key={m.config.name} className="flex items-center gap-2 py-0.5 text-[12.5px]">
-            <Plug className="size-3.5 shrink-0 text-danger" />
+            <Plug className={`size-3.5 shrink-0 ${signIn ? "text-mute" : "text-danger"}`} />
             <span className="min-w-0 flex-1 truncate text-ink">
-              {m.config.name} {signIn ? "needs you to sign in" : "isn't working"}
+              {signIn ? `Finish signing in to ${m.config.name}` : `${m.config.name} isn't working`}
             </span>
             <button
               className="h-6 shrink-0 rounded-[6px] bg-white/[0.07] px-2 text-[11.5px] text-ink hover:bg-white/[0.12]"
@@ -55,6 +55,13 @@ export function ConnectorHealth() {
               }
             >
               {signIn ? "Sign in" : "Fix"}
+            </button>
+            <button
+              className="h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-faint hover:bg-white/[0.06] hover:text-ink"
+              title={`Remove ${m.config.name}`}
+              onClick={() => void mcp.remove(m.config.name).then(load)}
+            >
+              Remove
             </button>
           </div>
         );

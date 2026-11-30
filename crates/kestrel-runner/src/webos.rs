@@ -147,6 +147,8 @@ struct WebEvents {
     pending: String,
     full: String,
     last: Instant,
+    /// The reply's steps in their final state (call id → step), saved with the reply.
+    steps: Vec<(String, kestrel_core::realms::StoredTool)>,
 }
 
 impl WebEvents {
@@ -187,6 +189,18 @@ impl AgentEvents for WebEvents {
     }
     fn tool(&mut self, event: ToolEvent) {
         self.flush();
+        if matches!(event.status, "done" | "error" | "denied") {
+            let step = kestrel_core::realms::StoredTool {
+                name: event.name.clone(),
+                summary: event.summary.clone(),
+                status: event.status.to_string(),
+                output: event.output.as_ref().map(|o| o.chars().take(600).collect()),
+            };
+            match self.steps.iter_mut().find(|(id, _)| *id == event.call_id) {
+                Some(s) => s.1 = step,
+                None => self.steps.push((event.call_id.clone(), step)),
+            }
+        }
         if event.status == "done"
             && matches!(event.name.as_str(), "create_widget" | "remove_widget")
         {
@@ -1329,6 +1343,21 @@ impl UserOs {
                 })
             }
             "usage_month" => db!(|r: &RealmStore| r.usage_this_month()),
+            // Setup is per account, not per browser: a new iPad or a password reset doesn't
+            // start the setup guide over (and build everything twice).
+            "onboarding_state" => db!(|r: &RealmStore| -> Result<Value, kestrel_core::realms::RealmError> {
+                // "Run setup again" ("0") wins; with no answer yet, things already built count.
+                let done = match r.setting("onboarding.done")?.as_deref() {
+                    Some("1") => true,
+                    Some("0") => false,
+                    _ => !r.routines(None)?.is_empty() || !r.apps()?.is_empty(),
+                };
+                Ok(json!({ "done": done }))
+            }),
+            "onboarding_set" => {
+                let done: bool = arg(&a, "done")?;
+                db!(move |r: &RealmStore| r.set_setting("onboarding.done", if done { "1" } else { "0" }))
+            }
             "chat_live" => {
                 let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 let waiting: Vec<Value> =
@@ -1671,7 +1700,18 @@ impl UserOs {
             ]
             .iter()
             .any(|y| lower.trim_end_matches(['.', '!']) == *y);
-            if words >= 4 && !just_yes && !t.starts_with("[Kestrel") {
+            let go_ahead = [
+                "build it",
+                "go ahead",
+                "yes,",
+                "yes ",
+                "sounds good",
+                "do it",
+                "looks good",
+            ]
+            .iter()
+            .any(|p| lower.starts_with(p));
+            if words >= 4 && !just_yes && !go_ahead && !t.starts_with("[Kestrel") {
                 let (st, rid) = (self.store.clone(), args.realm_id.clone());
                 let fact: String = format!("From setup: {t}").chars().take(600).collect();
                 let _ = blocking(move || st.remember(&rid, "fact", &fact, "operator")).await;
@@ -1813,6 +1853,7 @@ impl UserOs {
                 pending: String::new(),
                 full: String::new(),
                 last: Instant::now(),
+                steps: Vec::new(),
             };
             let result = if supports_tools(p) {
                 let ctx = AgentCtx {
@@ -1894,8 +1935,10 @@ impl UserOs {
                     .await;
                 }
             }
+            let steps: Vec<kestrel_core::realms::StoredTool> =
+                ev.steps.iter().map(|(_, t)| t.clone()).collect();
             let _ = tokio::task::spawn_blocking(move || {
-                store.append_reply(
+                let id = store.append_reply(
                     &realm_id,
                     Reply {
                         content: &content,
@@ -1905,7 +1948,8 @@ impl UserOs {
                         error: err.as_deref(),
                         usage,
                     },
-                )
+                )?;
+                store.set_reply_tools(id, &steps)
             })
             .await;
             let tail = std::mem::take(&mut ev.pending);

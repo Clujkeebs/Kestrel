@@ -59,6 +59,20 @@ pub struct StoredMessage {
     pub error: Option<String>,
     pub usage: Option<Usage>,
     pub at: i64,
+    /// The steps this reply took ([{name, summary, status, output?}]), oldest first.
+    #[serde(default)]
+    pub tools: Vec<StoredTool>,
+}
+
+/// One step a reply took, as saved with it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredTool {
+    pub name: String,
+    pub summary: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 /// Fields for appending an assistant reply.
@@ -430,6 +444,9 @@ const MIGRATIONS: &[&str] = &[
         needs_json TEXT NOT NULL,
         report TEXT NOT NULL
      );",
+    // v23: the steps a reply took (tool cards), kept with it, so a reload shows them and the
+    // next turn knows what was already done.
+    "ALTER TABLE realm_messages ADD COLUMN tools_json TEXT NOT NULL DEFAULT '';",
 ];
 
 type RealmSeed = (
@@ -714,7 +731,7 @@ impl RealmStore {
     pub fn messages(&self, realm_id: &str, limit: u32) -> Result<Vec<StoredMessage>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(
-            "SELECT id, role, content, provider, model_used, status, error, input_tokens, cached_tokens, output_tokens, created_at
+            "SELECT id, role, content, provider, model_used, status, error, input_tokens, cached_tokens, output_tokens, created_at, tools_json
              FROM realm_messages WHERE realm_id=?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let mut rows = st
@@ -736,11 +753,25 @@ impl RealmStore {
                         output_tokens: output.unwrap_or(0) as u64,
                     }),
                     at: r.get(10)?,
+                    tools: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default(),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// Keep the steps a reply took with it (the tool cards).
+    pub fn set_reply_tools(&self, message_id: i64, tools: &[StoredTool]) -> Result<(), RealmError> {
+        if tools.is_empty() {
+            return Ok(());
+        }
+        let json = serde_json::to_string(tools).unwrap_or_default();
+        self.db().execute(
+            "UPDATE realm_messages SET tools_json=?2 WHERE id=?1",
+            params![message_id, json],
+        )?;
+        Ok(())
     }
 
     /// Conversation history for a model request: this realm only, successful turns only.
@@ -758,7 +789,21 @@ impl RealmStore {
                 } else {
                     Role::Assistant
                 },
-                content: m.content,
+                // What the reply actually did, from the tool results, so the next turn never
+                // thinks it built nothing (and builds it again).
+                content: {
+                    let done: Vec<&str> = m
+                        .tools
+                        .iter()
+                        .filter(|t| t.status == "done" && t.name != "switch_model")
+                        .map(|t| t.summary.as_str())
+                        .collect();
+                    if done.is_empty() {
+                        m.content
+                    } else {
+                        format!("{}\n\n[Done in this reply: {}]", m.content, done.join("; "))
+                    }
+                },
             })
             .collect())
     }
@@ -793,6 +838,53 @@ mod tests {
         let names: Vec<_> = b.list().unwrap().into_iter().map(|r| r.name).collect();
         assert_eq!(names, ["Home", "Trading Lab"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reply_remembers_what_it_did() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        s.append_user(&realm, "build my invoices app").unwrap();
+        let id = s
+            .append_reply(
+                &realm,
+                Reply {
+                    content: "Built it.",
+                    provider: "kilo",
+                    model: "m",
+                    status: "done",
+                    error: None,
+                    usage: None,
+                },
+            )
+            .unwrap();
+        let step = |name: &str, summary: &str, status: &str| StoredTool {
+            name: name.into(),
+            summary: summary.into(),
+            status: status.into(),
+            output: None,
+        };
+        s.set_reply_tools(
+            id,
+            &[
+                step("create_app", "Build the app Invoices", "done"),
+                step("write_file", "Write a file", "error"),
+            ],
+        )
+        .unwrap();
+        let m = s.messages(&realm, 10).unwrap();
+        assert_eq!(
+            m[1].tools.len(),
+            2,
+            "the chat shows the steps after a reload"
+        );
+        let h = s.history(&realm, 10).unwrap();
+        assert!(
+            h[1].content
+                .ends_with("[Done in this reply: Build the app Invoices]"),
+            "{}",
+            h[1].content
+        );
     }
 
     #[test]

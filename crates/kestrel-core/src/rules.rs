@@ -588,6 +588,15 @@ impl RealmStore {
                 "Give the rule a short title in plain words.".into(),
             ));
         }
+        // The same rule asked for twice ("Ask before sending as me"): keep the one there is,
+        // never two cards with one name that do different things.
+        if let Some(same) = self
+            .rule_cards()?
+            .into_iter()
+            .find(|c| c.status != "off" && crate::tasks::same_task(&c.title, &title))
+        {
+            return Ok(same);
+        }
         let drafts = self
             .rule_cards()?
             .iter()

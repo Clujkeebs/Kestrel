@@ -167,6 +167,12 @@ fn clean_title(title: &str) -> Result<String, RealmError> {
     if t.is_empty() {
         return Err(RealmError::Invalid("A task needs a title.".into()));
     }
+    // It's their list: "the operator's" is "my" (a model's word slipping into a to-do).
+    let t = t
+        .replace("the operator's", "my")
+        .replace("the user's", "my")
+        .replace("the operator", "me")
+        .replace("the user", "me");
     Ok(t.chars().take(200).collect())
 }
 

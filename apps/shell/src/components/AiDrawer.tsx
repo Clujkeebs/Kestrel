@@ -137,7 +137,9 @@ export function ToolCard({ t }: { t: ToolEvent }) {
             Open
           </button>
         ) : (
-          <span className="shrink-0 text-[10px] text-faint">{t.status === "awaiting" ? "waiting for you" : RISK_LABEL[t.risk]}</span>
+          <span className="shrink-0 text-[10px] text-faint">
+            {t.status === "awaiting" ? "waiting for you" : t.status === "running" ? RISK_LABEL[t.risk] : ""}
+          </span>
         )}
       </summary>
       {t.output && (
@@ -345,6 +347,15 @@ export function AiDrawer() {
   const [manual, setManual] = useState(false);
   const [custom, setCustom] = useState("");
   const [draft, setDraft] = useState("");
+  const [queued, setQueued] = useState<string | null>(null);
+  useEffect(() => {
+    if (!streaming && queued) {
+      const q = queued;
+      setQueued(null);
+      send(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streaming, queued]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const desktop = hasHost();
@@ -405,7 +416,13 @@ export function AiDrawer() {
 
   const send = (text = draft) => {
     const t = text.trim();
-    if (!t || streaming) return;
+    if (!t) return;
+    if (streaming) {
+      // It waits for the reply that's still coming, then goes out (nothing typed is lost).
+      setQueued((q) => (q ? `${q}\n${t}` : t));
+      setDraft("");
+      return;
+    }
     setDraft("");
     const prompt = t.startsWith("/mutate") ? `Build a desktop widget: ${t.slice(7).trim() || "something useful for this space"}` : t;
     if (!model) {
@@ -578,6 +595,11 @@ export function AiDrawer() {
 
       {/* Composer */}
       <div className="shrink-0 p-3 pt-0">
+        {queued && (
+          <p className="mb-1.5 truncate px-1 text-[11.5px] text-faint" data-testid="queued">
+            Sends when this reply finishes: “{queued}”
+          </p>
+        )}
         <div className="rounded-[13px] bg-black/30 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_55%,transparent),0_0_0_3px_color-mix(in_oklab,var(--k-accent)_12%,transparent)]">
           <textarea
             ref={inputRef}
@@ -625,8 +647,10 @@ export function AiDrawer() {
                       Auto {autoOn && <span className="text-[10.5px] text-accent">on</span>}
                     </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-mute">
-                      Picks the model for each step from the ones you've connected: the free model for chores, a fast one for writing, the
-                      strongest for code and planning, Gemini for research. Connect more in Settings → AI models.
+                      Picks the model for each step from the ones you've connected
+                      {connected.some((p) => p !== "kilo" && p !== "ollama")
+                        ? ": the free model for chores, a fast one for writing, the strongest for code and planning, Gemini for research when you have it."
+                        : ". Right now that's the free model for everything; connect Claude, GPT or Gemini in Settings → AI models and Auto uses each where it's best."}
                     </div>
                   </button>
                 )}

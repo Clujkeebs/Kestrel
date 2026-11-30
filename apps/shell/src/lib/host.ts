@@ -727,3 +727,14 @@ export async function onGhost(handler: (e: GhostEvent) => void): Promise<Unliste
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** Platform-correct modifier glyph for shortcut hints. */
 export const MOD = isMac ? "⌘" : "Ctrl+";
+
+/** Setup is per account on a server: done once, done on every device. */
+export const onboarding = {
+  state: (): Promise<boolean> =>
+    inServer()
+      ? call<{ done: boolean }>(Commands.onboardingState)
+          .then((r) => r.done)
+          .catch(() => false)
+      : Promise.resolve(false),
+  set: (done: boolean): Promise<void> => (inServer() ? call<void>(Commands.onboardingSet, { done }).catch(() => {}) : Promise.resolve()),
+};

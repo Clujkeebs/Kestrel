@@ -236,6 +236,17 @@ export const useChat = create<ChatState>()((set, get) => ({
         model: m.model ?? undefined,
         usage: m.usage ?? undefined,
         error: m.error ?? undefined,
+        tools: m.tools?.length
+          ? m.tools.map((t, i) => ({
+              requestId: `db_${m.id}`,
+              callId: `db_${m.id}_${i}`,
+              name: t.name,
+              summary: t.summary,
+              risk: "read" as const,
+              status: t.status,
+              output: t.output ?? null,
+            }))
+          : undefined,
       }));
       set((s) => ({ byRealm: { ...s.byRealm, [realm]: msgs } }));
       // A reply still being written when this page was closed (iPad Safari drops tabs):

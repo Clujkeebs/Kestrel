@@ -191,7 +191,14 @@ function FileBrowser({ windowId, props }: AppProps) {
       subject = m[1].replace(/\*\*/g, "").trim();
       body = body.replace(m[0], "").trim();
     }
-    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.slice(0, 6000))}`;
+    // "To: jane@shop.com" in the draft fills the To: field.
+    let to = "";
+    const t = /^\**to:?\**:?\s*<?([^\s<>@]+@[^\s<>]+\.[a-z]{2,})>?.*$/im.exec(body);
+    if (t?.[1]) {
+      to = t[1];
+      body = body.replace(t[0], "").trim();
+    }
+    window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.slice(0, 6000))}`;
   };
 
   const askKestrel = () => {

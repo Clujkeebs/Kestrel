@@ -133,6 +133,9 @@ export const Commands = {
   chatLive: "chat_live",
   /** This month's use per model (tokens, and cost at list prices when known). */
   usageMonth: "usage_month",
+  /** Is this account set up (the setup guide finished, or things already built)? */
+  onboardingState: "onboarding_state",
+  onboardingSet: "onboarding_set",
   /** Server: the device's IANA time zone, so schedules follow the person, not the server. */
   setTimezone: "set_timezone",
   /** The same, in pieces, for exports over the upload limit (server). */
@@ -266,6 +269,8 @@ export interface StoredMessage {
   error: string | null;
   usage: TokenUsage | null;
   at: number;
+  /** The steps the reply took, in their final state (kept so a reload shows them). */
+  tools?: { name: string; summary: string; status: "done" | "error" | "denied"; output?: string }[];
 }
 
 export interface RealmPatch {

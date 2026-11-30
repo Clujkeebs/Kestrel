@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
-import { fileToBase64, files, hasHost, inServer } from "../lib/host";
+import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
 import { useChat } from "../stores/chatStore";
 import { useActiveRealm } from "../stores/realmStore";
@@ -29,6 +29,7 @@ export function onboardingDone(): boolean {
 }
 
 export function markOnboardingDone() {
+  void onboarding.set(true);
   try {
     localStorage.setItem(doneKey(), "1");
   } catch {
@@ -37,7 +38,8 @@ export function markOnboardingDone() {
 }
 
 /** Show the setup guide again (Settings → Account → Run setup again). */
-export function restartOnboarding() {
+export async function restartOnboarding() {
+  await onboarding.set(false);
   try {
     localStorage.removeItem(doneKey());
   } catch {
@@ -131,9 +133,24 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     if (pick.current) pick.current.value = "";
   };
 
+  // Sent while a reply is still coming: it waits and goes out when that reply ends.
+  const [queued, setQueued] = useState<string | null>(null);
+  useEffect(() => {
+    if (!streaming && queued) {
+      const q = queued;
+      setQueued(null);
+      send(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streaming, queued]);
   const send = (text?: string) => {
     const t = (text ?? draft).trim();
-    if (!t || streaming || !model) return;
+    if (!t || !model) return;
+    if (streaming) {
+      setQueued((q) => (q ? `${q}\n${t}` : t));
+      setDraft("");
+      return;
+    }
     const fresh = uploads.filter((u) => u.status === "done").slice(mentioned);
     const note = fresh.length
       ? `\n\n(${fresh.length === 1 ? "A file" : "Files"} about me in Context — read ${fresh.length === 1 ? "it" : "them"} first: ${fresh.map((u) => u.name).join(", ")})`
@@ -243,6 +260,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 </span>
               ))}
             </div>
+          )}
+          {queued && (
+            <p className="mb-1.5 truncate px-1 text-[11.5px] text-faint" data-testid="queued">
+              Sends when this reply finishes: “{queued}”
+            </p>
           )}
           <div className="k-glass-strong flex items-end gap-2 rounded-[16px] p-2 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]">
             <input

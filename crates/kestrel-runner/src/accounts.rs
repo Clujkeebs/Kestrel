@@ -444,7 +444,23 @@ impl Accounts {
         if new_password.chars().count() < 8 {
             return Err("Use at least 8 characters for the new password.".into());
         }
-        let code = code.trim().to_ascii_uppercase().replace(' ', "");
+        // Typed any way (lowercase, no dashes): back to the ABCDE-FGHJK-… form it was made in.
+        let raw: String = code
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        let code = if raw.len() == 20 {
+            format!(
+                "{}-{}-{}-{}",
+                &raw[0..5],
+                &raw[5..10],
+                &raw[10..15],
+                &raw[15..20]
+            )
+        } else {
+            raw
+        };
         let row: Option<(String, Option<String>)> = self
             .db()
             .query_row(
@@ -468,7 +484,7 @@ impl Accounts {
             }
             _ => {
                 let _ = check_password(&code, "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$0000000000000000000000000000000000000000000");
-                Err("That username and recovery code don't match.".into())
+                Err("That username and recovery code don't match. Each code works once: after a reset, make a new one in Settings → Account.".into())
             }
         }
     }

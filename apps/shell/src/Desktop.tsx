@@ -10,7 +10,8 @@ import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
 import { TodayPanel } from "./components/TodayPanel";
 import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
-import { Onboarding, onboardingDone } from "./components/Onboarding";
+import { markOnboardingDone, Onboarding, onboardingDone } from "./components/Onboarding";
+import { onboarding as onboardingApi } from "./lib/host";
 import { WindowManager } from "./components/WindowManager";
 import { inkFor } from "./lib/color";
 import {
@@ -88,6 +89,17 @@ export function Desktop() {
   }, []);
   // First run: a conversation with the setup guide, full screen, before the desktop.
   const [onboarding, setOnboarding] = useState(() => !onboardingDone());
+  // A new browser or iPad: ask the server whether this account is already set up.
+  useEffect(() => {
+    if (!onboarding) return;
+    void onboardingApi.state().then((done) => {
+      if (done) {
+        markOnboardingDone();
+        setOnboarding(false);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useThemeVars();
   useShortcuts();
 
