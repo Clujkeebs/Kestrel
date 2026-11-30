@@ -17,7 +17,7 @@ use crate::realms::{now_ms, RealmError, RealmStore, Reply};
 use crate::risk::Autonomy;
 use crate::vault::Vault;
 use crate::{persona, Provider};
-use chrono::{Local, NaiveTime, TimeZone};
+use chrono::NaiveTime;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -159,32 +159,34 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
 
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-/// Next run strictly after `after` (ms). Daily times use the runner's local time zone.
+/// Next run strictly after `after` (ms), in the machine's time zone.
 pub fn next_after(s: Schedule, after: i64) -> i64 {
+    next_after_in(s, after, crate::clock::Zone::Machine)
+}
+
+/// Next run strictly after `after` (ms); times of day are wall-clock times in `zone`.
+pub fn next_after_in(s: Schedule, after: i64, zone: crate::clock::Zone) -> i64 {
     match s {
         // Not used for the clock: event routines wait (next_run_at NULL) until something happens.
         Schedule::OnEmail | Schedule::OnWebhook => after + 365 * 86_400_000,
         Schedule::Every(m) => after + m * 60_000,
-        Schedule::Daily(h, m) => next_on(0x7f, h, m, after),
-        Schedule::Days(mask, h, m) => next_on(mask, h, m, after),
+        Schedule::Daily(h, m) => next_on(0x7f, h, m, after, zone),
+        Schedule::Days(mask, h, m) => next_on(mask, h, m, after, zone),
     }
 }
 
-/// The first time h:m on one of the `mask` weekdays strictly after `after` (local time).
-fn next_on(mask: u8, h: u32, m: u32, after: i64) -> i64 {
+/// The first time h:m on one of the `mask` weekdays strictly after `after` (wall clock in `zone`).
+fn next_on(mask: u8, h: u32, m: u32, after: i64, zone: crate::clock::Zone) -> i64 {
     use chrono::Datelike;
-    let base = Local
-        .timestamp_millis_opt(after)
-        .single()
-        .unwrap_or_else(Local::now);
+    let base = zone.wall(after).unwrap_or_else(|| zone.now_wall());
     let t = NaiveTime::from_hms_opt(h, m, 0).unwrap_or_default();
-    let mut day = base.date_naive();
+    let mut day = base.date();
     for _ in 0..9 {
         let wd = day.weekday().num_days_from_monday();
         if mask & (1 << wd) != 0 {
-            if let Some(dt) = Local.from_local_datetime(&day.and_time(t)).earliest() {
-                if dt.timestamp_millis() > after {
-                    return dt.timestamp_millis();
+            if let Some(at) = zone.instant(day.and_time(t)) {
+                if at > after {
+                    return at;
                 }
             }
         }
@@ -242,6 +244,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Routine> {
 
 impl RealmStore {
     pub fn save_routine(&self, d: &RoutineDraft) -> Result<Routine, RealmError> {
+        let zone = self.zone();
         let name = d.name.trim();
         if name.is_empty() || name.chars().count() > 60 {
             return Err(RealmError::Invalid(
@@ -362,7 +365,7 @@ impl RealmStore {
                 d.enabled,
                 d.provider,
                 d.model,
-                (!sched.is_event()).then(|| next_after(sched, now)),
+                (!sched.is_event()).then(|| next_after_in(sched, now, zone)),
                 now
             ],
         )?;
@@ -400,6 +403,27 @@ impl RealmStore {
             .optional()?)
     }
 
+    /// After the time zone changes: every clock routine's next run, worked out again.
+    pub fn reschedule_routines(&self) -> Result<usize, RealmError> {
+        let zone = self.zone();
+        let now = now_ms();
+        let list = self.routines(None)?;
+        let db = self.db();
+        let mut n = 0;
+        for r in list {
+            if let Ok(sched) = parse_schedule(&r.schedule) {
+                if !sched.is_event() {
+                    db.execute(
+                        "UPDATE routines SET next_run_at=?2 WHERE id=?1",
+                        params![r.id, next_after_in(sched, now, zone)],
+                    )?;
+                    n += 1;
+                }
+            }
+        }
+        Ok(n)
+    }
+
     pub fn delete_routine(&self, id: &str) -> Result<bool, RealmError> {
         Ok(self
             .db()
@@ -410,6 +434,7 @@ impl RealmStore {
     /// Atomically claim every enabled routine for `runner` that is due, pushing its
     /// next run forward first — so two ticks (or a crash mid-run) never double-run it.
     pub fn claim_due(&self, runner: &str, now: i64) -> Result<Vec<Routine>, RealmError> {
+        let zone = self.zone();
         let mut db = self.db();
         let tx = db.transaction()?;
         let due: Vec<Routine> = {
@@ -430,7 +455,7 @@ impl RealmStore {
                     )?;
                     (waiting > 1).then_some(now)
                 }
-                Ok(sched) => Some(next_after(sched, now)),
+                Ok(sched) => Some(next_after_in(sched, now, zone)),
                 Err(_) => Some(now + 86_400_000),
             };
             tx.execute(
@@ -865,7 +890,7 @@ impl RoutineHost {
                     "This is the routine \"{}\" ({}), running unattended at {}. Nobody is watching: do the task with your tools, then reply with a short report. Actions that need approval will be declined automatically — list them under \"Needs you\". Save durable findings with remember.",
                     r.name,
                     describe_schedule(&r.schedule),
-                    Local::now().format("%A %Y-%m-%d %H:%M")
+                    self.store.zone().now_wall().format("%A %Y-%m-%d %H:%M")
                 );
                 let event = if parse_schedule(&r.schedule).is_ok_and(|s| s.is_event()) {
                     self.store.take_event(&r.id).map_err(|e| e.to_string())?
@@ -900,6 +925,7 @@ impl RoutineHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Local, TimeZone};
 
     fn event_draft(schedule: &str, inputs: &[(&str, &str)]) -> RoutineDraft {
         RoutineDraft {
@@ -918,6 +944,22 @@ mod tests {
             provider: "kilo".into(),
             model: "kilo-auto/free".into(),
         }
+    }
+
+    #[test]
+    fn schedules_follow_the_persons_time_zone() {
+        let s = RealmStore::in_memory().unwrap();
+        let mut d = event_draft("daily:09:00", &[]);
+        d.name = "Plan my day".into();
+        let r = s.save_routine(&d).unwrap();
+        s.set_zone("Asia/Tokyo").unwrap();
+        assert_eq!(s.reschedule_routines().unwrap(), 1);
+        let next = s.routine(&r.id).unwrap().unwrap().next_run_at.unwrap();
+        let tokyo = crate::clock::Zone::parse("Asia/Tokyo").unwrap();
+        assert_eq!(
+            tokyo.wall(next).unwrap().format("%H:%M").to_string(),
+            "09:00"
+        );
     }
 
     #[test]

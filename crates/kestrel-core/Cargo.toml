@@ -34,6 +34,7 @@ tokio-rustls = "0.26"
 rustls-platform-verifier = "0.7"
 oxc_ast = "0.96"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+chrono-tz = "0.10"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

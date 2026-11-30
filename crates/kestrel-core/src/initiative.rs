@@ -12,7 +12,7 @@
 use crate::provider::Provider;
 use crate::realms::{now_ms, RealmError, RealmStore};
 use crate::routines::RoutineHost;
-use chrono::{Local, TimeZone, Timelike};
+use chrono::Timelike;
 use rusqlite::params;
 use serde::Serialize;
 
@@ -273,21 +273,25 @@ impl RealmStore {
     }
 }
 
-/// The next allowed run time at or after `t`: inside the local daytime window.
+/// The next allowed run time at or after `t`: inside the daytime window (machine clock).
 pub fn next_slot(t: i64) -> i64 {
-    let Some(d) = Local.timestamp_millis_opt(t).single() else {
+    next_slot_in(t, crate::clock::Zone::Machine)
+}
+
+/// The same, in the person's own time zone.
+pub fn next_slot_in(t: i64, zone: crate::clock::Zone) -> i64 {
+    let Some(d) = zone.wall(t) else {
         return t;
     };
     if d.hour() >= DAY.0 && d.hour() < DAY.1 {
         return t;
     }
-    let mut day = d.date_naive();
+    let mut day = d.date();
     if d.hour() >= DAY.1 {
         day = day.succ_opt().unwrap_or(day);
     }
     day.and_hms_opt(DAY.0, 5, 0)
-        .and_then(|n| Local.from_local_datetime(&n).earliest())
-        .map(|x| x.timestamp_millis())
+        .and_then(|n| zone.instant(n))
         .unwrap_or(t)
 }
 
@@ -401,7 +405,8 @@ impl RoutineHost {
         if now < next {
             return None;
         }
-        let slot = next_slot(now);
+        let zone = self.store.zone();
+        let slot = next_slot_in(now, zone);
         if slot > now {
             let _ = self.store.set_setting("initiative.next", &slot.to_string());
             return None;
@@ -427,7 +432,7 @@ impl RoutineHost {
         }
         let _ = self.store.set_setting(
             "initiative.next",
-            &next_slot(now + EVERY_HOURS * 3_600_000).to_string(),
+            &next_slot_in(now + EVERY_HOURS * 3_600_000, zone).to_string(),
         );
         let _ = self.store.set_setting("initiative.running", "1");
         let files: Vec<String> = self
@@ -444,7 +449,7 @@ impl RoutineHost {
             .unwrap_or_default();
         let context = format!(
             "You are running on your own (the initiative engine), at {}. Nobody is watching. Actions that need approval are declined automatically: list them under \"Needs you\".",
-            Local::now().format("%A %Y-%m-%d %H:%M")
+            self.store.zone().now_wall().format("%A %Y-%m-%d %H:%M")
         );
         let run = tokio::time::timeout(
             std::time::Duration::from_secs(15 * 60),
@@ -471,6 +476,7 @@ impl RoutineHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Local, TimeZone};
 
     #[test]
     fn reports_split_into_done_and_needs() {

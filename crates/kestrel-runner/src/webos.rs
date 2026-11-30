@@ -1042,6 +1042,17 @@ impl UserOs {
                     .await??,
                 )
             }
+            // The device's time zone: routines and the daytime window follow it.
+            "set_timezone" => {
+                let tz: String = arg(&a, "tz")?;
+                db!(move |r: &RealmStore| -> Result<bool, kestrel_core::realms::RealmError> {
+                    let changed = r.set_zone(&tz)?;
+                    if changed {
+                        r.reschedule_routines()?;
+                    }
+                    Ok(changed)
+                })
+            }
             "chat_live" => {
                 let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 to_value(

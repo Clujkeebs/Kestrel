@@ -24,6 +24,7 @@ import {
   onGhost,
   onSync,
   onToken,
+  sendTimezone,
   onUpdate,
   onTool,
   onWidgetsChanged,
@@ -108,6 +109,7 @@ export function Desktop() {
     const offs: (() => void)[] = [];
     const keep = (u: () => void) => (dead ? u() : offs.push(u));
     void onToken((e) => useChat.getState().handleToken(e)).then(keep);
+    void sendTimezone();
     void onTool((e) => useChat.getState().handleTool(e)).then(keep);
     void onApproval((e) => useChat.getState().handleApproval(e)).then(keep);
     void onWidgetsChanged(() => void useMutations.getState().load()).then(keep);

@@ -124,6 +124,8 @@ export const Commands = {
   claudeImport: "claude_import",
   /** Server: replies still being written (request id, space, text so far). */
   chatLive: "chat_live",
+  /** Server: the device's IANA time zone, so schedules follow the person, not the server. */
+  setTimezone: "set_timezone",
   /** The same, in pieces, for exports over the upload limit (server). */
   claudeImportPart: "claude_import_part",
   /** The initiative engine: Kestrel works on your goals on its own every few hours. */

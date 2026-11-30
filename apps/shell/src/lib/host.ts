@@ -612,6 +612,17 @@ export const initiative = {
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
 };
 
+/** Tell the server this device's time zone (schedules and "daytime" follow it). */
+export const sendTimezone = (): Promise<void> => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return inServer() && tz
+    ? call<boolean>(Commands.setTimezone, { tz }).then(
+        () => undefined,
+        () => undefined,
+      )
+    : Promise.resolve();
+};
+
 /** Replies still being written on the server (to pick up after the page was closed). */
 export const chatLive = (): Promise<{ requestId: string; realmId: string; text: string }[]> =>
   inServer() ? call<{ requestId: string; realmId: string; text: string }[]>(Commands.chatLive).catch(() => []) : Promise.resolve([]);
