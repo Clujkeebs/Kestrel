@@ -726,7 +726,13 @@ impl Bridge {
                 let n = self.accounts.count();
                 return Reply::json(
                     200,
-                    json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 && std::env::var("KESTREL_OWNER").map(|v| v.trim().is_empty()).unwrap_or(true) }),
+                    json!({
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "signup": n == 0 || self.accounts.open_signup,
+                        "firstAccount": n == 0 && std::env::var("KESTREL_OWNER").map(|v| v.trim().is_empty()).unwrap_or(true),
+                        // The homepage (terms and privacy live there), if this server has one.
+                        "site": std::env::var("KESTREL_SITE").ok().map(|v| v.trim().trim_end_matches('/').to_string()).filter(|v| v.starts_with("https://")),
+                    }),
                 );
             }
             // No OAuth here: the connector address carries its own key. Clients that look for
@@ -1084,6 +1090,73 @@ impl Bridge {
                 }
                 Err(e) => Reply::json(400, json!({ "error": e })),
             };
+        }
+        // Send feedback (Settings → About): kept on the server for its owner, who gets a push.
+        if (req.method.as_str(), route.as_str()) == ("POST", "/v1/feedback") {
+            let text: String = field(&body_json(&req), "text")
+                .trim()
+                .chars()
+                .take(4000)
+                .collect();
+            if text.is_empty() {
+                return Reply::json(400, json!({ "error": "Write something first." }));
+            }
+            let path = self.accounts.data_dir().join("feedback.jsonl");
+            let day_ago = kestrel_core::realms::now_ms() - 86_400_000;
+            let recent = std::fs::read_to_string(&path)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| {
+                    v["from"] == json!(acct.username) && v["at"].as_i64().unwrap_or(0) > day_ago
+                })
+                .count();
+            if recent >= 20 {
+                return Reply::json(
+                    429,
+                    json!({ "error": "That's a lot of feedback for one day. Thank you! Send more tomorrow." }),
+                );
+            }
+            let line = json!({ "at": kestrel_core::realms::now_ms(), "from": acct.username, "text": text });
+            let ok = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()))
+                .is_ok();
+            if !ok {
+                return Reply::json(
+                    500,
+                    json!({ "error": "Couldn't save it. Try again in a minute." }),
+                );
+            }
+            if let (Some(push), Some(owner)) = (self.push.clone(), self.accounts.owner_id()) {
+                if owner != acct.id {
+                    let preview: String = text.chars().take(120).collect();
+                    tokio::spawn(async move {
+                        push.notify(&owner, "New feedback", &preview, "feedback")
+                            .await;
+                    });
+                }
+            }
+            return Reply::json(200, json!({ "ok": true }));
+        }
+        if (req.method.as_str(), route.as_str()) == ("GET", "/v1/feedback") {
+            if !self.is_owner(&acct.id) {
+                return Reply::json(
+                    403,
+                    json!({ "error": "Only this server's owner reads feedback." }),
+                );
+            }
+            let mut all: Vec<Value> =
+                std::fs::read_to_string(self.accounts.data_dir().join("feedback.jsonl"))
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|l| serde_json::from_str(l).ok())
+                    .collect();
+            all.reverse();
+            all.truncate(200);
+            return Reply::json(200, json!({ "feedback": all }));
         }
         if route.starts_with("/v1/gallery") {
             return self.handle_gallery(req, &route, acct).await;

@@ -11,6 +11,8 @@ const { render } = await import(pathToFileURL(join(ssrDir, "entry-server.js")).h
 const pages = [
   ["index.html", "home"],
   ["404.html", "404"],
+  ["terms.html", "terms"],
+  ["privacy.html", "privacy"],
 ];
 for (const [file, page] of pages) {
   const path = join(root, "dist", file);

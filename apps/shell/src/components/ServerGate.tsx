@@ -127,6 +127,19 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <button type="submit" className="k-btn k-btn-accent mt-5 !h-9 w-full justify-center" disabled={busy || !user.trim() || !pass}>
           {busy ? "One moment…" : create ? "Create account" : "Sign in"}
         </button>
+        {create && info?.site && (
+          <p className="mt-2.5 text-center text-[11px] leading-snug text-faint" data-testid="signup-terms">
+            By creating an account you agree to the{" "}
+            <a href={`${info.site}/terms.html`} target="_blank" rel="noopener" className="text-mute underline-offset-2 hover:underline">
+              Terms
+            </a>{" "}
+            and{" "}
+            <a href={`${info.site}/privacy.html`} target="_blank" rel="noopener" className="text-mute underline-offset-2 hover:underline">
+              Privacy
+            </a>
+            .
+          </p>
+        )}
         {(canCreate || create) && (
           <p className="mt-4 text-center text-[12px] text-mute">
             {create ? "Already have an account? " : "New here? "}

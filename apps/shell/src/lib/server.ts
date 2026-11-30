@@ -16,6 +16,8 @@ export interface ServerInfo {
   version: string;
   signup: boolean;
   firstAccount: boolean;
+  /** The homepage (terms and privacy), when this server has one. */
+  site?: string | null;
 }
 
 let me: ServerMe | null = null;
@@ -83,4 +85,22 @@ export async function downloadMyData(): Promise<string | null> {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return null;
+}
+
+/** Send feedback (Settings → About) to the people who run this Kestrel. */
+export async function sendFeedback(text: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/feedback", { text });
+  return r.status === 200 ? null : (r.body.error ?? "Couldn't send it.");
+}
+
+export interface Feedback {
+  at: number;
+  from: string;
+  text: string;
+}
+
+/** What people sent (owner only). */
+export async function listFeedback(): Promise<Feedback[]> {
+  const r = await api<{ feedback?: Feedback[] }>("/v1/feedback");
+  return r.status === 200 ? (r.body.feedback ?? []) : [];
 }

@@ -46,6 +46,7 @@ import { WidgetHistoryPane } from "./WidgetHistoryPane";
 import { UpdatePanel } from "./UpdatePanel";
 import { WalletPane } from "./WalletPane";
 import { GalleryPane } from "./GalleryPane";
+import { listFeedback, sendFeedback, serverMe, type Feedback } from "../lib/server";
 
 type Section =
   | "account"
@@ -635,6 +636,65 @@ function Appearance() {
   );
 }
 
+/** Send feedback to the people who run this Kestrel; its owner reads it all here. */
+function FeedbackBox() {
+  const [text, setText] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [list, setList] = useState<Feedback[] | null>(null);
+  const owner = serverMe()?.owner ?? false;
+  useEffect(() => {
+    if (owner) void listFeedback().then(setList);
+  }, [owner]);
+  return (
+    <div className="mt-6 w-full max-w-[420px] text-left" data-testid="feedback">
+      <div className="k-label mb-2">Send feedback</div>
+      <textarea
+        className="k-input min-h-[72px] w-full resize-none py-2"
+        aria-label="Feedback"
+        placeholder="What's broken, confusing, or missing? What would make Kestrel better for you?"
+        value={text}
+        maxLength={4000}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          className="k-btn"
+          disabled={busy || !text.trim()}
+          onClick={() => {
+            setBusy(true);
+            void sendFeedback(text)
+              .then((e) => {
+                setNote(e ?? "Sent. Thank you — it goes straight to the people who run this Kestrel.");
+                if (!e) setText("");
+              })
+              .finally(() => setBusy(false));
+          }}
+        >
+          Send
+        </button>
+        {note && <span className="text-[12px] text-mute">{note}</span>}
+      </div>
+      {owner && list && (
+        <div className="mt-4">
+          <div className="k-label mb-2">From people using this server ({list.length})</div>
+          {list.length === 0 && <p className="text-[12px] text-faint">Nothing yet.</p>}
+          <ul className="space-y-2">
+            {list.slice(0, 30).map((f) => (
+              <li key={f.at + f.from} className="rounded-[8px] bg-white/[0.03] px-3 py-2 text-[12px]">
+                <div className="text-faint">
+                  {f.from} · {new Date(f.at).toLocaleString()}
+                </div>
+                <div className="mt-0.5 whitespace-pre-wrap text-ink">{f.text}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function About() {
   const boot = useShell((s) => s.bootInfo);
   const [uptime, setUptime] = useState(0);
@@ -673,6 +733,7 @@ function About() {
           </div>
         ))}
       </div>
+      {inServer() && <FeedbackBox />}
       <div className="mt-6 w-full max-w-[420px]">
         <div className="k-label mb-2 text-left">Software update</div>
         <UpdatePanel />

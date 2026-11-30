@@ -189,6 +189,11 @@ impl Accounts {
     }
 
     /// The account's private folder (not visible to the agent's file tools, which see `files/`).
+    /// The server's data folder (accounts, shared files like feedback).
+    pub fn data_dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn user_dir(&self, id: &str) -> PathBuf {
         self.dir.join("users").join(id)
     }
