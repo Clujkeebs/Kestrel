@@ -182,7 +182,7 @@ export function InitiativeCard() {
       <p className={`px-3 pt-0.5 pb-1 text-[12px] ${st.running ? "text-ink" : "text-mute"}`} data-testid="initiative-status">
         {status}
       </p>
-      {st.enabled && !st.running && st.entries.length === 0 && (
+      {st.enabled && !st.running && st.entries.length === 0 && !st.hasContext && (
         <p className="px-3 pb-1.5 text-[12px] leading-snug text-faint">
           It starts once it has something to work from: a task, something it remembers about you, or a file in Context.
         </p>

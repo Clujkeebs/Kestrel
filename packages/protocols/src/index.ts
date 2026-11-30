@@ -548,6 +548,8 @@ export interface InitiativeStatus {
   entries: InitiativeEntry[];
   /** What routines did in the last day (newest first). */
   routineRuns: { id: string; name: string; at: number; status: string; summary: string }[];
+  /** It has open tasks or memory to work from. */
+  hasContext?: boolean;
 }
 
 export interface Task {

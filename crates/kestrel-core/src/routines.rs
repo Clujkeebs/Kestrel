@@ -760,7 +760,7 @@ impl RoutineHost {
             .credential(p)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("No {p} key on this runner."))?;
-        let budget_left = match self.store.budget_left(realm_id, p) {
+        let budget_left = match self.store.budget_left(realm_id, p, model) {
             Ok(b) => b,
             Err(why) => return Ok(("needs_you".into(), why)),
         };

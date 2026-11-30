@@ -1101,6 +1101,21 @@ async fn execute(
             .clone()
             .ok_or_else(|| "No home folder is available.".to_string())
     };
+    // Paths as they see them ("Kestrel/Drafts/x.md"), never the server's own folders.
+    let home = |p: &str| -> String {
+        let root = ctx
+            .files
+            .as_ref()
+            .map(|f| f.root().display().to_string())
+            .unwrap_or_default();
+        match p.strip_prefix(root.as_str()) {
+            Some(rest) if !root.is_empty() => match rest.trim_start_matches('/') {
+                "" => "your home folder".to_string(),
+                r => r.to_string(),
+            },
+            _ => p.to_string(),
+        }
+    };
     match call.name.as_str() {
         "list_files" => {
             let path = s(i, "path");
@@ -1117,7 +1132,7 @@ async fn execute(
                 }
                 Err(e) => return Err(e.to_string()),
             };
-            let mut out = format!("{} ({} items)\n", l.path, l.entries.len());
+            let mut out = format!("{} ({} items)\n", home(&l.path), l.entries.len());
             for e in l.entries.iter().take(300) {
                 out.push_str(&format!(
                     "{}{}\t{}\n",
@@ -1140,11 +1155,11 @@ async fn execute(
         }
         "create_folder" => files()?
             .mkdir(s(i, "parent"), s(i, "name"))
-            .map(|p| format!("Created {p}"))
+            .map(|p| format!("Created {}", home(&p)))
             .map_err(|e| e.to_string()),
         "write_file" => files()?
             .write_new(s(i, "path"), s(i, "content"))
-            .map(|p| format!("Wrote {p}"))
+            .map(|p| format!("Wrote {}", home(&p)))
             .map_err(|e| e.to_string()),
         "move_to_trash" => files()?
             .trash(s(i, "path"))
@@ -1543,7 +1558,7 @@ async fn execute(
             if call.name == "create_widget" {
                 store
                     .apply_widget(s(i, "name"), s(i, "source"), &format!("agent: {}", s(i, "name")))
-                    .map(|w| format!("Widget {} is live on the desktop (version {}). The operator can revert it from the menu bar.", w.name, w.version))
+                    .map(|w| format!("Widget {} is live on the desktop (version {}). They can revert it from the menu bar.", w.name, w.version))
                     .map_err(|e| e.to_string())
             } else {
                 store
@@ -1574,9 +1589,21 @@ async fn execute(
                 "" => "desktop",
                 r => r,
             };
+            // The same routine asked for twice (a reworded name, or the same schedule doing the
+            // same thing): change the one they have instead of adding a second.
+            let existing = store
+                .routines(Some(&realm))
+                .unwrap_or_default()
+                .into_iter()
+                .find(|r| {
+                    crate::tasks::same_task(&r.name, s(i, "name"))
+                        || (r.schedule == s(i, "schedule")
+                            && crate::tasks::same_task(&r.target, s(i, "target")))
+                });
+            let updated = existing.is_some();
             store
                 .save_routine(&crate::routines::RoutineDraft {
-                    id: None,
+                    id: existing.map(|r| r.id),
                     realm_id: realm,
                     name: s(i, "name").into(),
                     kind: s(i, "kind").into(),
@@ -1590,7 +1617,8 @@ async fn execute(
                 })
                 .map(|r| {
                     format!(
-                        "Scheduled \"{}\" ({}, on {}). It's in the Routines app, where the operator can run it now, pause or delete it.",
+                        "{} \"{}\" ({}, on {}). It's in the Routines app, where they can run it now, pause or delete it.",
+                        if updated { "Updated their existing routine" } else { "Scheduled" },
                         r.name,
                         crate::routines::describe_schedule(&r.schedule),
                         if r.runner == "metal" { "Metal" } else { "this computer" }
@@ -1613,7 +1641,7 @@ async fn execute(
             }
             store
                 .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), s(i, "source"), &format!("agent: {}", s(i, "title")))
-                .map(|a| format!("App {} (v{}) is ready and open in its own window. The operator can undo the last change or remove it in My Apps.", a.title, a.version))
+                .map(|a| format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", a.title, a.version))
                 .map_err(|e| e.to_string())
         }
         "read_app" | "add_to_app" | "update_app_item" => {
@@ -1853,7 +1881,7 @@ async fn handle_call(
     });
     let decision = match (&card, decide(risk, ctx.autonomy)) {
         (Some((crate::rules::Effect::Block, title, reads)), _) => {
-            Decision::Deny(format!("Blocked by your rule \"{title}\" ({reads}) Don't retry or work around it; tell the operator what the rule stopped."))
+            Decision::Deny(format!("Blocked by your rule \"{title}\" ({reads}) Don't retry or work around it; tell them what the rule stopped."))
         }
         (Some((crate::rules::Effect::Ask, _, _)), _) => Decision::Ask,
         // A card fill always waits for the operator, whatever the dial or a card says.
@@ -1915,7 +1943,7 @@ async fn handle_call(
             if !allowed {
                 ctx.approvals.respond(&approval_id, false);
                 ctx.record(call, &summary, risk, "declined", "");
-                let msg = "The operator declined this action. Don't retry it; suggest an alternative or ask what they'd prefer.".to_string();
+                let msg = "They declined this. Don't retry it. Say in one plain sentence that you won't do it, and offer another way if there is one.".to_string();
                 events.tool(ev("denied", Some("Declined".into())));
                 return (msg, true);
             }
@@ -2826,6 +2854,21 @@ mod tests {
             (r[0].model.as_str(), r[0].runner.as_str()),
             ("claude-haiku-5-5", "desktop")
         );
+        // Asked again in other words: the one routine is updated, not doubled.
+        let (out, err) = handle_call(
+            &call("schedule_routine", json!({ "name": "Daily inbox digest", "kind": "prompt", "target": "Summarize new eBay messages for me", "schedule": "daily:07:30" })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(
+            !err && out.contains("Updated their existing routine"),
+            "{out}"
+        );
+        let r = store.routines(Some("realm_ebay")).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].schedule, "daily:07:30");
         // Bad schedules are explained, and unattended runs can't spawn more routines.
         let (out, err) = handle_call(
             &call(

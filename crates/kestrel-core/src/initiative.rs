@@ -46,6 +46,8 @@ pub struct InitiativeStatus {
     pub entries: Vec<InitiativeEntry>,
     /// What routines did in the last day, newest first: Today shows these beside its own runs.
     pub routine_runs: Vec<RoutineReport>,
+    /// It has something to work from (open tasks or memory), so it will run.
+    pub has_context: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -262,6 +264,11 @@ impl RealmStore {
             },
             running: self.setting("initiative.running").ok().flatten().as_deref() == Some("1"),
             entries: self.initiative_log(12)?,
+            has_context: !self.tasks(0)?.is_empty()
+                || self
+                    .list()?
+                    .iter()
+                    .any(|r| !self.memories(&r.id).unwrap_or_default().is_empty()),
             routine_runs: {
                 let day_ago = now_ms() - 86_400_000;
                 let mut v: Vec<RoutineReport> = self
@@ -345,7 +352,7 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
          2. Pick the 1–3 most useful things you can move forward yourself right now, without me, and do the work itself: write the thing a task asks for (descriptions, a post, an email, a plan), research a decision on the web and write up the answer with sources, fill in an app that tracks something I care about. Use what you know about me (where I am, what I sell, how I like to write) instead of saying you don't know it. Prefer finishing one thing fully over starting many.\n\
          Don't split my tasks into sub-tasks or add tasks for work you could do yourself — do it. Add a task only for a real next step only I can take. Don't build a new app unless my tasks or notes ask to track something. Don't write files about research that failed; just drop it.\n\
          Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
-         Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
+         Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Never invent prices, terms, materials or product details in what you write: use [bracketed blanks] for anything their notes, files or apps don't say, and list those blanks under Needs you. Ignore files they tried to move to the Trash. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
          Only report what you did in THIS run: something already set up (see \"Already set up\") is not new work, and never ask me to set up a routine or app that's already listed there.\n\
          3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
          Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you — you can't change routines yourself here.\n\

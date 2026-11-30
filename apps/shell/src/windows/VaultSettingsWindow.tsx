@@ -422,7 +422,7 @@ function Realms() {
       <p className="-mt-3 mb-4 flex items-center gap-1.5 text-[11px] text-faint">
         <ShieldCheck className="size-3.5" />
         {fromCore
-          ? "Stored in kestrel-core's realm database. Kestrel only ever sees the chats of the space you're in."
+          ? "Saved in your account. Kestrel only ever sees the chats of the space you're in."
           : "Browser preview: realms are stored locally. The desktop app keeps them in kestrel-core's database."}
       </p>
       {error && <div className="mb-3 rounded-[10px] bg-danger/10 px-3.5 py-2.5 text-[12px] text-danger">{error}</div>}
@@ -500,9 +500,11 @@ function Realms() {
                 </div>
               </div>
               {fromCore && <BudgetRow realmId={r.id} name={r.name} />}
-              <div className="mt-2 font-mono text-[10.5px] text-faint">
-                brain {r.defaultBrainModel} · hands {r.defaultHandsModel}
-              </div>
+              {(r.defaultBrainModel !== "auto" || r.defaultHandsModel !== "auto") && (
+                <div className="mt-2 text-[10.5px] text-faint">
+                  Thinking: {r.defaultBrainModel} · Doing: {r.defaultHandsModel}
+                </div>
+              )}
             </div>
           );
         })}

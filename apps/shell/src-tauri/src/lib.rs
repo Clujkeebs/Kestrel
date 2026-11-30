@@ -947,8 +947,12 @@ async fn chat_stream_start(
         .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
 
     // Monthly token budget: checked in Rust before anything paid leaves the machine.
-    let (rb, rid) = (state.realms.clone(), args.realm_id.clone());
-    let budget_left = blocking(move || rb.budget_left(&rid, p)).await??;
+    let (rb, rid, bm) = (
+        state.realms.clone(),
+        args.realm_id.clone(),
+        args.model.clone(),
+    );
+    let budget_left = blocking(move || rb.budget_left(&rid, p, &bm)).await??;
 
     // Semantic memory (opt-in): embed the message (and backfill a few memories) within 4s, else plain FTS5.
     let qvec = semantic_query(&state, &args.realm_id, &text).await;

@@ -42,6 +42,13 @@ fn month_bounds(now_ms: i64) -> (i64, i64) {
     (start.timestamp_millis(), next.timestamp_millis())
 }
 
+/// Models that cost nothing: they never count against a budget.
+pub fn is_free(provider: &str, model: &str) -> bool {
+    provider == "ollama"
+        || model.ends_with(":free")
+        || (provider == "kilo" && crate::Provider::is_kilo_free(model))
+}
+
 pub fn fmt_tokens(n: i64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M", n as f64 / 1e6)
@@ -79,12 +86,23 @@ impl RealmStore {
             )
             .optional()?
             .unwrap_or(0);
-        let used_tokens: i64 = db.query_row(
-            "SELECT COALESCE(SUM(input_tokens + cached_tokens + output_tokens), 0) FROM token_telemetry
-             WHERE realm_id=?1 AND timestamp>=?2 AND provider<>'ollama'",
-            params![realm_id, start],
-            |r| r.get(0),
+        // Free models (local Ollama, Kilo's free tier, any ":free" model) never count.
+        let mut st = db.prepare(
+            "SELECT provider, model, COALESCE(SUM(input_tokens + cached_tokens + output_tokens), 0) FROM token_telemetry
+             WHERE realm_id=?1 AND timestamp>=?2 GROUP BY provider, model",
         )?;
+        let used_tokens: i64 = st
+            .query_map(params![realm_id, start], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?
+            .filter_map(Result::ok)
+            .filter(|(p, m, _)| !is_free(p, m))
+            .map(|(_, _, n)| n)
+            .sum();
         Ok(BudgetStatus {
             monthly_tokens,
             used_tokens,
@@ -124,8 +142,13 @@ impl RealmStore {
 
     /// Tokens this realm may still spend this month with `provider`; `None` = unlimited.
     /// `Err` with a human explanation when the budget is used up.
-    pub fn budget_left(&self, realm_id: &str, provider: Provider) -> Result<Option<u64>, String> {
-        if provider == Provider::Ollama {
+    pub fn budget_left(
+        &self,
+        realm_id: &str,
+        provider: Provider,
+        model: &str,
+    ) -> Result<Option<u64>, String> {
+        if provider == Provider::Ollama || is_free(provider.id(), model) {
             return Ok(None);
         }
         let b = self.budget_status(realm_id).map_err(|e| e.to_string())?;
@@ -173,7 +196,8 @@ mod tests {
     fn budgets_stop_paid_spend_but_not_local_models() {
         let s = RealmStore::in_memory().unwrap();
         assert_eq!(
-            s.budget_left("realm_ebay", Provider::Anthropic).unwrap(),
+            s.budget_left("realm_ebay", Provider::Anthropic, "m")
+                .unwrap(),
             None,
             "no budget = unlimited"
         );
@@ -181,22 +205,32 @@ mod tests {
         spend(&s, "anthropic", 600);
         spend(&s, "ollama", 50_000);
         assert_eq!(
-            s.budget_left("realm_ebay", Provider::Anthropic).unwrap(),
+            s.budget_left("realm_ebay", Provider::Anthropic, "m")
+                .unwrap(),
             Some(400),
             "local tokens don't count"
         );
         spend(&s, "openai", 400);
-        let err = s.budget_left("realm_ebay", Provider::Openai).unwrap_err();
+        let err = s
+            .budget_left("realm_ebay", Provider::Openai, "m")
+            .unwrap_err();
         assert!(err.contains("1k of 1k"), "{err}");
         assert_eq!(
-            s.budget_left("realm_ebay", Provider::Ollama).unwrap(),
+            s.budget_left("realm_ebay", Provider::Ollama, "m").unwrap(),
             None,
             "free models keep working"
         );
         assert_eq!(
-            s.budget_left("realm_saas", Provider::Anthropic).unwrap(),
+            s.budget_left("realm_saas", Provider::Anthropic, "m")
+                .unwrap(),
             None,
             "budgets are per realm"
+        );
+        assert_eq!(
+            s.budget_left("realm_ebay", Provider::Kilo, "kilo-auto/free")
+                .unwrap(),
+            None,
+            "free models keep working past the budget"
         );
         assert!(s.set_token_budget("realm_ebay", -1).is_err());
         let st = s.budget_status("realm_ebay").unwrap();
@@ -290,9 +324,7 @@ impl RealmStore {
         Ok(rows
             .into_iter()
             .map(|(provider, model, calls, i, c, o)| {
-                let free = provider == "ollama"
-                    || (provider == "kilo" && crate::Provider::is_kilo_free(&model))
-                    || model.ends_with(":free");
+                let free = is_free(&provider, &model);
                 let cost_usd = if free {
                     Some(0.0)
                 } else {

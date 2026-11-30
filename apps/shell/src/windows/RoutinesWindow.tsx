@@ -110,7 +110,7 @@ export function MailPanel({ compact = false }: { compact?: boolean }) {
         <input
           className="k-input min-w-[200px] flex-1"
           aria-label="Email address"
-          placeholder="you@aol.com"
+          placeholder="you@example.com"
           autoCapitalize="none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -266,7 +266,7 @@ function NewRoutine({
         <input
           className="k-input"
           aria-label="Routine name"
-          placeholder="Morning comps"
+          placeholder="Monday restock check"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -411,8 +411,11 @@ function NewRoutine({
       </div>
       {kind === "prompt" && (
         <p className="mb-3 text-[11.5px] text-faint">
-          Uses {aiProvider} · {aiModels[aiProvider] || "pick a model in the AI drawer"}. Runs on its own and follows this space's safety
-          setting — anything that would ask you is skipped and reported as “needs you”.
+          Uses{" "}
+          {aiProvider === "kilo" && (aiModels[aiProvider] ?? "").endsWith("/free")
+            ? "the free model"
+            : `${aiProvider} · ${aiModels[aiProvider] || "pick a model in the chat"}`}
+          . Runs on its own and follows this space's safety setting — anything that would ask you is skipped and reported as “needs you”.
           {cost && (
             <span className="mt-1 block text-mute" data-testid="routine-cost">
               {describeRunCost(cost)}

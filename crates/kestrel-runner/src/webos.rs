@@ -1678,8 +1678,12 @@ impl UserOs {
             .await?
             .map_err(s)?
             .ok_or_else(|| GatewayError::MissingKey(p).to_string())?;
-        let (rb, rid) = (self.store.clone(), args.realm_id.clone());
-        let budget_left = blocking(move || rb.budget_left(&rid, p))
+        let (rb, rid, bm) = (
+            self.store.clone(),
+            args.realm_id.clone(),
+            args.model.clone(),
+        );
+        let budget_left = blocking(move || rb.budget_left(&rid, p, &bm))
             .await?
             .map_err(s)?;
         let qvec = self.semantic_query(&args.realm_id, &text).await;
