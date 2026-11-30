@@ -34,7 +34,7 @@ vendor forums, GitHub issues, Trustpilot/G2 and app stores; claims a source only
 2. Search all my past chats and files reliably → Spotlight, `recall` and Claude chat import.
 3. Edit memory precisely → Settings → Memory.
 4. Work across apps on my iPad while I'm away → the server-hosted OS.
-5. Know my shop (real listings and sales, not generic copy) → CSV imports into apps; Shopify/Etsy through Zapier; direct commerce connectors next.
+5. Know my shop (real listings and sales, not generic copy) → the setup guide loads order exports (Shopify, Etsy) into an Orders app and connects Stripe; connector reads (tools the server marks read-only, with read names) run without asking, writes always ask. Direct Shopify/Etsy connectors next.
 6. Batch actions with one approval ("send these 8 replies?") → Allow all in chat and on Today.
 
 ## Recommendations, ranked

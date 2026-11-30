@@ -163,6 +163,35 @@ pub fn tool_name(server: &str, tool: &str) -> String {
     n
 }
 
+/// A tool whose name says it only reads: starts with a read verb and has no write verb in it.
+pub fn reads_by_name(tool: &str) -> bool {
+    const READ: &[&str] = &[
+        "get", "list", "search", "find", "read", "fetch", "retrieve", "query", "describe",
+        "lookup", "view", "show", "count",
+    ];
+    const WRITE: &[&str] = &[
+        "create", "update", "delete", "remove", "send", "post", "write", "set", "add", "cancel",
+        "refund", "charge", "pay", "archive", "move", "edit", "publish", "upload", "insert",
+    ];
+    let words: Vec<String> = tool
+        .split(['_', '-', '.', ' '])
+        .flat_map(|w| {
+            // camelCase → words
+            let mut out = vec![String::new()];
+            for ch in w.chars() {
+                if ch.is_uppercase() && !out.last().is_some_and(String::is_empty) {
+                    out.push(String::new());
+                }
+                out.last_mut().unwrap().push(ch.to_ascii_lowercase());
+            }
+            out
+        })
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.first().is_some_and(|w| READ.contains(&w.as_str()))
+        && !words.iter().any(|w| WRITE.contains(&w.as_str()))
+}
+
 pub fn split_tool_name(full: &str) -> Option<(&str, &str)> {
     full.strip_prefix("mcp__")?.split_once("__")
 }
@@ -636,15 +665,36 @@ impl McpHub {
         let Some((server, _)) = split_tool_name(full) else {
             return Risk::High;
         };
-        match self
+        if self
             .trust
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .get(server)
             .map(String::as_str)
+            == Some("read")
         {
-            Some("read") => Risk::Read,
-            _ => Risk::High,
+            return Risk::Read;
+        }
+        // Read-only by default: a tool the server marks read-only AND whose name is a read
+        // ("list_orders", "search_payments") runs like any other read. Everything else asks.
+        let clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+        let read = clients.get(server).is_some_and(|c| {
+            c.tools().iter().any(|t| {
+                let name = t.get("name").and_then(Value::as_str).unwrap_or("");
+                tool_name(server, name) == full
+                    && t.pointer("/annotations/readOnlyHint")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                    && t.pointer("/annotations/destructiveHint")
+                        .and_then(Value::as_bool)
+                        != Some(true)
+                    && reads_by_name(name)
+            })
+        });
+        if read {
+            Risk::Read
+        } else {
+            Risk::High
         }
     }
 
@@ -737,6 +787,18 @@ impl RealmStore {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    #[test]
+    fn only_read_names_count_as_reads() {
+        assert!(reads_by_name("list_payment_intents"));
+        assert!(reads_by_name("searchOrders"));
+        assert!(reads_by_name("get_balance"));
+        assert!(!reads_by_name("create_refund"));
+        assert!(!reads_by_name("get_and_delete_item"));
+        assert!(!reads_by_name("sendEmail"));
+        assert!(!reads_by_name("execute"));
+    }
+
     use super::*;
 
     /// A tiny MCP server in Python (stdlib only): echo (read-only), env (shows its environment), boom (isError).

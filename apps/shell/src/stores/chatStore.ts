@@ -189,15 +189,17 @@ export const useChat = create<ChatState>()((set, get) => ({
       set((s) => ({ byRealm: { ...s.byRealm, [realm]: msgs } }));
       // A reply still being written when this page was closed (iPad Safari drops tabs):
       // pick it back up, so it isn't lost and nobody asks again and builds it twice.
-      for (const l of await chatLive()) {
+      const live = await chatLive();
+      // Every approval still waiting, from any space: Today's inbox shows them all.
+      for (const l of live)
+        for (const a of l.approvals ?? []) set((s) => ({ approvals: [...s.approvals.filter((x) => x.approvalId !== a.approvalId), a] }));
+      for (const l of live) {
         if (l.realmId !== realmId || get().streams[l.requestId]) continue;
         const messageId = get().push(realm, { role: "assistant", content: l.text, status: "streaming" });
         set((s) => ({
           streams: { ...s.streams, [l.requestId]: { realm, messageId } },
           activeStreams: s.activeStreams + 1,
         }));
-        // Still waiting on your OK (you came here from the notification): show it again.
-        for (const a of l.approvals ?? []) get().handleApproval(a);
       }
     } catch {
       /* keep whatever is on screen */
