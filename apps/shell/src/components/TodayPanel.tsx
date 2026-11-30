@@ -9,6 +9,7 @@ import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { InlineWidgets } from "./WidgetLayer";
 import { ConnectorHealth } from "./ConnectorHealth";
+import { WaitingOnYou } from "./WaitingOnYou";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -273,6 +274,7 @@ export function TodayPanel() {
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <WaitingOnYou />
           <ConnectorHealth />
           <InitiativeCard />
           <InlineWidgets />

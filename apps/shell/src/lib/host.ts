@@ -649,8 +649,15 @@ export const sendTimezone = (): Promise<void> => {
 };
 
 /** Replies still being written on the server (to pick up after the page was closed). */
-export const chatLive = (): Promise<{ requestId: string; realmId: string; text: string }[]> =>
-  inServer() ? call<{ requestId: string; realmId: string; text: string }[]>(Commands.chatLive).catch(() => []) : Promise.resolve([]);
+export interface LiveChat {
+  requestId: string;
+  realmId: string;
+  text: string;
+  /** Approvals this reply is still waiting on. */
+  approvals?: ApprovalRequest[];
+}
+
+export const chatLive = (): Promise<LiveChat[]> => (inServer() ? call<LiveChat[]>(Commands.chatLive).catch(() => []) : Promise.resolve([]));
 
 export async function onAppData(handler: () => void): Promise<UnlistenFn> {
   return on<unknown>(Events.appData, () => handler());

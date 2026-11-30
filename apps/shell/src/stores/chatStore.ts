@@ -196,6 +196,8 @@ export const useChat = create<ChatState>()((set, get) => ({
           streams: { ...s.streams, [l.requestId]: { realm, messageId } },
           activeStreams: s.activeStreams + 1,
         }));
+        // Still waiting on your OK (you came here from the notification): show it again.
+        for (const a of l.approvals ?? []) get().handleApproval(a);
       }
     } catch {
       /* keep whatever is on screen */

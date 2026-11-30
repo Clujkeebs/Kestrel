@@ -57,6 +57,25 @@ test("risky tools wait for Allow; Deny is respected", async () => {
   await context.close();
 });
 
+test("Today lists what's waiting on your OK, and you can answer it there", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await openDrawer(page);
+  await ask(page, "run npm test");
+  await page.getByRole("alertdialog", { name: "Approval needed" }).waitFor();
+  // Close the chat: the request moves to Today.
+  await openDrawer(page);
+  const inbox = page.getByTestId("waiting-on-you");
+  await inbox.waitFor();
+  assert.match(await inbox.innerText(), /Run `npm test`/);
+  await inbox.getByRole("button", { name: "Allow" }).click();
+  await page.waitForTimeout(250);
+  assert.equal(await inbox.count(), 0);
+  await openDrawer(page);
+  assert.match(await drawer(page).innerText(), /Ran it — exit code 0\./);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("paid actions show their price and ask first, even on Autopilot", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await openDrawer(page);

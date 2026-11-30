@@ -68,6 +68,9 @@ pub struct UserOs {
     /// Replies still being written: request id → (space, text so far). A page that was
     /// closed mid-reply (iPad Safari drops tabs) picks the reply back up from here.
     live: Mutex<std::collections::HashMap<String, (String, String)>>,
+    /// Approvals still waiting for an answer (approval id → the event), so a tab opened
+    /// from the "needs your OK" notification shows them.
+    waiting: Mutex<std::collections::HashMap<String, Value>>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -222,13 +225,18 @@ impl AgentEvents for WebEvents {
             self.os
                 .notify("Kestrel needs your OK", &request.summary, "approval");
         }
-        self.os.emit(
-            "kestrel:approval",
-            ApprovalOut {
-                request_id: self.id.clone(),
-                request,
-            },
-        );
+        let out = ApprovalOut {
+            request_id: self.id.clone(),
+            request,
+        };
+        if let Ok(v) = serde_json::to_value(&out) {
+            self.os
+                .waiting
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(out.request.approval_id.clone(), v);
+        }
+        self.os.emit("kestrel:approval", out);
     }
 }
 
@@ -315,6 +323,7 @@ impl UserOs {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default(),
             live: Default::default(),
+            waiting: Default::default(),
             server_cancel,
             events,
             push,
@@ -858,12 +867,14 @@ impl UserOs {
             // ── Chat & agents ────────────────────────────────────────────
             "chat_stream_start" => self.chat_start(arg(&a, "args")?).await,
             "chat_stream_cancel" => to_value(self.streams.cancel(&arg::<String>(&a, "requestId")?)),
-            "approval_respond" => to_value(
-                self.approvals
-                    .respond(&arg::<String>(&a, "approvalId")?, arg(&a, "allow")?),
-            ),
+            "approval_respond" => {
+                let id: String = arg(&a, "approvalId")?;
+                self.waiting.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+                to_value(self.approvals.respond(&id, arg(&a, "allow")?))
+            }
             "kill_switch_trigger" => {
                 self.approvals.deny_all();
+                self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clear();
                 let streams = self.streams.cancel_all();
                 {
                     let mut tok = self.routine_cancel.lock().unwrap_or_else(|p| p.into_inner());
@@ -1302,9 +1313,15 @@ impl UserOs {
             "usage_month" => db!(|r: &RealmStore| r.usage_this_month()),
             "chat_live" => {
                 let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let waiting: Vec<Value> =
+                    self.waiting.lock().unwrap_or_else(|p| p.into_inner()).values().cloned().collect();
                 to_value(
                     live.into_iter()
-                        .map(|(id, (realm, text))| json!({ "requestId": id, "realmId": realm, "text": text }))
+                        .map(|(id, (realm, text))| {
+                            let approvals: Vec<&Value> =
+                                waiting.iter().filter(|w| w["requestId"] == json!(id)).collect();
+                            json!({ "requestId": id, "realmId": realm, "text": text, "approvals": approvals })
+                        })
                         .collect::<Vec<_>>(),
                 )
             }
@@ -1801,6 +1818,10 @@ impl UserOs {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&id);
+            os.waiting
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .retain(|_, w| w["requestId"] != json!(id));
             // Nobody watching (the app is closed): tell their devices it's done.
             if !os.watched() && status != "stopped" {
                 let preview: String = ev.full.chars().take(160).collect();
@@ -1964,6 +1985,10 @@ impl UserOs {
     /// Stop everything this account has running (sign-out of the last tab is not a stop).
     pub fn shutdown(&self) {
         self.approvals.deny_all();
+        self.waiting
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         self.streams.cancel_all();
         self.routine_cancel
             .lock()
