@@ -76,7 +76,7 @@ pub const CATALOG: &[CatalogEntry] = &[
 ];
 
 pub const INDIRECT: &[Indirect] = &[
-    Indirect { name: "Gmail", category: "Email", via: "zapier", why: "Google's own connector needs an app Google has verified; Kestrel's is in review. Email triggers already work with an app password (Routines)." },
+    Indirect { name: "Gmail", category: "Email", via: "zapier", why: "A direct Google sign-in needs Kestrel's own Google-verified app, which isn't set up yet. Email triggers already work with an app password (Routines)." },
     Indirect { name: "Google Calendar", category: "Calendar", via: "zapier", why: "Same as Gmail." },
     Indirect { name: "Google Sheets & Drive", category: "Files", via: "zapier", why: "Same as Gmail." },
     Indirect { name: "Shopify", category: "Selling", via: "zapier", why: "Shopify's store connector needs an approved app." },

@@ -62,7 +62,7 @@ test("Today: add tasks with and without dates, tick one off, delete one — it a
 test("Today: Kestrel works on its own — a run's Done for you and Needs you show up, and it can be turned off", async () => {
   const { page, errors } = await openPage(browser, { fakeTauri: true });
   const card = page.getByTestId("initiative");
-  await card.getByTestId("initiative-status").getByText(/every few hours · next at/).waitFor();
+  await card.getByTestId("initiative-status").getByText(/every few hours on the free model · next at/).waitFor();
   await card.getByRole("button", { name: /Now/ }).click();
   // Runs start folded with their counts; one tap opens one.
   await card.getByText(/2 done · 1 need you/).click();

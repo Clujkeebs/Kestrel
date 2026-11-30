@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlarmClock, Copy, Link2, Mail, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
 import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
-import { ghost, hasHost, inServer, mail, onRoutine, routines } from "../lib/host";
+import { ghost, hasHost, inServer, mail, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
+import { describeRunCost, runCost } from "../lib/runCost";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -201,6 +202,14 @@ function NewRoutine({
   preset?: Preset | null;
 }) {
   const { aiProvider, aiModels } = useSettings();
+  const [usage, setUsage] = useState<ModelUsage[] | null>(null);
+  useEffect(() => {
+    void usageMonth()
+      .then(setUsage)
+      .catch(() => setUsage(null));
+  }, []);
+  const model = aiModels[aiProvider] ?? "";
+  const cost = usage && model ? runCost(usage, aiProvider, model) : null;
   const [name, setName] = useState(preset?.name ?? "");
   const [kind, setKind] = useState<RoutineKind>(preset ? "prompt" : recipes.length ? "recipe" : "prompt");
   const [target, setTarget] = useState(preset?.prompt ?? recipes[0]?.name ?? "");
@@ -402,6 +411,11 @@ function NewRoutine({
         <p className="mb-3 text-[11.5px] text-faint">
           Uses {aiProvider} · {aiModels[aiProvider] || "pick a model in the AI drawer"}. Runs on its own and follows this space's safety
           setting — anything that would ask you is skipped and reported as “needs you”.
+          {cost && (
+            <span className="mt-1 block text-mute" data-testid="routine-cost">
+              {describeRunCost(cost)}
+            </span>
+          )}
         </p>
       )}
       {runner === "metal" && (

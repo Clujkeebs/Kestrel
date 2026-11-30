@@ -146,12 +146,12 @@ export function InitiativeCard() {
     }
   };
   const status = !st.enabled
-    ? "Off. Turn it on and Kestrel works on your goals by itself every few hours."
+    ? "Off. Turn it on and Kestrel works on your goals by itself every few hours, on the free model, so it costs nothing."
     : st.running
       ? "Working on your goals now…"
       : st.nextAt
-        ? `Works on your goals every few hours · next at ${clock(st.nextAt)}`
-        : "Works on your goals every few hours.";
+        ? `Works on your goals every few hours on the free model · next at ${clock(st.nextAt)}`
+        : "Works on your goals every few hours on the free model.";
   const shown = more ? st.entries : st.entries.slice(0, 2);
 
   return (

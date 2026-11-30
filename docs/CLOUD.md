@@ -101,6 +101,20 @@ A server without Stripe never limits anyone. To sell Kestrel Cloud plans, set th
   subscription ids in `billing.db`; webhooks are verified (HMAC, 5-minute replay window) and de-duplicated.
 - People manage or cancel from Settings → Account → "Change plan, card or cancel" (Stripe's billing portal).
 
+## Direct Gmail and Google Calendar (owner setup)
+
+Today Gmail, Calendar, Sheets and Drive connect through Zapier (Settings → Connections), and email triggers
+use an IMAP app password. A direct Google sign-in needs Kestrel's own Google OAuth client, which only the
+owner can create:
+
+1. Google Cloud console → new project → OAuth consent screen (External), app name "Kestrel", support email.
+2. Credentials → OAuth client ID → Web application, redirect URI `<KESTREL_PUBLIC_URL>/v1/oauth/callback`.
+3. Scopes: `gmail.readonly`, `gmail.compose`, `calendar.events`. Gmail scopes are "restricted": past 100
+   users Google requires verification plus a yearly security assessment (CASA), so plan on a few weeks.
+4. Send the client ID to the build (the secret goes on the runner service as a variable, never in chat).
+   The direct Google connector is built on top of that client in sprint 15; until then the catalog keeps
+   saying these come through Zapier.
+
 ## Routine triggers
 
 - **When an email arrives** (`on:email`): connect a mailbox in Routines with an app password (stored in
