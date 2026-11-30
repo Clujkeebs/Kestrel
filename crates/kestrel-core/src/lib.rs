@@ -52,6 +52,7 @@ pub mod turn;
 pub mod update;
 pub mod vault;
 pub mod wallet;
+pub mod websearch;
 
 pub use provider::Provider;
 pub use system::{boot_info, BootInfo};

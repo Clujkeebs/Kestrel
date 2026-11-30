@@ -150,6 +150,10 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
             put("path", Value::String(s("path")));
             "file.delete".into()
         }
+        "web_search" => {
+            put("query", Value::String(s("query")));
+            "web.browse".into()
+        }
         "browse" => {
             put("url", Value::String(s("url")));
             if let Some(d) = domain_of(&s("url")) {

@@ -23,6 +23,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
     (
         "web",
         &[
+            "web_search",
             "browse",
             "run_ghost_tab",
             "list_ghost_tabs",

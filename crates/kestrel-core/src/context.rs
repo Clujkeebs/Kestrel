@@ -51,8 +51,9 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
     ),
     (
         "web",
-        "open websites, read pages, run saved web routines",
+        "search the web, open websites, read pages, run saved web routines",
         &[
+            "web_search",
             "browse",
             "run_ghost_tab",
             "list_ghost_tabs",
@@ -212,6 +213,10 @@ const CUES: &[(&str, &[&str])] = &[
             "comps",
             "online",
             "site",
+            "on the web",
+            "research",
+            "search the web",
+            "find out",
         ],
     ),
     ("folders", &["folder", "trash", "delete the file", "move "]),
