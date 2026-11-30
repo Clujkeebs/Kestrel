@@ -48,7 +48,10 @@ function Clock() {
 function GhostTabDot() {
   const n = useGhostTabs((s) => s.sessions.length);
   return (
-    <span className="relative flex size-[7px]" title={n ? `${n} Ghost-Tab${n === 1 ? "" : "s"} running` : "No Ghost-Tabs running"}>
+    <span
+      className="relative flex size-[7px]"
+      title={n ? `${n} background tab${n === 1 ? "" : "s"} running` : "No background tabs running"}
+    >
       {n > 0 && <span className="absolute inline-flex size-full animate-k-ping rounded-full bg-accent" />}
       <span
         className={`relative inline-flex size-[7px] rounded-full ${n ? "bg-accent" : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.28)]"}`}

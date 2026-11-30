@@ -12,13 +12,13 @@ import { useShell } from "../stores/shellStore";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Ghost-Tab Studio: saved web routines, live Peek, results. */
+/** background tab Studio: saved web routines, live Peek, results. */
 export function GhostTabStudio(_props: AppProps) {
   if (!hasHost()) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
         <Ghost className="size-8 text-mute" strokeWidth={1.5} />
-        <div className="text-[14px] font-semibold text-ink">Ghost-Tabs run in the desktop app</div>
+        <div className="text-[14px] font-semibold text-ink">Background tabs run in the desktop app</div>
         <p className="max-w-[380px] text-[12px] leading-relaxed text-mute">
           They drive the Chrome, Edge or Chromium installed on your computer in the background — a browser tab can't do that.
         </p>
@@ -138,13 +138,13 @@ function Studio() {
           ))}
           {recipes.length === 0 && (
             <div className="px-2.5 py-4 text-[11.5px] leading-relaxed text-faint">
-              No recipes yet. Ask Kestrel: “make a Ghost-Tab that checks a page I care about”.
+              No recipes yet. Ask Kestrel: “make a web routine that checks a page I care about”.
               <button
                 className="k-btn mt-3 !h-7 !text-[11px]"
                 onClick={() =>
                   useShell
                     .getState()
-                    .askDrawer("Make a Ghost-Tab recipe that searches the web for {{query}} and extracts the top result titles and links.")
+                    .askDrawer("Make a web routine that searches the web for {{query}} and extracts the top result titles and links.")
                 }
               >
                 <Sparkles className="size-3" /> Ask Kestrel
@@ -166,8 +166,8 @@ function Studio() {
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="Quick look — open any public page in a Ghost-Tab"
-            aria-label="Ghost-Tab URL"
+            placeholder="Quick look — open any public page in a background tab"
+            aria-label="Background tab URL"
             autoFocus
             spellCheck={false}
             className="k-input !h-[28px] flex-1 font-mono !text-[12px]"
@@ -210,7 +210,7 @@ function Studio() {
               ) : (
                 <>
                   <span className="font-medium">Sign-in window open{inServer() ? " below" : ""}</span> — log in, then click Done. Background
-                  Ghost-Tabs in {realm.name} will use that session.
+                  background tabs in {realm.name} will use that session.
                 </>
               )}
             </div>
@@ -223,11 +223,11 @@ function Studio() {
         {browser === null && (
           <div className="m-3 rounded-[10px] bg-accent/[0.08] px-3.5 py-2.5 text-[12px] text-ink/85">
             {inServer() ? (
-              "Ghost-Tabs on this Kestrel server are for its owner, and need a browser installed on the server."
+              "Background tabs on this Kestrel server are for its owner, and need a browser installed on the server."
             ) : (
               <>
-                Ghost-Tabs need Chrome, Edge, Chromium or Brave. Install one (or set <span className="font-mono">KESTREL_BROWSER</span>) and
-                reopen this window.
+                background tabs need Chrome, Edge, Chromium or Brave. Install one (or set <span className="font-mono">KESTREL_BROWSER</span>
+                ) and reopen this window.
               </>
             )}
           </div>
@@ -254,7 +254,7 @@ function Studio() {
                     )}
                     {peek.status === "running" && (
                       <button
-                        aria-label="Stop Ghost-Tab"
+                        aria-label="Stop background tab"
                         className="k-btn ml-auto !h-6 !px-2 !text-[11px]"
                         onClick={() => void ghost.stop(peek.id)}
                       >
@@ -267,14 +267,14 @@ function Studio() {
               <div className="relative grid min-h-0 flex-1 place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
                 {peek?.frame ? (
                   <img
-                    alt="Live Ghost-Tab viewport"
+                    alt="Live background tab viewport"
                     src={`data:image/jpeg;base64,${peek.frame}`}
                     className="max-h-full max-w-full object-contain"
                   />
                 ) : (
                   <div className="text-center text-[12px] text-faint">
                     <Ghost className="mx-auto mb-2 size-6" strokeWidth={1.5} />
-                    Background tabs appear here live while they run.
+                    background tabs appear here live while they run.
                   </div>
                 )}
                 {peek?.status === "error" && (

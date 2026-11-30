@@ -445,7 +445,7 @@ function installFakeTauri() {
       if (!/^(every:\d+|daily:\d\d:\d\d|on:email|on:webhook)$/.test(draft.schedule)) throw "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"on:email\" or \"on:webhook\".";
       if (draft.schedule === "on:email" && !(draft.inputs?.from || draft.inputs?.subject)) throw "Say which emails start this routine: who they're from, words in the subject, or both.";
       if (/^every:/.test(draft.schedule) && Number(draft.schedule.slice(6)) < 15) throw "Routines run at most every 15 minutes.";
-      if (draft.kind === "recipe" && !(db.recipes ?? []).some((x) => x.realmId === draft.realmId && x.name === draft.target)) throw "There's no Ghost-Tab recipe called " + draft.target + " in this realm.";
+      if (draft.kind === "recipe" && !(db.recipes ?? []).some((x) => x.realmId === draft.realmId && x.name === draft.target)) throw "There's no web routine called " + draft.target + " in this realm.";
       if (draft.kind === "prompt" && !draft.model) throw "Pick the model this routine should use.";
       db.routines ||= [];
       const prev = db.routines.find((x) => x.id === draft.id);

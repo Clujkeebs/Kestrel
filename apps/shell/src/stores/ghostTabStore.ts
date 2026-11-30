@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { GhostEvent } from "@kestrel/protocols";
 
-/** Live Ghost-Tab sessions, fed by `kestrel:ghost` events from kestrel-core. */
+/** Live background tab sessions, fed by `kestrel:ghost` events from kestrel-core. */
 export interface GhostTabSession extends GhostEvent {
   updatedAt: number;
 }

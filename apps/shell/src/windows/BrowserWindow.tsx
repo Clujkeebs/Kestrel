@@ -22,7 +22,7 @@ export function toUrl(input: string): string {
  * The Browser app. On a Kestrel server it's a real Chromium running on the server, shown
  * live (works from an iPad or phone); on the desktop it opens a real browser window.
  * Every realm has its own profile, so the logins you make here are the ones that realm's
- * agents and Ghost-Tabs use.
+ * agents and background tabs use.
  */
 export function BrowserWindow(_: AppProps) {
   const realm = useActiveRealm();
@@ -68,7 +68,7 @@ export function BrowserWindow(_: AppProps) {
       .status()
       .then((s) => live && setAvailable(!!s.browser))
       .catch(() => live && setAvailable(false));
-    // Already open for this realm (from Ghost-Tab Studio or an earlier visit)? Pick it up.
+    // Already open for this realm (from background tab Studio or an earlier visit)? Pick it up.
     if (inServer()) {
       void ghost
         .remoteFrame(realm.id)
@@ -188,7 +188,7 @@ export function BrowserWindow(_: AppProps) {
             ) : (
               <>
                 A real browser with its own profile for <span className="text-ink">{realm.name}</span>. Sign in to your sites here once —
-                your agents and Ghost-Tabs in this realm use the same sessions.
+                your agents and background tabs in this realm use the same sessions.
               </>
             )}
           </div>

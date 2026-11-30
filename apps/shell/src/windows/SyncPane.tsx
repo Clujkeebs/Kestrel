@@ -184,17 +184,16 @@ export function SyncPane() {
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Sync</h2>
         <p className="mt-1 max-w-[540px] text-[12.5px] leading-relaxed text-mute">
-          Keep every Kestrel you own in step — realms, chats, memory, widgets and Ghost-Tab recipes. Pick any folder you already sync
-          (iCloud Drive, Dropbox, Syncthing, a USB stick). Each device writes one encrypted file there; no Kestrel server ever sees your
-          data.
+          Keep every Kestrel you own in step — realms, chats, memory, widgets and web routines. Pick any folder you already sync (iCloud
+          Drive, Dropbox, Syncthing, a USB stick). Each device writes one encrypted file there; no Kestrel server ever sees your data.
         </p>
       </header>
       <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
         <Lock className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <span>
           Encrypted in kestrel-core with <span className="font-mono text-ink/90">age</span> (scrypt passphrase) before it leaves this
-          machine. The passphrase lives in your OS keychain. API keys and Ghost-Tab logins never sync. Lose the passphrase and the files
-          can't be opened — by anyone, including us.
+          machine. The passphrase lives in your OS keychain. API keys and background tab logins never sync. Lose the passphrase and the
+          files can't be opened — by anyone, including us.
         </span>
       </div>
       {!desktop && (

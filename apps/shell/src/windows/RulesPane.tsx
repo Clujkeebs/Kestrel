@@ -11,7 +11,7 @@ const SPEND_STOPS = [0, 5, 25, 100, 500];
 /**
  * Rule cards: your own limits, in your words. Kestrel turns a rule into a strict card,
  * tests it, and saves it as a draft; it only takes effect when you approve it here.
- * Cards are enforced in kestrel-core for every agent, routine, Ghost-Tab and connector.
+ * Cards are enforced in kestrel-core for every agent, routine, background tab and connector.
  */
 export function RulesPane() {
   const [cards, setCards] = useState<RuleCard[]>([]);
@@ -55,8 +55,8 @@ export function RulesPane() {
       <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">Rules</h2>
       <p className="mt-1 mb-5 max-w-[560px] text-[12.5px] text-mute">
         Your limits, in your words. Kestrel turns each one into a strict rule card, tests it, and saves it as a draft. It only takes effect
-        when you approve it. Cards are enforced in code for every agent, routine, Ghost-Tab and connector. The AI can't change or switch one
-        off.
+        when you approve it. Cards are enforced in code for every agent, routine, background tab and connector. The AI can't change or
+        switch one off.
       </p>
 
       <form

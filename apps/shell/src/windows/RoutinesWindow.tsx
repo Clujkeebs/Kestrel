@@ -280,7 +280,7 @@ function NewRoutine({
             onChange={(e) => setKind(e.target.value as RoutineKind)}
           >
             <option value="recipe" className="bg-surface" disabled={!recipes.length}>
-              Ghost-Tab recipe
+              web routine
             </option>
             <option value="prompt" className="bg-surface">
               Ask the agent
@@ -567,7 +567,7 @@ export function RoutinesWindow() {
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
                     </div>
                     <div className="truncate text-[11px] text-faint">
-                      {r.kind === "recipe" ? `Ghost-Tab ${r.target}` : r.target} · {describeSchedule(r.schedule)}
+                      {r.kind === "recipe" ? `Web routine ${r.target}` : r.target} · {describeSchedule(r.schedule)}
                       {r.nextRunAt && r.enabled
                         ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
                         : ""}

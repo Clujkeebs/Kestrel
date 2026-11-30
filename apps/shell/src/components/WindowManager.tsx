@@ -88,7 +88,7 @@ export function WindowManager() {
               {visible.length
                 ? `${visible.length} window${visible.length === 1 ? "" : "s"} · click one to focus · Esc to leave`
                 : "No open windows"}
-              {" · "}agent graph arrives with Ghost-Tabs
+              {" · "}agent graph arrives with background tabs
             </div>
           </div>
           {visible.map((w) => {

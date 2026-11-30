@@ -13,7 +13,7 @@ after(async () => {
   server?.kill();
 });
 
-test("Ghost-Tab Studio runs a recipe with inputs, streams Peek frames and shows results", async () => {
+test("Background tab Studio runs a recipe with inputs, streams Peek frames and shows results", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.evaluate(() => {
     const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
@@ -43,10 +43,10 @@ test("Ghost-Tab Studio runs a recipe with inputs, streams Peek frames and shows 
   await w.getByLabel("Input query").fill("blue jacket");
   await w.getByRole("button", { name: "Run" }).click();
 
-  // While running: the menu bar dot reports a live Ghost-Tab and Peek shows the frame.
-  await w.getByRole("img", { name: "Live Ghost-Tab viewport" }).waitFor({ timeout: 3000 });
-  const dot = await page.locator("header[aria-label='Menu bar'] [title*='Ghost-Tab']").first().getAttribute("title");
-  assert.match(dot ?? "", /1 Ghost-Tab running|No Ghost-Tabs running/);
+  // While running: the menu bar dot reports a live background tab and Peek shows the frame.
+  await w.getByRole("img", { name: "Live background tab viewport" }).waitFor({ timeout: 3000 });
+  const dot = await page.locator("header[aria-label='Menu bar'] [title*='background tab']").first().getAttribute("title");
+  assert.match(dot ?? "", /1 background tab running|No background tabs running/);
   await page.waitForTimeout(600);
   const text = await w.innerText();
   assert.match(text, /"\$45\.00"/);
@@ -62,7 +62,7 @@ test("Record mode: do it once, review, turn typing into an input, save as a reci
   await page.keyboard.type("web recorder");
   await page.keyboard.press("Enter");
   const w = page.locator('[role=dialog][aria-label*="Web Recorder"]');
-  await w.getByLabel("Ghost-Tab URL").fill("www.ebay.com");
+  await w.getByLabel("Background tab URL").fill("www.ebay.com");
   await w.getByRole("button", { name: "Record", exact: true }).click();
   await w.getByText("Recording in the browser window").waitFor();
   await page.waitForTimeout(350);

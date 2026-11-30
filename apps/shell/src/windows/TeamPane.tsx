@@ -6,7 +6,7 @@ import { useShell } from "../stores/shellStore";
 import { useTeam } from "../stores/teamStore";
 
 const GROUPS: { id: ToolGroup; label: string; hint: string }[] = [
-  { id: "web", label: "Web", hint: "Browse pages, run Ghost-Tabs" },
+  { id: "web", label: "Web", hint: "Browse pages, run background tabs" },
   { id: "files", label: "Files", hint: "Read and write your files" },
   { id: "memory", label: "Memory", hint: "Remember and recall" },
   { id: "connectors", label: "Connectors", hint: "Your MCP servers" },

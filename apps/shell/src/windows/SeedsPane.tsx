@@ -101,7 +101,7 @@ export function SeedsPane() {
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Seeds</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
           A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — spaces and their rules, widgets, built
-          apps, Ghost-Tab recipes, your agent team, rule cards and accent. Share it, or start a new machine from it.
+          apps, web routines, your agent team, rule cards and accent. Share it, or start a new machine from it.
         </p>
       </header>
 
@@ -190,7 +190,7 @@ export function SeedsPane() {
           {pending.plan.author && <div className="mb-2 text-[11.5px] text-faint">by {pending.plan.author}</div>}
           <PlanList title="Realms" items={pending.plan.realms} />
           <PlanList title="Widgets" items={pending.plan.widgets} />
-          <PlanList title="Ghost-Tab recipes" items={pending.plan.recipes} />
+          <PlanList title="Web routines" items={pending.plan.recipes} />
           <PlanList title="Apps" items={pending.plan.apps ?? []} />
           <PlanList title="Agents" items={pending.plan.team ?? []} />
           <PlanList title="Rule cards (you approve each one)" items={pending.plan.rules ?? []} />

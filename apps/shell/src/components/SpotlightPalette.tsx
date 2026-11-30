@@ -285,7 +285,7 @@ function buildResults(query: string): Result[] {
       id: "act-kill",
       group: "Actions",
       title: "Stop everything",
-      sub: "Halt every agent, stream and Ghost-Tab",
+      sub: "Halt every agent, stream and background tab",
       icon: Power,
       keywords: "stop halt emergency abort",
       run: triggerKillSwitch,
