@@ -6,6 +6,7 @@ const b=await chromium.launch();
 let ctx=await b.newContext({...devices["iPad Pro 11 landscape"],deviceScaleFactor:1,storageState:D+"/state.json"});
 let p=await ctx.newPage();
 await p.goto(URL0,{waitUntil:"networkidle"}); await p.waitForTimeout(2500);
+if(await p.locator('button[aria-label="Ask Kestrel"]').count()){await p.locator('button[aria-label="Ask Kestrel"]').first().click();await p.waitForTimeout(1200);}
 const box=p.locator("textarea:visible").last(); await box.click(); await box.fill(msg); await p.keyboard.press("Enter");
 await p.waitForTimeout(+closeAfter*1000);
 await p.screenshot({path:`${D}/shots/${tag}-beforeclose.png`});

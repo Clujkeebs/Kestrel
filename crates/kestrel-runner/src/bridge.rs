@@ -1543,6 +1543,19 @@ impl Bridge {
                     }
                 }
                 let _guard = BusyGuard(&self.busy, acct.id.clone());
+                // "Remind me to … Friday" from the phone: added right away, no model call.
+                let (st, rid, ask) = (store.clone(), realm.id.clone(), text.clone());
+                if let Ok(Some(reply)) =
+                    tokio::task::spawn_blocking(move || st.quick_add_task(&rid, &ask, None)).await
+                {
+                    if let Ok(os) = self.os(&acct.id) {
+                        os.emit("kestrel:tasks", ());
+                    }
+                    return (
+                        200,
+                        json!({ "reply": reply, "status": "ok", "realm": realm.name }),
+                    );
+                }
                 let context = "The operator is using Kestrel's web or phone client on a shared server. They can't approve actions from here: anything that needs approval is declined automatically — say what you'd need under \"Needs you\". There is no shell on this server; use the file tools for files. Keep replies short and clear.";
                 // The account's own OS lends its browser and files (the bare host has neither).
                 let runner = match self.os(&acct.id) {
