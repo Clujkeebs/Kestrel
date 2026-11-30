@@ -96,6 +96,34 @@ export const hasHost = (): boolean => inTauri() || inServer();
 /** Thrown when an IPC call reaches a server session that has ended. */
 export class SignedOutError extends Error {}
 
+/**
+ * Is the server reachable? Kestrel restarts for a minute on each update: the shell says so
+ * ("updating, back in a moment") and checks every few seconds until it's back.
+ */
+let offlineSince: number | null = null;
+let probe: ReturnType<typeof setInterval> | null = null;
+export function connectionState(): { offline: boolean; since: number | null } {
+  return { offline: offlineSince !== null, since: offlineSince };
+}
+function setOffline(off: boolean) {
+  if (typeof window === "undefined") return;
+  if (off && offlineSince === null) {
+    offlineSince = Date.now();
+    window.dispatchEvent(new CustomEvent("kestrel:connection", { detail: { offline: true } }));
+    probe ??= setInterval(() => {
+      void fetch("/v1/server", { cache: "no-store" })
+        .then((r) => r.ok && setOffline(false))
+        .catch(() => {});
+    }, 3000);
+  } else if (!off && offlineSince !== null) {
+    const away = Date.now() - offlineSince;
+    offlineSince = null;
+    if (probe) clearInterval(probe);
+    probe = null;
+    window.dispatchEvent(new CustomEvent("kestrel:connection", { detail: { offline: false, away } }));
+  }
+}
+
 async function serverCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   let res: Response;
   try {
@@ -106,8 +134,14 @@ async function serverCall<T>(cmd: string, args?: Record<string, unknown>): Promi
       body: JSON.stringify(args ?? {}),
     });
   } catch {
-    throw new Error("Can't reach your Kestrel server. Check your connection.");
+    setOffline(true);
+    throw new Error("Can't reach Kestrel right now: it may be updating. It reconnects by itself.");
   }
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    setOffline(true);
+    throw new Error("Kestrel is updating. Back in a moment; it reconnects by itself.");
+  }
+  setOffline(false);
   const body = (await res.json().catch(() => ({}))) as { ok?: T; error?: string };
   if (res.status === 401) {
     window.dispatchEvent(new Event("kestrel:signed-out"));
@@ -145,11 +179,16 @@ function openSource(): EventSource {
   const es = new EventSource("/v1/events", { withCredentials: true });
   sourceOpen = new Promise<void>((resolve) => {
     es.addEventListener("open", () => resolve(), { once: true });
+    es.addEventListener("open", () => setOffline(false));
     // Don't hang callers forever on a server that's down; they'll see errors elsewhere.
     window.setTimeout(resolve, 8000);
   });
   for (const [event, listeners] of serverListeners) attach(es, event, listeners);
   es.onerror = () => {
+    // Still reconnecting a few seconds later: the server is away (most often an update).
+    window.setTimeout(() => {
+      if (source === es && es.readyState !== EventSource.OPEN) setOffline(true);
+    }, 4000);
     if (es.readyState !== EventSource.CLOSED || source !== es) return;
     source = null;
     window.setTimeout(() => {

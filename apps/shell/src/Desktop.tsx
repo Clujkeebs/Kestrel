@@ -43,6 +43,7 @@ import { useSettings } from "./stores/settingsStore";
 import { useShell } from "./stores/shellStore";
 import { useWindows } from "./stores/windowStore";
 import { preloadApps } from "./apps/registry";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 
 /** Push the live accent + realm color into CSS custom properties. */
 function useThemeVars() {
@@ -220,6 +221,7 @@ export function Desktop() {
       {inSafeMode() ? <SafeModeBanner /> : <WidgetLayer />}
       <WindowManager />
       <MenuBar />
+      <ConnectionBanner />
       {dockShown && <Dock />}
       <AiDrawer />
       <Toasts />
