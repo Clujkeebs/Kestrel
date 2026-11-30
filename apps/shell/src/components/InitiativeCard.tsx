@@ -15,8 +15,12 @@ function split(item: string): [string, string] {
   return i > 0 && i < 90 ? [t.slice(0, i), t.slice(i).replace(/^ ?[—:-] ?/, "")] : [t, ""];
 }
 
+/** A file it mentions ("Kestrel/Drafts/launch.md"), to open from Today. */
+const FILE = /\b((?:Kestrel|Context)\/[^\s,;:)`"']+\.[A-Za-z0-9]{1,6})/;
+
 function Item({ text, needs }: { text: string; needs?: boolean }) {
   const [head, rest] = split(text);
+  const file = FILE.exec(text.replace(/`/g, ""))?.[1];
   const [open, setOpen] = useState(false);
   const Icon = needs ? CircleDot : Check;
   return (
@@ -32,6 +36,18 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
           {rest && <span className={`text-[12px] text-mute ${open ? "block" : "line-clamp-1"}`}>{rest}</span>}
         </span>
       </button>
+      {file && !needs && (
+        <button
+          className="mt-0.5 h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink"
+          onClick={() => {
+            const at = file.lastIndexOf("/");
+            openApp("files", { dir: file.slice(0, at), select: file.slice(at + 1) });
+          }}
+          title={file}
+        >
+          Open
+        </button>
+      )}
       {needs && (
         <button
           className="mt-0.5 h-6 shrink-0 rounded-[6px] bg-white/[0.06] px-2 text-[11.5px] text-ink hover:bg-white/[0.1]"

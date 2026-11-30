@@ -83,7 +83,8 @@ function FileBrowser({ windowId, props }: AppProps) {
       try {
         const l = await files.list(path);
         setListing(l);
-        setSelected(select ?? null);
+        // `select` is a full path, or just a name in this folder (links from Today).
+        setSelected(select ? (l.entries.find((e) => e.path === select || e.name === select)?.path ?? null) : null);
         setPreview(null);
         setFilter("");
         setError(null);
