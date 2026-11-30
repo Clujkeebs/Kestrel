@@ -535,6 +535,8 @@ export interface InitiativeStatus {
   nextAt: number | null;
   running: boolean;
   entries: InitiativeEntry[];
+  /** What routines did in the last day (newest first). */
+  routineRuns: { id: string; name: string; at: number; status: string; summary: string }[];
 }
 
 export interface Task {

@@ -4,6 +4,7 @@ import type { InitiativeEntry, InitiativeStatus } from "@kestrel/protocols";
 import { hasHost, initiative, onInitiative, onTasks } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useShell } from "../stores/shellStore";
+import { openApp } from "../lib/actions";
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -169,6 +170,25 @@ export function InitiativeCard() {
         // On a phone the list matters most: runs start folded, one tap opens them.
         <Entry key={e.id} e={e} first={i === 0 && window.innerWidth >= 640} />
       ))}
+      {(st.routineRuns ?? []).length > 0 && (
+        <div className="mt-1 border-t border-line px-3 pt-2 pb-1" data-testid="routine-runs">
+          <div className="pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">From your routines</div>
+          {st.routineRuns.slice(0, 3).map((r) => (
+            <button
+              key={r.id}
+              className="block w-full rounded-[6px] py-1 text-left hover:bg-white/[0.03]"
+              onClick={() => openApp("routines")}
+            >
+              <span className="text-[13px] text-ink">{r.name}</span>
+              <span className="ml-1.5 text-[11.5px] text-faint">
+                {relativeTime(r.at)}
+                {r.status === "needs_you" ? " · needs you" : r.status === "error" ? " · didn't finish" : ""}
+              </span>
+              <span className="line-clamp-2 text-[12px] leading-snug text-mute">{r.summary}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {st.entries.length > 2 && (
         <button className="px-3 pb-1 text-[11.5px] text-faint hover:text-mute" onClick={() => setMore(!more)}>
           {more ? "Show less" : `Earlier (${st.entries.length - 2})`}

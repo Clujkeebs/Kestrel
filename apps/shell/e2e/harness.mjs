@@ -669,6 +669,7 @@ function installFakeTauri() {
       nextAt: (db.initiative?.enabled ?? true) ? Date.now() + 3 * 3600 * 1000 : null,
       running: false,
       entries: [...(db.initiative?.entries ?? [])].reverse(),
+      routineRuns: [],
     }),
     initiative_set: ({ enabled }) => {
       db.initiative = { ...(db.initiative ?? {}), enabled };

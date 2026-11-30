@@ -44,6 +44,41 @@ pub struct InitiativeStatus {
     pub next_at: Option<i64>,
     pub running: bool,
     pub entries: Vec<InitiativeEntry>,
+    /// What routines did in the last day, newest first: Today shows these beside its own runs.
+    pub routine_runs: Vec<RoutineReport>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineReport {
+    pub id: String,
+    pub name: String,
+    pub at: i64,
+    pub status: String,
+    /// The report's first meaningful lines.
+    pub summary: String,
+}
+
+/// The useful start of a routine's report: headings and narration ("I'll start by…") skipped.
+fn summary_of(output: &str) -> String {
+    let lines: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            let lower = l.to_lowercase();
+            !l.is_empty()
+                && !l.starts_with('#')
+                && !lower.starts_with("i'll ")
+                && !lower.starts_with("let me ")
+                && !lower.starts_with("now ")
+        })
+        .collect();
+    let mut out = lines.into_iter().take(3).collect::<Vec<_>>().join(" ");
+    out = out.replace("**", "");
+    if out.chars().count() > 280 {
+        out = out.chars().take(277).collect::<String>() + "…";
+    }
+    out
 }
 
 /// Split a report into its "Done for you" and "Needs you" bullets. Without those headings,
@@ -214,6 +249,26 @@ impl RealmStore {
             },
             running: self.setting("initiative.running").ok().flatten().as_deref() == Some("1"),
             entries: self.initiative_log(12)?,
+            routine_runs: {
+                let day_ago = now_ms() - 86_400_000;
+                let mut v: Vec<RoutineReport> = self
+                    .routines(None)?
+                    .into_iter()
+                    .filter_map(|r| {
+                        let at = r.last_run_at.filter(|t| *t > day_ago)?;
+                        (!r.last_output.trim().is_empty()).then(|| RoutineReport {
+                            id: r.id,
+                            name: r.name,
+                            at,
+                            status: r.last_status,
+                            summary: summary_of(&r.last_output),
+                        })
+                    })
+                    .collect();
+                v.sort_by_key(|r| std::cmp::Reverse(r.at));
+                v.truncate(6);
+                v
+            },
         })
     }
 }
@@ -478,6 +533,14 @@ mod tests {
         )
         .unwrap();
         assert!(prompt(&s, &[]).contains("Unfinished chat jobs"));
+    }
+
+    #[test]
+    fn routine_reports_skip_narration() {
+        assert_eq!(
+            summary_of("I'll start by checking.\n\n## Find leads\n**3 leads** added to Leads.\nTask added."),
+            "3 leads added to Leads. Task added."
+        );
     }
 
     #[test]
