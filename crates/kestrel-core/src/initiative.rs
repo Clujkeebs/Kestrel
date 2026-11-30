@@ -216,7 +216,17 @@ impl RealmStore {
         status: &str,
         report: &str,
     ) -> Result<InitiativeEntry, RealmError> {
-        let (done, needs) = parse_report(report);
+        let (done, mut needs) = parse_report(report);
+        // A step it already put on your task list isn't repeated under Needs you.
+        let hour_ago = now_ms() - 3_600_000;
+        let added: Vec<String> = self
+            .tasks(0)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.done_at.is_none() && t.source == "agent" && t.created_at > hour_ago)
+            .map(|t| t.title)
+            .collect();
+        needs.retain(|n| !added.iter().any(|t| crate::tasks::mentions_task(n, t)));
         let db = self.db();
         db.execute(
             "INSERT INTO initiative_log (at, realm_id, status, done_json, needs_json, report) VALUES (?1,?2,?3,?4,?5,?6)",
@@ -584,6 +594,23 @@ mod tests {
         .unwrap();
         s.add_task(&realm, "Price the 12oz planters", "", "", "you")
             .unwrap();
+        // A Needs-you line that repeats a task it just added is dropped; others stay.
+        s.add_task(
+            &realm,
+            "Visit 3 Portland cafes about stocking mugs",
+            "",
+            "",
+            "agent",
+        )
+        .unwrap();
+        let e = s
+            .add_initiative(
+                &realm,
+                "ok",
+                "## Done for you\n- wrote it\n## Needs you\n- Visit or email 3 Portland cafes about stocking mugs\n- Confirm the market date",
+            )
+            .unwrap();
+        assert_eq!(e.needs, vec!["Confirm the market date".to_string()]);
         let p = prompt(&s, &[]);
         assert!(
             p.contains("ceramics studio in Portland") && p.contains("- Price the 12oz planters")

@@ -595,33 +595,42 @@ impl RealmStore {
     }
 }
 
-/// Two titles that ask for the same thing ("Set a price for the 12oz planters" and
-/// "Price the 12oz planters"): same content words, ignoring filler and plurals.
-pub fn same_task(a: &str, b: &str) -> bool {
+/// A title's content words: lowercase, no filler, plurals folded ("planters" = "planter").
+fn content_words(t: &str) -> std::collections::BTreeSet<String> {
     const FILLER: &[&str] = &[
         "the", "a", "an", "for", "to", "of", "and", "our", "my", "your", "set", "do", "make",
         "get", "on", "in", "at", "with", "about", "up", "out", "new",
     ];
-    let words = |t: &str| -> std::collections::BTreeSet<String> {
-        t.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty() && !FILLER.contains(w))
-            .map(|w| {
-                if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") {
-                    w[..w.len() - 1].to_string()
-                } else {
-                    w.to_string()
-                }
-            })
-            .collect()
-    };
-    let (x, y) = (words(a), words(b));
+    t.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !FILLER.contains(w))
+        .map(|w| {
+            if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") {
+                w[..w.len() - 1].to_string()
+            } else {
+                w.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Two titles that ask for the same thing ("Set a price for the 12oz planters" and
+/// "Price the 12oz planters"): same content words, ignoring filler and plurals.
+pub fn same_task(a: &str, b: &str) -> bool {
+    let (x, y) = (content_words(a), content_words(b));
     if x.is_empty() || y.is_empty() {
         return a.trim().eq_ignore_ascii_case(b.trim());
     }
     let common = x.intersection(&y).count();
     let (small, big) = (x.len().min(y.len()), x.len().max(y.len()));
     (common == small && small >= 2 && big - small <= 1) || common * 4 >= big * 3
+}
+
+/// Whether a longer line ("Visit 3 Portland cafes about stocking mugs — I won't contact…")
+/// is about this task: most of the task's content words are in it.
+pub fn mentions_task(text: &str, title: &str) -> bool {
+    let (t, x) = (content_words(title), content_words(text));
+    t.len() >= 2 && t.intersection(&x).count() * 4 >= t.len() * 3
 }
 
 #[cfg(test)]
@@ -644,5 +653,13 @@ mod same_task_tests {
         ));
         assert!(!same_task("Price the planters", "Photograph the planters"));
         assert!(!same_task("Call mom", "Call the bank"));
+        assert!(super::mentions_task(
+            "Visit or email 3 Portland cafes about stocking mugs — I won't contact businesses as you.",
+            "Visit 3 Portland cafes about stocking mugs"
+        ));
+        assert!(!super::mentions_task(
+            "Confirm the market booth date",
+            "Visit 3 Portland cafes"
+        ));
     }
 }
