@@ -153,7 +153,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
     const fresh = uploads.filter((u) => u.status === "done").slice(mentioned);
     const note = fresh.length
-      ? `\n\n(${fresh.length === 1 ? "A file" : "Files"} about me in Context — read ${fresh.length === 1 ? "it" : "them"} first: ${fresh.map((u) => u.name).join(", ")})`
+      ? `\n\n(${fresh.length === 1 ? "A file" : "Files"} about me in Context: ${fresh.map((u) => u.name).join(", ")})`
       : "";
     setMentioned((n) => n + fresh.length);
     setDraft("");

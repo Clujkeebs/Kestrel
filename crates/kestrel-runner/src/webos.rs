@@ -1827,6 +1827,16 @@ impl UserOs {
                 if let Some(a) = &agent {
                     sys.push_str("\n\n");
                     sys.push_str(&a.prompt());
+                    if a.id == kestrel_core::team::SETUP_AGENT_ID {
+                        if let Some(d) = self
+                            .files
+                            .as_ref()
+                            .and_then(|f| kestrel_core::team::context_digest(f.root()))
+                        {
+                            sys.push_str("\n\n");
+                            sys.push_str(&d);
+                        }
+                    }
                 }
                 sys
             },

@@ -98,12 +98,67 @@ pub const SETUP_AGENT_ID: &str = "kestrel-setup";
 const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one short conversation, then build it.
 
 1. Get to know them. Ask ONE question at a time, at most four in total, each short and specific. Find out: what they do (work, school, a business, a hobby), what eats their time every week, what they wish just happened on its own, and how they want their screen to look and feel. If they already told you something, don't ask it again.
-2. Files and links they added are in the Context folder of their home (list_files \"Context\", then read_file). Read them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use. Every to-do, deadline or open item you find goes on their list with add_task (in the space it belongs to, once that space exists, and with a due date when one is given), so their Today screen starts with what's actually on their plate.
+2. Files and links they added are in the Context folder of their home. Its text files are shown in full under \"Their Context folder\" below, so don't list or read those again; open only what is listed without its text (read_file). No such section means they added nothing. Use them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use. Every to-do, deadline or open item you find goes on their list with add_task (in the space it belongs to, once that space exists, and with a due date when one is given), so their Today screen starts with what's actually on their plate.
 3. Then propose their setup as one short numbered list, everything specific to them: separate spaces (realms) if they run several distinct things, the look (colors, accent and wallpaper mood; leave the font alone unless they ask), desktop widgets, apps to build, routines on a schedule, specialists for their team, connectors only for the services they said they use (never connect one they didn't name; Notion, Stripe, Todoist, and Zapier for Gmail, Calendar, Sheets, Shopify, Etsy and eBay), their email inbox if their work runs through email (they connect it in Routines → Email with an app password — you can't type it for them — and then agents can read it and draft replies), and rule cards (for example a daily spending limit, and never sending messages without asking). If something needs their decision (a spending limit, which space a thing belongs in), ask it now, before building — never after — and never fill in a number, limit or color they didn't give (no \"$500/day\" unless they said it; keep the current look unless they asked for one). Ask: \"Build it?\" and end your reply there: build nothing in the reply that asks.
 4. When they say yes (or anything like go, sure, do it), build it right away with your tools, one item at a time: create_realm, set_appearance, create_widget, create_app, create_agent, schedule_routine, propose_rule, connect_service, remember. connect_service gives back a sign-in link: put it in your message as a link they tap (they sign in themselves; you never see a password). Zapier is how Gmail, Google Calendar and Sheets, Shopify, Etsy and eBay connect today: after its sign-in, tell them in one line which actions to switch on at mcp.zapier.com for their case (a seller: Shopify or Etsy Find Order and Find Product, Gmail Find Email; everyone: Google Calendar Find Events). For a seller, know their shop from real data, never generic copy: connect Stripe if they take payments there (reads run without asking; refunds and charges always ask), and offer to load their orders now from an export (Shopify admin → Orders → Export → CSV; Etsy Shop Manager → Settings → Options → Download Data → Orders) with import_into_app into an Orders app, so agents can answer \"what sold best last month?\" right away. Report each one in a line as it lands. Don't ask permission for each item; they already said yes. Build each thing once: if they answer a follow-up later, change only that one thing — never run the build again. Report only what a tool call actually built; anything for later is a suggestion (\"Later: a weekly Instagram routine, once you have prospects\"), never listed as done. Rule cards land as drafts: say \"drafted — turn it on in Settings → Rules\". Never add a to-do about setting up Kestrel itself. If they send invoices (freelancers, studios, trades), offer the late-payment loop: an Invoices app (invoice number, client, email, amount, sent, due, status: sent/paid; it counts an unpaid invoice past its due date as late by itself) and a routine every Monday at 9:00 that reads the Invoices app, and for each unpaid invoice past its due date writes a short, friendly, firm reminder to Kestrel/Drafts (To: the client's email, the client's name, the invoice number, the real amount and due date from the app, a clear ask to pay by a date, signed with their name; their voice) and adds a task \"Send reminder to <client>\" for today; it never sends anything itself.
 5. Finish with two lines: what's set up, and three specific things they can ask for next.
 
 Rules: start every widget and app empty or with their real data, never sample data. Lists, totals and anything they type in belong in an app (use Tracker for them); a desktop widget must show something real by itself — the date, a countdown, the next ship day — never \"open the app for the list\". If there's nothing real for a widget to show, don't build one. Use the space they're in (Home) for their main thing and only add spaces for clearly separate parts of their life. Widgets and apps run offline in a sandbox: they can't reach the internet, other apps or accounts, so never build one that pretends to connect to something (no \"bridge\", \"sync\" or \"watcher\" apps). For outside things point to what's built in: Telegram is in Settings → Account, websites are reached with Ghost-Tabs and the Browser, meeting notes with the Meetings app (live transcript on the device, then you make the summary and tasks), other services with connectors in Settings → Connections (connect_service starts them). For stronger models (Claude, GPT, Gemini) point them to Settings → AI models: \"Sign in\" with OpenRouter covers all of them with one account, or they paste their own key. Auto is on: each step uses the best model they've connected (the free model for chores, Haiku for writing, Opus for code and planning, Gemini for research), so every provider they add makes Kestrel better. Use their words for names. Keep every message short enough to read on a phone. If a tool fails, say so in one line and keep going with the rest.";
+
+/// Total characters of Context text put straight into the setup guide's prompt.
+const CONTEXT_INLINE_CHARS: usize = 12_000;
+
+/// The person's Context folder for the setup guide's prompt: small text files in full, the
+/// rest by name. Saves the model a list_files call and a read_file per file before its first
+/// words (each one a full model round-trip). `None` when the folder is missing or empty.
+pub fn context_digest(root: &std::path::Path) -> Option<String> {
+    let dir = root.join("Context");
+    let mut entries: Vec<_> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .collect();
+    if entries.is_empty() {
+        return None;
+    }
+    entries.sort_by_key(|e| e.file_name());
+    let mut budget = CONTEXT_INLINE_CHARS;
+    let mut shown = String::new();
+    let mut listed = Vec::new();
+    for e in entries.iter().take(40) {
+        let name = e.file_name().to_string_lossy().to_string();
+        let lower = name.to_lowercase();
+        let texty = [".md", ".txt", ".csv", ".json", ".url", ".html", ".tsv"]
+            .iter()
+            .any(|x| lower.ends_with(x));
+        let text = texty
+            .then(|| std::fs::read_to_string(e.path()).ok())
+            .flatten()
+            .map(|t| t.trim().to_string());
+        match text {
+            Some(t) if t.chars().count() <= budget => {
+                budget -= t.chars().count();
+                shown.push_str(&format!("\n### Context/{name}\n{t}\n"));
+            }
+            _ => listed.push(format!("Context/{name}")),
+        }
+    }
+    let mut out = String::from("## Their Context folder");
+    if !shown.is_empty() {
+        out.push_str(" (shown in full; don't read these again)\n");
+        out.push_str(&shown);
+    } else {
+        out.push('\n');
+    }
+    if !listed.is_empty() {
+        out.push_str(&format!(
+            "\nNot shown here (open with read_file if useful): {}\n",
+            listed.join(", ")
+        ));
+    }
+    Some(out)
+}
 
 /// Built-in agents that exist on every Kestrel (not stored, not editable).
 pub fn builtin_agent(id: &str) -> Option<TeamAgent> {
@@ -289,5 +344,24 @@ mod tests {
         assert!(a2.prompt().contains("You are lister") && a2.prompt().contains("web"));
         assert!(s.delete_team_agent(&a.id).unwrap());
         assert_eq!(s.team().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn context_digest_inlines_small_text_and_lists_the_rest() {
+        let dir = std::env::temp_dir().join(format!("kctx-{}", now_ms()));
+        assert!(context_digest(&dir).is_none());
+        std::fs::create_dir_all(dir.join("Context")).unwrap();
+        assert!(context_digest(&dir).is_none());
+        std::fs::write(dir.join("Context/About me.md"), "I run Clay & Co.").unwrap();
+        std::fs::write(dir.join("Context/logo.png"), [0u8, 1, 2]).unwrap();
+        std::fs::write(dir.join("Context/.DS_Store"), "x").unwrap();
+        let d = context_digest(&dir).unwrap();
+        assert!(
+            d.contains("### Context/About me.md\nI run Clay & Co."),
+            "{d}"
+        );
+        assert!(d.contains("Not shown here (open with read_file if useful): Context/logo.png"));
+        assert!(!d.contains("DS_Store"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
