@@ -1994,7 +1994,10 @@ impl kestrel_core::agent::Connectors for OsConnectors {
                 .ok_or_else(|| format!("“{id}” isn't in the catalog. Ask for one of the services listed in connect_service."))?;
             match self.0.add_connector(&id, None).await {
                 Ok(v) => Ok(match v.get("signIn").and_then(Value::as_str) {
-                    Some(url) => format!("{name} is ready to connect. Give them this sign-in link to tap (it opens {name}'s own sign-in page; they come back here when done): {url}"),
+                    Some(url) => format!(
+                        "{name} is ready to connect. Give them this sign-in link to tap (it opens {name}'s own sign-in page; they come back here when done): {url}{}",
+                        if id == "zapier" { " — after signing in they choose which apps' actions Kestrel may use at mcp.zapier.com (e.g. Gmail Find Email, Shopify Find Order, Google Calendar Find Events)." } else { "" }
+                    ),
                     None => {
                         let tools = v.pointer("/status/tools").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
                         match v.pointer("/status/state").and_then(Value::as_str) {
