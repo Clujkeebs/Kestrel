@@ -13,6 +13,24 @@ const OUTCOME: Record<string, { label: string; tone: string }> = {
   error: { label: "failed", tone: "text-danger" },
 };
 
+/**
+ * Failed attempts the agent retried successfully within two minutes (same tool): folded into the
+ * success row for display. The log itself keeps every entry (Copy and Verify see them all).
+ */
+export function foldRetries(items: AuditEntry[]): { shown: AuditEntry[]; retried: Set<number> } {
+  const hidden = new Set<number>();
+  const retried = new Set<number>();
+  for (const e of items) {
+    if (e.outcome !== "error") continue;
+    const ok = items.find((f) => f.tool === e.tool && f.outcome === "done" && f.at >= e.at && f.at - e.at < 120_000 && f.id > e.id);
+    if (ok) {
+      hidden.add(e.id);
+      retried.add(ok.id);
+    }
+  }
+  return { shown: items.filter((e) => !hidden.has(e.id)), retried };
+}
+
 /** Settings → Activity: every agent action in this realm, from a tamper-evident log. */
 export function ActivityPane() {
   const realm = useActiveRealm();
@@ -32,6 +50,7 @@ export function ActivityPane() {
   useEffect(() => {
     void load();
   }, [load]);
+  const folded = foldRetries(items);
 
   return (
     <>
@@ -82,7 +101,7 @@ export function ActivityPane() {
       )}
       {hasHost() && items.length === 0 && <p className="text-[12.5px] text-faint">Nothing done in this space yet.</p>}
       <ul className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" aria-label="Activity">
-        {items.map((e, i) => {
+        {folded.shown.map((e, i) => {
           const o = OUTCOME[e.outcome] ?? { label: e.outcome, tone: "text-mute" };
           return (
             <li key={e.id} className={`flex items-baseline gap-3 px-4 py-2 text-[12px] ${i ? "border-t border-white/[0.05]" : ""}`}>
@@ -94,6 +113,7 @@ export function ActivityPane() {
               <span className={`w-[92px] shrink-0 text-right text-[11px] ${o.tone}`} title={e.detail}>
                 {o.label}
                 {e.outcome === "done" && e.detail === "approved" ? " · ok'd" : ""}
+                {folded.retried.has(e.id) ? " · on retry" : ""}
               </span>
             </li>
           );

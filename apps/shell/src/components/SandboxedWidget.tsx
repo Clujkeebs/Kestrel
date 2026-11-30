@@ -49,9 +49,31 @@ export function useWidgetState(): WidgetState {
  * A generated widget in an opaque-origin sandbox. The frame can only talk to
  * us through a tiny, validated message vocabulary.
  */
+const SIZE_KEY = "k-widget-size:";
+
+/** Last measured size of a widget on this device (a display convenience; nothing breaks without it). */
+function lastSize(id: string): { w: number; h: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIZE_KEY + id) ?? "null") as { w?: unknown; h?: unknown } | null;
+    if (v && typeof v.w === "number" && typeof v.h === "number") return { w: v.w, h: v.h };
+  } catch {
+    /* storage off */
+  }
+  return { w: 260, h: 120 };
+}
+
+function saveSize(id: string, size: { w: number; h: number }) {
+  try {
+    localStorage.setItem(SIZE_KEY + id, JSON.stringify(size));
+  } catch {
+    /* storage off */
+  }
+}
+
 export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [size, setSize] = useState({ w: 260, h: 120 });
+  // Start at the size it had last time, so Today doesn't reflow as each widget loads.
+  const [size, setSize] = useState(() => lastSize(widget.name));
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const state = useWidgetState();
@@ -80,7 +102,11 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           break;
         case "size":
           setReady(true);
-          setSize({ w: Math.max(40, Math.min(MAX_W, Number(m.w) || 0)), h: Math.max(24, Math.min(MAX_H, Number(m.h) || 0)) });
+          {
+            const next = { w: Math.max(40, Math.min(MAX_W, Number(m.w) || 0)), h: Math.max(24, Math.min(MAX_H, Number(m.h) || 0)) };
+            setSize((cur) => (Math.abs(cur.w - next.w) < 2 && Math.abs(cur.h - next.h) < 2 ? cur : next));
+            saveSize(widget.name, next);
+          }
           break;
         case "error":
           setError(String(m.message).slice(0, 300));
