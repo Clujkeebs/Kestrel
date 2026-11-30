@@ -108,6 +108,31 @@ impl crate::realms::RealmStore {
             parts.join(". ")
         ))
     }
+
+    /// Their open to-dos in one line, so "what should I do today?" needs no list_tasks round-trip.
+    pub fn open_tasks_line(&self) -> Option<String> {
+        let open: Vec<String> = self
+            .tasks(0)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.done_at.is_none())
+            .take(12)
+            .map(|t| {
+                if t.due.is_empty() {
+                    t.title
+                } else {
+                    format!("{} (due {})", t.title, t.due)
+                }
+            })
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Their open tasks, soonest first (up to 12; call list_tasks only for more): {}.",
+            open.join("; ")
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +147,21 @@ mod setup_summary_tests {
         let line = s.setup_summary().unwrap();
         assert!(
             line.contains("Apps: Card Inventory (CardInventory)"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn open_tasks_line_lists_open_ones_with_dates() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        assert!(s.open_tasks_line().is_none());
+        let realm = s.list().unwrap()[0].id.clone();
+        s.add_task(&realm, "Restock speckled mugs", "2026-12-05", "", "you")
+            .unwrap();
+        s.add_task(&realm, "Email the cafe", "", "", "you").unwrap();
+        let line = s.open_tasks_line().unwrap();
+        assert!(
+            line.contains("Restock speckled mugs (due 2026-12-05); Email the cafe"),
             "{line}"
         );
     }

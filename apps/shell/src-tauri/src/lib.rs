@@ -1018,6 +1018,10 @@ async fn chat_stream_start(
                 sys.push('\n');
                 sys.push_str(&line);
             }
+            if let Some(line) = state.realms.open_tasks_line() {
+                sys.push('\n');
+                sys.push_str(&line);
+            }
             if let Some(a) = &agent {
                 sys.push_str("\n\n");
                 sys.push_str(&a.prompt());
