@@ -911,6 +911,79 @@ pub fn tool_specs() -> Vec<ToolSpec> {
     ]
 }
 
+/// `Some(reason)` when a call would rebuild an app or widget that already exists, or schedule a
+/// routine again, though the latest message asks for no building or change at all.
+fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if !matches!(
+        call.name.as_str(),
+        "create_app" | "create_widget" | "schedule_routine"
+    ) {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase();
+    const CHANGE: &[&str] = &[
+        "build",
+        "make",
+        "create",
+        "app",
+        "widget",
+        "routine",
+        "schedule",
+        "every ",
+        "daily",
+        "weekly",
+        "change",
+        "update",
+        "add",
+        "fix",
+        "redo",
+        "rebuild",
+        "set up",
+        "setup",
+        "improve",
+        "column",
+        "field",
+        "track",
+        "remind me every",
+        "yes",
+        "go",
+        "do it",
+        "sure",
+        "ok",
+    ];
+    let words: Vec<&str> = ask
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    // Short cues ("go", "ok", "add") as whole words, so "booking" or "good" don't count.
+    if CHANGE.iter().any(|w| {
+        if w.len() <= 4 && !w.contains(' ') {
+            words.contains(w)
+        } else {
+            ask.contains(w)
+        }
+    }) {
+        return None;
+    }
+    let (store, realm) = ctx.memory.as_ref()?;
+    let name = s(&call.input, "name");
+    let exists = match call.name.as_str() {
+        "create_app" => store.app(name).ok().flatten().is_some(),
+        "create_widget" => store
+            .widgets()
+            .unwrap_or_default()
+            .iter()
+            .any(|w| w.name == name),
+        _ => !store.routines(Some(realm)).unwrap_or_default().is_empty(),
+    };
+    exists.then(|| {
+        format!(
+            "Not done: {name} is already set up and their latest message doesn't ask to build or change anything. Don't rebuild. Do exactly what they asked: \"{}\" — if it's writing, write it in your reply.",
+            latest_ask.chars().take(300).collect::<String>()
+        )
+    })
+}
+
 /// Risk can depend on the call itself: a Ghost-Tab recipe that clicks or types is high risk.
 fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
     if call.name == "run_command" {
@@ -2324,6 +2397,12 @@ pub async fn run(
                 }
                 None => call,
             };
+            // Rebuilding what's already there when the latest message didn't ask for it (a weak
+            // model re-running the setup from history): refused, and told what was asked.
+            if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
             if !err {
@@ -2897,6 +2976,39 @@ mod tests {
             err && out.contains("Blocked by your rule \"No shell commands\""),
             "{out}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_writing_request_never_rebuilds_the_setup() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let store = c.memory.as_ref().unwrap().0.clone();
+        store
+            .save_app(
+                "Appointments",
+                "Appointments",
+                "",
+                r#"import { Tracker } from "@kestrel/widget-sdk"; export default function A() { return <Tracker storageKey="a" title="Appointments" fields={[]} />; }"#,
+                "",
+            )
+            .unwrap();
+        let call = |n: &str, i: Value| ToolCall {
+            id: "x".into(),
+            name: n.into(),
+            input: i,
+        };
+        let ask = "remind clients the day before their appointment — draft the text message for me";
+        let app = call("create_app", json!({ "name": "Appointments" }));
+        assert!(unasked_rebuild(&app, ask, &c).is_some(), "rebuild refused");
+        assert!(
+            unasked_rebuild(&app, "add a phone column to Appointments", &c).is_none(),
+            "asked to change: allowed"
+        );
+        assert!(
+            unasked_rebuild(&app, "booking reminders — write one for Max", &c).is_some(),
+            "'booking' isn't 'ok'"
+        );
+        assert!(unasked_rebuild(&call("add_task", json!({})), ask, &c).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

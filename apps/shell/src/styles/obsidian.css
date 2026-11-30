@@ -470,3 +470,27 @@
 .xterm .xterm-viewport {
   scrollbar-width: thin;
 }
+
+/* Phones and tablets. Panels over the desktop are solid on small screens (text behind a
+   chat reply is unreadable at phone size); touch targets are at least 40px; text fields
+   use 16px so iOS Safari doesn't zoom the page when one is tapped. */
+@media (max-width: 640px) {
+  .k-glass,
+  .k-glass-strong {
+    background: rgb(14 14 18);
+  }
+}
+@media (pointer: coarse) {
+  .k-btn {
+    min-height: 40px;
+  }
+  .k-input,
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  .k-input {
+    height: 40px;
+  }
+}

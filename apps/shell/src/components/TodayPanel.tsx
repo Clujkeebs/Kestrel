@@ -11,6 +11,7 @@ import { InlineWidgets } from "./WidgetLayer";
 import { ConnectorHealth } from "./ConnectorHealth";
 import { WaitingOnYou } from "./WaitingOnYou";
 import { BudgetNotice } from "./BudgetNotice";
+import { RulesWaiting } from "./RulesWaiting";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -277,6 +278,7 @@ export function TodayPanel() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <WaitingOnYou />
           <BudgetNotice />
+          <RulesWaiting />
           <ConnectorHealth />
           <InitiativeCard />
           <InlineWidgets />
@@ -284,8 +286,8 @@ export function TodayPanel() {
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
               <p className="text-ink">Your list is empty.</p>
               <p className="mt-1.5">
-                Add something above, or just tell Kestrel — “remind me to order hoodie samples Friday” — and it lands here. Meeting notes
-                and files you share become tasks too.
+                Add something above, or just tell Kestrel — “remind me to call the bank Friday” — and it lands here. Meeting notes and files
+                you share become tasks too.
               </p>
             </div>
           )}

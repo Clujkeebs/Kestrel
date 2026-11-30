@@ -556,9 +556,9 @@ export function RoutinesWindow() {
             const st = STATUS[r.lastStatus] ?? STATUS[""]!;
             return (
               <li key={r.id} className="rounded-[10px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
-                <div className="flex items-center gap-3 px-3.5 py-2.5">
-                  <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
-                    <div className="flex items-center gap-2 text-[13px] text-ink">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5">
+                  <button className="min-w-0 flex-1 basis-[220px] text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink">
                       {r.name}
                       <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
                         {r.runner === "metal" ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}

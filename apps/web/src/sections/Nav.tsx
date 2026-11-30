@@ -38,7 +38,7 @@ export function Nav() {
   return (
     <header
       className={`fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow,backdrop-filter] duration-300 ${
-        solid ? "k-glass shadow-[inset_0_-1px_0_rgb(255_255_255/0.07)]" : "bg-transparent"
+        solid || open ? "k-glass shadow-[inset_0_-1px_0_rgb(255_255_255/0.07)]" : "bg-transparent"
       }`}
     >
       <nav aria-label="Primary" className="k-container flex h-16 items-center justify-between gap-4">
@@ -73,7 +73,7 @@ export function Nav() {
         </div>
       </nav>
 
-      <div id="mobile-menu" hidden={!open} className="border-t border-white/[0.06] md:hidden">
+      <div id="mobile-menu" hidden={!open} className="border-t border-white/[0.06] bg-canvas md:hidden">
         <ul className="k-container flex flex-col py-3">
           {LINKS.map((l) => (
             <li key={l.href}>

@@ -208,7 +208,7 @@ export function MenuBar() {
         >
           <KestrelGlyph size={15} />
         </button>
-        <span className="mr-2 ml-1 font-semibold tracking-[-0.01em] text-ink">{focusedName}</span>
+        <span className="mr-2 ml-1 max-w-[120px] truncate font-semibold tracking-[-0.01em] text-ink max-sm:hidden">{focusedName}</span>
         <button
           onClick={(e) => toggle("realm", anchor(e))}
           className={`flex h-[20px] items-center gap-1.5 rounded-full pr-1.5 pl-2 text-[11.5px] font-medium text-ink/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${

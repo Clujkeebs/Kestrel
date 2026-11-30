@@ -44,7 +44,7 @@ const PROVIDER_LABEL: Record<ProviderId, string> = {
 };
 const PROVIDER_ORDER: ProviderId[] = ["kilo", "openrouter", "anthropic", "openai", "google", "xai", "ollama"];
 
-const SUGGESTIONS = ["What should I do next?", "Remind me Friday to order hoodie samples", "Build me an app to log what I spend"];
+const SUGGESTIONS = ["What should I do next?", "Remind me Friday to call the bank", "Build me an app to log what I spend"];
 
 function Orb({ size = 72, live = false }: { size?: number; live?: boolean }) {
   return (

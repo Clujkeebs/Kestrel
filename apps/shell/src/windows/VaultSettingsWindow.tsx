@@ -169,16 +169,16 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
 
   return (
     <div className={`px-4 py-3.5 ${first ? "" : "border-t border-white/[0.05]"}`}>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
           {p.name[0]}
         </div>
-        <div className="w-[150px] shrink-0">
+        <div className="w-[150px] shrink-0 max-sm:min-w-0 max-sm:flex-1">
           <div className="text-[12.5px] font-medium text-ink">{p.name}</div>
           <div className="truncate text-[11px] text-faint">{p.models}</div>
         </div>
         <form
-          className="flex flex-1 items-center gap-2"
+          className="flex min-w-[240px] flex-1 items-center gap-2 max-sm:basis-full"
           onSubmit={(e) => {
             e.preventDefault();
             if (draft.trim()) void save();
