@@ -2933,7 +2933,8 @@ mod tests {
             openai: base.clone(),
             google: base.clone(),
             xai: base.clone(),
-            kilo: base,
+            kilo: base.clone(),
+            openrouter: base,
         });
         let (c, dir) = ctx(Autonomy::AskRisky);
         let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
@@ -3025,7 +3026,8 @@ mod tests {
             openai: base.clone(),
             google: base.clone(),
             xai: base.clone(),
-            kilo: base,
+            kilo: base.clone(),
+            openrouter: base,
         });
         let (c, dir) = ctx(Autonomy::AskRisky);
         let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
@@ -3148,7 +3150,8 @@ mod tests {
             openai: base.clone(),
             google: base.clone(),
             xai: base.clone(),
-            kilo: base,
+            kilo: base.clone(),
+            openrouter: base,
         });
         let (c, dir) = ctx(Autonomy::AskRisky);
         let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
@@ -3247,7 +3250,8 @@ mod tests {
             openai: base.clone(),
             google: base.clone(),
             xai: base.clone(),
-            kilo: base,
+            kilo: base.clone(),
+            openrouter: base,
         });
         let (mut c, dir) = ctx(Autonomy::AskRisky);
         c.budget_left = Some(10);

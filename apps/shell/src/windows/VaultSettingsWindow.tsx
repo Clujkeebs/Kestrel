@@ -25,7 +25,7 @@ import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
-import { fetchBootInfo, hasHost, inServer, MOD } from "../lib/host";
+import { fetchBootInfo, hasHost, inServer, MOD, openrouterSignIn } from "../lib/host";
 import { AccountPane } from "./AccountPane";
 import { LookPane } from "./LookPane";
 import { RulesPane } from "./RulesPane";
@@ -91,11 +91,16 @@ const ALL_PROVIDERS: { id: ProviderId; name: string; models: string; placeholder
   { id: "google", name: "Google", models: "Gemini", placeholder: "AIza…" },
   { id: "xai", name: "xAI", models: "Grok", placeholder: "xai-…" },
   { id: "kilo", name: "Kilo Gateway", models: "Hundreds of models · free tier", placeholder: "Your Kilo API key" },
+  { id: "openrouter", name: "OpenRouter", models: "Claude, GPT, Gemini, Grok… one account", placeholder: "sk-or-…" },
   { id: "ollama", name: "Ollama", models: "Local open-weights · $0", placeholder: "http://localhost:11434", local: true },
 ];
 
-/** Kilo first (free, no key needed). A server has no local Ollama. */
-const PROVIDERS = [...ALL_PROVIDERS.filter((p) => p.id === "kilo"), ...ALL_PROVIDERS.filter((p) => p.id !== "kilo")].filter(
+/** Kilo first (free, no key needed), then OpenRouter (one sign-in for every big model). A server has no local Ollama. */
+const FIRST: ProviderId[] = ["kilo", "openrouter"];
+const PROVIDERS = [
+  ...FIRST.map((id) => ALL_PROVIDERS.find((p) => p.id === id)!),
+  ...ALL_PROVIDERS.filter((p) => !FIRST.includes(p.id)),
+].filter(
   (p) => !(inServer() && p.id === "ollama"),
 );
 
@@ -202,6 +207,27 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
           <button type="submit" disabled={!desktop || busy || !draft.trim()} className="k-btn k-btn-accent !h-[30px] shrink-0">
             {busy ? "Saving…" : p.local ? "Set" : status?.hasKey ? "Replace" : "Save"}
           </button>
+          {p.id === "openrouter" && inServer() && !status?.hasKey && (
+            // One tap instead of a key: OpenRouter's own sign-in hands Kestrel a key you control.
+            <button
+              type="button"
+              className="k-btn !h-[30px] shrink-0"
+              onClick={() =>
+                void openrouterSignIn()
+                  .then((url) => {
+                    window.open(url, "_blank");
+                    const back = () => {
+                      window.removeEventListener("focus", back);
+                      setTimeout(() => void useVault.getState().refresh(), 500);
+                    };
+                    window.addEventListener("focus", back);
+                  })
+                  .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+              }
+            >
+              Sign in
+            </button>
+          )}
         </form>
         <span className={`flex w-[96px] shrink-0 items-center justify-end gap-1.5 text-[11px] ${connected ? "text-ink/80" : "text-faint"}`}>
           <span className={`size-1.5 rounded-full ${connected ? "bg-ok shadow-[0_0_6px_var(--color-ok)]" : "bg-ghost"}`} />

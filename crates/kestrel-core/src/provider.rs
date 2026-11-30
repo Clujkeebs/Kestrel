@@ -12,16 +12,19 @@ pub enum Provider {
     Xai,
     /// Kilo Gateway: OpenAI-compatible access to hundreds of models, including free ones.
     Kilo,
+    /// OpenRouter: one account (sign in with OpenRouter) for Claude, GPT, Gemini, Grok and more.
+    Openrouter,
     Ollama,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::Anthropic,
         Provider::Openai,
         Provider::Google,
         Provider::Xai,
         Provider::Kilo,
+        Provider::Openrouter,
         Provider::Ollama,
     ];
 
@@ -32,6 +35,7 @@ impl Provider {
             Provider::Google => "google",
             Provider::Xai => "xai",
             Provider::Kilo => "kilo",
+            Provider::Openrouter => "openrouter",
             Provider::Ollama => "ollama",
         }
     }
@@ -43,6 +47,7 @@ impl Provider {
             Provider::Google => "Google",
             Provider::Xai => "xAI",
             Provider::Kilo => "Kilo Gateway",
+            Provider::Openrouter => "OpenRouter",
             Provider::Ollama => "Ollama",
         }
     }

@@ -120,6 +120,8 @@ export const Commands = {
   /** The connector catalog, and adding one from it in one step. */
   connectorCatalog: "connector_catalog",
   connectorAdd: "connector_add",
+  /** Server: "Sign in with OpenRouter" (one account for Claude, GPT, Gemini…): the page to open. */
+  openrouterSignin: "openrouter_signin",
   /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
   routineList: "routine_list",
   /** Email triggers for routines: one mailbox (IMAP, app password in the vault). */
@@ -214,7 +216,7 @@ export interface BootInfo {
   uptimeMs: number;
 }
 
-export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "kilo" | "ollama";
+export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "kilo" | "openrouter" | "ollama";
 
 /** `vault_status` never returns raw keys — only presence + a masked preview. */
 export interface VaultProviderStatus {

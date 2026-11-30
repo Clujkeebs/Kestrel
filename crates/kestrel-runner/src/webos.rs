@@ -684,6 +684,60 @@ impl UserOs {
         Ok(format!("{}/v1/oauth/callback", base.trim_end_matches('/')))
     }
 
+    /// "Sign in with OpenRouter": one account for Claude, GPT, Gemini, Grok and more. PKCE;
+    /// OpenRouter hands back a key the person controls (and can cap) in their OpenRouter account.
+    async fn openrouter_start(&self) -> Result<String, String> {
+        let base = Self::oauth_redirect()?
+            .trim_end_matches("/v1/oauth/callback")
+            .to_string();
+        let id = kestrel_core::realms::random_hex(12);
+        let (verifier, challenge) = kestrel_core::mcp_oauth::pkce();
+        self.vault
+            .set_oauth(
+                &format!("pending.or.{id}"),
+                &serde_json::json!({ "verifier": verifier, "at": kestrel_core::realms::now_ms() })
+                    .to_string(),
+            )
+            .map_err(s)?;
+        let callback = format!("{base}/v1/oauth/openrouter/{}.{id}", self.acct_id);
+        Ok(format!(
+            "https://openrouter.ai/auth?callback_url={}&code_challenge={challenge}&code_challenge_method=S256",
+            callback.replace(':', "%3A").replace('/', "%2F")
+        ))
+    }
+
+    pub async fn openrouter_finish(&self, id: &str, code: &str) -> Result<(), String> {
+        let key = format!("pending.or.{id}");
+        let p: Value = self
+            .vault
+            .oauth(&key)
+            .map_err(s)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .ok_or("That sign-in expired. Start it again from Kestrel.")?;
+        self.vault.clear_oauth(&key);
+        if kestrel_core::realms::now_ms() - p["at"].as_i64().unwrap_or(0) > 15 * 60_000 {
+            return Err("That sign-in took too long. Start it again from Kestrel.".into());
+        }
+        let r: Value = reqwest::Client::new()
+            .post("https://openrouter.ai/api/v1/auth/keys")
+            .json(&json!({ "code": code, "code_verifier": p["verifier"], "code_challenge_method": "S256" }))
+            .send()
+            .await
+            .map_err(|e| format!("couldn't reach OpenRouter: {e}"))?
+            .json()
+            .await
+            .map_err(|_| "OpenRouter's answer wasn't readable.".to_string())?;
+        let k = r
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or("OpenRouter didn't hand back a key.")?;
+        self.vault
+            .set(kestrel_core::Provider::Openrouter, k)
+            .map_err(s)?;
+        self.emit("kestrel:keys", ());
+        Ok(())
+    }
+
     /// Start signing in to a connector: returns the page to open.
     async fn oauth_start(&self, server: &str) -> Result<String, String> {
         let cfg = self
@@ -1433,6 +1487,7 @@ impl UserOs {
                 let (id, key): (String, Option<String>) = (arg(&a, "id")?, arg(&a, "key")?);
                 self.add_connector(&id, key).await
             }
+            "openrouter_signin" => to_value(self.openrouter_start().await?),
             "mcp_oauth_start" => {
                 let name: String = arg(&a, "name")?;
                 to_value(self.oauth_start(&name).await?)

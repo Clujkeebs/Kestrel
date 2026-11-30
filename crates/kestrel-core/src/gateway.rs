@@ -148,6 +148,8 @@ pub struct Endpoints {
     pub xai: String,
     /// Full API prefix (no /v1): requests go to {kilo}/chat/completions.
     pub kilo: String,
+    /// OpenRouter's API prefix: requests go to {openrouter}/chat/completions.
+    pub openrouter: String,
 }
 
 impl Default for Endpoints {
@@ -162,6 +164,7 @@ impl Default for Endpoints {
                 .ok()
                 .filter(|u| u.starts_with("http"))
                 .unwrap_or_else(|| "https://api.kilo.ai/api/gateway".into()),
+            openrouter: "https://openrouter.ai/api/v1".into(),
         }
     }
 }
@@ -352,6 +355,7 @@ impl Gateway {
         match p {
             Provider::Xai => format!("{}/v1", self.endpoints.xai),
             Provider::Kilo => self.endpoints.kilo.trim_end_matches('/').to_string(),
+            Provider::Openrouter => self.endpoints.openrouter.trim_end_matches('/').to_string(),
             _ => format!("{}/v1", self.endpoints.openai),
         }
     }
@@ -385,7 +389,7 @@ impl Gateway {
                 }
                 rb.json(&body)
             }
-            Provider::Openai | Provider::Xai | Provider::Kilo => {
+            Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
                 let mut msgs = vec![json!({ "role": "system", "content": req.system })];
                 msgs.extend(
                     req.messages
@@ -568,7 +572,7 @@ impl Gateway {
                 }
                 _ => {}
             },
-            Provider::Openai | Provider::Xai | Provider::Kilo => {
+            Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
                 if let Some(msg) = v.pointer("/error/message").and_then(Value::as_str) {
                     return Err(GatewayError::Http {
                         provider: p,
@@ -656,12 +660,14 @@ impl Gateway {
                 .get(format!("{}/v1/models?limit=100", self.endpoints.anthropic))
                 .header("x-api-key", Self::key(provider, cred)?)
                 .header("anthropic-version", ANTHROPIC_VERSION),
-            Provider::Openai | Provider::Xai | Provider::Kilo => Self::bearer(
-                provider,
-                self.http
-                    .get(format!("{}/models", self.openai_api(provider))),
-                cred,
-            )?,
+            Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
+                Self::bearer(
+                    provider,
+                    self.http
+                        .get(format!("{}/models", self.openai_api(provider))),
+                    cred,
+                )?
+            }
             Provider::Google => self
                 .http
                 .get(format!(
@@ -693,7 +699,7 @@ impl Gateway {
         };
         let mut models = match provider {
             Provider::Anthropic => ids(v.get("data").and_then(Value::as_array), "id"),
-            Provider::Openai | Provider::Xai | Provider::Kilo => {
+            Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
                 ids(v.get("data").and_then(Value::as_array), "id")
                     .into_iter()
                     .filter(|id| {
@@ -813,6 +819,7 @@ mod tests {
             google: base.into(),
             xai: base.into(),
             kilo: base.into(),
+            openrouter: base.into(),
         })
     }
 

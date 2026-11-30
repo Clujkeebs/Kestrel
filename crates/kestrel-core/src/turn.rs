@@ -36,7 +36,12 @@ pub struct Turn {
 pub fn supports_tools(p: Provider) -> bool {
     matches!(
         p,
-        Provider::Anthropic | Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Ollama
+        Provider::Anthropic
+            | Provider::Openai
+            | Provider::Xai
+            | Provider::Kilo
+            | Provider::Openrouter
+            | Provider::Ollama
     )
 }
 
@@ -169,7 +174,7 @@ impl Gateway {
                         "messages": messages,
                     }))
             }
-            Provider::Openai | Provider::Xai | Provider::Kilo => {
+            Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
                 let tools: Vec<Value> = tools
                     .iter()
                     .map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } }))

@@ -38,9 +38,10 @@ const PROVIDER_LABEL: Record<ProviderId, string> = {
   google: "Google",
   xai: "xAI",
   kilo: "Kilo (free models)",
+  openrouter: "OpenRouter",
   ollama: "Ollama (local)",
 };
-const PROVIDER_ORDER: ProviderId[] = ["kilo", "anthropic", "openai", "google", "xai", "ollama"];
+const PROVIDER_ORDER: ProviderId[] = ["kilo", "openrouter", "anthropic", "openai", "google", "xai", "ollama"];
 
 const SUGGESTIONS = ["What should I do next?", "Remind me Friday to order hoodie samples", "Build me an app to log what I spend"];
 

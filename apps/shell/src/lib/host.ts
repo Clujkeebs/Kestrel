@@ -621,6 +621,9 @@ export const initiative = {
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
 };
 
+/** "Sign in with OpenRouter" (server): the page to open. */
+export const openrouterSignIn = (): Promise<string> => call<string>(Commands.openrouterSignin);
+
 /** Tell the server this device's time zone (schedules and "daytime" follow it). */
 export const sendTimezone = (): Promise<void> => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
