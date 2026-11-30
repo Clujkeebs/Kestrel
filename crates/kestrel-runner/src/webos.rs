@@ -1339,6 +1339,35 @@ impl UserOs {
             ),
             None => None,
         };
+        // "Remind me to … Friday": added in Rust right away, no model call (seconds → instant).
+        if agent.is_none() {
+            let (st, realm_id, ask, day) = (
+                self.store.clone(),
+                args.realm_id.clone(),
+                text.clone(),
+                args.local_day.clone(),
+            );
+            let made = blocking(move || st.quick_add_task(&realm_id, &ask, day.as_deref())).await?;
+            {
+                if let Some(reply) = made {
+                    let (os, id) = (self.clone(), args.request_id.clone());
+                    tokio::spawn(async move {
+                        os.emit("kestrel:tasks", ());
+                        os.emit(
+                            "kestrel:token",
+                            TokenEvent {
+                                request_id: id,
+                                delta: reply,
+                                done: true,
+                                usage: None,
+                                error: None,
+                            },
+                        );
+                    });
+                    return Ok(Value::Null);
+                }
+            }
+        }
         let mut args = args;
         if let Some(a) = agent
             .as_ref()

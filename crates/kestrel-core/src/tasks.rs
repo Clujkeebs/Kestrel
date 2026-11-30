@@ -439,3 +439,155 @@ mod tests {
         assert_eq!(s.tasks(0).unwrap().len(), 2);
     }
 }
+
+/// "Remind me to order hoodie samples Friday" → ("Order hoodie samples", "friday"): a plain
+/// one-task ask that needs no model at all. `None` for anything else (two things at once, a
+/// question, a schedule, more than one day named…), which goes to the agent as usual.
+pub fn quick_task(text: &str) -> Option<(String, String)> {
+    let t = text.trim();
+    if t.len() > 160 || t.contains('\n') || t.contains('?') {
+        return None;
+    }
+    let lower = t.to_lowercase();
+    const STARTS: &[&str] = &[
+        "remind me to ",
+        "remind me ",
+        "add a task to ",
+        "add a task: ",
+        "add a task ",
+        "add task: ",
+        "add task ",
+        "add a todo: ",
+        "add a to-do: ",
+        "todo: ",
+        "to do: ",
+        "to-do: ",
+    ];
+    let start = STARTS.iter().find(|s| lower.starts_with(*s))?;
+    let rest = &t[start.len()..];
+    let rest_l = format!(" {}", rest.to_lowercase());
+    // Two things, or anything that's really a routine or a build: the agent handles it.
+    if [
+        " and ", " & ", ", then", " every ", " each ", "daily", "weekly", "routine", " app",
+        "widget",
+    ]
+    .iter()
+    .any(|w| rest_l.contains(w))
+        || !crate::context::route(&[rest]).is_empty()
+    {
+        return None;
+    }
+    let mut title = rest.to_string();
+    let due = match day_named_in(rest) {
+        Some(day) => {
+            for pre in ["on ", "by ", "this ", "next ", ""] {
+                let pat = format!("{pre}{day}");
+                if let Some(at) = title.to_lowercase().rfind(&pat) {
+                    title.replace_range(at..at + pat.len(), "");
+                    break;
+                }
+            }
+            day
+        }
+        // No single day: either none was named, or more than one (the agent sorts that out).
+        None if [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+            "tomorrow",
+            "today",
+            "tonight",
+        ]
+        .iter()
+        .any(|d| rest_l.contains(d)) =>
+        {
+            return None
+        }
+        None => String::new(),
+    };
+    let title = title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches(|c: char| c == '.' || c == ',' || c == '!' || c.is_whitespace())
+        .to_string();
+    if title.chars().count() < 2 {
+        return None;
+    }
+    let mut c = title.chars();
+    let first = c.next()?.to_uppercase().collect::<String>();
+    Some((first + c.as_str(), due))
+}
+
+#[cfg(test)]
+mod quick_task_tests {
+    use super::quick_task;
+
+    #[test]
+    fn plain_one_task_asks_skip_the_model() {
+        let q = quick_task;
+        assert_eq!(
+            q("Remind me to order hoodie samples Friday"),
+            Some(("Order hoodie samples".into(), "friday".into()))
+        );
+        assert_eq!(
+            q("add a task: call the printer on tuesday."),
+            Some(("Call the printer".into(), "tuesday".into()))
+        );
+        assert_eq!(
+            q("Add task buy stamps"),
+            Some(("Buy stamps".into(), String::new()))
+        );
+        assert_eq!(
+            q("remind me to ship the Charizard in 3 days"),
+            Some(("Ship the Charizard".into(), "in 3 days".into()))
+        );
+        // Not plain: the agent takes these.
+        assert!(q("Remind me to call mom and buy stamps Friday").is_none());
+        assert!(q("Remind me every Monday to check offers").is_none());
+        assert!(q("Can you remind me to call?").is_none());
+        assert!(q("What's on my list").is_none());
+        assert!(q("Remind me to ship Monday or Tuesday").is_none());
+    }
+}
+
+impl RealmStore {
+    /// [`quick_task`] end to end: add it, put the ask and the answer in the space's chat, and
+    /// return the answer. `None` when it isn't a plain one-task ask (or adding failed: the
+    /// agent then gets the message and explains).
+    pub fn quick_add_task(
+        &self,
+        realm_id: &str,
+        ask: &str,
+        local_day: Option<&str>,
+    ) -> Option<String> {
+        let (title, due) = quick_task(ask)?;
+        let today = local_day
+            .and_then(day_from)
+            .unwrap_or_else(|| chrono::Local::now().date_naive());
+        let due = resolve_due(&due, today).ok()?;
+        let t = self.add_task(realm_id, &title, &due, "", "you").ok()?;
+        let when = chrono::NaiveDate::parse_from_str(&t.due, "%Y-%m-%d")
+            .map(|d| format!(" — due {}", d.format("%a %b %-d")))
+            .unwrap_or_default();
+        let reply = format!("Added “{}” to your tasks{when}.", t.title);
+        self.append_user(realm_id, ask).ok()?;
+        self.append_reply(
+            realm_id,
+            crate::realms::Reply {
+                content: &reply,
+                provider: "kestrel",
+                model: "",
+                status: "done",
+                error: None,
+                usage: None,
+            },
+        )
+        .ok()?;
+        Some(reply)
+    }
+}

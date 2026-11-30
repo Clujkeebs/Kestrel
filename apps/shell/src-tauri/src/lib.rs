@@ -848,6 +848,34 @@ async fn chat_stream_start(
         ),
         None => None,
     };
+    // "Remind me to … Friday": added in Rust right away, no model call.
+    if agent.is_none() {
+        let (st, realm_id, ask, day) = (
+            state.realms.clone(),
+            args.realm_id.clone(),
+            text.clone(),
+            args.local_day.clone(),
+        );
+        if let Some(reply) =
+            blocking(move || st.quick_add_task(&realm_id, &ask, day.as_deref())).await?
+        {
+            let id = args.request_id.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = app.emit("kestrel:tasks", ());
+                let _ = app.emit(
+                    "kestrel:token",
+                    TokenEvent {
+                        request_id: id,
+                        delta: reply,
+                        done: true,
+                        usage: None,
+                        error: None,
+                    },
+                );
+            });
+            return Ok(());
+        }
+    }
     let mut args = args;
     if let Some(a) = agent
         .as_ref()
