@@ -391,6 +391,43 @@ function Notifications() {
   );
 }
 
+/** Share Kestrel: the sign-up link (Share sheet on iPad and phones, or Copy). */
+function Invite() {
+  const link = `${window.location.origin}/?start`;
+  const [note, setNote] = useState<string | null>(null);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="invite">
+      <div className="text-[13px] font-medium text-ink">Invite someone</div>
+      <p className="mt-1 text-[12px] text-mute">They get their own Kestrel, free to start. Nothing of yours is shared.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 truncate rounded-[8px] bg-black/30 px-2.5 py-1.5 font-mono text-[12px] text-ink select-all">
+          {link}
+        </span>
+        {canShare && (
+          <button
+            className="k-btn k-btn-accent"
+            onClick={() => void navigator.share({ title: "Kestrel", text: "I've been using Kestrel. Try it:", url: link }).catch(() => {})}
+          >
+            Share
+          </button>
+        )}
+        <button
+          className="k-btn"
+          onClick={() =>
+            void navigator.clipboard
+              ?.writeText(link)
+              .then(() => setNote("Copied"))
+              .catch(() => setNote("Copy isn't available here"))
+          }
+        >
+          {note ?? "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** A fresh recovery code (the way back in if the password is forgotten). Shown once. */
 function Recovery() {
   const [code, setCode] = useState<string | null>(null);
@@ -526,6 +563,8 @@ export function AccountPane() {
         </p>
         <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
       </div>
+
+      <Invite />
 
       <Recovery />
 

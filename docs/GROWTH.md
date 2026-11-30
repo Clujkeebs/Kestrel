@@ -82,3 +82,30 @@ These need the owner's identity or money. Everything else, Kestrel's agents buil
 | Date | Sign-ups | Activated | Paying | MRR | Notes |
 |---|---|---|---|---|---|
 | 2026-11-28 | 1 | — | 0 | $0 | Founder account on the live server. |
+
+## 8. The first 20 customers (outreach kit)
+
+**Who.** People with a small business and no assistant, who already lose hours to admin and use an iPad or phone:
+
+| Who | The pain Kestrel takes | What to show them first |
+|---|---|---|
+| Freelancers who invoice (designers, bookkeepers, tutors) | Chasing late payments, forgetting follow-ups | The late-payment loop: Invoices app + Monday reminder drafts + "Email it" |
+| Solo sellers (Etsy, Shopify, markets) | Listings, stock, wholesale outreach | Order export → Orders app → "what sold best last month?" |
+| Small service businesses (groomers, cleaners, trades) | No-shows, booking texts, follow-ups | An Appointments app + a routine that drafts the day-before reminder |
+
+**Where.** Places they already ask for help, one at a time, as a person, never spam:
+- The owner's own network: 10 people you know who run something small. Ask them to try it for a week.
+- Local business groups (Facebook groups, Nextdoor business pages, a chamber of commerce mailing list).
+- Communities for each trade (r/freelance, r/EtsySellers, r/smallbusiness): answer real questions, mention Kestrel only where it fits.
+- Anyone who signs up: Settings → Account → Invite someone (a share link).
+
+**Three messages to copy.** Short, true, no hype. Replace the brackets.
+
+1. To someone you know:
+   > Hey [name], I'm building Kestrel, an assistant that lives in your browser and does the admin you put off: it drafts the invoice reminders, keeps the to-do list, and works on your goals while you're busy. It's free to try on your phone or iPad: [link]. Would you use it for a week and tell me what's annoying?
+2. In a trade community (only when someone asks about admin or tools):
+   > I had the same problem with [chasing payments / no-shows]. I'm building a tool for it, Kestrel: you tell it about your business once, and it keeps a list, drafts the messages and never sends anything without you. Free to try: [link]. Happy to hear what it gets wrong.
+3. Follow-up after a week:
+   > Thanks for trying Kestrel. One question: what's the one thing it did that saved you time, and the one thing that got in the way? Settings → About → Send feedback reaches me directly too.
+
+**Rules.** Say it's early. Never promise what isn't built. Answer every piece of feedback within a day (it arrives on the owner's phone). Ask each of the first 20 for one specific thing they'd pay for.
