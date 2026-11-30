@@ -9,7 +9,7 @@ vendor forums, GitHub issues, Trustpilot/G2 and app stores; claims a source only
 
 | They hate | Seen in | Kestrel |
 | --- | --- | --- |
-| Credits that burn unpredictably; paying for the agent's own mistakes and clarifying questions | Manus, Genspark, Lindy, Make, Gumloop, Notion | Free model to start, own keys any time; per-space token budgets with a hard brake. Next: a cost estimate before long runs. |
+| Credits that burn unpredictably; paying for the agent's own mistakes and clarifying questions | Manus, Genspark, Lindy, Make, Gumloop, Notion | Free model to start, own keys any time; per-space token budgets with a hard brake; a usage meter; routines show a run's real per-step cost and ceiling before you save them. |
 | Memory and chats that vanish; products shut down with 30 days' notice | ChatGPT memory wipes, Atlas, Relay, Humane, Limitless, Manus deletions | Everything in your own realm DB; `.seed` export; open core you can self-host. |
 | Agents that say "done" when a step failed | n8n, Zapier, Atlas | Self-reports come from the tool results in Rust; failed steps stay failed; agents are sent back when they stop midway. |
 | Connectors that show "connected" while calls fail | Claude/ChatGPT MCP, Cursor, Gemini Workspace | Connector status is the live result of connecting; remote connectors re-authenticate (sign-in needed is shown, never "connected"). |
@@ -23,7 +23,7 @@ vendor forums, GitHub issues, Trustpilot/G2 and app stores; claims a source only
 
 - Not re-explaining themselves: Projects, Memory, Gems → Kestrel spaces, memory, Claude history import.
 - Seeing every step the agent takes (Comet) → tool cards in chat, the activity log, the On its own report.
-- Drafts written in the background, ready to send (Superhuman) → drafts in Kestrel/Drafts plus one-tap "Do it".
+- Drafts written in the background, ready to send (Superhuman) → drafts in Kestrel/Drafts plus one-tap "Do it"; with email connected, On its own drafts replies to mail that needs you (read-only inbox search, never sends).
 - Approve-before-send (Relay) → the autonomy dial and risk engine; approvals in chat.
 - Agents that keep working after the laptop closes (Gemini Spark) → server routines and the initiative engine.
 - Many connectors through one standard (Zapier MCP) → MCP, local and remote.
@@ -34,14 +34,14 @@ vendor forums, GitHub issues, Trustpilot/G2 and app stores; claims a source only
 2. Search all my past chats and files reliably → Spotlight, `recall` and Claude chat import.
 3. Edit memory precisely → Settings → Memory.
 4. Work across apps on my iPad while I'm away → the server-hosted OS.
-5. Know my shop (real listings and sales, not generic copy) → CSV imports into apps; commerce connectors next.
-6. Batch actions with one approval ("send these 8 replies?").
+5. Know my shop (real listings and sales, not generic copy) → CSV imports into apps; Shopify/Etsy through Zapier; direct commerce connectors next.
+6. Batch actions with one approval ("send these 8 replies?") → Allow all in chat and on Today.
 
 ## Recommendations, ranked
 
 1. **Ownership and export** of memory, chats, apps and routines, plus a written promise that data is never deleted without notice.
 2. **Remote connectors with OAuth** that refresh themselves and show their health honestly; Gmail, Calendar, Sheets, Shopify, Etsy and Stripe (read-only by default) first.
-3. **One approval inbox on the phone** and **batch approval**.
+3. **One approval inbox on the phone** and **batch approval**. Shipped: "Waiting on your OK" on Today, kept across reloads, with Allow all.
 4. **Predictable cost**: a usage meter, warnings before limits, and estimates before long runs.
 5. **No small caps** on routines; the email trigger as a headline feature.
 6. **Honest failures** everywhere: tools, connectors, agents.
