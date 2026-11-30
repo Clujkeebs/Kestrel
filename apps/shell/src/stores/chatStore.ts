@@ -48,6 +48,9 @@ function patch(s: ChatState, realm: string, id: string, fn: (m: ChatMessage) => 
   return { byRealm: { ...s.byRealm, [realm]: (s.byRealm[realm] ?? []).map((m) => (m.id === id ? fn(m) : m)) } };
 }
 
+const pendingText = new Map<string, string>();
+let flushFrame: number | ReturnType<typeof setTimeout> | null = null;
+
 /** Per-realm transcript on screen; the desktop app loads and persists it in kestrel-core's realm DB. */
 export const useChat = create<ChatState>()((set, get) => ({
   byRealm: {},
@@ -111,7 +114,26 @@ export const useChat = create<ChatState>()((set, get) => ({
     }
   },
 
-  handleToken: (e) => {
+  handleToken: (raw) => {
+    // Text arrives a few characters at a time: gather it and paint once per frame, so a fast
+    // stream doesn't re-render the chat dozens of times a second (felt as lag on iPad).
+    const key = raw.requestId;
+    const flushing = (raw as TokenEvent & { flush?: boolean }).flush === true;
+    if (!raw.done && !flushing) {
+      pendingText.set(key, (pendingText.get(key) ?? "") + raw.delta);
+      if (flushFrame === null) {
+        const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 16);
+        flushFrame = later(() => {
+          flushFrame = null;
+          const all = [...pendingText.entries()];
+          pendingText.clear();
+          for (const [requestId, delta] of all) get().handleToken({ requestId, delta, done: false, flush: true } as TokenEvent);
+        });
+      }
+      return;
+    }
+    const e = raw.done ? { ...raw, delta: (pendingText.get(key) ?? "") + raw.delta } : raw;
+    if (raw.done) pendingText.delete(key);
     const route = get().streams[e.requestId];
     if (!route) return;
     set((s) => {

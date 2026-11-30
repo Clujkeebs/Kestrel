@@ -189,6 +189,10 @@ impl AgentEvents for WebEvents {
         if event.status == "done" && event.name == "create_app" {
             self.os.emit("kestrel:apps", json!({ "open": true }));
         }
+        if event.status == "done" && matches!(event.name.as_str(), "add_to_app" | "update_app_item")
+        {
+            self.os.emit("kestrel:app-data", ());
+        }
         self.os.emit(
             "kestrel:tool",
             ToolEventOut {
@@ -435,6 +439,8 @@ impl UserOs {
         for runner in ["desktop", "metal"] {
             for run in host.tick(runner).await {
                 self.emit("kestrel:routine", &run);
+                self.emit("kestrel:tasks", ());
+                self.emit("kestrel:app-data", ());
                 let first = run
                     .output
                     .lines()
@@ -467,7 +473,11 @@ impl UserOs {
                 .await;
             me.initiative_busy.store(false, Ordering::SeqCst);
             if let Some(e) = entry {
+                // It may have added tasks, built apps or filled them in: open windows catch up.
                 me.emit("kestrel:initiative", &e);
+                me.emit("kestrel:tasks", ());
+                me.emit("kestrel:apps", json!({ "open": false }));
+                me.emit("kestrel:app-data", ());
                 let body = e
                     .done
                     .first()

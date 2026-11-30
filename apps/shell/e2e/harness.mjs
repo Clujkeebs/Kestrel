@@ -971,7 +971,18 @@ function installFakeTauri() {
     "}",
   ].join("\n");
   window.isTauri = true;
-  window.__fake = { log, streams, keys };
+  window.__fake = {
+    log,
+    streams,
+    keys,
+    emit,
+    // What an agent's add_to_app / update_app_item does: change the data, then tell windows.
+    setAppData: (app, key, value) => {
+      db.appData = { ...(db.appData ?? {}), [app]: { ...(db.appData?.[app] ?? {}), [key]: value } };
+      save();
+      emit("kestrel:app-data", null);
+    },
+  };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event, id) => listeners.get(event)?.delete(id) };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },

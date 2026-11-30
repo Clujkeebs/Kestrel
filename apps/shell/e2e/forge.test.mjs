@@ -32,6 +32,12 @@ test("My Apps: describe → the agent builds a sandboxed app with saved data tha
   await frame.getByRole("button", { name: "Add one" }).click();
   await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).appData?.Tally?.count === "2");
 
+  // An agent changes the app's data from chat: the open window shows it, no reload.
+  await page.evaluate(() => window.__fake.setAppData("Tally", "count", "7"));
+  await frame.getByTestId("count").getByText("7").waitFor({ timeout: 4000 });
+  await frame.getByRole("button", { name: "Add one" }).click();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).appData?.Tally?.count === "8");
+
   // The sandbox really is sealed.
   const sealed = await frame.locator("body").evaluate(() => {
     let parentDom = "blocked";
@@ -57,7 +63,7 @@ test("My Apps: describe → the agent builds a sandboxed app with saved data tha
   await page.waitForTimeout(1100);
   const again = page.frameLocator('iframe[title="Tally app"]');
   await again.getByTestId("count").waitFor({ timeout: 8000 });
-  assert.equal(await again.getByTestId("count").innerText(), "2");
+  assert.equal(await again.getByTestId("count").innerText(), "8");
 
   // Listed in My Apps and Spotlight; remove asks once, then removes app + data.
   await page.keyboard.press("Control+Shift+k");

@@ -5,7 +5,7 @@ import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
 import { WIDGET_HOST_URL, useWidgetState } from "../components/SandboxedWidget";
 import { openApp } from "../lib/actions";
-import { forge } from "../lib/host";
+import { forge, onAppData } from "../lib/host";
 import { useForge } from "../stores/forgeStore";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";
@@ -78,6 +78,19 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
   useEffect(() => {
     if (ready) frame.current?.contentWindow?.postMessage({ type: "state", state }, "*");
   }, [ready, state]);
+
+  // An agent changed this app's data ("mark the Charizard sold"): show it without a reload.
+  useEffect(() => {
+    if (!ready) return;
+    let off: (() => void) | undefined;
+    void onAppData(() => {
+      void forge
+        .data(name)
+        .then((data) => frame.current?.contentWindow?.postMessage({ type: "data", data }, "*"))
+        .catch(() => {});
+    }).then((u) => (off = u));
+    return () => off?.();
+  }, [ready, name]);
 
   if (!app) {
     return (

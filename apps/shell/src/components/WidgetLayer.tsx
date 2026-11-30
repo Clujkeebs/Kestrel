@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { widgets } from "../widgets/registry";
 import type { WidgetDefinition } from "../widget-sdk";
-import { MENU_H } from "../lib/layout";
+import { MENU_H, todayRight, widgetsInline } from "../lib/layout";
 import { useSettings } from "../stores/settingsStore";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { SandboxedWidget } from "./SandboxedWidget";
@@ -25,8 +25,11 @@ function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: 
   const el = ref.current;
   const w = el?.offsetWidth ?? 0;
   const h = el?.offsetHeight ?? 0;
+  // Never on top of Today: widgets keep to the wallpaper on its right, and shrink to fit it.
+  const minX = todayRight(vp.w);
+  const room = vp.w - minX - 8;
   const pos = live ?? {
-    x: Math.min(Math.max(8, base.x), Math.max(8, vp.w - w - 8)),
+    x: Math.min(Math.max(minX, base.x), Math.max(minX, vp.w - w - 8)),
     y: Math.min(Math.max(MENU_H + 8, base.y), Math.max(MENU_H + 8, vp.h - h - 8)),
   };
   const Body = def.component;
@@ -60,7 +63,7 @@ function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: 
       onPointerCancel={up}
       aria-label={`${def.name} widget`}
       className={`group/widget pointer-events-auto absolute animate-k-fade ${live ? "cursor-grabbing" : ""}`}
-      style={{ left: pos.x, top: pos.y, animationDelay: "520ms", transition: live ? "none" : "filter 200ms" }}
+      style={{ left: pos.x, top: pos.y, maxWidth: room, animationDelay: "520ms", transition: live ? "none" : "filter 200ms" }}
     >
       {handle && (
         <div
@@ -82,9 +85,10 @@ function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: 
   );
 }
 
-export function WidgetLayer() {
+/** The agent-built widgets, as desktop widget definitions. */
+function useGenerated(): WidgetDefinition[] {
   const generated = useMutations((s) => s.widgets);
-  const genDefs = useMemo<WidgetDefinition[]>(
+  return useMemo<WidgetDefinition[]>(
     () =>
       generated.map((w, i) => ({
         id: `gen:${w.name}`,
@@ -94,6 +98,21 @@ export function WidgetLayer() {
       })),
     [generated],
   );
+}
+
+function useInline(): boolean {
+  const [inline, setInline] = useState(() => widgetsInline(window.innerWidth));
+  useEffect(() => {
+    const on = () => setInline(widgetsInline(window.innerWidth));
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return inline;
+}
+
+export function WidgetLayer() {
+  const genDefs = useGenerated();
+  if (useInline()) return null;
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {widgets.map((w) => (
@@ -102,6 +121,32 @@ export function WidgetLayer() {
       {genDefs.map((w) => (
         <WidgetFrame key={w.id} def={w} handle />
       ))}
+    </div>
+  );
+}
+
+/** Phones and narrow screens: no room beside Today, so widgets sit in Today's list. */
+export function InlineWidgets() {
+  const genDefs = useGenerated();
+  const inline = useInline();
+  if (!inline || (widgets.length === 0 && genDefs.length === 0)) return null;
+  return (
+    <div className="mb-2 flex flex-col gap-2 px-1" data-testid="inline-widgets">
+      {[...widgets, ...genDefs].map((d) => {
+        const Body = d.component;
+        return (
+          <ErrorBoundary
+            key={d.id}
+            fallback={() => (
+              <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">{d.name} crashed and was paused.</div>
+            )}
+          >
+            <div aria-label={`${d.name} widget`}>
+              <Body />
+            </div>
+          </ErrorBoundary>
+        );
+      })}
     </div>
   );
 }

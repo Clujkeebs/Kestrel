@@ -19,7 +19,9 @@ export type ToFrame =
       /** App storage snapshot: key -> JSON text. */
       data?: Record<string, string>;
     }
-  | { type: "state"; state: WidgetState };
+  | { type: "state"; state: WidgetState }
+  /** App storage changed outside the frame (an agent edited the app's data): the new snapshot. */
+  | { type: "data"; data: Record<string, string> };
 
 export type FromFrame =
   | { type: "ready" }

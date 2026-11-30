@@ -3,6 +3,16 @@ export const MENU_H = 30;
 export const DOCK_RESERVE = 92;
 export const EDGE = 8;
 
+/** Where the Today panel ends (it sits on the left: 16 or 24px in, up to 400 wide). */
+export function todayRight(vw: number): number {
+  const left = vw >= 640 ? 24 : 16;
+  return left + Math.min(400, vw - 32) + 16;
+}
+
+/** Widgets need this much free wallpaper beside Today; with less, they live in Today's list. */
+export const WIDGET_MIN_ROOM = 260;
+export const widgetsInline = (vw: number) => vw - todayRight(vw) < WIDGET_MIN_ROOM;
+
 export interface Rect {
   x: number;
   y: number;

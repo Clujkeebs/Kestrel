@@ -597,6 +597,10 @@ export const initiative = {
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
 };
 
+export async function onAppData(handler: () => void): Promise<UnlistenFn> {
+  return on<unknown>(Events.appData, () => handler());
+}
+
 export async function onInitiative(handler: (e: InitiativeEntry) => void): Promise<UnlistenFn> {
   return on<InitiativeEntry>(Events.initiative, handler);
 }

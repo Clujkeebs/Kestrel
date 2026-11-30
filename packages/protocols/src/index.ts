@@ -171,6 +171,8 @@ export const Events = {
   tasks: "kestrel:tasks",
   /** Forged apps changed. `open: true` = the agent just forged one; open it. */
   apps: "kestrel:apps",
+  /** An agent changed the data inside an app (open app windows reload their data). */
+  appData: "kestrel:app-data",
   /** A routine finished on this computer. */
   routine: "kestrel:routine",
   /** The initiative engine finished a run (payload: InitiativeEntry). */

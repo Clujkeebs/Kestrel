@@ -76,6 +76,21 @@ export function initStorage(data: Record<string, string> | undefined, isApp: boo
   }
 }
 
+/** New data from outside (an agent changed it): swap the snapshot, re-render readers. */
+export function replaceStorage(data: Record<string, string>) {
+  const next: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data)) {
+    try {
+      // Keep the same object for unchanged values so readers don't re-render for nothing.
+      next[k] = JSON.stringify(store[k]) === v ? store[k] : JSON.parse(v);
+    } catch {
+      /* skip corrupt values */
+    }
+  }
+  store = next;
+  storeListeners.forEach((l) => l());
+}
+
 const KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export function useAppStorage<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {

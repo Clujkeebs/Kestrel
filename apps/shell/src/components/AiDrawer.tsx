@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   Ban,
@@ -168,7 +168,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
   );
 }
 
-export function AssistantBubble({ m }: { m: ChatMessage }) {
+function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
   const [copied, setCopied] = useState(false);
   const streaming = m.status === "streaming";
   return (
@@ -231,6 +231,9 @@ export function AssistantBubble({ m }: { m: ChatMessage }) {
 }
 
 /** Who you're talking to: Kestrel (the base agent) or a specialist on your team. */
+/** Memoized: while one reply streams, earlier replies (and their markdown) don't re-render. */
+export const AssistantBubble = memo(AssistantBubbleImpl);
+
 function AgentPicker() {
   const agents = useTeam((s) => s.agents);
   const activeId = useTeam((s) => s.activeId);

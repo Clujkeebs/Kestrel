@@ -602,7 +602,7 @@ function About() {
 
 export function VaultSettingsWindow({ props }: AppProps) {
   const requested = props.section as Section | undefined;
-  const [section, setSection] = useState<Section>(requested ?? "providers");
+  const [section, setSection] = useState<Section>(requested ?? (inServer() ? "account" : "providers"));
   useEffect(() => {
     if (requested) setSection(requested);
   }, [requested, props]);
