@@ -23,7 +23,7 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
 | 9 | Auto model switching: the free model for chores, Haiku for writing, Opus for code, Gemini for research | done |
 | 10 | On its own: real work every few hours on their goals, reported on Today | done |
 | 11 | Seller path: order exports into an Orders app, Stripe read-only, Zapier for Shopify/Etsy/Gmail | done |
-| 12 | A two-minute "first win" check by an outside reviewer acting as a new customer | next |
+| 12 | A two-minute "first win" check by an outside reviewer acting as a new customer | done: 94 s from Create account to a built setup (review 6); its findings fixed |
 
 ## They can pay and get help
 
@@ -42,7 +42,7 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
    - `STRIPE_WEBHOOK_SECRET`: from a webhook to `https://kestrel-runner-production.up.railway.app/v1/billing/webhook`
      sending `checkout.session.completed` and `customer.subscription.created/updated/deleted`.
    Never paste these into a chat. Until they're set, nobody is limited and nobody is charged.
-2. **Legal read.** Have a lawyer read `/terms.html` and `/privacy.html` (governing law, company name, refunds).
+2. **Legal read.** Have a lawyer read `/terms.html` and `/privacy.html`, and add the company name, legal entity, governing law and a contact address (review 6 flagged that the pages name nobody).
 3. **Support address.** Choose one (e.g. support@ your domain) and say so; it goes on the Privacy page.
 4. **A domain.** `kestrel.sh` currently redirects somewhere we don't control. Pick a domain and point it at
    the site service; then set `KESTREL_SITE` on the runner to it.
