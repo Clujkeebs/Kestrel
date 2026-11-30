@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowUp,
+  Copy,
+  Mail,
   Eye,
   EyeOff,
   File,
@@ -168,6 +170,30 @@ function FileBrowser({ windowId, props }: AppProps) {
     }
   };
 
+  const [copied, setCopied] = useState(false);
+  const copyText = () => {
+    if (!preview?.text) return;
+    void navigator.clipboard
+      ?.writeText(preview.text)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => {});
+  };
+  // A draft, straight into Mail: "Subject: …" on the first lines becomes the subject.
+  const emailIt = () => {
+    if (!preview?.text || !sel) return;
+    let body = preview.text.replace(/^#+\s.*\n+/, "");
+    let subject = sel.name.replace(/\.[a-z0-9]+$/i, "");
+    const m = /^\**subject:?\**:?\s*(.+)$/im.exec(body);
+    if (m?.[1]) {
+      subject = m[1].replace(/\*\*/g, "").trim();
+      body = body.replace(m[0], "").trim();
+    }
+    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.slice(0, 6000))}`;
+  };
+
   const askKestrel = () => {
     if (!preview?.text || !sel) return;
     const body = preview.text.length > 24_000 ? preview.text.slice(0, 24_000) + "\n…(truncated)" : preview.text;
@@ -284,7 +310,7 @@ function FileBrowser({ windowId, props }: AppProps) {
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           <div ref={listRef} role="listbox" aria-label="Files" className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {visible.map((e) => {
               const Icon = iconFor(e);
@@ -338,8 +364,11 @@ function FileBrowser({ windowId, props }: AppProps) {
           </div>
 
           {sel && !sel.isDir && (
-            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:hidden">
+            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:absolute max-sm:inset-0 max-sm:z-10 max-sm:w-full max-sm:bg-[#0b0b0e]">
               <div className="border-b border-white/[0.06] p-3">
+                <button className="mb-2 text-[12px] text-mute hover:text-ink sm:hidden" onClick={() => setSelected(null)}>
+                  ← Back
+                </button>
                 <div className="truncate text-[13px] font-medium text-ink">{sel.name}</div>
                 <div className="mt-0.5 text-[11px] text-faint">
                   {humanSize(sel.size)} · {sel.modifiedMs ? relativeTime(sel.modifiedMs) : ""}
@@ -349,8 +378,18 @@ function FileBrowser({ windowId, props }: AppProps) {
                     <ExternalLink className="size-3.5" /> Open
                   </button>
                   {preview?.text && (
-                    <button className="k-btn !h-7 !text-[11.5px]" onClick={askKestrel}>
-                      <Sparkles className="size-3.5" /> Ask Kestrel
+                    <button className="k-btn !h-7 !text-[11.5px]" onClick={copyText} data-testid="file-copy">
+                      <Copy className="size-3.5" /> {copied ? "Copied" : "Copy"}
+                    </button>
+                  )}
+                  {preview?.text && /\.(md|txt)$/i.test(sel.name) && (
+                    <button className="k-btn !h-7 !text-[11.5px]" onClick={emailIt} title="Open it as an email draft in Mail">
+                      <Mail className="size-3.5" /> Email it
+                    </button>
+                  )}
+                  {preview?.text && (
+                    <button className="k-btn !h-7 !text-[11.5px]" onClick={askKestrel} aria-label="Ask Kestrel">
+                      <Sparkles className="size-3.5" /> Ask
                     </button>
                   )}
                   <button aria-label="Move to Trash" title="Move to Trash" className="k-btn !h-7 !px-2" onClick={() => void trash(sel)}>
