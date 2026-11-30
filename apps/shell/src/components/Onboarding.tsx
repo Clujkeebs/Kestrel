@@ -165,7 +165,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <span className="hidden font-mono text-[11px] text-faint sm:inline">
           {aiProvider === "kilo" ? "free model · no key needed" : model}
         </span>
-        <button className="k-btn ml-auto !h-8" onClick={finish} data-testid="onboarding-done">
+        <button className={`k-btn ml-auto !h-8 ${built ? "k-btn-accent" : ""}`} onClick={finish} data-testid="onboarding-done">
           {built ? "Show my desktop" : "Skip for now"}
         </button>
       </div>
@@ -205,6 +205,22 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
+          {built && !streaming && (
+            <div
+              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_85_0/0.25)]"
+              data-testid="onboarding-ready"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-ink">Your setup is ready.</div>
+                <div className="text-[12.5px] text-mute">
+                  It's on your Home screen now, and Kestrel keeps working on it every few hours. Ask here for any change first.
+                </div>
+              </div>
+              <button className="k-btn k-btn-accent !h-9" onClick={finish}>
+                Go to Home
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -248,7 +264,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               rows={1}
               autoFocus
               className="max-h-[180px] min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
-              placeholder={mine.length ? "Answer, or say “build it”" : "I run a small resale shop and I'm drowning in listings…"}
+              placeholder={
+                built && !streaming
+                  ? "Ask for a change, or go to Home"
+                  : mine.length
+                    ? "Answer, or say “build it”"
+                    : "I run a small resale shop and I'm drowning in listings…"
+              }
               aria-label="Message"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}

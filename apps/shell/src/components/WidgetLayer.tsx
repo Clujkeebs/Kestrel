@@ -8,7 +8,7 @@ import { SandboxedWidget } from "./SandboxedWidget";
 import { useMutations } from "../stores/mutationStore";
 
 /** Desktop widgets float on the wallpaper, behind every window. Drag to place. */
-function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: boolean }) {
+function WidgetFrame({ def, handle = false, flow = false }: { def: WidgetDefinition; handle?: boolean; flow?: boolean }) {
   const saved = useSettings((s) => s.widgetPositions[def.id]);
   const [live, setLive] = useState<{ x: number; y: number } | null>(null);
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -37,7 +37,10 @@ function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: 
   const down = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { px: e.clientX, py: e.clientY, x: pos.x, y: pos.y, moved: false };
+    // A widget in the flow starts from where it sits now; once dropped it keeps that place.
+    const r = ref.current?.getBoundingClientRect();
+    const from = flow && r ? { x: r.left, y: r.top } : pos;
+    drag.current = { px: e.clientX, py: e.clientY, x: from.x, y: from.y, moved: false };
   };
   const move = (e: RPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -62,8 +65,12 @@ function WidgetFrame({ def, handle = false }: { def: WidgetDefinition; handle?: 
       onPointerUp={up}
       onPointerCancel={up}
       aria-label={`${def.name} widget`}
-      className={`group/widget pointer-events-auto absolute animate-k-fade ${live ? "cursor-grabbing" : ""}`}
-      style={{ left: pos.x, top: pos.y, maxWidth: room, animationDelay: "520ms", transition: live ? "none" : "filter 200ms" }}
+      className={`group/widget pointer-events-auto animate-k-fade ${flow && !live ? "relative" : "absolute"} ${live ? "cursor-grabbing" : ""}`}
+      style={
+        flow && !live
+          ? { maxWidth: room, animationDelay: "520ms" }
+          : { left: pos.x, top: pos.y, maxWidth: room, animationDelay: "520ms", transition: live ? "none" : "filter 200ms" }
+      }
     >
       {handle && (
         <div
@@ -112,15 +119,27 @@ function useInline(): boolean {
 
 export function WidgetLayer() {
   const genDefs = useGenerated();
-  if (useInline()) return null;
+  const placed = useSettings((s) => s.widgetPositions);
+  const inline = useInline();
+  if (inline) return null;
+  const all = [...widgets.map((d) => ({ d, handle: false })), ...genDefs.map((d) => ({ d, handle: true }))];
+  const flowing = all.filter((w) => !placed[w.d.id]);
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
-      {widgets.map((w) => (
-        <WidgetFrame key={w.id} def={w} />
-      ))}
-      {genDefs.map((w) => (
-        <WidgetFrame key={w.id} def={w} handle />
-      ))}
+      {all
+        .filter((w) => placed[w.d.id])
+        .map((w) => (
+          <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} />
+        ))}
+      {/* Widgets nobody has placed yet line up beside Today: never on top of each other. */}
+      <div
+        className="pointer-events-none absolute flex flex-col flex-wrap content-end items-end gap-3"
+        style={{ left: todayRight(window.innerWidth), right: 16, top: MENU_H + 56, bottom: 120 }}
+      >
+        {flowing.map((w) => (
+          <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
+        ))}
+      </div>
     </div>
   );
 }

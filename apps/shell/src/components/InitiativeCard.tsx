@@ -166,7 +166,8 @@ export function InitiativeCard() {
         {status}
       </p>
       {shown.map((e, i) => (
-        <Entry key={e.id} e={e} first={i === 0} />
+        // On a phone the list matters most: runs start folded, one tap opens them.
+        <Entry key={e.id} e={e} first={i === 0 && window.innerWidth >= 640} />
       ))}
       {st.entries.length > 2 && (
         <button className="px-3 pb-1 text-[11.5px] text-faint hover:text-mute" onClick={() => setMore(!more)}>

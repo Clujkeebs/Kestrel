@@ -103,37 +103,46 @@ export function AppForgeWindow() {
         ) : (
           <ul className="space-y-1" aria-label="Your apps">
             {apps.map((a) => (
-              <li key={a.name} className="group flex items-center gap-3 rounded-[10px] px-3 py-2 hover:bg-white/[0.035]">
-                <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-accent/10 text-accent">
-                  <Hammer className="size-4" strokeWidth={1.75} />
+              <li
+                key={a.name}
+                className="group flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] px-3 py-2 hover:bg-white/[0.035]"
+              >
+                <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-accent/10 text-[12px] font-semibold text-accent">
+                  {a.title
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((x) => x.charAt(0).toUpperCase())
+                    .join("")}
                 </div>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[160px] flex-1">
                   <div className="text-[13px] text-ink">{a.title}</div>
                   <div className="truncate text-[11px] text-faint">
                     {a.blurb || a.name} · v{a.version} · {relativeTime(a.updatedAt)}
                   </div>
                 </div>
-                <button className="k-btn !h-7 !text-[11.5px]" onClick={() => openForged(a.name)} aria-label={`Open ${a.title}`}>
-                  <Play className="size-3" /> Open
-                </button>
-                {a.canUndo && (
+                <div className="flex shrink-0 gap-1.5 max-sm:w-full max-sm:pl-11">
+                  <button className="k-btn !h-7 !text-[11.5px]" onClick={() => openForged(a.name)} aria-label={`Open ${a.title}`}>
+                    <Play className="size-3" /> Open
+                  </button>
+                  {a.canUndo && (
+                    <button
+                      className="k-btn !h-7 !text-[11.5px]"
+                      onClick={() => void act(() => forge.undo(a.name))}
+                      aria-label={`Undo last change to ${a.title}`}
+                    >
+                      <RotateCcw className="size-3" /> Undo
+                    </button>
+                  )}
                   <button
                     className="k-btn !h-7 !text-[11.5px]"
-                    onClick={() => void act(() => forge.undo(a.name))}
-                    aria-label={`Undo last change to ${a.title}`}
+                    onClick={() =>
+                      confirm === a.name ? void act(() => forge.remove(a.name)).then(() => setConfirm(null)) : setConfirm(a.name)
+                    }
+                    aria-label={`Remove ${a.title}`}
                   >
-                    <RotateCcw className="size-3" /> Undo
+                    <Trash2 className="size-3" /> {confirm === a.name ? "Remove app + its data?" : "Remove"}
                   </button>
-                )}
-                <button
-                  className="k-btn !h-7 !text-[11.5px]"
-                  onClick={() =>
-                    confirm === a.name ? void act(() => forge.remove(a.name)).then(() => setConfirm(null)) : setConfirm(a.name)
-                  }
-                  aria-label={`Remove ${a.title}`}
-                >
-                  <Trash2 className="size-3" /> {confirm === a.name ? "Remove app + its data?" : "Remove"}
-                </button>
+                </div>
               </li>
             ))}
           </ul>

@@ -583,7 +583,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["recipe", "prompt"] },
-                    "target": { "type": "string", "description": "Recipe name, or the instruction for the agent" },
+                    "target": { "type": "string", "description": "Recipe name, or the instruction for the agent — written in their own plain words (it shows in the Routines app): no code, storage keys or tool names" },
                     "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
                     "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | on:email | on:webhook" },
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }

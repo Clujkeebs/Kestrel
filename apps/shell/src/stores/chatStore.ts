@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ApprovalRequest, ProviderId, TokenEvent, ToolEvent } from "@kestrel/protocols";
-import { approvalRespond, chatCancel, chatStart, hasHost, killSwitch, realmClear, realmMessages } from "../lib/host";
+import { approvalRespond, chatCancel, chatLive, chatStart, hasHost, killSwitch, realmClear, realmMessages } from "../lib/host";
 import { uid } from "../lib/time";
 import { useRoi } from "./roiStore";
 
@@ -187,6 +187,16 @@ export const useChat = create<ChatState>()((set, get) => ({
         error: m.error ?? undefined,
       }));
       set((s) => ({ byRealm: { ...s.byRealm, [realm]: msgs } }));
+      // A reply still being written when this page was closed (iPad Safari drops tabs):
+      // pick it back up, so it isn't lost and nobody asks again and builds it twice.
+      for (const l of await chatLive()) {
+        if (l.realmId !== realmId || get().streams[l.requestId]) continue;
+        const messageId = get().push(realm, { role: "assistant", content: l.text, status: "streaming" });
+        set((s) => ({
+          streams: { ...s.streams, [l.requestId]: { realm, messageId } },
+          activeStreams: s.activeStreams + 1,
+        }));
+      }
     } catch {
       /* keep whatever is on screen */
     }

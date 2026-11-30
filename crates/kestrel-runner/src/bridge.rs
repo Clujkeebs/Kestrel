@@ -708,7 +708,7 @@ impl Bridge {
                 let n = self.accounts.count();
                 return Reply::json(
                     200,
-                    json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 }),
+                    json!({ "version": env!("CARGO_PKG_VERSION"), "signup": n == 0 || self.accounts.open_signup, "firstAccount": n == 0 && std::env::var("KESTREL_OWNER").map(|v| v.trim().is_empty()).unwrap_or(true) }),
                 );
             }
             // No OAuth here: the connector address carries its own key. Clients that look for
@@ -1544,7 +1544,12 @@ impl Bridge {
                 }
                 let _guard = BusyGuard(&self.busy, acct.id.clone());
                 let context = "The operator is using Kestrel's web or phone client on a shared server. They can't approve actions from here: anything that needs approval is declined automatically — say what you'd need under \"Needs you\". There is no shell on this server; use the file tools for files. Keep replies short and clear.";
-                match host
+                // The account's own OS lends its browser and files (the bare host has neither).
+                let runner = match self.os(&acct.id) {
+                    Ok(os) => os.routine_host(),
+                    Err(_) => (*host).clone(),
+                };
+                match runner
                     .ask(&realm.id, provider, &acct.model, &text, context, &text)
                     .await
                 {

@@ -63,6 +63,9 @@ pub struct UserOs {
     /// The initiative engine is working right now (one run at a time per account).
     initiative_busy: Arc<std::sync::atomic::AtomicBool>,
     last_seen: std::sync::atomic::AtomicI64,
+    /// Replies still being written: request id → (space, text so far). A page that was
+    /// closed mid-reply (iPad Safari drops tabs) picks the reply back up from here.
+    live: Mutex<std::collections::HashMap<String, (String, String)>>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -141,6 +144,15 @@ struct WebEvents {
 impl WebEvents {
     fn flush(&mut self) {
         if !self.pending.is_empty() {
+            if let Some(e) = self
+                .os
+                .live
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get_mut(&self.id)
+            {
+                e.1.clone_from(&self.full);
+            }
             let delta = std::mem::take(&mut self.pending);
             self.os.emit(
                 "kestrel:token",
@@ -294,6 +306,7 @@ impl UserOs {
             routine_cancel: Mutex::new(server_cancel.child_token()),
             initiative_busy: Default::default(),
             last_seen: Default::default(),
+            live: Default::default(),
             server_cancel,
             events,
             push,
@@ -1029,6 +1042,14 @@ impl UserOs {
                     .await??,
                 )
             }
+            "chat_live" => {
+                let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                to_value(
+                    live.into_iter()
+                        .map(|(id, (realm, text))| json!({ "requestId": id, "realmId": realm, "text": text }))
+                        .collect::<Vec<_>>(),
+                )
+            }
             "initiative_status" => {
                 let mut st = blocking({
                     let r = r.clone();
@@ -1395,6 +1416,10 @@ impl UserOs {
             .and_then(kestrel_core::tasks::day_from);
         let (id, provider_id, model) = (args.request_id, args.provider, args.model);
 
+        os.live
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id.clone(), (realm.id.clone(), String::new()));
         tokio::spawn(async move {
             let mut ev = WebEvents {
                 os: os.clone(),
@@ -1468,6 +1493,10 @@ impl UserOs {
             })
             .await;
             let tail = std::mem::take(&mut ev.pending);
+            os.live
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&id);
             // Nobody watching (the app is closed): tell their devices it's done.
             if !os.watched() && status != "stopped" {
                 let preview: String = ev.full.chars().take(160).collect();

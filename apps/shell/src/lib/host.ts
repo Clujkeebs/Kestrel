@@ -612,6 +612,10 @@ export const initiative = {
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
 };
 
+/** Replies still being written on the server (to pick up after the page was closed). */
+export const chatLive = (): Promise<{ requestId: string; realmId: string; text: string }[]> =>
+  inServer() ? call<{ requestId: string; realmId: string; text: string }[]>(Commands.chatLive).catch(() => []) : Promise.resolve([]);
+
 export async function onAppData(handler: () => void): Promise<UnlistenFn> {
   return on<unknown>(Events.appData, () => handler());
 }

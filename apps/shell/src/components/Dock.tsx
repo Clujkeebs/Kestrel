@@ -216,7 +216,7 @@ export function Dock() {
             id={key}
             size={size}
             label={w.title}
-            shortLabel={APPS[w.appId].name}
+            shortLabel={w.appId === "forged" ? w.title : APPS[w.appId].name}
             running={false}
             anchorKey={key}
             tileRef={refFor(key)}
@@ -227,7 +227,18 @@ export function Dock() {
                 className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
                 style={{ width: BASE * 0.6, height: BASE * 0.46 }}
               >
-                <Icon style={{ width: BASE * 0.26, height: BASE * 0.26 }} strokeWidth={1.75} className="text-mute" />
+                {w.appId === "forged" ? (
+                  // Each app you made gets its own mark: its initials, not one shared hammer.
+                  <span className="text-[11px] font-semibold tracking-[-0.02em] text-ink/80">
+                    {w.title
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((x) => x.charAt(0).toUpperCase())
+                      .join("")}
+                  </span>
+                ) : (
+                  <Icon style={{ width: BASE * 0.26, height: BASE * 0.26 }} strokeWidth={1.75} className="text-mute" />
+                )}
               </span>
             </span>
           </Tile>
