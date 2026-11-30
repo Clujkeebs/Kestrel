@@ -1,0 +1,61 @@
+import { useCallback, useEffect, useState } from "react";
+import { Plug } from "lucide-react";
+import type { McpEntry } from "@kestrel/protocols";
+import { hasHost, mcp } from "../lib/host";
+import { openApp } from "../lib/actions";
+
+/**
+ * Connectors that stopped working, on Today: never "connected" when it isn't. A sign-in that
+ * ran out gets a one-tap sign-in; anything else opens Settings → Connections.
+ */
+export function ConnectorHealth() {
+  const [broken, setBroken] = useState<McpEntry[]>([]);
+  const load = useCallback(() => {
+    void mcp
+      .list()
+      .then((l) => setBroken(l.filter((m) => m.config.enabled && m.state === "error")))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!hasHost()) return;
+    load();
+    const t = window.setInterval(load, 120_000);
+    window.addEventListener("focus", load);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("focus", load);
+    };
+  }, [load]);
+  if (broken.length === 0) return null;
+  return (
+    <div
+      className="mb-2 rounded-[12px] bg-danger/[0.07] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(229_72_77/0.25)]"
+      data-testid="connector-health"
+    >
+      {broken.map((m) => {
+        const signIn = m.error?.startsWith("needs sign-in");
+        return (
+          <div key={m.config.name} className="flex items-center gap-2 py-0.5 text-[12.5px]">
+            <Plug className="size-3.5 shrink-0 text-danger" />
+            <span className="min-w-0 flex-1 truncate text-ink">
+              {m.config.name} {signIn ? "needs you to sign in" : "isn't working"}
+            </span>
+            <button
+              className="h-6 shrink-0 rounded-[6px] bg-white/[0.07] px-2 text-[11.5px] text-ink hover:bg-white/[0.12]"
+              onClick={() =>
+                signIn
+                  ? void mcp.signIn(m.config.name).then((url) => {
+                      window.open(url, "_blank");
+                      window.addEventListener("focus", load, { once: true });
+                    })
+                  : openApp("vault", { section: "connections" })
+              }
+            >
+              {signIn ? "Sign in" : "Fix"}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

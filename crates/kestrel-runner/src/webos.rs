@@ -973,7 +973,10 @@ impl UserOs {
                     arg(&a, "name")?,
                     arg(&a, "dataBase64")?,
                 );
-                to_value(blocking(move || f.upload_base64(&folder, &name, &data)).await?.map_err(s)?)
+                // The saved place as the person sees it ("Context/sales.csv"), not the server's disk path.
+                let root = f.root().display().to_string();
+                let saved = blocking(move || f.upload_base64(&folder, &name, &data)).await?.map_err(s)?;
+                to_value(saved.strip_prefix(&root).map(|p| p.trim_start_matches(['/', '\\']).to_string()).unwrap_or(saved))
             }
             "wallet_list" => {
                 let v = self.vault.clone();

@@ -284,14 +284,20 @@ impl Files {
         let parent = abs.parent().ok_or(FileError::OutsideRoot)?;
         let dir = self.resolve(&parent.display().to_string())?;
         let target = dir.join(valid_name(name)?);
+        // Kestrel's own folder (drafts, research, plans it wrote) may be edited in place, so a
+        // better draft replaces the old one instead of piling up v2, v3… Everything else in
+        // their home is never overwritten.
+        let own = self.root.join("Kestrel");
+        let replace = target.starts_with(&own) && target.is_file();
         let mut f = fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
+            .create_new(!replace)
+            .truncate(replace)
             .open(&target)
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
                     FileError::Invalid(format!(
-                        "{} already exists — pick a new name (agents never overwrite files).",
+                        "{} already exists — pick a new name (agents only replace files in the Kestrel folder).",
                         target.display()
                     ))
                 } else {
@@ -433,6 +439,22 @@ mod tests {
                 Err(FileError::OutsideRoot)
             ));
         }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn agents_edit_their_own_drafts_in_place_but_never_overwrite_yours() {
+        let (f, dir) = sandbox();
+        fs::create_dir_all(dir.join("Kestrel/Drafts")).unwrap();
+        f.write_new("Kestrel/Drafts/plan.md", "v1").unwrap();
+        f.write_new("Kestrel/Drafts/plan.md", "v2").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("Kestrel/Drafts/plan.md")).unwrap(),
+            "v2"
+        );
+        f.write_new("mine.md", "theirs").unwrap();
+        assert!(f.write_new("mine.md", "agent").is_err());
+        assert_eq!(fs::read_to_string(dir.join("mine.md")).unwrap(), "theirs");
         let _ = fs::remove_dir_all(dir);
     }
 

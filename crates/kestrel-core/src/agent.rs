@@ -622,7 +622,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "write_file".into(),
-            description: "Create a NEW text file in the operator's home folder. Never overwrites: pick a new name if it exists.".into(),
+            description: "Create a NEW text file in their home folder (never overwrites their files: pick a new name if it exists). Files in the Kestrel folder (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) are yours to keep up to date: writing one again replaces it, so improve a draft in place instead of making v2/v3.".into(),
             schema: obj(json!({ "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
         },
         ToolSpec {
@@ -896,9 +896,9 @@ fn summary(c: &ToolCall) -> String {
     let i = &c.input;
     match c.name.as_str() {
         "list_files" => format!(
-            "List {}",
+            "Look in {}",
             if s(i, "path").is_empty() {
-                "~"
+                "your files"
             } else {
                 s(i, "path")
             }

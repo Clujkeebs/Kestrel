@@ -490,7 +490,25 @@ export function AiDrawer() {
 
       {/* Pending approvals — the only time Kestrel interrupts you. */}
       {approvals.length > 0 && (
-        <div className="shrink-0 space-y-2 px-3 pb-2">
+        <div className="max-h-[50%] shrink-0 space-y-2 overflow-y-auto px-3 pb-2">
+          {approvals.length > 1 && (
+            // Several waiting ("send these 8 replies?"): one tap for all, after reading them.
+            <div
+              className="flex items-center gap-2 rounded-[10px] bg-white/[0.04] px-3 py-2 text-[12px] text-mute"
+              data-testid="approve-all"
+            >
+              <span className="flex-1">{approvals.length} actions are waiting for you.</span>
+              <button
+                className="k-btn k-btn-accent !h-7"
+                onClick={() => approvals.forEach((a) => useChat.getState().respond(a.approvalId, true))}
+              >
+                Allow all {approvals.length}
+              </button>
+              <button className="k-btn !h-7" onClick={() => approvals.forEach((a) => useChat.getState().respond(a.approvalId, false))}>
+                Deny all
+              </button>
+            </div>
+          )}
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}

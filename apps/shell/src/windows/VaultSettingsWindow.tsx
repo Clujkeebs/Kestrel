@@ -100,9 +100,7 @@ const FIRST: ProviderId[] = ["kilo", "openrouter"];
 const PROVIDERS = [
   ...FIRST.map((id) => ALL_PROVIDERS.find((p) => p.id === id)!),
   ...ALL_PROVIDERS.filter((p) => !FIRST.includes(p.id)),
-].filter(
-  (p) => !(inServer() && p.id === "ollama"),
-);
+].filter((p) => !(inServer() && p.id === "ollama"));
 
 function SectionHeader({ title, sub }: { title: string; sub: ReactNode }) {
   return (

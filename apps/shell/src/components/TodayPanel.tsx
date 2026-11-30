@@ -5,8 +5,10 @@ import { hasHost, onTasks, tasksApi } from "../lib/host";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useShell } from "../stores/shellStore";
 import { MicButton } from "./MicButton";
+import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { InlineWidgets } from "./WidgetLayer";
+import { ConnectorHealth } from "./ConnectorHealth";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -127,6 +129,8 @@ export function TodayPanel() {
   const [error, setError] = useState<string | null>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const host = hasHost();
+  // With no widgets beside it, Today can use the room (iPad portrait was half empty).
+  const hasWidgets = useMutations((s) => s.widgets.length > 0);
 
   const load = useCallback(async () => {
     try {
@@ -203,7 +207,9 @@ export function TodayPanel() {
     <section
       aria-label="Today"
       data-testid="today"
-      className="pointer-events-auto absolute top-[44px] bottom-[104px] left-4 flex w-[min(400px,calc(100vw-32px))] animate-k-fade flex-col sm:left-6"
+      className={`pointer-events-auto absolute top-[44px] bottom-[104px] left-4 flex animate-k-fade flex-col sm:left-6 ${
+        hasWidgets ? "w-[min(400px,calc(100vw-32px))]" : "w-[min(600px,calc(100vw-32px))]"
+      }`}
     >
       <header className="shrink-0 px-1 pt-3 pb-4">
         <p className="font-mono text-[11px] tracking-[0.08em] text-faint uppercase">
@@ -267,6 +273,7 @@ export function TodayPanel() {
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <ConnectorHealth />
           <InitiativeCard />
           <InlineWidgets />
           {loaded && host && tasks.length === 0 && (

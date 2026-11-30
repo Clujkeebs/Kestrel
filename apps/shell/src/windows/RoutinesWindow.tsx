@@ -475,7 +475,9 @@ export function RoutinesWindow() {
       <div className="flex items-center gap-2 border-b border-white/[0.06] px-6 py-4">
         <AlarmClock className="size-4 text-accent" strokeWidth={1.75} />
         <div className="flex-1">
-          <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Routines · {realm.name}</div>
+          <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            Routines{realm.name && realm.name !== "Home" ? ` · ${realm.name}` : ""}
+          </div>
           <div className="text-[11.5px] text-mute">
             Things Kestrel does on its own: on a schedule, when an email arrives, or when something happens.
           </div>
@@ -538,7 +540,7 @@ export function RoutinesWindow() {
                       {r.name}
                       <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
                         {r.runner === "metal" ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
-                        {r.runner === "metal" ? "Your server" : inServer() ? "Always on" : "This computer"}
+                        {r.runner === "metal" ? "Your server" : inServer() ? "Runs with the app closed" : "This computer"}
                       </span>
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
                     </div>

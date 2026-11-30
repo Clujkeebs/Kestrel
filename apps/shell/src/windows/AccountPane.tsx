@@ -420,8 +420,8 @@ export function AccountPane() {
         <div className="text-[14px] text-ink">{me?.username ?? "—"}</div>
         <p className="mt-2 text-[12px] text-mute">
           {me?.owner
-            ? "You own this server, so you also get the Terminal, the agent's shell tool and MCP servers."
-            : "The Terminal and MCP servers are only for the server's owner: they run programs on the server itself."}
+            ? "You own this server, so you also get the Terminal, the Browser and local connectors."
+            : "Your spaces, apps, agents and connectors are yours alone on this server."}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="k-btn" onClick={() => void signOut()}>
