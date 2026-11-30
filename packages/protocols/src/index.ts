@@ -122,6 +122,10 @@ export const Commands = {
   connectorToken: "connector_token",
   /** Bring in a Claude data export (.zip or conversations.json, base64): chats become searchable, memories saved. */
   claudeImport: "claude_import",
+  /** The initiative engine: Kestrel works on your goals on its own every few hours. */
+  initiativeStatus: "initiative_status",
+  initiativeSet: "initiative_set",
+  initiativeRunNow: "initiative_run_now",
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",
@@ -169,6 +173,8 @@ export const Events = {
   apps: "kestrel:apps",
   /** A routine finished on this computer. */
   routine: "kestrel:routine",
+  /** The initiative engine finished a run (payload: InitiativeEntry). */
+  initiative: "kestrel:initiative",
   /** A newer release was found by the launch-time check. */
   update: "kestrel:update",
   /** A sync round finished (manual or the 5-minute background timer). */
@@ -507,6 +513,24 @@ export interface AppearanceChange {
 }
 
 /** A to-do on the Today screen. `due` is "YYYY-MM-DD" or "". */
+/** One run of the initiative engine (Kestrel working on its own). */
+export interface InitiativeEntry {
+  id: number;
+  at: number;
+  realmId: string;
+  status: "ok" | "needs_you" | "error";
+  done: string[];
+  needs: string[];
+  report: string;
+}
+
+export interface InitiativeStatus {
+  enabled: boolean;
+  nextAt: number | null;
+  running: boolean;
+  entries: InitiativeEntry[];
+}
+
 export interface Task {
   id: string;
   realmId: string;

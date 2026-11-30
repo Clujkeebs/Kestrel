@@ -1087,6 +1087,29 @@ async fn files_preview(state: State<'_, AppState>, path: String) -> Result<Previ
 }
 
 #[tauri::command]
+async fn initiative_status(
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::initiative::InitiativeStatus, String> {
+    let r = state.realms.clone();
+    blocking(move || r.initiative_status(false))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn initiative_set(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_initiative(enabled))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn initiative_run_now() -> Result<(), String> {
+    Err("On the desktop app, Kestrel works on its own from your Kestrel server (kestrel-runner --serve). The desktop runner ships in sprint 13.".into())
+}
+
+#[tauri::command]
 async fn claude_import(
     state: State<'_, AppState>,
     data_base64: String,
@@ -2219,6 +2242,9 @@ pub fn run() {
             files_mkdir,
             files_upload,
             claude_import,
+            initiative_status,
+            initiative_set,
+            initiative_run_now,
             wallet_list,
             wallet_save_login,
             wallet_save_card,

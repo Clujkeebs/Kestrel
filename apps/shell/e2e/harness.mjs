@@ -663,6 +663,34 @@ function installFakeTauri() {
     appearance_history: () => [...(db.looks ?? [])].reverse().map(({ id, note, createdAt }) => ({ id, note, createdAt })),
     // Docs: same rules as kestrel-core::docs (title from the first non-empty line, 1 MB cap).
     // Tasks — mirrors kestrel-core::tasks (dated first, soonest first; done ones last).
+    // Initiative engine — mirrors kestrel-core::initiative (a run reports Done for you / Needs you).
+    initiative_status: () => ({
+      enabled: db.initiative?.enabled ?? true,
+      nextAt: (db.initiative?.enabled ?? true) ? Date.now() + 3 * 3600 * 1000 : null,
+      running: false,
+      entries: [...(db.initiative?.entries ?? [])].reverse(),
+    }),
+    initiative_set: ({ enabled }) => {
+      db.initiative = { ...(db.initiative ?? {}), enabled };
+      save();
+      return null;
+    },
+    initiative_run_now: () => {
+      const entries = db.initiative?.entries ?? [];
+      const entry = {
+        id: entries.length + 1,
+        at: Date.now(),
+        realmId: "realm_home",
+        status: "ok",
+        done: ["Drafted the launch post — Kestrel/Drafts/launch.md", "Added 3 tasks for the hoodie samples"],
+        needs: ["Pick the hoodie blank — compared in Kestrel/Research/blanks.md"],
+        report: "## Done for you\n- …",
+      };
+      db.initiative = { ...(db.initiative ?? {}), entries: [...entries, entry] };
+      save();
+      setTimeout(() => emit("kestrel:initiative", entry), 50);
+      return null;
+    },
     task_list: () => {
       const since = Date.now() - 12 * 3600 * 1000;
       return (db.tasks ?? [])

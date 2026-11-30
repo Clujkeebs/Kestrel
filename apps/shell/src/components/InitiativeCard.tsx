@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useState } from "react";
+import { Check, ChevronDown, CircleDot, Play } from "lucide-react";
+import type { InitiativeEntry, InitiativeStatus } from "@kestrel/protocols";
+import { hasHost, initiative, onInitiative, onTasks } from "../lib/host";
+import { relativeTime } from "../lib/time";
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** "**Card Inventory app** — built and open…" → headline + the rest, markdown marks gone. */
+function split(item: string): [string, string] {
+  const t = item.replace(/\*\*/g, "").replace(/`/g, "");
+  const i = t.search(/ — | - |: /);
+  return i > 0 && i < 90 ? [t.slice(0, i), t.slice(i).replace(/^ ?[—:-] ?/, "")] : [t, ""];
+}
+
+function Item({ text, needs }: { text: string; needs?: boolean }) {
+  const [head, rest] = split(text);
+  const [open, setOpen] = useState(false);
+  const Icon = needs ? CircleDot : Check;
+  return (
+    <button
+      className="flex w-full gap-2 rounded-[6px] py-1 text-left text-[13px] leading-snug hover:bg-white/[0.03]"
+      onClick={() => setOpen(!open)}
+      data-testid={needs ? "initiative-needs" : undefined}
+    >
+      <Icon className={`mt-[3px] size-3.5 shrink-0 ${needs ? "text-mute" : "text-accent"}`} />
+      <span className="min-w-0">
+        {needs && <span className="text-mute">Needs you · </span>}
+        <span className="text-ink">{head}</span>
+        {rest && <span className={`text-[12px] text-mute ${open ? "block" : "line-clamp-1"}`}>{rest}</span>}
+      </span>
+    </button>
+  );
+}
+
+function Entry({ e, first }: { e: InitiativeEntry; first: boolean }) {
+  const [open, setOpen] = useState(first);
+  const [all, setAll] = useState(false);
+  const count = `${e.done.length} done${e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
+  return (
+    <div className="px-2 py-1.5" data-testid="initiative-entry">
+      <button className="flex w-full items-center gap-1.5 text-left text-[11.5px] text-faint" onClick={() => setOpen(!open)}>
+        <ChevronDown className={`size-3 transition-transform ${open ? "" : "-rotate-90"}`} />
+        <span>{relativeTime(e.at)}</span>
+        <span className="text-faint/70">·</span>
+        <span className={e.status === "error" ? "text-danger" : ""}>{e.status === "error" ? "didn't finish" : count}</span>
+      </button>
+      {open && (
+        <div className="mt-1 pl-[18px]">
+          {e.status === "error" ? (
+            <p className="text-[12.5px] leading-snug text-mute">{e.report.slice(0, 240)}</p>
+          ) : (
+            <>
+              {(all ? e.done : e.done.slice(0, 4)).map((d, i) => (
+                <Item key={`d${i}`} text={d} />
+              ))}
+              {e.done.length > 4 && (
+                <button className="py-0.5 pl-[22px] text-[11.5px] text-faint hover:text-mute" onClick={() => setAll(!all)}>
+                  {all ? "Fewer" : `${e.done.length - 4} more done`}
+                </button>
+              )}
+              {e.needs.map((d, i) => (
+                <Item key={`n${i}`} text={d} needs />
+              ))}
+              {e.done.length === 0 && e.needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Kestrel's own work on Today: what it did for you while you were away (the initiative
+ * engine runs every few hours in the daytime), what needs you, and the switch.
+ */
+export function InitiativeCard() {
+  const [st, setSt] = useState<InitiativeStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const load = useCallback(() => {
+    void initiative
+      .status()
+      .then((s) => setSt(s))
+      .catch(() => setSt(null));
+  }, []);
+
+  useEffect(() => {
+    if (!hasHost()) return;
+    load();
+    let off1: (() => void) | undefined;
+    let off2: (() => void) | undefined;
+    void onInitiative(() => load()).then((u) => (off1 = u));
+    void onTasks(() => load()).then((u) => (off2 = u));
+    const t = window.setInterval(load, 60_000);
+    return () => {
+      off1?.();
+      off2?.();
+      window.clearInterval(t);
+    };
+  }, [load]);
+
+  if (!st) return null;
+  const act = async (fn: () => Promise<void>) => {
+    setError(null);
+    try {
+      await fn();
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const status = !st.enabled
+    ? "Off. Turn it on and Kestrel works on your goals by itself every few hours."
+    : st.running
+      ? "Working on your goals now…"
+      : st.nextAt
+        ? `Works on your goals every few hours · next at ${clock(st.nextAt)}`
+        : "Works on your goals every few hours.";
+  const shown = more ? st.entries : st.entries.slice(0, 2);
+
+  return (
+    <div className="mb-2 rounded-[12px] bg-white/[0.035] py-1.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="initiative">
+      <div className="flex items-center gap-2 px-3 pt-1">
+        <h3 className="flex-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">On its own</h3>
+        {st.enabled && !st.running && (
+          <button
+            className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink"
+            onClick={() => void act(initiative.runNow)}
+            title="Work on my goals now"
+          >
+            <Play className="size-3" /> Now
+          </button>
+        )}
+        <button
+          role="switch"
+          aria-checked={st.enabled}
+          aria-label="Kestrel works on its own"
+          onClick={() => void act(() => initiative.set(!st.enabled))}
+          className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors ${st.enabled ? "bg-accent" : "bg-white/15"}`}
+        >
+          <span
+            className={`absolute top-[2px] size-[14px] rounded-full bg-white transition-[left] ${st.enabled ? "left-[14px]" : "left-[2px]"}`}
+          />
+        </button>
+      </div>
+      <p className={`px-3 pt-0.5 pb-1 text-[12px] ${st.running ? "text-ink" : "text-mute"}`} data-testid="initiative-status">
+        {status}
+      </p>
+      {shown.map((e, i) => (
+        <Entry key={e.id} e={e} first={i === 0} />
+      ))}
+      {st.entries.length > 2 && (
+        <button className="px-3 pb-1 text-[11.5px] text-faint hover:text-mute" onClick={() => setMore(!more)}>
+          {more ? "Show less" : `Earlier (${st.entries.length - 2})`}
+        </button>
+      )}
+      {error && <p className="px-3 pb-1 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}

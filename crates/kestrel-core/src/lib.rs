@@ -28,6 +28,7 @@ pub mod firewall;
 pub mod forge;
 pub mod gateway;
 pub mod ghost;
+pub mod initiative;
 pub mod mail;
 pub mod mcp;
 pub mod memory;

@@ -475,6 +475,7 @@ impl Bridge {
                 }
             }
             if let Ok(os) = self.os(&a.id) {
+                os.initiative();
                 let ran = os.tick().await;
                 if let Some(b) = &self.billing {
                     for _ in 0..ran {

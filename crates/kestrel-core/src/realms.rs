@@ -410,6 +410,16 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO past_chats_fts(past_chats_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
         INSERT INTO past_chats_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
      END;",
+    // v22: what Kestrel did on its own (the initiative engine), newest first on Today.
+    "CREATE TABLE initiative_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        realm_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        done_json TEXT NOT NULL,
+        needs_json TEXT NOT NULL,
+        report TEXT NOT NULL
+     );",
 ];
 
 type RealmSeed = (

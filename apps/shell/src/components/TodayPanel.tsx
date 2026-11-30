@@ -5,6 +5,7 @@ import { hasHost, onTasks, tasksApi } from "../lib/host";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useShell } from "../stores/shellStore";
 import { MicButton } from "./MicButton";
+import { InitiativeCard } from "./InitiativeCard";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -265,6 +266,7 @@ export function TodayPanel() {
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <InitiativeCard />
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
               <p className="text-ink">Your list is empty.</p>

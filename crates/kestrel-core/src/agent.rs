@@ -15,7 +15,9 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-pub const MAX_STEPS: usize = 12;
+/// Tool steps one turn may take before it pauses. High on purpose: agents finish the job
+/// instead of asking to be told "continue".
+pub const MAX_STEPS: usize = 30;
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_TOOL_OUTPUT: usize = 32 * 1024;
@@ -1749,6 +1751,8 @@ pub async fn run(
     // nudge to actually do them, then is corrected out loud. Deterministic, not a prompt.
     let mut did_tools = false;
     let mut nudged = false;
+    // Times the model stopped mid-job ("Now let me build the app.") and was told to go on.
+    let mut kept_going = 0;
     // One line per action that succeeded this turn (for a reply cut off by the network).
     let mut done: Vec<String> = Vec::new();
     // Every tool called this turn (to know when the request has been covered).
@@ -1820,6 +1824,21 @@ pub async fn run(
                 let note = "\n\n_Nothing was actually done: the model answered without using its tools. Ask again, or pick another model in the side chat._";
                 events.text(note);
                 text.push_str(note);
+            }
+            // It did some of the work, then stopped while saying what it would do next, or
+            // before doing every kind of work that was asked: send it back to finish.
+            let unfinished = did_tools
+                && (stops_midway(&turn.text)
+                    || (routing
+                        && !latest_ask.contains('?')
+                        && !crate::context::request_covered(&latest_ask, &called)));
+            if unfinished && kept_going < 2 && step + 1 < MAX_STEPS {
+                kept_going += 1;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] You stopped before the job was done. Keep going: do the remaining steps now with your tools, without asking. When everything is done, end with a short report of what you did.",
+                ));
+                continue;
             }
             return Ok((text, total));
         }
@@ -1963,6 +1982,39 @@ fn claims_action(text: &str) -> bool {
     .iter()
     .any(|k| t.contains(k))
         || promises_action(&t)
+}
+
+/// The reply's last paragraph says what it will do next ("Now let me build the app.") — the
+/// model stopped mid-job. A question or an offer ("Want me to…?") is a real stop.
+fn stops_midway(text: &str) -> bool {
+    let last = text
+        .trim()
+        .rsplit("\n\n")
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if last.is_empty()
+        || last.ends_with('?')
+        || last.contains("want me to")
+        || last.contains("would you like")
+    {
+        return false;
+    }
+    let ahead = [
+        "let me ",
+        "now i'll",
+        "now i will",
+        "next i'll",
+        "next, i'll",
+        "next i will",
+        "i'll now",
+        "i will now",
+        "i'm going to",
+        "now, let me",
+        "then i'll",
+    ];
+    ahead.iter().any(|k| last.contains(k)) || promises_action(&last)
 }
 
 /// "Adding both now." / "I'll set that up." — a promise to act, then the turn ends with no
@@ -2730,6 +2782,113 @@ mod tests {
         assert!(names.contains(&"read_file") && names.contains(&"add_task"));
         assert!(names.contains(&"more_tools"));
         assert!(!names.contains(&"create_app") && !names.contains(&"run_command"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A mock Anthropic server that answers each call with the next reply; returns the bodies.
+    async fn mock_anthropic(
+        replies: Vec<&'static str>,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let h = tokio::spawn(async move {
+            let mut bodies = Vec::new();
+            for reply in replies {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let txt = String::from_utf8_lossy(&req).to_string();
+                    if let Some(h) = txt.find("\r\n\r\n") {
+                        let len = txt[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            bodies.push(txt[h + 4..].to_string());
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", reply.len());
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+            bodies
+        });
+        (base, h)
+    }
+
+    /// The model reads a file, says "Now let me…" and stops: it's sent back to finish.
+    #[tokio::test]
+    async fn agents_that_stop_midway_are_sent_back_to_finish() {
+        use crate::gateway::Endpoints;
+        let tool = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let stall = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Read it.\\n\\nNow let me write the summary.\"}}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let done = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Summary: it says hello.\"}}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let (base, server) = mock_anthropic(vec![tool, stall, done]).await;
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base.clone(),
+            kilo: base,
+        });
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "read a.txt and summarize it".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, _) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &cred,
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .unwrap();
+        assert!(text.ends_with("Summary: it says hello."), "{text}");
+        let bodies = server.await.unwrap();
+        assert_eq!(bodies.len(), 3);
+        assert!(bodies[2].contains("You stopped before the job was done"));
+        assert!(stops_midway(
+            "Done the first part.\n\nNext, I'll build the tracker."
+        ));
+        assert!(!stops_midway("Built it. Want me to add a chart too?"));
+        assert!(!stops_midway("All set: 3 tasks added."));
         let _ = std::fs::remove_dir_all(dir);
     }
 

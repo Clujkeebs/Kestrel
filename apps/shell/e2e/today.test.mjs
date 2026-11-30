@@ -58,3 +58,18 @@ test("Today: add tasks with and without dates, tick one off, delete one — it a
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Today: Kestrel works on its own — a run's Done for you and Needs you show up, and it can be turned off", async () => {
+  const { page, errors } = await openPage(browser, { fakeTauri: true });
+  const card = page.getByTestId("initiative");
+  await card.getByTestId("initiative-status").getByText(/every few hours · next at/).waitFor();
+  await card.getByRole("button", { name: /Now/ }).click();
+  await card.getByText("Drafted the launch post").waitFor();
+  await card.getByText("Kestrel/Drafts/launch.md").waitFor();
+  await card.getByTestId("initiative-needs").getByText("Pick the hoodie blank").waitFor();
+  assert.match(await card.innerText(), /2 done · 1 need you/);
+  await card.getByRole("switch", { name: "Kestrel works on its own" }).click();
+  await card.getByText(/^Off\. Turn it on/).waitFor();
+  assert.equal(await card.getByRole("button", { name: /Now/ }).count(), 0);
+  assert.deepEqual(errors, []);
+});

@@ -60,6 +60,8 @@ pub struct UserOs {
     events: broadcast::Sender<(String, String)>,
     /// Phone/tablet notifications for this account (web push), when set up.
     push: Option<(Arc<crate::push::Push>, String)>,
+    /// The initiative engine is working right now (one run at a time per account).
+    initiative_busy: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -285,6 +287,7 @@ impl UserOs {
             ghost,
             file_index,
             routine_cancel: Mutex::new(server_cancel.child_token()),
+            initiative_busy: Default::default(),
             server_cancel,
             events,
             push,
@@ -447,6 +450,45 @@ impl UserOs {
             }
         }
         n
+    }
+
+    /// The initiative engine: on by default on a server (free model), off when turned off.
+    /// Runs in the background so routines and other accounts never wait on it.
+    pub fn initiative(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering;
+        if self.initiative_busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            let host = me.routine_host();
+            let entry = host
+                .initiative_tick(true, kestrel_core::Provider::Kilo, "kilo-auto/free")
+                .await;
+            me.initiative_busy.store(false, Ordering::SeqCst);
+            if let Some(e) = entry {
+                me.emit("kestrel:initiative", &e);
+                let body = e
+                    .done
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Open Kestrel to see the report.".into());
+                let title = if e.needs.is_empty() {
+                    format!(
+                        "Kestrel did {} thing{} for you",
+                        e.done.len(),
+                        if e.done.len() == 1 { "" } else { "s" }
+                    )
+                } else {
+                    format!(
+                        "Kestrel did {} things · {} need you",
+                        e.done.len(),
+                        e.needs.len()
+                    )
+                };
+                me.notify(&title, &body, "initiative");
+            }
+        });
     }
 
     async fn connect_mcp(&self, cfg: McpServerConfig) -> McpServerStatus {
@@ -899,6 +941,26 @@ impl UserOs {
             "claude_import" => {
                 let (st, data): (_, String) = (self.store.clone(), arg(&a, "dataBase64")?);
                 to_value(blocking(move || st.import_claude_export_base64(&data)).await?.map_err(s)?)
+            }
+            "initiative_status" => {
+                let mut st = blocking({
+                    let r = r.clone();
+                    move || r.initiative_status(true)
+                })
+                .await?
+                .map_err(s)?;
+                st.running |= self.initiative_busy.load(std::sync::atomic::Ordering::SeqCst);
+                to_value(st)
+            }
+            "initiative_set" => {
+                let on: bool = arg(&a, "enabled")?;
+                db!(move |r: &RealmStore| r.set_initiative(on))
+            }
+            "initiative_run_now" => {
+                let rr = r.clone();
+                blocking(move || rr.initiative_soon()).await?.map_err(s)?;
+                self.initiative();
+                Ok(Value::Null)
             }
             "connector_token" => {
                 let rotate: bool = arg(&a, "rotate").unwrap_or(false);

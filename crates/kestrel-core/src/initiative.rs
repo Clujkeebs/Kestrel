@@ -1,0 +1,449 @@
+//! The initiative engine: Kestrel works on your goals on its own.
+//!
+//! Every few hours (daytime only, local time) an unattended agent turn reads what it knows
+//! about you (the `Context` folder, memory, open tasks, what routines found) and moves things
+//! forward itself: drafts, research, organizing, small tools, follow-up tasks. It reports in
+//! two lists — "Done for you" and "Needs you" — which land on Today.
+//!
+//! Same limits as every unattended run: the risk engine declines anything that would ask
+//! (money, sending as you, deleting, signing in), and those become "Needs you". It never
+//! repeats work it already reported (the last reports go into the prompt).
+
+use crate::provider::Provider;
+use crate::realms::{now_ms, RealmError, RealmStore};
+use crate::routines::RoutineHost;
+use chrono::{Local, TimeZone, Timelike};
+use rusqlite::params;
+use serde::Serialize;
+
+/// Hours between runs.
+pub const EVERY_HOURS: i64 = 3;
+/// Local hours it may run in (start inclusive, end exclusive).
+pub const DAY: (u32, u32) = (7, 23);
+/// The first run after it's turned on (or a new account starts).
+const FIRST_DELAY_MS: i64 = 15 * 60_000;
+const KEEP: i64 = 60;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InitiativeEntry {
+    pub id: i64,
+    pub at: i64,
+    pub realm_id: String,
+    /// "ok" | "needs_you" | "error"
+    pub status: String,
+    pub done: Vec<String>,
+    pub needs: Vec<String>,
+    pub report: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InitiativeStatus {
+    pub enabled: bool,
+    pub next_at: Option<i64>,
+    pub running: bool,
+    pub entries: Vec<InitiativeEntry>,
+}
+
+/// Split a report into its "Done for you" and "Needs you" bullets. Without those headings,
+/// every bullet counts as done.
+pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
+    // A run that kept going after its first report reports again: the last report wins.
+    let lower = text.to_lowercase();
+    let text = match lower.rfind("done for you") {
+        Some(i) => {
+            let start = text[..i].rfind('\n').map(|n| n + 1).unwrap_or(0);
+            &text[start..]
+        }
+        None => text,
+    };
+    let (mut done, mut needs, mut loose) = (Vec::new(), Vec::new(), Vec::new());
+    let mut section = 0; // 0 none, 1 done, 2 needs, 3 other heading
+    for line in text.lines() {
+        let l = line.trim();
+        let head = l
+            .trim_start_matches('#')
+            .trim()
+            .trim_matches('*')
+            .trim()
+            .trim_end_matches(':')
+            .to_lowercase();
+        if head.starts_with("done for you") || head == "done" || head.starts_with("what i did") {
+            section = 1;
+            continue;
+        }
+        if head.starts_with("needs you") || head.starts_with("needs your") {
+            section = 2;
+            continue;
+        }
+        if l.starts_with('#') {
+            section = 3;
+            continue;
+        }
+        let Some(item) = l
+            .strip_prefix("- ")
+            .or_else(|| l.strip_prefix("* "))
+            .or_else(|| l.strip_prefix("• "))
+        else {
+            continue;
+        };
+        let item = item.trim().to_string();
+        if item.is_empty() || item.eq_ignore_ascii_case("nothing") || item.starts_with("None") {
+            continue;
+        }
+        match section {
+            1 => done.push(item),
+            2 => needs.push(item),
+            0 => loose.push(item),
+            _ => {}
+        }
+    }
+    if done.is_empty() && needs.is_empty() {
+        done = loose;
+    }
+    let tidy = |v: &mut Vec<String>| {
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|x| seen.insert(x.to_lowercase()));
+        for x in v.iter_mut() {
+            *x = x.replace("**", "");
+        }
+    };
+    tidy(&mut done);
+    tidy(&mut needs);
+    done.truncate(8);
+    needs.truncate(6);
+    (done, needs)
+}
+
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InitiativeEntry> {
+    let list = |s: String| serde_json::from_str::<Vec<String>>(&s).unwrap_or_default();
+    Ok(InitiativeEntry {
+        id: r.get(0)?,
+        at: r.get(1)?,
+        realm_id: r.get(2)?,
+        status: r.get(3)?,
+        done: list(r.get(4)?),
+        needs: list(r.get(5)?),
+        report: r.get(6)?,
+    })
+}
+
+impl RealmStore {
+    /// On unless turned off; `default` is the host's choice when it was never set.
+    pub fn initiative_enabled(&self, default: bool) -> bool {
+        match self.setting("initiative.enabled").ok().flatten().as_deref() {
+            Some("1") => true,
+            Some("0") => false,
+            _ => default,
+        }
+    }
+
+    pub fn set_initiative(&self, on: bool) -> Result<(), RealmError> {
+        self.set_setting("initiative.enabled", if on { "1" } else { "0" })?;
+        self.set_setting(
+            "initiative.next",
+            &if on {
+                (now_ms() + FIRST_DELAY_MS).to_string()
+            } else {
+                String::new()
+            },
+        )
+    }
+
+    pub fn initiative_next(&self) -> Option<i64> {
+        self.setting("initiative.next")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+    }
+
+    /// Ask for a run on the next tick.
+    pub fn initiative_soon(&self) -> Result<(), RealmError> {
+        self.set_setting("initiative.next", &now_ms().to_string())
+    }
+
+    pub fn initiative_log(&self, limit: i64) -> Result<Vec<InitiativeEntry>, RealmError> {
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT id, at, realm_id, status, done_json, needs_json, report FROM initiative_log ORDER BY id DESC LIMIT ?1",
+        )?;
+        let v = st.query_map([limit], row)?.collect::<Result<Vec<_>, _>>()?;
+        Ok(v)
+    }
+
+    pub fn add_initiative(
+        &self,
+        realm_id: &str,
+        status: &str,
+        report: &str,
+    ) -> Result<InitiativeEntry, RealmError> {
+        let (done, needs) = parse_report(report);
+        let db = self.db();
+        db.execute(
+            "INSERT INTO initiative_log (at, realm_id, status, done_json, needs_json, report) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                now_ms(),
+                realm_id,
+                status,
+                serde_json::to_string(&done).unwrap_or_default(),
+                serde_json::to_string(&needs).unwrap_or_default(),
+                report.chars().take(16_000).collect::<String>()
+            ],
+        )?;
+        let id = db.last_insert_rowid();
+        db.execute(
+            "DELETE FROM initiative_log WHERE id <= (SELECT id FROM initiative_log ORDER BY id DESC LIMIT 1 OFFSET ?1)",
+            [KEEP],
+        )?;
+        Ok(db.query_row(
+            "SELECT id, at, realm_id, status, done_json, needs_json, report FROM initiative_log WHERE id=?1",
+            [id],
+            row,
+        )?)
+    }
+
+    pub fn initiative_status(&self, default: bool) -> Result<InitiativeStatus, RealmError> {
+        let enabled = self.initiative_enabled(default);
+        Ok(InitiativeStatus {
+            enabled,
+            next_at: if enabled {
+                self.initiative_next()
+            } else {
+                None
+            },
+            running: self.setting("initiative.running").ok().flatten().as_deref() == Some("1"),
+            entries: self.initiative_log(12)?,
+        })
+    }
+}
+
+/// The next allowed run time at or after `t`: inside the local daytime window.
+pub fn next_slot(t: i64) -> i64 {
+    let Some(d) = Local.timestamp_millis_opt(t).single() else {
+        return t;
+    };
+    if d.hour() >= DAY.0 && d.hour() < DAY.1 {
+        return t;
+    }
+    let mut day = d.date_naive();
+    if d.hour() >= DAY.1 {
+        day = day.succ_opt().unwrap_or(day);
+    }
+    day.and_hms_opt(DAY.0, 5, 0)
+        .and_then(|n| Local.from_local_datetime(&n).earliest())
+        .map(|x| x.timestamp_millis())
+        .unwrap_or(t)
+}
+
+fn prompt(store: &RealmStore, context_files: &[String]) -> String {
+    let recent: Vec<String> = store
+        .initiative_log(5)
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|e| e.done.into_iter().chain(e.needs))
+        .take(30)
+        .collect();
+    let routines: Vec<String> = store
+        .routines(None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| !r.last_output.is_empty())
+        .take(6)
+        .map(|r| {
+            format!(
+                "- {} ({}): {}",
+                r.name,
+                r.last_status,
+                r.last_output
+                    .chars()
+                    .rev()
+                    .take(500)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect::<String>()
+                    .replace('\n', " ")
+            )
+        })
+        .collect();
+    let mut p = String::from(
+        "Work on my goals on your own for a while — I'm not here.\n\n\
+         1. Get my context: list_tasks, and read the files in Context/ you haven't read (About me, my company, my to-dos). Use recall for anything else.\n\
+         2. Pick the 1–3 most useful things you can move forward yourself right now, without me: draft something I'll need (a post, an email, a plan), research a decision on the web and write up the answer, build or fill in an app that tracks something I care about, break a big task into steps with due dates, tidy my list. Prefer finishing one thing fully over starting many.\n\
+         Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
+         3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
+         4. End with exactly this report, short, in plain words:\n\
+         ## Done for you\n- what you did — where it is (file, app or task)\n\
+         ## Needs you\n- only decisions or steps that truly need me (or \"- nothing\")\n",
+    );
+    if !context_files.is_empty() {
+        p.push_str(&format!(
+            "\nFiles in Context/: {}\n",
+            context_files.join(", ")
+        ));
+    }
+    if !routines.is_empty() {
+        p.push_str("\nWhat my routines reported lately (use it, don't redo it):\n");
+        p.push_str(&routines.join("\n"));
+        p.push('\n');
+    }
+    if !recent.is_empty() {
+        p.push_str(
+            "\nAlready done or raised in earlier runs — don't repeat these; build on them:\n",
+        );
+        for r in recent {
+            p.push_str(&format!("- {r}\n"));
+        }
+    }
+    p
+}
+
+impl RoutineHost {
+    /// Run the initiative engine if it's on and due. `default_on` is the host's default;
+    /// `(p, model)` the model unattended runs use. Returns the new entry when it ran.
+    pub async fn initiative_tick(
+        &self,
+        default_on: bool,
+        p: Provider,
+        model: &str,
+    ) -> Option<InitiativeEntry> {
+        if !self.store.initiative_enabled(default_on) || self.cancel.is_cancelled() {
+            return None;
+        }
+        let now = now_ms();
+        let next = match self.store.initiative_next() {
+            Some(n) => n,
+            None => {
+                let _ = self
+                    .store
+                    .set_setting("initiative.next", &(now + FIRST_DELAY_MS).to_string());
+                return None;
+            }
+        };
+        if now < next {
+            return None;
+        }
+        let slot = next_slot(now);
+        if slot > now {
+            let _ = self.store.set_setting("initiative.next", &slot.to_string());
+            return None;
+        }
+        let realm = self.store.list().ok()?.into_iter().next()?;
+        let _ = self.store.set_setting(
+            "initiative.next",
+            &next_slot(now + EVERY_HOURS * 3_600_000).to_string(),
+        );
+        let _ = self.store.set_setting("initiative.running", "1");
+        let files: Vec<String> = self
+            .files
+            .as_ref()
+            .and_then(|f| std::fs::read_dir(f.root().join("Context")).ok())
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| !n.starts_with('.'))
+                    .take(30)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let context = format!(
+            "You are running on your own (the initiative engine), at {}. Nobody is watching. Actions that need approval are declined automatically: list them under \"Needs you\".",
+            Local::now().format("%A %Y-%m-%d %H:%M")
+        );
+        let run = tokio::time::timeout(
+            std::time::Duration::from_secs(15 * 60),
+            self.ask(
+                &realm.id,
+                p,
+                model,
+                &prompt(&self.store, &files),
+                &context,
+                "◆ Working on your goals",
+            ),
+        )
+        .await;
+        let _ = self.store.set_setting("initiative.running", "0");
+        let (status, report) = match run {
+            Ok(Ok(v)) => v,
+            Ok(Err(e)) => ("error".into(), e),
+            Err(_) => ("error".into(), "Timed out after 15 minutes.".into()),
+        };
+        self.store.add_initiative(&realm.id, &status, &report).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_split_into_done_and_needs() {
+        let (d, n) = parse_report(
+            "Worked on the launch.\n\n## Done for you\n- Drafted the launch post — Drafts/launch.md\n- Added 3 tasks for the hoodie samples\n\n## Needs you\n- Pick the hoodie blank (I compared both in Research/blanks.md)\n",
+        );
+        assert_eq!(d.len(), 2);
+        assert!(d[0].starts_with("Drafted the launch post"));
+        assert_eq!(
+            n,
+            vec!["Pick the hoodie blank (I compared both in Research/blanks.md)"]
+        );
+        let (d, n) =
+            parse_report("**Done for you:**\n* Built the **Leads** app\n**Needs you:**\n- nothing");
+        assert_eq!((d.len(), n.len()), (1, 0));
+        assert_eq!(d[0], "Built the Leads app");
+        // Two reports in one run: only the last counts.
+        let (d, n) = parse_report(
+            "## Done for you\n- A\n## Needs you\n- X\nLet me do more.\n## Done for you\n- A\n- B\n## Needs you\n- X",
+        );
+        assert_eq!(
+            (d, n),
+            (vec!["A".to_string(), "B".into()], vec!["X".to_string()])
+        );
+        let (d, _) = parse_report("- one\n- two");
+        assert_eq!(d, vec!["one", "two"]);
+    }
+
+    #[test]
+    fn log_status_and_switch() {
+        let s = RealmStore::in_memory().unwrap();
+        assert!(s.initiative_enabled(true) && !s.initiative_enabled(false));
+        s.set_initiative(false).unwrap();
+        assert!(!s.initiative_enabled(true));
+        s.set_initiative(true).unwrap();
+        assert!(s.initiative_next().unwrap() > now_ms());
+        let realm = s.list().unwrap()[0].id.clone();
+        for i in 0..(KEEP + 5) {
+            s.add_initiative(&realm, "ok", &format!("## Done for you\n- thing {i}"))
+                .unwrap();
+        }
+        let st = s.initiative_status(true).unwrap();
+        assert!(st.enabled && !st.running);
+        assert_eq!(st.entries[0].done, vec![format!("thing {}", KEEP + 4)]);
+        assert_eq!(s.initiative_log(1000).unwrap().len() as i64, KEEP);
+        // The prompt carries what was already done, so it isn't repeated.
+        assert!(prompt(&s, &["About me.md".into()]).contains("thing 64"));
+    }
+
+    #[test]
+    fn runs_only_in_the_daytime() {
+        let at = |h: u32| {
+            Local
+                .from_local_datetime(
+                    &chrono::NaiveDate::from_ymd_opt(2030, 1, 10)
+                        .unwrap()
+                        .and_hms_opt(h, 30, 0)
+                        .unwrap(),
+                )
+                .earliest()
+                .unwrap()
+                .timestamp_millis()
+        };
+        assert_eq!(next_slot(at(12)), at(12));
+        let night = Local.timestamp_millis_opt(next_slot(at(2))).unwrap();
+        assert_eq!((night.hour(), night.minute()), (7, 5));
+        let late = Local.timestamp_millis_opt(next_slot(at(23))).unwrap();
+        assert_eq!(late.hour(), 7);
+        assert!(next_slot(at(23)) > at(23));
+    }
+}

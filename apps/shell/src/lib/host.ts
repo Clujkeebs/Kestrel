@@ -14,6 +14,8 @@ import {
   Commands,
   Events,
   type Appearance,
+  type InitiativeEntry,
+  type InitiativeStatus,
   type AppearanceChange,
   type RuleCard,
   type TeamAgent,
@@ -587,6 +589,17 @@ export const mail = {
     call(Commands.mailConnect, { email, password, host: host || null }),
   disconnect: (): Promise<void> => call(Commands.mailDisconnect),
 };
+
+/** Kestrel working on its own (the initiative engine). Null when there's no host. */
+export const initiative = {
+  status: (): Promise<InitiativeStatus | null> => (hasHost() ? call(Commands.initiativeStatus) : Promise.resolve(null)),
+  set: (enabled: boolean): Promise<void> => call(Commands.initiativeSet, { enabled }),
+  runNow: (): Promise<void> => call(Commands.initiativeRunNow),
+};
+
+export async function onInitiative(handler: (e: InitiativeEntry) => void): Promise<UnlistenFn> {
+  return on<InitiativeEntry>(Events.initiative, handler);
+}
 
 export async function onRoutine(handler: (r: RoutineRun) => void): Promise<UnlistenFn> {
   return on<RoutineRun>(Events.routine, handler);
