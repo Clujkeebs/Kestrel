@@ -31,8 +31,13 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
     ),
     (
         "appdata",
-        "read and change the data inside the operator's apps",
-        &["read_app", "add_to_app", "update_app_item"],
+        "read and change the data inside their apps, import a CSV into one",
+        &[
+            "read_app",
+            "add_to_app",
+            "update_app_item",
+            "import_into_app",
+        ],
     ),
     (
         "look",
@@ -105,6 +110,9 @@ const CUES: &[(&str, &[&str])] = &[
         &[
             "inventory",
             "profit",
+            "csv",
+            "import",
+            "spreadsheet",
             "sold",
             "how much",
             "how many",
@@ -290,9 +298,22 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
     // Only groups that mean "make something" must have had a call; reading data or a web
     // page may or may not be needed.
     const ACTIONS: &[&str] = &["build", "look", "schedule", "rules", "team"];
+    // Changing app data counts when the ask says to ("import my export", "mark it sold"):
+    // "build a Sales app and import my export" isn't done at the build. Naming an app's
+    // subject ("an inventory app") doesn't count.
+    const DATA_ACTS: &[&str] = &[
+        "import",
+        "csv",
+        "spreadsheet",
+        "mark ",
+        "log ",
+        "add a card",
+    ];
+    let lower = ask.to_lowercase();
+    let data_act = DATA_ACTS.iter().any(|w| lower.contains(w));
     route(&[ask])
         .iter()
-        .filter(|g| ACTIONS.contains(g))
+        .filter(|g| ACTIONS.contains(g) || (**g == "appdata" && data_act))
         .all(|g| {
             GROUPS
                 .iter()
@@ -395,6 +416,12 @@ mod tests {
             "the app is still to do"
         );
         assert!(request_covered(ask, &called(&["remember", "create_app"])));
+        let import = "Import my eBay export into a Sales app";
+        assert!(!request_covered(import, &called(&["create_app"])));
+        assert!(request_covered(
+            import,
+            &called(&["create_app", "import_into_app"])
+        ));
         assert!(request_covered(
             "Remember I ship Fridays",
             &called(&["remember"])

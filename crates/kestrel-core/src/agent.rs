@@ -190,6 +190,94 @@ fn list_key(
     (lists.len() == 1).then(|| lists[0].clone())
 }
 
+/// Rows of a CSV file (quotes, escaped quotes and commas inside quotes handled).
+pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut cell) = (Vec::new(), Vec::new(), String::new());
+    let mut quoted = false;
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, quoted) {
+            ('"', true) if chars.peek() == Some(&'"') => {
+                cell.push('"');
+                chars.next();
+            }
+            ('"', _) => quoted = !quoted,
+            (',', false) => row.push(std::mem::take(&mut cell)),
+            ('\r', false) => {}
+            ('\n', false) => {
+                row.push(std::mem::take(&mut cell));
+                if row.iter().any(|c| !c.trim().is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
+            }
+            (c, _) => cell.push(c),
+        }
+    }
+    row.push(cell);
+    if row.iter().any(|c| !c.trim().is_empty()) {
+        rows.push(row);
+    }
+    rows
+}
+
+/// "$1,234.50" → 1234.5 ; anything else stays text.
+fn csv_value(raw: &str) -> Value {
+    let t = raw.trim();
+    let n = t.trim_start_matches(['$', '£', '€']).replace(',', "");
+    if !t.is_empty() && t.len() < 20 {
+        if let Ok(v) = n.parse::<f64>() {
+            return json!(v);
+        }
+    }
+    json!(t)
+}
+
+/// Rows from a CSV mapped onto an app's fields: `columns` is {csv header: field key}.
+fn import_rows(csv: &str, columns: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
+    let rows = parse_csv(csv);
+    let Some((head, body)) = rows.split_first() else {
+        return Err("That file has no rows.".into());
+    };
+    let norm = |h: &str| h.trim().to_lowercase();
+    let mut map: Vec<(usize, String)> = Vec::new();
+    for (header, field) in columns {
+        let Some(field) = field.as_str().filter(|f| !f.is_empty()) else {
+            continue;
+        };
+        let at = head
+            .iter()
+            .position(|h| norm(h) == norm(header))
+            .ok_or_else(|| {
+                format!(
+                    "No column \"{header}\" in that file. Its columns: {}",
+                    head.join(", ")
+                )
+            })?;
+        map.push((at, field.to_string()));
+    }
+    if map.is_empty() {
+        return Err(format!(
+            "Say which columns go where with `columns` ({{\"csv column\": \"field key\"}}). Its columns: {}",
+            head.join(", ")
+        ));
+    }
+    Ok(body
+        .iter()
+        .map(|r| {
+            let mut o = serde_json::Map::new();
+            for (at, field) in &map {
+                o.insert(
+                    field.clone(),
+                    csv_value(r.get(*at).map(String::as_str).unwrap_or("")),
+                );
+            }
+            Value::Object(o)
+        })
+        .collect())
+}
+
 fn app_data_tool(
     store: &crate::realms::RealmStore,
     tool: &str,
@@ -263,15 +351,40 @@ fn app_data_tool(
                 })
                 .transpose()?
                 .unwrap_or_default();
-            let msg = if tool == "add_to_app" {
-                let Some(item) = i.get("item").and_then(Value::as_object) else {
-                    return Err("`item` must be an object of field values.".into());
+            let msg = if tool == "add_to_app" || tool == "import_into_app" {
+                // One entry (`item`), several (`items`), or rows read from a CSV (`_rows`).
+                let many = i
+                    .get("_rows")
+                    .or_else(|| i.get("items"))
+                    .and_then(Value::as_array)
+                    .cloned();
+                let items: Vec<Value> = match (many, i.get("item")) {
+                    (Some(v), _) => v,
+                    (None, Some(one)) => vec![one.clone()],
+                    _ => return Err("`item` must be an object of field values.".into()),
                 };
-                let mut item = item.clone();
-                item.insert("id".into(), json!(crate::realms::random_hex(4)));
-                item.insert("createdAt".into(), json!(crate::realms::now_ms()));
-                list.insert(0, Value::Object(item));
-                format!("Added an entry to {} ({} now).", app.title, list.len())
+                let now = crate::realms::now_ms();
+                let mut added = 0;
+                for (n, it) in items.iter().enumerate() {
+                    let Some(obj) = it.as_object() else {
+                        return Err("Each entry must be an object of field values.".into());
+                    };
+                    let mut obj = obj.clone();
+                    obj.insert("id".into(), json!(crate::realms::random_hex(4)));
+                    // Keep the file's order: the first row ends up on top.
+                    obj.insert("createdAt".into(), json!(now - n as i64));
+                    list.insert(added, Value::Object(obj));
+                    added += 1;
+                }
+                if added == 1 {
+                    format!("Added an entry to {} ({} now).", app.title, list.len())
+                } else {
+                    format!(
+                        "Added {added} entries to {} ({} now).",
+                        app.title,
+                        list.len()
+                    )
+                }
             } else {
                 let id = s("id");
                 let Some(changes) = i.get("changes").and_then(Value::as_object) else {
@@ -415,7 +528,7 @@ fn risk_of(name: &str) -> Risk {
         // The to-do list is the operator's own and every change is one tap to undo.
         "add_task" | "complete_task" => Risk::Create,
         // Entries in the operator's own apps: easy to see and change back in the app.
-        "add_to_app" | "update_app_item" => Risk::Create,
+        "add_to_app" | "update_app_item" | "import_into_app" => Risk::Create,
         "save_ghost_tab" => Risk::Create,
         // Typing a saved login only works on its own site, and the agent never sees it.
         "fill_saved_login" => Risk::Create,
@@ -531,7 +644,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "complete_task".into(),
-            description: "Tick off a task the operator says is done (or that you just did). `task` is its id or a unique part of its title.".into(),
+            description: "Tick off a task they say is done, or one you just did yourself in full. Never tick off a task that asks them to review, decide, pay or sign in — only they can do those. `task` is its id or a unique part of its title.".into(),
             schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
         },
         ToolSpec {
@@ -541,10 +654,18 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "add_to_app".into(),
-            description: "Add one entry to a list in an app (a card to the inventory, an expense to a log). `item` uses the app's field keys — call read_app first to see them. `key` is the list's storage key (optional when the app has one list).".into(),
+            description: "Add entries to a list in an app (a card to the inventory, an expense to a log): one as `item`, or up to 50 at once as `items`. They use the app's field keys — call read_app first to see them. `key` is the list's storage key (optional when the app has one list). For a CSV file, use import_into_app.".into(),
             schema: obj(
-                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "object" } }),
-                &["app", "item"],
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "object" }, "items": { "type": "array", "items": { "type": "object" } } }),
+                &["app"],
+            ),
+        },
+        ToolSpec {
+            name: "import_into_app".into(),
+            description: "Bring a CSV file from their files (an eBay, Whatnot, TCGplayer or bank export) into an app's list in one step. Call read_app first for the field keys, read_file to see the CSV's column names, then map them: columns = {\"CSV column\": \"field key\"}. Money like \"$12.50\" becomes a number. Every row is added.".into(),
+            schema: obj(
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "path": { "type": "string" }, "columns": { "type": "object" } }),
+                &["app", "path", "columns"],
             ),
         },
         ToolSpec {
@@ -786,6 +907,7 @@ fn summary(c: &ToolCall) -> String {
             a => format!("Read {a}"),
         },
         "add_to_app" => format!("Add to {}", s(i, "app")),
+        "import_into_app" => format!("Import {} into {}", s(i, "path"), s(i, "app")),
         "update_app_item" => format!("Update an entry in {}", s(i, "app")),
         "complete_task" => format!("Tick off: {}", s(i, "task")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
@@ -1361,6 +1483,25 @@ async fn execute(
                 .clone()
                 .ok_or_else(|| "Apps aren't available here.".to_string())?;
             app_data_tool(&store, &call.name, i)
+        }
+        "import_into_app" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            let p = files()?.preview(s(i, "path")).map_err(|e| e.to_string())?;
+            let text = p
+                .text
+                .ok_or_else(|| p.reason.unwrap_or_else(|| "Can't read that file.".into()))?;
+            let columns = i
+                .get("columns")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let rows = import_rows(&text, &columns)?;
+            let mut with = i.clone();
+            with["_rows"] = Value::Array(rows);
+            app_data_tool(&store, "import_into_app", &with)
         }
         "add_task" | "list_tasks" | "complete_task" => {
             let (store, realm) = ctx
@@ -2123,11 +2264,36 @@ mod tests {
                 "",
             )
             .unwrap();
+        // A CSV export comes in whole, mapped onto the app's fields, money as numbers.
+        let rows = import_rows(
+            "Title,Sold For,Date\n\"Pikachu, promo\",$18.00,2026-11-01\nMew,\"$1,200.50\",2026-11-02\n",
+            json!({ "Title": "name", "sold for": "price" }).as_object().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                json!({"name": "Pikachu, promo", "price": 18.0}),
+                json!({"name": "Mew", "price": 1200.5})
+            ]
+        );
+        assert!(
+            import_rows("A,B\n1,2", json!({ "Nope": "x" }).as_object().unwrap())
+                .unwrap_err()
+                .contains("Its columns: A, B")
+        );
+        let many = app_data_tool(
+            &store,
+            "import_into_app",
+            &json!({ "app": "Card Inventory", "_rows": rows }),
+        )
+        .unwrap();
+        assert!(many.starts_with("Added 2 entries"), "{many}");
         let add = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
-        assert!(add.contains("1 now"), "{add}");
+        assert!(add.contains("3 now"), "{add}");
         let read = app_data_tool(&store, "read_app", &json!({ "app": "Card Inventory" })).unwrap();
         assert!(
-            read.contains("cards (1 entries)") && read.contains("Charizard"),
+            read.contains("cards (3 entries)") && read.contains("Charizard"),
             "{read}"
         );
         let id = serde_json::from_str::<Value>(&store.app_data("CardInventory").unwrap()["cards"])

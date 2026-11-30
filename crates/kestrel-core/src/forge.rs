@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 
 pub const MAX_APPS: i64 = 64;
 pub const MAX_KEYS: i64 = 256;
-pub const MAX_VALUE: usize = 64 * 1024;
-pub const MAX_APP_DATA: i64 = 1024 * 1024;
+/// One saved value (a whole list): room for a few thousand rows from an imported export.
+pub const MAX_VALUE: usize = 512 * 1024;
+pub const MAX_APP_DATA: i64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -223,7 +224,7 @@ impl RealmStore {
         )?;
         if keys >= MAX_KEYS || bytes + value.len() as i64 > MAX_APP_DATA {
             return Err(RealmError::Invalid(
-                "This app's storage is full (256 keys / 1 MB).".into(),
+                "This app's storage is full (256 keys / 4 MB).".into(),
             ));
         }
         db.execute(

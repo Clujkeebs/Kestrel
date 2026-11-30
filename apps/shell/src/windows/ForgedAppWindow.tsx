@@ -56,7 +56,7 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
           if (
             typeof m.key === "string" &&
             KEY.test(m.key) &&
-            (m.value === null || (typeof m.value === "string" && m.value.length <= 65536))
+            (m.value === null || (typeof m.value === "string" && m.value.length <= 524288))
           )
             void forge.setData(name, m.key, m.value).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
           break;
