@@ -129,6 +129,26 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
         if item.is_empty() || item.eq_ignore_ascii_case("nothing") || item.starts_with("None") {
             continue;
         }
+        // Not work: looking around ("Checked for existing app data"), searches that found
+        // nothing, or "no changes needed" don't belong on Today.
+        let low = item.to_lowercase();
+        let noise = (section == 1
+            && ([
+                "checked ",
+                "looked ",
+                "read ",
+                "listed ",
+                "reviewed your",
+                "ran ",
+                "searched ",
+            ]
+            .iter()
+            .any(|p| low.trim_start_matches("**").starts_with(p))
+                && !low.contains("kestrel/")))
+            || (section == 2 && (low.starts_with("no ") && low.contains("needed")));
+        if noise {
+            continue;
+        }
         match section {
             1 => done.push(item),
             2 => needs.push(item),
@@ -557,6 +577,21 @@ impl RoutineHost {
 mod tests {
     use super::*;
     use chrono::{Local, TimeZone};
+
+    #[test]
+    fn reports_drop_what_isnt_work() {
+        let (d, n) = parse_report(
+            "## Done for you\n- Wrote mug descriptions — Kestrel/Drafts/mugs.md\n- Checked for existing app data — none exists.\n- Ran multiple web searches — nothing useful; dropped.\n## Needs you\n- Price the planters — I need your costs.\n- No Kestrel routine changes needed.",
+        );
+        assert_eq!(
+            d,
+            vec!["Wrote mug descriptions — Kestrel/Drafts/mugs.md".to_string()]
+        );
+        assert_eq!(
+            n,
+            vec!["Price the planters — I need your costs.".to_string()]
+        );
+    }
 
     #[test]
     fn reports_split_into_done_and_needs() {
