@@ -122,6 +122,8 @@ export const Commands = {
   connectorToken: "connector_token",
   /** Bring in a Claude data export (.zip or conversations.json, base64): chats become searchable, memories saved. */
   claudeImport: "claude_import",
+  /** The same, in pieces, for exports over the upload limit (server). */
+  claudeImportPart: "claude_import_part",
   /** The initiative engine: Kestrel works on your goals on its own every few hours. */
   initiativeStatus: "initiative_status",
   initiativeSet: "initiative_set",

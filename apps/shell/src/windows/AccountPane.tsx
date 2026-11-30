@@ -3,7 +3,7 @@ import { deleteAccount, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
-import { claudeHistory, connector, fileToBase64, type ClaudeImportSummary } from "../lib/host";
+import { claudeHistory, connector, type ClaudeImportSummary } from "../lib/host";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
 function ConnectClaude() {
@@ -71,19 +71,21 @@ function ConnectClaude() {
 /** Bring Claude history in: the data export becomes searchable past chats + memories. */
 function ClaudeHistory() {
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [done, setDone] = useState<ClaudeImportSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
     setDone(null);
-    if (file.size > 25 * 1024 * 1024) {
-      setError("That file is over 25 MB. Open the zip and pick just conversations.json.");
+    if (file.size > 200 * 1024 * 1024) {
+      setError("That file is over 200 MB. Open the zip and pick just conversations.json.");
       return;
     }
     setBusy(true);
+    setProgress(0);
     try {
-      setDone(await claudeHistory.import(await fileToBase64(file)));
+      setDone(await claudeHistory.importFile(file, setProgress));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -104,7 +106,11 @@ function ClaudeHistory() {
         <li>Download it, then pick it below (on iPad it's in Files → Downloads).</li>
       </ol>
       <label className={`k-btn k-btn-accent mt-3 inline-flex cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`}>
-        {busy ? "Reading your chats…" : "Choose the export file"}
+        {busy
+          ? progress > 0 && progress < 1
+            ? `Uploading… ${Math.round(progress * 100)}%`
+            : "Reading your chats…"
+          : "Choose the export file"}
         <input
           type="file"
           accept=".zip,.json,application/zip,application/json"

@@ -201,7 +201,10 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
             _ => {}
         }
     }
-    let limit = if path == "/v1/ipc/files_upload" || path == "/v1/ipc/claude_import" {
+    let limit = if matches!(
+        path.as_str(),
+        "/v1/ipc/files_upload" | "/v1/ipc/claude_import" | "/v1/ipc/claude_import_part"
+    ) {
         MAX_UPLOAD_BODY
     } else if path.starts_with("/v1/sync/files/") {
         MAX_SYNC_BODY

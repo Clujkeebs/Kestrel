@@ -4,6 +4,12 @@ import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
 import type { AppId } from "../apps/types";
 import { openApp } from "../lib/actions";
+import { inServer } from "../lib/host";
+import { serverMe } from "../lib/server";
+
+/** On a shared server, the Browser and Terminal run as the owner only: others don't get the tiles. */
+const OWNER_ONLY: AppId[] = ["browser", "terminal"];
+const shown = (id: AppId) => !(inServer() && serverMe() && !serverMe()?.owner && OWNER_ONLY.includes(id));
 import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";
@@ -196,7 +202,7 @@ export function Dock() {
       >
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
-      {DOCK_ORDER.map(appTile)}
+      {DOCK_ORDER.filter(shown).map(appTile)}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1]" />
       {DOCK_SYSTEM.map(appTile)}
       {minimized.length > 0 && <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1]" />}

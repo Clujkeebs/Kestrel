@@ -330,11 +330,11 @@ export const files = {
 };
 
 /** Read a picked file as base64 (no data: prefix) for {@link files.upload}. */
-export function fileToBase64(file: File): Promise<string> {
+export function fileToBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
-    r.onerror = () => reject(new Error(`Couldn't read ${file.name}.`));
+    r.onerror = () => reject(new Error(`Couldn't read ${file instanceof File ? file.name : "that file"}.`));
     r.readAsDataURL(file);
   });
 }
@@ -580,6 +580,21 @@ export interface ClaudeImportSummary {
 /** Bring in a Claude data export (the .zip from claude.ai → Settings → Privacy → Export data). */
 export const claudeHistory = {
   import: (dataBase64: string): Promise<ClaudeImportSummary> => call(Commands.claudeImport, { dataBase64 }),
+  /** Any size up to 200 MB: on the server, big files go up in 8 MB pieces. */
+  importFile: async (file: File, onProgress?: (done: number) => void): Promise<ClaudeImportSummary> => {
+    const PART = 8 * 1024 * 1024;
+    if (!inServer() || file.size <= PART) return call(Commands.claudeImport, { dataBase64: await fileToBase64(file) });
+    const uploadId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    let out: ClaudeImportSummary | null = null;
+    for (let i = 0, at = 0; at < file.size; i++, at += PART) {
+      const last = at + PART >= file.size;
+      const piece = file.slice(at, at + PART);
+      out = await call(Commands.claudeImportPart, { uploadId, index: i, dataBase64: await fileToBase64(piece), last });
+      onProgress?.(Math.min(1, (at + PART) / file.size));
+    }
+    if (!out) throw new Error("That export was empty.");
+    return out;
+  },
 };
 
 /** The mailbox that email-triggered routines watch. */

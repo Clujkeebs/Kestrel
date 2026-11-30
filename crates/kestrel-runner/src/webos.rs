@@ -983,6 +983,52 @@ impl UserOs {
                 let (st, data): (_, String) = (self.store.clone(), arg(&a, "dataBase64")?);
                 to_value(blocking(move || st.import_claude_export_base64(&data)).await?.map_err(s)?)
             }
+            // A big export arrives in pieces (each under the request limit), then is read once.
+            "claude_import_part" => {
+                use base64::Engine;
+                let (id, index, data, last): (String, u32, String, bool) =
+                    (arg(&a, "uploadId")?, arg(&a, "index")?, arg(&a, "dataBase64")?, arg(&a, "last")?);
+                if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Err("Bad upload id.".into());
+                }
+                let root = self.files.as_ref().ok_or("Files aren't available here.")?.root().to_path_buf();
+                let st = self.store.clone();
+                to_value(
+                    blocking(move || -> Result<Option<kestrel_core::chats_import::ImportSummary>, String> {
+                        let dir = root.join(".kestrel-imports");
+                        std::fs::create_dir_all(&dir).map_err(s)?;
+                        let path = dir.join(format!("{id}.part"));
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(data.trim())
+                            .map_err(|_| "That upload was damaged — try again.".to_string())?;
+                        let have = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                        if index == 0 && have > 0 {
+                            std::fs::remove_file(&path).map_err(s)?;
+                        } else if index > 0 && have == 0 {
+                            return Err("That upload lost a piece — start again.".into());
+                        }
+                        if have + bytes.len() as u64 > 200 * 1024 * 1024 {
+                            let _ = std::fs::remove_file(&path);
+                            return Err("Exports up to 200 MB can be brought in. Open the zip and pick just conversations.json.".into());
+                        }
+                        use std::io::Write;
+                        std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(&path)
+                            .and_then(|mut f| f.write_all(&bytes))
+                            .map_err(s)?;
+                        if !last {
+                            return Ok(None);
+                        }
+                        let all = std::fs::read(&path).map_err(s);
+                        let _ = std::fs::remove_file(&path);
+                        let realm = st.list().map_err(s)?.into_iter().next().ok_or("No space yet.")?;
+                        st.import_claude_export(&all?, &realm.id).map(Some).map_err(s)
+                    })
+                    .await??,
+                )
+            }
             "initiative_status" => {
                 let mut st = blocking({
                     let r = r.clone();
