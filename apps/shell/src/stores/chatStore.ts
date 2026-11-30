@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ApprovalRequest, ProviderId, TokenEvent, ToolEvent } from "@kestrel/protocols";
-import { approvalRespond, chatCancel, chatLive, chatStart, hasHost, killSwitch, realmClear, realmMessages } from "../lib/host";
+import { approvalRespond, chatCancel, chatLive, chatStart, hasHost, inServer, killSwitch, realmClear, realmMessages } from "../lib/host";
 import { uid } from "../lib/time";
 import { useRoi } from "./roiStore";
 
@@ -30,7 +30,7 @@ export interface SendOptions {
 interface ChatState {
   byRealm: Record<string, ChatMessage[]>;
   /** requestId → where its tokens go. */
-  streams: Record<string, { realm: string; messageId: string }>;
+  streams: Record<string, { realm: string; messageId: string; realmId?: string }>;
   activeStreams: number;
   approvals: ApprovalRequest[];
   handleTool: (e: ToolEvent) => void;
@@ -51,6 +51,47 @@ function patch(s: ChatState, realm: string, id: string, fn: (m: ChatMessage) => 
 }
 
 const pendingText = new Map<string, string>();
+/** When each live reply last got text: a quiet one is checked against the server. */
+const lastToken = new Map<string, number>();
+let watching: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * A reply whose live text stopped arriving (the event stream dropped on a sleepy iPad or a
+ * flaky network) catches up from the server instead of sitting empty until a reload.
+ */
+function watchStreams() {
+  if (watching || !inServer()) return;
+  watching = setInterval(() => {
+    const st = useChat.getState();
+    const quiet = Object.entries(st.streams).filter(([id]) => Date.now() - (lastToken.get(id) ?? 0) > 15_000);
+    if (Object.keys(st.streams).length === 0) {
+      if (watching) clearInterval(watching);
+      watching = null;
+      return;
+    }
+    if (quiet.length === 0) return;
+    void chatLive().then((live) => {
+      for (const [id, route] of quiet) {
+        lastToken.set(id, Date.now());
+        const l = live.find((x) => x.requestId === id);
+        if (l) {
+          useChat.setState((s) =>
+            patch(s, route.realm, route.messageId, (m) => (l.text.length > m.content.length ? { ...m, content: l.text } : m)),
+          );
+        } else {
+          // It finished while the stream was down: show what was saved.
+          useChat.setState((s) => {
+            const streams = { ...s.streams };
+            delete streams[id];
+            return { streams, activeStreams: Object.keys(streams).length };
+          });
+          lastToken.delete(id);
+          if (route.realmId) void useChat.getState().loadHistory(route.realm, route.realmId);
+        }
+      }
+    });
+  }, 5_000);
+}
 let flushFrame: number | ReturnType<typeof setTimeout> | null = null;
 
 /** Per-realm transcript on screen; the desktop app loads and persists it in kestrel-core's realm DB. */
@@ -100,7 +141,12 @@ export const useChat = create<ChatState>()((set, get) => ({
       model: opts.model,
     });
     const requestId = uid("req_");
-    set((s) => ({ streams: { ...s.streams, [requestId]: { realm, messageId } }, activeStreams: s.activeStreams + 1 }));
+    set((s) => ({
+      streams: { ...s.streams, [requestId]: { realm, messageId, realmId: opts.realmId } },
+      activeStreams: s.activeStreams + 1,
+    }));
+    lastToken.set(requestId, Date.now());
+    watchStreams();
     try {
       // Rust assembles history from this realm's database rows — never from UI state.
       await chatStart({
@@ -118,6 +164,8 @@ export const useChat = create<ChatState>()((set, get) => ({
   },
 
   handleToken: (raw) => {
+    lastToken.set(raw.requestId, Date.now());
+    if (raw.done) lastToken.delete(raw.requestId);
     // Text arrives a few characters at a time: gather it and paint once per frame, so a fast
     // stream doesn't re-render the chat dozens of times a second (felt as lag on iPad).
     const key = raw.requestId;
@@ -200,9 +248,11 @@ export const useChat = create<ChatState>()((set, get) => ({
         if (l.realmId !== realmId || get().streams[l.requestId]) continue;
         const messageId = get().push(realm, { role: "assistant", content: l.text, status: "streaming" });
         set((s) => ({
-          streams: { ...s.streams, [l.requestId]: { realm, messageId } },
+          streams: { ...s.streams, [l.requestId]: { realm, messageId, realmId } },
           activeStreams: s.activeStreams + 1,
         }));
+        lastToken.set(l.requestId, Date.now());
+        watchStreams();
       }
     } catch {
       /* keep whatever is on screen */

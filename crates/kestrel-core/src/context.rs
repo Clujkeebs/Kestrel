@@ -34,6 +34,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "read and change the data inside their apps, import a CSV into one",
         &[
             "read_app",
+            "remove_app",
             "add_to_app",
             "update_app_item",
             "import_into_app",

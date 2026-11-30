@@ -71,8 +71,6 @@ pub struct UserOs {
     /// Approvals still waiting for an answer (approval id → the event), so a tab opened
     /// from the "needs your OK" notification shows them.
     waiting: Mutex<std::collections::HashMap<String, Value>>,
-    /// Models each connected provider offers (for Auto), refreshed hourly.
-    model_cache: Mutex<std::collections::HashMap<&'static str, (Instant, Vec<String>)>>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -329,7 +327,6 @@ impl UserOs {
                 .unwrap_or_default(),
             live: Default::default(),
             waiting: Default::default(),
-            model_cache: Default::default(),
             server_cancel,
             events,
             push,
@@ -455,73 +452,14 @@ impl UserOs {
         out
     }
 
-    /// Auto's choices for this turn: every provider with a key (Kilo's free tier always),
-    /// with the models it offers. Paid ones drop out once the space's budget is used up.
     async fn auto_for(
         &self,
         job: kestrel_core::router::Job,
         realm_id: &str,
     ) -> Option<Arc<kestrel_core::router::Auto>> {
-        use kestrel_core::Provider as P;
-        let mut options = Vec::new();
-        for p in [P::Kilo, P::Anthropic, P::Openrouter, P::Openai, P::Xai] {
-            let v = self.vault.clone();
-            let Ok(Ok(Some(cred))) = blocking(move || v.credential(p)).await else {
-                continue;
-            };
-            if p != P::Kilo {
-                if matches!(&cred, kestrel_core::vault::Credential::ApiKey(k) if k.is_empty()) {
-                    continue;
-                }
-                let (st, rid) = (self.store.clone(), realm_id.to_string());
-                if !matches!(
-                    blocking(move || st.budget_left(&rid, p, "paid")).await,
-                    Ok(Ok(_))
-                ) {
-                    continue;
-                }
-            }
-            let models = if p == P::Kilo {
-                Vec::new()
-            } else {
-                let cached = self
-                    .model_cache
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(p.id())
-                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(3600))
-                    .map(|(_, m)| m.clone());
-                match cached {
-                    Some(m) => m,
-                    None => {
-                        let m = tokio::time::timeout(
-                            Duration::from_secs(8),
-                            self.gateway.list_models(p, &cred),
-                        )
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .unwrap_or_default();
-                        if !m.is_empty() {
-                            self.model_cache
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .insert(p.id(), (Instant::now(), m.clone()));
-                        }
-                        m
-                    }
-                }
-            };
-            if p != P::Kilo && models.is_empty() {
-                continue;
-            }
-            options.push(kestrel_core::router::Option_ {
-                provider: p,
-                cred,
-                models,
-            });
-        }
-        (!options.is_empty()).then(|| Arc::new(kestrel_core::router::Auto::new(job, options)))
+        kestrel_core::router::gather(&self.vault, &self.gateway, &self.store, realm_id, job)
+            .await
+            .map(Arc::new)
     }
 
     pub fn routine_host(&self) -> RoutineHost {
@@ -1855,7 +1793,12 @@ impl UserOs {
                     approvals: os.approvals.clone(),
                     autonomy,
                     unattended: false,
-                    model: Some((provider_id.clone(), model.clone())),
+                    // A routine scheduled from an Auto chat runs on Auto too.
+                    model: Some(if auto.is_some() {
+                        ("kilo".to_string(), "auto".to_string())
+                    } else {
+                        (provider_id.clone(), model.clone())
+                    }),
                     mcp: os.mcp.clone(),
                     tainted: Default::default(),
                     secrets,

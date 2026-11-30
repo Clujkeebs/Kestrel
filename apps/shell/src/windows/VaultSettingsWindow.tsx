@@ -302,6 +302,35 @@ function UsageMeter() {
   );
 }
 
+/** What Auto can reach for each kind of step, given the keys connected here. */
+function AutoCoverage({ has }: { has: (id: string) => boolean }) {
+  const or = has("openrouter");
+  const rows: [string, string][] = [
+    ["Chores", "the free model"],
+    ["Writing", has("anthropic") || or ? "Claude Haiku" : has("openai") ? "GPT mini" : "the free model"],
+    ["Code and planning", has("anthropic") || or ? "Claude Opus" : has("openai") ? "GPT" : has("xai") ? "Grok" : "the free model"],
+    ["Research", or ? "Gemini (via OpenRouter)" : has("anthropic") ? "Claude Sonnet" : has("openai") ? "GPT" : "the free model"],
+  ];
+  return (
+    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="auto-coverage">
+      <div className="k-label">Auto picks, with what you've connected</div>
+      <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
+        {rows.map(([job, model]) => (
+          <li key={job} className="flex justify-between gap-2">
+            <span className="text-mute">{job}</span>
+            <span className="text-right text-ink">{model}</span>
+          </li>
+        ))}
+      </ul>
+      {!or && (
+        <p className="mt-2 text-[11.5px] leading-snug text-faint">
+          One OpenRouter sign-in (below) gives Auto Claude, Gemini and GPT together, paid per use.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Providers() {
   const { status, error, refresh } = useVault();
   useEffect(() => {
@@ -329,6 +358,7 @@ function Providers() {
       ) : error ? (
         <div className="mb-4 rounded-[10px] bg-danger/10 px-3.5 py-3 text-[12px] text-danger">{error}</div>
       ) : null}
+      {inServer() && <AutoCoverage has={(id) => !!status?.find((s) => s.provider === id)?.hasKey} />}
       <UsageMeter />
       <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {PROVIDERS.map((p, i) => (

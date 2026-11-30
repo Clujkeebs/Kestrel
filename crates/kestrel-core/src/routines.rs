@@ -755,6 +755,23 @@ impl RoutineHost {
         event: Option<&str>,
     ) -> Result<(String, String), String> {
         let realm = self.store.get(realm_id).map_err(|e| e.to_string())?;
+        // Auto: the first step's model from the job; the agent loop switches per step.
+        let (p, model, auto) = if model == "auto" {
+            let job = crate::router::job_for(prompt);
+            let auto =
+                crate::router::gather(&self.vault, &self.gateway, &self.store, realm_id, job).await;
+            match auto.as_ref().and_then(|a| a.pick(job)) {
+                Some((pp, mm)) => (pp, mm, auto.map(Arc::new)),
+                None => (
+                    Provider::Kilo,
+                    Provider::KILO_FREE_TOOL_MODEL.to_string(),
+                    None,
+                ),
+            }
+        } else {
+            (p, model.to_string(), None)
+        };
+        let model = model.as_str();
         let cred = self
             .vault
             .credential(p)
@@ -798,7 +815,7 @@ impl RoutineHost {
             tools: None,
             today: None,
             connectors: None,
-            auto: None,
+            auto: auto.clone(),
         };
         let mut ev = Collect {
             text: String::new(),
@@ -827,6 +844,20 @@ impl RoutineHost {
         }
         match res {
             Ok((_, usage)) => {
+                // Auto used several models: each one's tokens under its own name.
+                let mut usage = Some(usage);
+                if let Some(a) = &auto {
+                    let used = a.used.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let mut names: Vec<(Provider, &str)> =
+                        used.iter().map(|(p, m, _)| (*p, m.as_str())).collect();
+                    names.dedup();
+                    if names.len() > 1 {
+                        usage = None;
+                        for (up, um, u) in &used {
+                            let _ = self.store.record_usage(realm_id, up.id(), um, *u);
+                        }
+                    }
+                }
                 if keep {
                     let _ = self.store.append_reply(
                         realm_id,
@@ -836,7 +867,7 @@ impl RoutineHost {
                             model,
                             status: "done",
                             error: None,
-                            usage: Some(usage),
+                            usage,
                         },
                     );
                 }

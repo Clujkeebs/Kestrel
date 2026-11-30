@@ -337,6 +337,86 @@ impl Auto {
     }
 }
 
+/// Models each provider offers, per key, for an hour (keyed by a hash of the key, never the key).
+type ModelLists = std::collections::HashMap<u64, (std::time::Instant, Vec<String>)>;
+static MODELS: std::sync::LazyLock<Mutex<ModelLists>> = std::sync::LazyLock::new(Default::default);
+
+fn key_id(p: Provider, cred: &Credential) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.id().hash(&mut h);
+    if let Credential::ApiKey(k) = cred {
+        k.as_str().hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Auto's choices for a turn: every provider with a key (Kilo's free tier always), with the
+/// models it offers. Paid ones drop out once the space's monthly budget is used up.
+pub async fn gather(
+    vault: &crate::vault::Vault,
+    gw: &crate::gateway::Gateway,
+    store: &crate::realms::RealmStore,
+    realm_id: &str,
+    job: Job,
+) -> Option<Auto> {
+    use Provider as P;
+    let mut options = Vec::new();
+    for p in [P::Kilo, P::Anthropic, P::Openrouter, P::Openai, P::Xai] {
+        let Ok(Some(cred)) = vault.credential(p) else {
+            continue;
+        };
+        if p != P::Kilo {
+            if matches!(&cred, Credential::ApiKey(k) if k.is_empty()) {
+                continue;
+            }
+            if store.budget_left(realm_id, p, "paid").is_err() {
+                continue;
+            }
+        }
+        let models = if p == P::Kilo {
+            Vec::new()
+        } else {
+            let id = key_id(p, &cred);
+            let cached = MODELS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&id)
+                .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(3600))
+                .map(|(_, m)| m.clone());
+            match cached {
+                Some(m) => m,
+                None => {
+                    let m = tokio::time::timeout(
+                        std::time::Duration::from_secs(8),
+                        gw.list_models(p, &cred),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+                    if !m.is_empty() {
+                        MODELS
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(id, (std::time::Instant::now(), m.clone()));
+                    }
+                    m
+                }
+            }
+        };
+        if p != P::Kilo && models.is_empty() {
+            continue;
+        }
+        options.push(Option_ {
+            provider: p,
+            cred,
+            models,
+        });
+    }
+    (!options.is_empty()).then(|| Auto::new(job, options))
+}
+
 /// A plain name for a model, for the "Using … for research" line.
 pub fn model_name(p: Provider, model: &str) -> String {
     let m = model.rsplit('/').next().unwrap_or(model);

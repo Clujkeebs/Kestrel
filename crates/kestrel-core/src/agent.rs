@@ -588,6 +588,8 @@ fn risk_of(name: &str) -> Risk {
         "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
         "create_agent" | "create_realm" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
+        // Deletes the app and its data for good.
+        "remove_app" => Risk::High,
         _ => Risk::High,
     }
 }
@@ -694,6 +696,11 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             name: "complete_task".into(),
             description: "Tick off a task they say is done, or one you just did yourself in full. Never tick off a task that asks them to review, decide, pay or sign in — only they can do those. `task` is its id or a unique part of its title.".into(),
             schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
+        },
+        ToolSpec {
+            name: "remove_app".into(),
+            description: "Delete one of their apps and all the data saved in it, when they ask (e.g. \"delete the Orders app\"). `app` is its name or title. This can't be undone, so Kestrel always asks them first.".into(),
+            schema: obj(json!({ "app": { "type": "string" } }), &["app"]),
         },
         ToolSpec {
             name: "read_app".into(),
@@ -1007,6 +1014,7 @@ fn summary(c: &ToolCall) -> String {
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
         "remove_widget" => format!("Remove desktop widget {}", s(i, "name")),
+        "remove_app" => format!("Delete the app {} and everything saved in it", s(i, "app")),
         "propose_rule" => format!(
             "Draft rule card: {}",
             s(i, "title").chars().take(80).collect::<String>()
@@ -1656,6 +1664,22 @@ async fn execute(
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
             }
             app_data_tool(&store, &call.name, i)
+        }
+        "remove_app" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err(
+                    "Needs you: deleting an app needs them. List it under Needs you instead."
+                        .into(),
+                );
+            }
+            let app = find_app(&store, s(i, "app"))
+                .ok_or_else(|| format!("There's no app called {}.", s(i, "app")))?;
+            store.remove_app(&app.name).map_err(|e| e.to_string())?;
+            Ok(format!("Deleted {} and its data.", app.title))
         }
         "import_into_app" => {
             let (store, _) = ctx

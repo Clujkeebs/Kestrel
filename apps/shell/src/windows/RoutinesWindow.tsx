@@ -203,7 +203,8 @@ function NewRoutine({
   onDone: () => void;
   preset?: Preset | null;
 }) {
-  const { aiProvider, aiModels } = useSettings();
+  const { aiProvider, aiModels, autoModel } = useSettings();
+  const autoOn = autoModel && inServer();
   const [usage, setUsage] = useState<ModelUsage[] | null>(null);
   useEffect(() => {
     void usageMonth()
@@ -211,7 +212,7 @@ function NewRoutine({
       .catch(() => setUsage(null));
   }, []);
   const model = aiModels[aiProvider] ?? "";
-  const cost = usage && model ? runCost(usage, aiProvider, model) : null;
+  const cost = usage && model && !autoOn ? runCost(usage, aiProvider, model) : null;
   const [name, setName] = useState(preset?.name ?? "");
   const [kind, setKind] = useState<RoutineKind>(preset ? "prompt" : recipes.length ? "recipe" : "prompt");
   const [target, setTarget] = useState(preset?.prompt ?? recipes[0]?.name ?? "");
@@ -250,8 +251,8 @@ function NewRoutine({
                   ? "on:email"
                   : "on:webhook",
         runner,
-        provider: aiProvider,
-        model: aiModels[aiProvider] ?? "",
+        provider: autoOn ? "kilo" : aiProvider,
+        model: autoOn ? "auto" : (aiModels[aiProvider] ?? ""),
       });
       onDone();
     } catch (e) {
@@ -412,9 +413,11 @@ function NewRoutine({
       {kind === "prompt" && (
         <p className="mb-3 text-[11.5px] text-faint">
           Uses{" "}
-          {aiProvider === "kilo" && (aiModels[aiProvider] ?? "").endsWith("/free")
-            ? "the free model"
-            : `${aiProvider} · ${aiModels[aiProvider] || "pick a model in the chat"}`}
+          {autoOn
+            ? "Auto (the best model you've connected for each step; with only the free model, it costs nothing)"
+            : aiProvider === "kilo" && (aiModels[aiProvider] ?? "").endsWith("/free")
+              ? "the free model"
+              : `${aiProvider} · ${aiModels[aiProvider] || "pick a model in the chat"}`}
           . Runs on its own and follows this space's safety setting — anything that would ask you is skipped and reported as “needs you”.
           {cost && (
             <span className="mt-1 block text-mute" data-testid="routine-cost">
