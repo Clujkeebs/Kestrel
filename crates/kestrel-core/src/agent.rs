@@ -202,6 +202,32 @@ fn list_key(
     (lists.len() == 1).then(|| lists[0].clone())
 }
 
+/// An entry that's a placeholder, not their data ("Test Candle", "Sample item", "Example").
+fn looks_made_up(i: &Value) -> bool {
+    fn strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.to_lowercase()),
+            Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for k in ["item", "items", "changes"] {
+        if let Some(v) = i.get(k) {
+            strings(v, &mut all);
+        }
+    }
+    all.iter().any(|s| {
+        s.split(|c: char| !c.is_alphanumeric()).any(|w| {
+            matches!(
+                w,
+                "test" | "sample" | "example" | "demo" | "placeholder" | "dummy" | "lorem"
+            )
+        })
+    })
+}
+
 /// Rows of a CSV file (quotes, escaped quotes and commas inside quotes handled).
 pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let (mut rows, mut row, mut cell) = (Vec::new(), Vec::new(), String::new());
@@ -450,6 +476,12 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             format!("Added “{}” to your tasks{when}.", s("title"))
         }
         "complete_task" | "add_to_app" | "update_app_item" => output.to_string(),
+        // The note to the model stays out of what they read.
+        "connect_service" => output
+            .split(" [Kestrel:")
+            .next()
+            .unwrap_or(output)
+            .to_string(),
         "remember" => format!("Saved to memory: {}", s("content")),
         "write_file" => format!("{}.", output.trim_end_matches('.')),
         "set_appearance" => {
@@ -1540,6 +1572,10 @@ async fn execute(
                 .memory
                 .clone()
                 .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            // Nobody's watching: their apps hold real numbers, so no test or sample rows.
+            if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
+                return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
+            }
             app_data_tool(&store, &call.name, i)
         }
         "import_into_app" => {

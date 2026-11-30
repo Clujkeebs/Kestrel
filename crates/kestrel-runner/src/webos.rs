@@ -1995,7 +1995,7 @@ impl kestrel_core::agent::Connectors for OsConnectors {
             match self.0.add_connector(&id, None).await {
                 Ok(v) => Ok(match v.get("signIn").and_then(Value::as_str) {
                     Some(url) => format!(
-                        "{name} is ready to connect. Give them this sign-in link to tap (it opens {name}'s own sign-in page; they come back here when done): {url}{}",
+                        "{name}: tap to sign in → {url}\n(It opens {name}'s own sign-in page and comes back here when done.){} [Kestrel: give them this link and end your reply here — don't start other work or rebuild anything.]",
                         if id == "zapier" { " — after signing in they choose which apps' actions Kestrel may use at mcp.zapier.com (e.g. Gmail Find Email, Shopify Find Order, Google Calendar Find Events)." } else { "" }
                     ),
                     None => {

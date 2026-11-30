@@ -187,9 +187,9 @@ export function InitiativeCard() {
           It starts once it has something to work from: a task, something it remembers about you, or a file in Context.
         </p>
       )}
-      {shown.map((e, i) => (
-        // On a phone the list matters most: runs start folded, one tap opens them.
-        <Entry key={e.id} e={e} first={i === 0 && window.innerWidth >= 640} />
+      {shown.map((e) => (
+        // Your list matters most: runs start folded (with their counts), one tap opens them.
+        <Entry key={e.id} e={e} first={false} />
       ))}
       {(st.routineRuns ?? []).length > 0 && (
         <div className="mt-1 border-t border-line px-3 pt-2 pb-1" data-testid="routine-runs">

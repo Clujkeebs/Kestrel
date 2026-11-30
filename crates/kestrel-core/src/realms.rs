@@ -72,6 +72,16 @@ pub struct Reply<'a> {
 }
 
 /// Random lowercase hex (`bytes` × 2 chars) for ids: OS randomness, with a hashed fallback.
+/// Text a model escaped for HTML ("Supplies &amp; Restock") back to what it says.
+pub fn plain_text(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+}
+
 pub fn random_hex(bytes: usize) -> String {
     use std::hash::{BuildHasher, Hasher};
     use std::io::Read;

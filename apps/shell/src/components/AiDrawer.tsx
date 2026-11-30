@@ -79,6 +79,25 @@ export function ToolCard({ t }: { t: ToolEvent }) {
             : CircleAlert;
   const tone =
     t.status === "done" ? "text-ok" : t.status === "error" ? "text-danger" : t.status === "denied" ? "text-faint" : "text-accent";
+  // A connector sign-in started here: the button is right on the step, whatever the reply says.
+  const signIn = t.name === "connect_service" && t.status === "done" ? /https:\/\/\S+/.exec(t.output ?? "")?.[0] : undefined;
+  if (signIn) {
+    let host = signIn;
+    try {
+      host = new URL(signIn).hostname;
+    } catch {
+      /* keep */
+    }
+    return (
+      <div className="flex items-center gap-2 rounded-[9px] bg-accent/[0.08] px-2.5 py-1.5 text-[12px] shadow-[inset_0_0_0_1px_rgb(255_85_0/0.25)]">
+        <Check className="size-3.5 shrink-0 text-ok" />
+        <span className="min-w-0 flex-1 truncate text-ink">{t.summary}</span>
+        <a href={signIn} target="_blank" rel="noreferrer noopener" className="k-btn k-btn-accent !h-7 !text-[11.5px] no-underline">
+          Sign in at {host}
+        </a>
+      </div>
+    );
+  }
   return (
     <details className="group/tool rounded-[9px] bg-black/25 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
       <summary className="flex cursor-default list-none items-center gap-2 px-2.5 py-1.5 text-[11.5px]">

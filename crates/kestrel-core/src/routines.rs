@@ -245,6 +245,10 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Routine> {
 impl RealmStore {
     pub fn save_routine(&self, d: &RoutineDraft) -> Result<Routine, RealmError> {
         let zone = self.zone();
+        let mut fixed = d.clone();
+        fixed.name = crate::realms::plain_text(&d.name);
+        fixed.target = crate::realms::plain_text(&d.target);
+        let d = &fixed;
         let name = d.name.trim();
         if name.is_empty() || name.chars().count() > 60 {
             return Err(RealmError::Invalid(

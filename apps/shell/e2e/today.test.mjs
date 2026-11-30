@@ -64,11 +64,12 @@ test("Today: Kestrel works on its own — a run's Done for you and Needs you sho
   const card = page.getByTestId("initiative");
   await card.getByTestId("initiative-status").getByText(/every few hours · next at/).waitFor();
   await card.getByRole("button", { name: /Now/ }).click();
+  // Runs start folded with their counts; one tap opens one.
+  await card.getByText(/2 done · 1 need you/).click();
   await card.getByText("Drafted the launch post").waitFor();
   await card.getByText("Kestrel/Drafts/launch.md").waitFor();
   assert.equal(await card.getByRole("button", { name: "Open" }).count(), 1, "the drafted file opens from Today");
   await card.getByTestId("initiative-needs").getByText("Pick the hoodie blank").waitFor();
-  assert.match(await card.innerText(), /2 done · 1 need you/);
   // "Do it" hands the item to the chat, where approvals work.
   await card.getByTestId("initiative-needs").getByRole("button", { name: "Do it" }).click();
   await page.getByText(/You raised this while working on your own: "Pick the hoodie blank/).waitFor();

@@ -13,7 +13,10 @@ export function ConnectorHealth() {
   const load = useCallback(() => {
     void mcp
       .list()
-      .then((l) => setBroken(l.filter((m) => m.config.enabled && m.state === "error")))
+      // Broken, or a sign-in that was started and never finished.
+      .then((l) =>
+        setBroken(l.filter((m) => m.config.enabled && (m.state === "error" || (m.config.auth === "oauth" && m.state !== "ready")))),
+      )
       .catch(() => {});
   }, []);
   useEffect(() => {
@@ -33,7 +36,7 @@ export function ConnectorHealth() {
       data-testid="connector-health"
     >
       {broken.map((m) => {
-        const signIn = m.error?.startsWith("needs sign-in");
+        const signIn = m.error?.startsWith("needs sign-in") || m.config.auth === "oauth";
         return (
           <div key={m.config.name} className="flex items-center gap-2 py-0.5 text-[12.5px]">
             <Plug className="size-3.5 shrink-0 text-danger" />

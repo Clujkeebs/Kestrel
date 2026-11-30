@@ -377,9 +377,9 @@ export function ConnectionsPane() {
               {m.config.envKeys.length > 0 &&
                 ` · ${m.config.envKeys.map((k) => `${k}${m.envPresent.includes(k) ? " ✓" : " (missing)"}`).join(", ")}`}
             </div>
-            {m.error?.startsWith("needs sign-in") ? (
+            {m.error?.startsWith("needs sign-in") || (m.config.auth === "oauth" && m.state !== "ready") ? (
               <div className="mt-2 flex items-center gap-2 text-[11.5px] text-mute">
-                Not signed in yet.
+                Not signed in yet — finish signing in, or remove it.
                 <button
                   className="k-btn k-btn-accent !h-7 !text-[11.5px]"
                   onClick={() => void act(async () => openSignIn(await mcp.signIn(m.config.name), () => void load()))}

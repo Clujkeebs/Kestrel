@@ -160,7 +160,10 @@ pub fn day_named_in(ask: &str) -> Option<String> {
 }
 
 fn clean_title(title: &str) -> Result<String, RealmError> {
-    let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let t: String = crate::realms::plain_text(title)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if t.is_empty() {
         return Err(RealmError::Invalid("A task needs a title.".into()));
     }

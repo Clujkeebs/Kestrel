@@ -81,7 +81,10 @@ impl RealmStore {
                         .replace("@kestrel/app-sdk", "@kestrel/widget-sdk"),
                 )
             })?;
-        let title = title.trim();
+        let title = crate::realms::plain_text(title.trim());
+        let title = title.as_str();
+        let blurb = crate::realms::plain_text(blurb);
+        let blurb = blurb.as_str();
         if title.is_empty() || title.chars().count() > 40 {
             return Err(RealmError::Invalid(
                 "An app title must be 1–40 characters.".into(),
