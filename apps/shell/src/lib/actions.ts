@@ -59,8 +59,8 @@ export async function triggerKillSwitch() {
   const streams = await useChat.getState().cancelAll();
   useShell.getState().toast({
     tone: "danger",
-    title: "Kill Switch engaged",
-    body: `${streams} stream${streams === 1 ? "" : "s"} cancelled · ${tabs} Ghost-Tab${tabs === 1 ? "" : "s"} terminated`,
+    title: "Stopped everything",
+    body: `${streams} ${streams === 1 ? "reply" : "replies"} stopped · ${tabs} background ${tabs === 1 ? "tab" : "tabs"} closed`,
   });
 }
 

@@ -197,8 +197,8 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        aria-label={`Autonomy: ${cur.label}`}
-        title="Autonomy — how much Kestrel may do without asking"
+        aria-label={`Safety: ${cur.label}`}
+        title="Safety — how much Kestrel may do without asking"
         className={`flex h-[20px] items-center gap-1 rounded-full px-2 text-[11px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.08] ${
           value === "autopilot" ? "bg-accent/15 text-accent" : "bg-white/[0.05] text-mute"
         }`}
@@ -281,9 +281,9 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
       {m.error && (
         <div className="mt-2 rounded-[9px] bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_69_58/0.25)]">
           {m.error}
-          {/Vault|key/.test(m.error) && (
+          {/Vault|AI models|key/.test(m.error) && (
             <button className="ml-2 font-medium text-accent hover:underline" onClick={() => openApp("vault", { section: "providers" })}>
-              Open Vault
+              Open AI models
             </button>
           )}
         </div>
@@ -681,7 +681,7 @@ export function AiDrawer() {
                         <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-mute">
                           No {PROVIDER_LABEL[aiProvider]} key yet.{" "}
                           <button className="text-accent hover:underline" onClick={() => openApp("vault", { section: "providers" })}>
-                            Add one in Vault
+                            Add one in Settings → AI models
                           </button>
                         </div>
                       ) : ml?.loading ? (

@@ -97,7 +97,7 @@ export const APPS: Record<AppId, AppDef> = {
   },
   "ghost-tab": {
     id: "ghost-tab",
-    name: "Ghost-Tab Studio",
+    name: "Web Recorder",
     blurb: "Background browser tabs: read pages, run saved web routines, watch them live",
     icon: Ghost,
     component: GhostTabStudio,

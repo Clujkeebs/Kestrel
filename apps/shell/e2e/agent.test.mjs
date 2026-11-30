@@ -93,7 +93,7 @@ test("paid actions show their price and ask first, even on Autopilot", async () 
 test("Autopilot runs without asking; the dial is per realm", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await openDrawer(page);
-  await drawer(page).getByRole("button", { name: /Autonomy:/ }).click();
+  await drawer(page).getByRole("button", { name: /Safety:/ }).click();
   await drawer(page).getByRole("button", { name: /^Autopilot/ }).click();
   await page.waitForTimeout(600); // debounced write-through
   await ask(page, "run make");
@@ -111,7 +111,7 @@ test("Kill Switch clears pending approvals and stops the agent", async () => {
   await openDrawer(page);
   await ask(page, "run deploy");
   await page.getByRole("alertdialog", { name: "Approval needed" }).waitFor();
-  const ks = await page.getByRole("button", { name: /Kill Switch/ }).boundingBox();
+  const ks = await page.getByRole("button", { name: /Stop everything/ }).boundingBox();
   await page.mouse.move(ks.x + 10, ks.y + 10);
   await page.mouse.down();
   await page.waitForTimeout(800);

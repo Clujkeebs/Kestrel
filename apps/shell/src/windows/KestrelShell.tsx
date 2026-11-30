@@ -231,7 +231,7 @@ export function KestrelShell({ windowId }: AppProps) {
       }
       case "killswitch":
         triggerKillSwitch();
-        print(L("out", <span className="text-danger">Kill Switch engaged.</span>));
+        print(L("out", <span className="text-danger">Stopped everything.</span>));
         break;
       case "realm": {
         const { realms, activeSlug } = useRealms.getState();

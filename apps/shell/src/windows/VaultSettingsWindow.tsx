@@ -524,7 +524,7 @@ function Realms() {
                 className="k-input !h-auto resize-none !py-2 leading-relaxed"
               />
               <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="k-label">Autonomy</span>
+                <span className="k-label">Safety</span>
                 <div
                   role="radiogroup"
                   aria-label={`${r.name} autonomy`}

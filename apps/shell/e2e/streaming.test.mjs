@@ -55,14 +55,14 @@ test("Stop and the Kill Switch both halt an in-flight stream", async () => {
   await drawer(page).getByLabel("Message").fill("two");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  const ks = await page.getByRole("button", { name: /Kill Switch/ }).boundingBox();
+  const ks = await page.getByRole("button", { name: /Stop everything/ }).boundingBox();
   await page.mouse.move(ks.x + 10, ks.y + 10);
   await page.mouse.down();
   await page.waitForTimeout(800);
   await page.mouse.up();
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => window.__fake.streams.size), 0);
-  assert.match(await page.locator("[role=status]").first().innerText(), /1 stream cancelled/);
+  assert.match(await page.locator("[role=status]").first().innerText(), /1 reply stopped/);
   assert.deepEqual(errors, []);
   await context.close();
 });

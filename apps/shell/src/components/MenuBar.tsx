@@ -95,8 +95,8 @@ export function KillSwitchButton() {
   return (
     <>
       <button
-        aria-label="Kill Switch — hold to halt all agents"
-        title="Kill Switch — hold to halt every agent"
+        aria-label="Stop everything — hold to stop every agent"
+        title="Stop everything — hold to stop every agent"
         onPointerDown={(e) => {
           if (e.button === 0) begin();
         }}
@@ -244,8 +244,8 @@ export function MenuBar() {
           </button>
         )}
         <button
-          aria-label="Vault"
-          title={keys ? `Vault — ${keys} provider${keys === 1 ? "" : "s"} connected` : "Vault — no providers connected"}
+          aria-label="AI models"
+          title={keys ? `AI models — ${keys} connected` : "AI models — the free model"}
           onClick={() => openApp("vault", { section: "providers" })}
           className="relative grid h-[22px] w-[26px] place-items-center rounded-[6px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
         >

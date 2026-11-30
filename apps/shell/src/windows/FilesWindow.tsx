@@ -328,7 +328,8 @@ function FileBrowser({ windowId, props }: AppProps) {
                   data-path={e.path}
                   role="option"
                   aria-selected={isSel}
-                  onClick={() => setSelected(e.path)}
+                  // On a touch screen (iPad) one tap opens a folder; a file is selected to preview.
+                  onClick={() => (e.isDir && window.matchMedia?.("(pointer: coarse)").matches ? open(e) : setSelected(e.path))}
                   onDoubleClick={() => open(e)}
                   className={`grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px] items-center gap-3 rounded-[7px] px-2.5 text-[12.5px] ${
                     isSel ? "bg-accent/15 text-ink" : "text-ink/85 hover:bg-white/[0.035]"

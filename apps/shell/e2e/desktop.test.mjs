@@ -19,7 +19,7 @@ test("boots clean — no preset windows — with menu bar and dock", async () =>
   const { page, context, errors } = await openPage(browser);
   assert.equal(await page.locator("[role=dialog][aria-label]").filter({ hasNot: page.locator("[aria-label=Spotlight]") }).count(), 0);
   assert.ok(await page.locator("nav[aria-label=Dock]").isVisible());
-  assert.ok(await page.getByRole("button", { name: /Kill Switch/ }).isVisible());
+  assert.ok(await page.getByRole("button", { name: /Stop everything/ }).isVisible());
   assert.deepEqual(errors, []);
   await context.close();
 });

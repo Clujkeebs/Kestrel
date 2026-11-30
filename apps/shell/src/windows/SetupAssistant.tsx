@@ -221,7 +221,7 @@ export function SetupAssistant({ windowId }: AppProps) {
             This is the autonomy dial — enforced in Rust, not in a prompt. You can set it per realm later. Catastrophic commands are always
             blocked.
           </p>
-          <div role="radiogroup" aria-label="Autonomy" className="grid gap-2">
+          <div role="radiogroup" aria-label="Safety" className="grid gap-2">
             {AUTONOMY.map((o) => (
               <button
                 key={o.id}

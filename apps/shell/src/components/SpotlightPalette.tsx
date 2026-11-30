@@ -147,7 +147,7 @@ function buildResults(query: string): Result[] {
       id: "act-team",
       group: "Actions",
       title: "Your Agent Team",
-      sub: "Specialists with their own role and tools — or describe your work and Kestrel builds a team",
+      sub: "Helpers with their own job and tools — or describe your work and Kestrel sets up a team",
       icon: UsersRound,
       keywords: "team agents specialists helpers crew staff assistants",
       run: () => openApp("vault", { section: "team" }),
@@ -284,7 +284,7 @@ function buildResults(query: string): Result[] {
     {
       id: "act-kill",
       group: "Actions",
-      title: "Engage Kill Switch",
+      title: "Stop everything",
       sub: "Halt every agent, stream and Ghost-Tab",
       icon: Power,
       keywords: "stop halt emergency abort",
