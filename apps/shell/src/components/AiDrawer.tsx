@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowRightLeft,
   ArrowUp,
   Ban,
   Check,
@@ -20,7 +21,7 @@ import {
 import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
 import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
-import { hasHost, MOD } from "../lib/host";
+import { hasHost, inServer, MOD } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { canSpeak, speak, stopSpeaking } from "../lib/voice";
 import { MicButton } from "./MicButton";
@@ -67,6 +68,14 @@ const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 
 const RISK_LABEL = { read: "read", create: "create", modify: "modify", high: "high risk" } as const;
 
 export function ToolCard({ t }: { t: ToolEvent }) {
+  // Auto changed model for this step: a quiet line, not an action.
+  if (t.name === "switch_model") {
+    return (
+      <div className="flex items-center gap-1.5 px-1 py-0.5 text-[11px] text-faint" data-testid="model-switch">
+        <ArrowRightLeft className="size-3" /> {t.summary}
+      </div>
+    );
+  }
   const Icon =
     t.status === "running"
       ? LoaderCircle
@@ -302,7 +311,9 @@ export function AiDrawer() {
   }, [speakReplies, lastMsg?.id, lastMsg?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const approvals = useChat((s) => s.approvals);
   const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
-  const { aiProvider, aiModels, setAiModel } = useSettings();
+  const { aiProvider, aiModels, setAiModel, autoModel } = useSettings();
+  // Auto needs the server (it reads which providers you've connected there).
+  const autoOn = autoModel && inServer();
   const vault = useVault();
   const [picker, setPicker] = useState(false);
   const [custom, setCustom] = useState("");
@@ -374,9 +385,13 @@ export function AiDrawer() {
       setPicker(true);
       return;
     }
-    void useChat
-      .getState()
-      .send(realm.slug, prompt, { provider: aiProvider, model, realmId: realm.id, agentId: useTeam.getState().activeId });
+    void useChat.getState().send(realm.slug, prompt, {
+      provider: aiProvider,
+      model,
+      realmId: realm.id,
+      agentId: useTeam.getState().activeId,
+      auto: autoOn,
+    });
   };
 
   const sendRef = useRef(send);
@@ -558,12 +573,36 @@ export function AiDrawer() {
               className="flex h-6 max-w-[290px] items-center gap-1 truncate rounded-[6px] px-1.5 font-mono text-[11px] text-mute transition-colors hover:bg-white/[0.06] hover:text-ink"
             >
               <span className="truncate">
-                {model ? (aiProvider === "kilo" && model.endsWith("/free") ? "Free model" : `${aiProvider} · ${model}`) : "Choose a model"}
+                {autoOn
+                  ? "Auto"
+                  : model
+                    ? aiProvider === "kilo" && model.endsWith("/free")
+                      ? "Free model"
+                      : `${aiProvider} · ${model}`
+                    : "Choose a model"}
               </span>
               <ChevronDown className="size-3 shrink-0" />
             </button>
             {picker && (
               <div className="k-glass-strong k-shadow-pop absolute bottom-[34px] left-1 flex max-h-[380px] w-[330px] animate-k-drop flex-col overflow-hidden rounded-[11px]">
+                {inServer() && (
+                  <button
+                    data-testid="model-auto"
+                    onClick={() => {
+                      useSettings.getState().set({ autoModel: true });
+                      setPicker(false);
+                    }}
+                    className={`border-b border-white/[0.06] px-3 py-2 text-left transition-colors hover:bg-white/[0.04] ${autoOn ? "bg-white/[0.06]" : ""}`}
+                  >
+                    <div className="flex items-center gap-2 text-[12px] text-ink">
+                      Auto {autoOn && <span className="text-[10.5px] text-accent">on</span>}
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-mute">
+                      Picks the model for each step from the ones you've connected: the free model for chores, a fast one for writing, the
+                      strongest for code and planning, Gemini for research. Connect more in Settings → AI models.
+                    </div>
+                  </button>
+                )}
                 <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] p-1.5">
                   {PROVIDER_ORDER.map((p) => (
                     <button

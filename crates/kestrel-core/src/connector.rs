@@ -259,6 +259,7 @@ mod tests {
             tools: None,
             today: None,
             connectors: None,
+            auto: None,
         }
     }
 

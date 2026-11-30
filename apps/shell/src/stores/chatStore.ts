@@ -23,6 +23,8 @@ export interface SendOptions {
   realmId: string;
   /** A specialist on the team (null = Kestrel, the base agent). */
   agentId?: string | null;
+  /** Auto: the server picks the model for each step. */
+  auto?: boolean;
 }
 
 interface ChatState {
@@ -108,6 +110,7 @@ export const useChat = create<ChatState>()((set, get) => ({
         model: opts.model,
         text,
         agentId: opts.agentId ?? null,
+        auto: opts.auto ?? false,
       });
     } catch (e) {
       get().handleToken({ requestId, delta: "", done: true, error: e instanceof Error ? e.message : String(e) });

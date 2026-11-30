@@ -1057,6 +1057,7 @@ async fn chat_stream_start(
                 tools: agent_tools,
                 today,
                 connectors: None,
+                auto: None,
             };
             let r = agent::run(
                 &gateway,

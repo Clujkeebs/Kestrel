@@ -54,6 +54,142 @@ pub fn text_message(role: &str, text: &str) -> Value {
     json!({ "role": role, "content": text })
 }
 
+/// Two message formats travel the agent loop: Anthropic's content blocks and the
+/// OpenAI-compatible one (OpenAI, xAI, Kilo, OpenRouter). Ollama has its own and isn't mixed.
+pub fn same_format(a: Provider, b: Provider) -> bool {
+    let anth = |p: Provider| p == Provider::Anthropic;
+    a == b || (anth(a) == anth(b) && a != Provider::Ollama && b != Provider::Ollama)
+}
+
+/// A conversation in `from`'s format, rewritten for `to` (so Auto can switch models
+/// mid-reply). Text, tool calls and tool results carry over; Anthropic thinking blocks,
+/// which only Anthropic can read, are dropped.
+pub fn convert_messages(messages: Vec<Value>, from: Provider, to: Provider) -> Vec<Value> {
+    if same_format(from, to) {
+        return messages;
+    }
+    let text_of = |v: &Value| -> String {
+        match v {
+            Value::String(s) => s.clone(),
+            Value::Array(a) => a
+                .iter()
+                .filter_map(|b| match b.get("type").and_then(Value::as_str) {
+                    Some("text") => b.get("text").and_then(Value::as_str).map(str::to_string),
+                    _ => b.as_str().map(str::to_string),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        }
+    };
+    let mut out: Vec<Value> = Vec::new();
+    if to == Provider::Anthropic {
+        // OpenAI-compatible → Anthropic.
+        for m in messages {
+            let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
+            match role {
+                "tool" => {
+                    let block = json!({
+                        "type": "tool_result",
+                        "tool_use_id": m.get("tool_call_id").and_then(Value::as_str).unwrap_or(""),
+                        "content": text_of(m.get("content").unwrap_or(&Value::Null)),
+                    });
+                    // Consecutive results go in one user turn.
+                    let joined = out.last_mut().is_some_and(|last| {
+                        last["role"] == "user"
+                            && last["content"].as_array().is_some_and(|a| {
+                                a.iter().all(|b| b["type"] == "tool_result")
+                            })
+                    });
+                    if joined {
+                        if let Some(a) = out.last_mut().and_then(|l| l["content"].as_array_mut()) {
+                            a.push(block);
+                        }
+                    } else {
+                        out.push(json!({ "role": "user", "content": [block] }));
+                    }
+                }
+                "assistant" => {
+                    let text = text_of(m.get("content").unwrap_or(&Value::Null));
+                    let calls = m.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if calls.is_empty() {
+                        out.push(json!({ "role": "assistant", "content": text }));
+                        continue;
+                    }
+                    let mut blocks = Vec::new();
+                    if !text.trim().is_empty() {
+                        blocks.push(json!({ "type": "text", "text": text }));
+                    }
+                    for c in calls {
+                        let args = c.pointer("/function/arguments");
+                        let input = match args {
+                            Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(json!({})),
+                            Some(v @ Value::Object(_)) => v.clone(),
+                            _ => json!({}),
+                        };
+                        blocks.push(json!({
+                            "type": "tool_use",
+                            "id": c.get("id").and_then(Value::as_str).unwrap_or(""),
+                            "name": c.pointer("/function/name").and_then(Value::as_str).unwrap_or(""),
+                            "input": input,
+                        }));
+                    }
+                    out.push(json!({ "role": "assistant", "content": blocks }));
+                }
+                _ => out.push(json!({ "role": "user", "content": text_of(m.get("content").unwrap_or(&Value::Null)) })),
+            }
+        }
+    } else {
+        // Anthropic → OpenAI-compatible.
+        for m in messages {
+            let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
+            let content = m.get("content").cloned().unwrap_or(Value::Null);
+            let Some(blocks) = content.as_array() else {
+                out.push(json!({ "role": role, "content": text_of(&content) }));
+                continue;
+            };
+            if role == "assistant" {
+                let text = text_of(&content);
+                let calls: Vec<Value> = blocks
+                    .iter()
+                    .filter(|b| b["type"] == "tool_use")
+                    .map(|b| json!({
+                        "id": b.get("id").and_then(Value::as_str).unwrap_or(""),
+                        "type": "function",
+                        "function": {
+                            "name": b.get("name").and_then(Value::as_str).unwrap_or(""),
+                            "arguments": b.get("input").cloned().unwrap_or(json!({})).to_string(),
+                        }
+                    }))
+                    .collect();
+                let mut msg = json!({ "role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) } });
+                if !calls.is_empty() {
+                    msg["tool_calls"] = json!(calls);
+                }
+                out.push(msg);
+            } else {
+                let mut text = Vec::new();
+                for b in blocks {
+                    if b["type"] == "tool_result" {
+                        out.push(json!({
+                            "role": "tool",
+                            "tool_call_id": b.get("tool_use_id").and_then(Value::as_str).unwrap_or(""),
+                            "content": text_of(b.get("content").unwrap_or(&Value::Null)),
+                        }));
+                    } else if let Some(t) = b.get("text").and_then(Value::as_str) {
+                        text.push(t.to_string());
+                    }
+                }
+                if !text.is_empty() {
+                    out.push(json!({ "role": "user", "content": text.join("\n") }));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Provider-native message(s) carrying tool results.
 pub fn tool_results(
     p: Provider,
@@ -555,6 +691,48 @@ impl TurnState {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn conversations_cross_formats_and_back() {
+        let anth = vec![
+            json!({ "role": "user", "content": "find suppliers" }),
+            json!({ "role": "assistant", "content": [
+                { "type": "thinking", "thinking": "hmm", "signature": "s" },
+                { "type": "text", "text": "Searching." },
+                { "type": "tool_use", "id": "toolu_1", "name": "web_search", "input": { "query": "wax" } }
+            ]}),
+            json!({ "role": "user", "content": [
+                { "type": "tool_result", "tool_use_id": "toolu_1", "content": "3 results", "is_error": false }
+            ]}),
+        ];
+        let oa = convert_messages(anth.clone(), Provider::Anthropic, Provider::Openrouter);
+        assert_eq!(oa.len(), 3);
+        assert_eq!(oa[1]["content"], "Searching.");
+        assert_eq!(oa[1]["tool_calls"][0]["function"]["name"], "web_search");
+        assert_eq!(
+            oa[1]["tool_calls"][0]["function"]["arguments"],
+            "{\"query\":\"wax\"}"
+        );
+        assert_eq!(
+            oa[2],
+            json!({ "role": "tool", "tool_call_id": "toolu_1", "content": "3 results" })
+        );
+        let back = convert_messages(oa, Provider::Openrouter, Provider::Anthropic);
+        assert_eq!(
+            back[1]["content"][0],
+            json!({ "type": "text", "text": "Searching." })
+        );
+        assert_eq!(back[1]["content"][1]["input"]["query"], "wax");
+        assert_eq!(back[2]["content"][0]["tool_use_id"], "toolu_1");
+        // Same format: untouched.
+        assert_eq!(
+            convert_messages(anth.clone(), Provider::Anthropic, Provider::Anthropic),
+            anth
+        );
+        assert!(same_format(Provider::Kilo, Provider::Openrouter));
+        assert!(!same_format(Provider::Kilo, Provider::Ollama));
+    }
+
     use super::*;
 
     fn feed(p: Provider, events: &[&str]) -> Turn {

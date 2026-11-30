@@ -187,6 +187,7 @@ async fn main() {
             tools: None,
             today: Some(chrono::Local::now().date_naive()),
             connectors: None,
+            auto: None,
         };
         for (name, prompt, check) in tasks() {
             if only

@@ -43,6 +43,7 @@ pub mod provider;
 pub mod pty;
 pub mod realms;
 pub mod risk;
+pub mod router;
 pub mod routines;
 pub mod rules;
 pub mod search;

@@ -798,6 +798,7 @@ impl RoutineHost {
             tools: None,
             today: None,
             connectors: None,
+            auto: None,
         };
         let mut ev = Collect {
             text: String::new(),

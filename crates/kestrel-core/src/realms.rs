@@ -695,6 +695,21 @@ impl RealmStore {
         Ok(id)
     }
 
+    /// Token use for one model, outside a stored reply (Auto: a reply that used several).
+    pub fn record_usage(
+        &self,
+        realm_id: &str,
+        provider: &str,
+        model: &str,
+        u: crate::gateway::Usage,
+    ) -> Result<(), RealmError> {
+        self.db().execute(
+            "INSERT INTO token_telemetry (realm_id, provider, model, input_tokens, cached_tokens, output_tokens, timestamp) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![realm_id, provider, model, u.input_tokens as i64, u.cached_tokens as i64, u.output_tokens as i64, now_ms()],
+        )?;
+        Ok(())
+    }
+
     /// The newest `limit` messages of one realm, oldest first.
     pub fn messages(&self, realm_id: &str, limit: u32) -> Result<Vec<StoredMessage>, RealmError> {
         let db = self.db();

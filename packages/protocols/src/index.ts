@@ -252,6 +252,8 @@ export interface ChatStartArgs {
   agentId?: string | null;
   /** The operator's day on their device, e.g. "Sunday, 2026-11-29 (America/Los_Angeles)". */
   localDay?: string;
+  /** Auto: pick the model for each step from the ones connected (Kestrel on a server). */
+  auto?: boolean;
 }
 
 export interface StoredMessage {

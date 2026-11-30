@@ -71,6 +71,8 @@ pub struct UserOs {
     /// Approvals still waiting for an answer (approval id → the event), so a tab opened
     /// from the "needs your OK" notification shows them.
     waiting: Mutex<std::collections::HashMap<String, Value>>,
+    /// Models each connected provider offers (for Auto), refreshed hourly.
+    model_cache: Mutex<std::collections::HashMap<&'static str, (Instant, Vec<String>)>>,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -107,6 +109,9 @@ struct ChatStartArgs {
     /// The operator's day as their device sees it ("Sunday, 2026-11-29 (America/Los_Angeles)").
     #[serde(default)]
     local_day: Option<String>,
+    /// Auto: pick the model for each step from the ones connected.
+    #[serde(default)]
+    auto: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -324,6 +329,7 @@ impl UserOs {
                 .unwrap_or_default(),
             live: Default::default(),
             waiting: Default::default(),
+            model_cache: Default::default(),
             server_cancel,
             events,
             push,
@@ -431,6 +437,7 @@ impl UserOs {
             tools: None,
             today: None,
             connectors: None,
+            auto: None,
         };
         let out = kestrel_core::connector::handle(msg, &ctx, &self.store).await;
         if msg.get("method").and_then(Value::as_str) == Some("tools/call") {
@@ -446,6 +453,75 @@ impl UserOs {
             self.emit("kestrel:apps", json!({ "open": false }));
         }
         out
+    }
+
+    /// Auto's choices for this turn: every provider with a key (Kilo's free tier always),
+    /// with the models it offers. Paid ones drop out once the space's budget is used up.
+    async fn auto_for(
+        &self,
+        job: kestrel_core::router::Job,
+        realm_id: &str,
+    ) -> Option<Arc<kestrel_core::router::Auto>> {
+        use kestrel_core::Provider as P;
+        let mut options = Vec::new();
+        for p in [P::Kilo, P::Anthropic, P::Openrouter, P::Openai, P::Xai] {
+            let v = self.vault.clone();
+            let Ok(Ok(Some(cred))) = blocking(move || v.credential(p)).await else {
+                continue;
+            };
+            if p != P::Kilo {
+                if matches!(&cred, kestrel_core::vault::Credential::ApiKey(k) if k.is_empty()) {
+                    continue;
+                }
+                let (st, rid) = (self.store.clone(), realm_id.to_string());
+                if !matches!(
+                    blocking(move || st.budget_left(&rid, p, "paid")).await,
+                    Ok(Ok(_))
+                ) {
+                    continue;
+                }
+            }
+            let models = if p == P::Kilo {
+                Vec::new()
+            } else {
+                let cached = self
+                    .model_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(p.id())
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(3600))
+                    .map(|(_, m)| m.clone());
+                match cached {
+                    Some(m) => m,
+                    None => {
+                        let m = tokio::time::timeout(
+                            Duration::from_secs(8),
+                            self.gateway.list_models(p, &cred),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default();
+                        if !m.is_empty() {
+                            self.model_cache
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(p.id(), (Instant::now(), m.clone()));
+                        }
+                        m
+                    }
+                }
+            };
+            if p != P::Kilo && models.is_empty() {
+                continue;
+            }
+            options.push(kestrel_core::router::Option_ {
+                provider: p,
+                cred,
+                models,
+            });
+        }
+        (!options.is_empty()).then(|| Arc::new(kestrel_core::router::Auto::new(job, options)))
     }
 
     pub fn routine_host(&self) -> RoutineHost {
@@ -1672,6 +1748,21 @@ impl UserOs {
             args.model = a.model.clone();
         }
         let agent_tools = agent.as_ref().map(|a| a.allowed_tools());
+        // Auto (not for a specialist with its own model): the first step's model from the job.
+        let specialist_model = agent
+            .as_ref()
+            .is_some_and(|a| !a.provider.is_empty() && !a.model.is_empty());
+        let auto = if args.auto && !specialist_model {
+            let job = kestrel_core::router::job_for(&text);
+            let auto = self.auto_for(job, &args.realm_id).await;
+            if let Some((p0, m0)) = auto.as_ref().and_then(|a| a.pick(job)) {
+                args.provider = p0.id().to_string();
+                args.model = m0;
+            }
+            auto
+        } else {
+            None
+        };
         let p = provider(&args.provider)?;
         let v = self.vault.clone();
         let cred = blocking(move || v.credential(p))
@@ -1774,6 +1865,7 @@ impl UserOs {
                     tools: agent_tools,
                     today,
                     connectors: Some(Arc::new(OsConnectors(os.clone()))),
+                    auto: auto.clone(),
                 };
                 let r = agent::run(
                     &os.gateway,
@@ -1807,6 +1899,29 @@ impl UserOs {
             };
             let content = ev.full.clone();
             let (store, realm_id) = (os.store.clone(), realm.id.clone());
+            // Auto used more than one model: each one's tokens are counted under its own name.
+            let mut usage = usage;
+            let (mut provider_id, mut model) = (provider_id, model);
+            if let Some(a) = &auto {
+                let used = a.used.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some((lp, lm, _)) = used.last() {
+                    provider_id = lp.id().to_string();
+                    model = lm.clone();
+                }
+                let mut names: Vec<(&str, &str)> =
+                    used.iter().map(|(p, m, _)| (p.id(), m.as_str())).collect();
+                names.dedup();
+                if names.len() > 1 {
+                    usage = None;
+                    let (st, rid) = (store.clone(), realm_id.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for (p, m, u) in used {
+                            let _ = st.record_usage(&rid, p.id(), &m, u);
+                        }
+                    })
+                    .await;
+                }
+            }
             let _ = tokio::task::spawn_blocking(move || {
                 store.append_reply(
                     &realm_id,

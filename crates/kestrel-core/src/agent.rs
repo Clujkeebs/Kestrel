@@ -119,6 +119,8 @@ pub struct AgentCtx {
     pub today: Option<chrono::NaiveDate>,
     /// Connecting their services (the connector catalog), where the host can.
     pub connectors: Option<Arc<dyn Connectors>>,
+    /// Auto: pick the model per step from the ones connected (`None` = the chosen model).
+    pub auto: Option<Arc<crate::router::Auto>>,
 }
 
 /// What a host lends agents for connecting services: start one from the catalog (an
@@ -2123,6 +2125,13 @@ pub async fn run(
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
     let mut model: String = model.to_string();
+    let mut p = p;
+    let mut cred: &Credential = cred;
+    // Auto: tools the last step called (the next step's job follows them), and how many
+    // times this reply changed model (capped: each switch loses the prompt cache).
+    let mut last_calls: Vec<String> = Vec::new();
+    let mut switches = 0;
+    let mut job = ctx.auto.as_ref().map(|a| a.job);
     // On Kilo's free tier the auto-router sometimes lands on a model that can't call tools
     // (it answers "Adding both now." and does nothing). Agent turns start on a free model
     // known to call them; the fallback chain covers it when that one is busy.
@@ -2136,6 +2145,35 @@ pub async fn run(
         if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
             text.push_str("\n\n");
             events.text("\n\n");
+        }
+        if let (Some(auto), Some(cur)) = (ctx.auto.as_ref(), job) {
+            let next = crate::router::step_job(auto.job, &last_calls);
+            if step > 0 && next != cur && switches < 3 {
+                if let Some((np, nm)) = auto.pick(next) {
+                    if let (Some(nc), true) =
+                        (auto.cred(np), (np, nm.as_str()) != (p, model.as_str()))
+                    {
+                        messages = crate::turn::convert_messages(messages, p, np);
+                        events.tool(ToolEvent {
+                            call_id: format!("auto_{step}"),
+                            name: "switch_model".into(),
+                            summary: format!(
+                                "Switched to {} for {}",
+                                crate::router::model_name(np, &nm),
+                                next.label()
+                            ),
+                            risk: Risk::Read,
+                            status: "done",
+                            output: None,
+                        });
+                        p = np;
+                        model = nm;
+                        cred = nc;
+                        switches += 1;
+                    }
+                }
+                job = Some(next);
+            }
         }
         let turn = {
             let mut on_delta = |d: &str| events.text(d);
@@ -2162,6 +2200,10 @@ pub async fn run(
         };
         let (turn, used) = turn;
         model = used;
+        if let Some(auto) = &ctx.auto {
+            auto.record(p, &model, turn.usage);
+        }
+        last_calls = turn.calls.iter().map(|c| c.name.clone()).collect();
         total.input_tokens += turn.usage.input_tokens;
         total.cached_tokens += turn.usage.cached_tokens;
         total.output_tokens += turn.usage.output_tokens;
@@ -2577,6 +2619,7 @@ mod tests {
                 tools: None,
                 today: None,
                 connectors: None,
+                auto: None,
             },
             dir,
         )
@@ -3087,6 +3130,142 @@ mod tests {
         .expect("not an error");
         assert!(text.contains("Done: Read a.txt"), "{text}");
         assert!(text.contains("cut off"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Auto mid-reply: Claude reads the inbox, then the next step (research) moves to
+    /// Gemini through OpenRouter, in OpenRouter's own message format, and each model's
+    /// tokens are counted under its own name.
+    #[tokio::test]
+    async fn auto_switches_model_between_steps_and_converts_the_conversation() {
+        use crate::gateway::Endpoints;
+        use crate::router::{Auto, Job, Option_};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let turn1 = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"search_email\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"wax\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let turn2 = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"No mailbox yet: connect it in Routines.\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for reply in [turn1, turn2] {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let txt = String::from_utf8_lossy(&req).to_string();
+                    if let Some(h) = txt.find("\r\n\r\n") {
+                        let len = txt[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            let path = txt.lines().next().unwrap_or("").to_string();
+                            seen.push((path, txt[h + 4..].to_string()));
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", reply.len());
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+            seen
+        });
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base.clone(),
+            kilo: base.clone(),
+            openrouter: base,
+        });
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        let key = |k: &str| Credential::ApiKey(zeroize::Zeroizing::new(k.into()));
+        let auto = Arc::new(Auto::new(
+            Job::Write,
+            vec![
+                Option_ {
+                    provider: Provider::Anthropic,
+                    cred: key("sk-ant-0123456789"),
+                    models: vec!["claude-opus-5-5".into()],
+                },
+                Option_ {
+                    provider: Provider::Openrouter,
+                    cred: key("sk-or-0123456789"),
+                    models: vec!["google/gemini-3-pro".into()],
+                },
+            ],
+        ));
+        c.auto = Some(auto.clone());
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "write a reply to my supplier's email about wax".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, _) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &key("sk-ant-0123456789"),
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .expect("runs");
+        assert!(text.contains("connect it in Routines"), "{text}");
+        let seen = server.await.unwrap();
+        assert!(seen[0].0.contains("/v1/messages"), "{:?}", seen[0].0);
+        assert!(seen[1].0.contains("/chat/completions"), "{:?}", seen[1].0);
+        let body: Value = serde_json::from_str(&seen[1].1).unwrap();
+        assert_eq!(body["model"], "google/gemini-3-pro");
+        let msgs = body["messages"].as_array().unwrap();
+        assert!(
+            msgs.iter()
+                .any(|m| m["role"] == "tool" && m["tool_call_id"] == "tu_1"),
+            "{msgs:?}"
+        );
+        assert!(msgs
+            .iter()
+            .any(|m| m["tool_calls"][0]["function"]["name"] == "search_email"));
+        assert!(
+            ev.0.iter().any(|e| e.starts_with("switch_model")),
+            "{:?}",
+            ev.0
+        );
+        let used = auto.used.lock().unwrap().clone();
+        assert_eq!(
+            used.iter()
+                .map(|(p, m, _)| (*p, m.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (Provider::Anthropic, "claude-opus-5-5"),
+                (Provider::Openrouter, "google/gemini-3-pro")
+            ]
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

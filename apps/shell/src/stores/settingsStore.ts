@@ -22,6 +22,8 @@ interface SettingsState {
   /** Drawer model routing (not secret). */
   aiProvider: ProviderId;
   aiModels: Partial<Record<ProviderId, string>>;
+  /** Auto: Kestrel picks the model for each step from the ones connected (server). */
+  autoModel: boolean;
   setAiModel: (provider: ProviderId, model: string) => void;
   setAccent: (hex: string) => void;
   set: (patch: Partial<Omit<SettingsState, "set" | "setAccent" | "setWidgetPosition" | "setAiModel">>) => void;
@@ -43,7 +45,10 @@ export const useSettings = create<SettingsState>()(
       // Everyone starts free: Kilo's free models need no key.
       aiProvider: "kilo",
       aiModels: { kilo: "kilo-auto/free" },
-      setAiModel: (provider, model) => set((s) => ({ aiProvider: provider, aiModels: { ...s.aiModels, [provider]: model } })),
+      autoModel: true,
+      // Choosing a model by hand turns Auto off; Auto in the picker turns it back on.
+      setAiModel: (provider, model) =>
+        set((s) => ({ aiProvider: provider, aiModels: { ...s.aiModels, [provider]: model }, autoModel: false })),
       setAccent: (accent) => set({ accent }),
       set: (patch) => set(patch),
       setWidgetPosition: (id, pos) => set((s) => ({ widgetPositions: { ...s.widgetPositions, [id]: pos } })),
