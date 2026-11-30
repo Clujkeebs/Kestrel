@@ -231,6 +231,32 @@ impl RealmStore {
         notes: &str,
         source: &str,
     ) -> Result<Task, RealmError> {
+        // Typed on Today with no date ("Call Max Thursday 10am"): the day is the due date.
+        let (title, due) = if due.trim().is_empty() && source == "you" {
+            match day_named_in(title) {
+                Some(day) => {
+                    let today = self.zone().now_wall().date();
+                    match resolve_due(&day, today) {
+                        Ok(d) if !d.is_empty() => {
+                            let mut t = title.to_string();
+                            for pre in ["on ", "by ", "this ", "next ", ""] {
+                                let pat = format!("{pre}{day}");
+                                if let Some(at) = t.to_lowercase().rfind(&pat) {
+                                    t.replace_range(at..at + pat.len(), "");
+                                    break;
+                                }
+                            }
+                            (t, d)
+                        }
+                        _ => (title.to_string(), due.to_string()),
+                    }
+                }
+                None => (title.to_string(), due.to_string()),
+            }
+        } else {
+            (title.to_string(), due.to_string())
+        };
+        let (title, due) = (title.as_str(), due.as_str());
         let title = clean_title(title)?;
         let due = check_due(due)?;
         let db = self.db();
@@ -637,6 +663,24 @@ pub fn same_task(a: &str, b: &str) -> bool {
 pub fn mentions_task(text: &str, title: &str) -> bool {
     let (t, x) = (content_words(title), content_words(text));
     t.len() >= 2 && t.intersection(&x).count() * 4 >= t.len() * 3
+}
+
+#[cfg(test)]
+mod typed_day_tests {
+    use crate::realms::RealmStore;
+
+    #[test]
+    fn a_day_typed_in_the_title_becomes_the_due_date() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        let t = s
+            .add_task(&realm, "Call Max Thursday 10am", "", "", "you")
+            .unwrap();
+        assert!(!t.due.is_empty(), "due set");
+        assert_eq!(t.title, "Call Max 10am");
+        let plain = s.add_task(&realm, "Buy shampoo", "", "", "you").unwrap();
+        assert!(plain.due.is_empty());
+    }
 }
 
 #[cfg(test)]

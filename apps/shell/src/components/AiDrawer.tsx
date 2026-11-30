@@ -79,6 +79,25 @@ function writtenFile(t: ToolEvent): string | null {
   return m?.[1] && !m[1].startsWith("/") ? m[1] : null;
 }
 
+/** Before the first words arrive (the free model can take a while): say it's working, and how long. */
+function Waiting({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.round((now - since) / 1000));
+  return (
+    <p className="text-[12.5px] text-mute" data-testid="waiting">
+      {s < 8
+        ? "Working on it…"
+        : s < 25
+          ? `Working on it… ${s} s`
+          : `Still working, ${s} s. The free model is slower when it's busy; your own model key is faster.`}
+    </p>
+  );
+}
+
 export function ToolCard({ t }: { t: ToolEvent }) {
   // Auto changed model for this step: a quiet line, not an action.
   if (t.name === "switch_model") {
@@ -253,12 +272,13 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
                 window.setTimeout(() => setCopied(false), 1200);
               });
             }}
-            className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
+            className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink [@media(pointer:coarse)]:p-2 [@media(pointer:coarse)]:opacity-100"
           >
             {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           </button>
         )}
       </div>
+      {streaming && !m.content && !(m.tools ?? []).some((t) => t.status === "running") && <Waiting since={m.at} />}
       {m.tools && m.tools.length > 0 && (
         <div className="mb-2 space-y-1">
           {foldRetried(m.tools).map((t) => (

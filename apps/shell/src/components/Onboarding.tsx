@@ -261,6 +261,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               ))}
             </div>
           )}
+          {/* The guide asked "Build it?": one tap instead of typing it. */}
+          {!streaming && !built && mine.at(-1)?.role === "assistant" && /build it\?/i.test(mine.at(-1)?.content ?? "") && (
+            <div className="mb-2 flex gap-2">
+              <button className="k-btn k-btn-accent" onClick={() => send("Yes, build it.")} data-testid="build-it">
+                Build it
+              </button>
+              <span className="self-center text-[12px] text-faint">or tell it what to change first</span>
+            </div>
+          )}
           {queued && (
             <p className="mb-1.5 truncate px-1 text-[11.5px] text-faint" data-testid="queued">
               Sends when this reply finishes: “{queued}”

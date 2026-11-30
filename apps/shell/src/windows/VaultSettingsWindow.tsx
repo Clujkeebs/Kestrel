@@ -784,8 +784,8 @@ export function VaultSettingsWindow({ props }: AppProps) {
 
   return (
     <div className="flex h-full bg-[#0c0c0f]/70">
-      {/* Phones: icons only, so the page keeps the width. */}
-      <nav className="w-[188px] shrink-0 overflow-y-auto border-r border-white/[0.06] bg-black/20 p-2.5 max-sm:w-[52px] max-sm:p-1.5">
+      {/* Phones: a labeled menu at the top of the page instead of the sidebar. */}
+      <nav className="w-[188px] shrink-0 overflow-y-auto border-r border-white/[0.06] bg-black/20 p-2.5 max-sm:hidden">
         {SECTIONS.map(({ id, label, icon: Icon, group }, i) => (
           <div key={id} className="contents">
             {SECTIONS[i - 1]?.group !== group && <div className={`k-label px-2 pb-1.5 max-sm:hidden ${i ? "pt-4" : "pt-1"}`}>{group}</div>}
@@ -806,6 +806,22 @@ export function VaultSettingsWindow({ props }: AppProps) {
       </nav>
       <div key={section} className="min-h-0 min-w-0 flex-1 animate-k-fade overflow-y-auto px-8 py-7 max-sm:px-4 max-sm:py-5">
         <div className="mx-auto max-w-[640px]">
+          <select
+            className="k-input mb-5 sm:hidden"
+            aria-label="Settings section"
+            value={section}
+            onChange={(e) => setSection(e.target.value as Section)}
+          >
+            {[...new Set(SECTIONS.map((x) => x.group))].map((g) => (
+              <optgroup key={g} label={g}>
+                {SECTIONS.filter((x) => x.group === g).map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
           {section === "account" && <AccountPane />}
           {section === "providers" && <Providers />}
           {section === "wallet" && <WalletPane />}
