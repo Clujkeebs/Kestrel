@@ -36,6 +36,8 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
 | 17 | Forgot password: a recovery code at sign-up, "Forgot your password?" on sign-in | done |
 | 18 | "Kestrel is updating" banner while the server restarts, Reload when it's back | done |
 | 19 | Nightly backups of everyone's data | **Sam**: turn on volume backups (step 5) |
+| 20 | Every deploy is checked live (14 steps: sign-up and recovery code, setup guide, chat, passwords, gallery, On its own, events, data download, password reset, account delete) | done |
+| 21 | Works on a phone: solid panels, 40px touch targets, no iOS zoom, Stop always reachable (review 8) | done |
 
 ## Sam's steps
 

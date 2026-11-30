@@ -3,7 +3,7 @@ import { chromium, devices } from "playwright";
 import { writeFileSync } from "node:fs";
 const URL = process.env.KESTREL_URL ?? "https://kestrel-runner-production.up.railway.app";
 const USER = `live-check-${Date.now()}@example.com`;
-const PASS = "live check pass " + Math.random().toString(36).slice(2);
+let PASS = "live check pass " + Math.random().toString(36).slice(2);
 const shot = (p, n) => p.screenshot({ path: `/tmp/kestrel-live-live-${n}.png` });
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 writeFileSync("/tmp/kestrel-live-prices.txt", "Sam's Cards price list\nPokemon singles $2-$40\nSealed booster boxes $140\nSell on eBay and Whatnot, ship Mon/Wed/Fri\n");
@@ -15,6 +15,7 @@ const errs = [];
 p.on("pageerror", (e) => errs.push("pageerror: " + e.message));
 p.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text().slice(0, 160)));
 const results = {};
+let RECOVERY = "";
 const step = async (name, fn) => {
   try {
     await fn();
@@ -36,7 +37,8 @@ await step("sign up", async () => {
   // The recovery code comes first (the only way back in without email).
   const rc = p.getByTestId("recovery-code");
   await rc.waitFor({ timeout: 20000 });
-  if (!/[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}/.test(await rc.innerText())) throw new Error("no recovery code shown");
+  RECOVERY = /[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}/.exec(await rc.innerText())?.[0] ?? "";
+  if (!RECOVERY) throw new Error("no recovery code shown");
   await p.getByRole("button", { name: "I saved it" }).click();
   await p.getByTestId("onboarding").waitFor({ timeout: 20000 });
 });
@@ -159,6 +161,27 @@ await step("realtime events stay connected", async () => {
     return r.status === 200 && new TextDecoder().decode(value).includes("retry");
   });
   if (!ok) throw new Error("event stream didn't open");
+});
+await step("download all my data", async () => {
+  const r = await p.evaluate(async () => {
+    const res = await fetch("/v1/account/export", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1" } });
+    const b = await res.arrayBuffer();
+    // A zip starts with "PK".
+    return { status: res.status, size: b.byteLength, zip: new Uint8Array(b.slice(0, 2)).join(",") === "80,75" };
+  });
+  if (r.status !== 200 || !r.zip || r.size < 200) throw new Error(JSON.stringify(r));
+});
+await step("forgot password: the recovery code sets a new one", async () => {
+  const next = PASS + " reset";
+  const r = await p.evaluate(
+    async ([user, code, pass]) => {
+      const res = await fetch("/v1/recover", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ username: user, code, password: pass }) });
+      return res.status;
+    },
+    [USER, RECOVERY, next],
+  );
+  if (r !== 200) throw new Error("status " + r);
+  PASS = next;
 });
 await step("delete the test account", async () => {
   const r = await p.evaluate(async (pass) => {
