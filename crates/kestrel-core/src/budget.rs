@@ -191,3 +191,105 @@ mod tests {
         );
     }
 }
+
+/// One model's use this calendar month (all spaces).
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub provider: String,
+    pub model: String,
+    pub calls: i64,
+    pub input_tokens: i64,
+    pub cached_tokens: i64,
+    pub output_tokens: i64,
+    /// What it cost at list prices; `None` when the price isn't known (never a guess).
+    pub cost_usd: Option<f64>,
+    pub free: bool,
+}
+
+/// List prices (USD per 1M tokens: input, output) for models whose prices are published.
+fn price(provider: &str, model: &str) -> Option<(f64, f64)> {
+    let m = model.to_ascii_lowercase();
+    let table: &[(&str, f64, f64)] = &[
+        ("claude-fable-5", 10.0, 50.0),
+        ("claude-opus-5", 5.0, 25.0),
+        ("claude-sonnet-5", 2.0, 10.0),
+        ("claude-haiku-5", 0.1, 0.5),
+    ];
+    let m = m.strip_prefix("anthropic/").unwrap_or(&m).to_string();
+    if provider == "anthropic" || provider == "openrouter" {
+        return table
+            .iter()
+            .find(|(p, _, _)| m.starts_with(p))
+            .map(|(_, i, o)| (*i, *o));
+    }
+    None
+}
+
+impl RealmStore {
+    /// This month's use per model, most used first.
+    pub fn usage_this_month(&self) -> Result<Vec<ModelUsage>, RealmError> {
+        let (start, _) = month_bounds(crate::realms::now_ms());
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT provider, model, COUNT(*), SUM(input_tokens), SUM(cached_tokens), SUM(output_tokens)
+             FROM token_telemetry WHERE timestamp>=?1 GROUP BY provider, model
+             ORDER BY SUM(input_tokens + cached_tokens + output_tokens) DESC LIMIT 20",
+        )?;
+        let rows = st
+            .query_map([start], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .map(|(provider, model, calls, i, c, o)| {
+                let free = provider == "ollama"
+                    || (provider == "kilo" && crate::Provider::is_kilo_free(&model))
+                    || model.ends_with(":free");
+                let cost_usd = if free {
+                    Some(0.0)
+                } else {
+                    // Cache reads bill at about a tenth of the input price.
+                    price(&provider, &model).map(|(pi, po)| {
+                        (i as f64 * pi + c as f64 * pi * 0.1 + o as f64 * po) / 1_000_000.0
+                    })
+                };
+                ModelUsage {
+                    provider,
+                    model,
+                    calls,
+                    input_tokens: i,
+                    cached_tokens: c,
+                    output_tokens: o,
+                    cost_usd,
+                    free,
+                }
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn prices_known_models_and_never_guesses() {
+        assert_eq!(price("anthropic", "claude-sonnet-5-5"), Some((2.0, 10.0)));
+        assert_eq!(
+            price("openrouter", "anthropic/claude-haiku-5-5"),
+            Some((0.1, 0.5))
+        );
+        assert_eq!(price("openai", "gpt-6.1"), None);
+        let s = RealmStore::in_memory().unwrap();
+        assert!(s.usage_this_month().unwrap().is_empty());
+    }
+}

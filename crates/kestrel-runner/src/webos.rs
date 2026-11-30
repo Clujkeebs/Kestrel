@@ -1299,6 +1299,7 @@ impl UserOs {
                     Ok(changed)
                 })
             }
+            "usage_month" => db!(|r: &RealmStore| r.usage_this_month()),
             "chat_live" => {
                 let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 to_value(

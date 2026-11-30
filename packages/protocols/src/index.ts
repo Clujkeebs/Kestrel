@@ -131,6 +131,8 @@ export const Commands = {
   claudeImport: "claude_import",
   /** Server: replies still being written (request id, space, text so far). */
   chatLive: "chat_live",
+  /** This month's use per model (tokens, and cost at list prices when known). */
+  usageMonth: "usage_month",
   /** Server: the device's IANA time zone, so schedules follow the person, not the server. */
   setTimezone: "set_timezone",
   /** The same, in pieces, for exports over the upload limit (server). */

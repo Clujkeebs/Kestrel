@@ -25,7 +25,7 @@ import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
-import { fetchBootInfo, hasHost, inServer, MOD, openrouterSignIn } from "../lib/host";
+import { fetchBootInfo, hasHost, inServer, MOD, openrouterSignIn, usageMonth, type ModelUsage } from "../lib/host";
 import { AccountPane } from "./AccountPane";
 import { LookPane } from "./LookPane";
 import { RulesPane } from "./RulesPane";
@@ -264,6 +264,44 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
   );
 }
 
+const tok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+const usd = (n: number) => "$" + n.toFixed(2);
+
+/** This month's use, per model: what it cost at list prices, or "Free". Never a guess. */
+function UsageMeter() {
+  const [rows, setRows] = useState<ModelUsage[] | null>(null);
+  useEffect(() => {
+    void usageMonth()
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, []);
+  if (!rows || rows.length === 0) return null;
+  const total = rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+  const unknown = rows.some((r) => r.costUsd === null);
+  return (
+    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="usage-meter">
+      <div className="flex items-baseline gap-2">
+        <span className="k-label">This month</span>
+        <span className="ml-auto font-mono text-[15px] text-ink tabular-nums">{usd(total)}</span>
+        {unknown && <span className="text-[11px] text-faint">+ models without a published price</span>}
+      </div>
+      <ul className="mt-2 space-y-1">
+        {rows.slice(0, 6).map((r) => (
+          <li key={r.provider + r.model} className="flex items-center gap-2 text-[12px]">
+            <span className="min-w-0 flex-1 truncate text-mute">{r.free ? "Free model" : r.model}</span>
+            <span className="font-mono text-[11px] text-faint tabular-nums">
+              {r.calls} replies · {tok(r.inputTokens + r.cachedTokens + r.outputTokens)} tokens
+            </span>
+            <span className="w-[64px] text-right font-mono text-[12px] text-ink tabular-nums">
+              {r.free ? "Free" : r.costUsd === null ? "—" : usd(r.costUsd)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Providers() {
   const { status, error, refresh } = useVault();
   useEffect(() => {
@@ -291,6 +329,7 @@ function Providers() {
       ) : error ? (
         <div className="mb-4 rounded-[10px] bg-danger/10 px-3.5 py-3 text-[12px] text-danger">{error}</div>
       ) : null}
+      <UsageMeter />
       <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {PROVIDERS.map((p, i) => (
           <ProviderRow key={p.id} p={p} first={i === 0} status={status?.find((s) => s.provider === p.id)} />

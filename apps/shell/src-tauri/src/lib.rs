@@ -483,6 +483,16 @@ async fn mcp_save(
 }
 
 #[tauri::command]
+async fn usage_month(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::budget::ModelUsage>, String> {
+    let r = state.realms.clone();
+    blocking(move || r.usage_this_month())
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn connector_catalog() -> serde_json::Value {
     serde_json::json!({
         "entries": kestrel_core::catalog::CATALOG,
@@ -2324,6 +2334,7 @@ pub fn run() {
             files_upload,
             claude_import,
             connector_catalog,
+            usage_month,
             connector_add,
             initiative_status,
             initiative_set,

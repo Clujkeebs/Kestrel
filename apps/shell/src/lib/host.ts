@@ -621,6 +621,19 @@ export const initiative = {
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
 };
 
+export interface ModelUsage {
+  provider: string;
+  model: string;
+  calls: number;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  free: boolean;
+}
+
+export const usageMonth = (): Promise<ModelUsage[]> => (hasHost() ? call<ModelUsage[]>(Commands.usageMonth) : Promise.resolve([]));
+
 /** "Sign in with OpenRouter" (server): the page to open. */
 export const openrouterSignIn = (): Promise<string> => call<string>(Commands.openrouterSignin);
 
