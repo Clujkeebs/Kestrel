@@ -44,8 +44,8 @@ export function MemoryPane() {
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Memory · {realm.name}</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
-          What Kestrel knows in this realm. Pinned memories go with every message; the rest are recalled when relevant. Memory never crosses
-          into other realms, and everything is stored on this machine.
+          What Kestrel knows in this space. Pinned memories go with every message; the rest are recalled when relevant. Memory never crosses
+          into other spaces.
         </p>
       </header>
       {!hasHost() ? (

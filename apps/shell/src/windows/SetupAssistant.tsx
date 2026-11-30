@@ -260,7 +260,7 @@ export function SetupAssistant({ windowId }: AppProps) {
           <p className="mb-4 text-[12px] text-mute">
             {cloudReady || localReady || aiProvider === "ollama"
               ? "Pick one to start, or just finish and press Ctrl/⌘ J any time."
-              : "Connect a model in Settings → Providers whenever you're ready — everything else works already."}
+              : "Connect a model in Settings → AI models whenever you're ready — everything else works already."}
           </p>
           <div className="grid gap-2">
             {TRY.map((t) => (

@@ -348,7 +348,7 @@ impl Rule {
     /// A deterministic, plain-language reading of the card.
     pub fn reads(&self) -> String {
         let scope = match &self.realm {
-            Some(r) => format!(" in realm {r}"),
+            Some(r) => format!(" in the space {r}"),
             None => String::new(),
         };
         let effect = |e: Effect| match e {
@@ -380,7 +380,14 @@ impl Rule {
             };
             format!("{field} {op} {}", c.value)
         };
-        let mut out = format!("For {}{scope}: ", self.when.join(", "));
+        let mut out = format!(
+            "For {}{scope}: ",
+            self.when
+                .iter()
+                .map(|k| action_words(k))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         if self.require.is_empty() {
             out.push_str(effect(self.on_match.unwrap_or(Effect::Ask)));
         } else {
@@ -400,6 +407,54 @@ impl Rule {
         out.push('.');
         out
     }
+}
+
+/// An action kind ("message.send", "mcp.zapier.*") in words for the rule card.
+pub fn action_words(kind: &str) -> String {
+    let fixed = match kind {
+        "*" => "everything",
+        "message.send" => "sending messages as you",
+        "money.pay" | "money.*" => "spending money",
+        "trade.order" | "trade.*" => "placing trades",
+        "account.signup" => "signing up for accounts",
+        "data.delete" | "file.delete" => "deleting things",
+        "file.write" => "writing files",
+        "file.read" => "reading files",
+        "email.read" => "reading your email",
+        "shell.run" => "running commands",
+        "web.browse" | "web.read" => "reading the web",
+        "web.act" => "clicking and typing on websites",
+        "web.recipe" => "saving web routines",
+        "os.app" => "building apps",
+        "os.widget" => "changing widgets",
+        "os.appearance" => "changing the look",
+        "routine.schedule" => "scheduling routines",
+        "memory.save" => "saving memories",
+        "memory.read" => "reading memories",
+        "rules.draft" => "drafting rules",
+        _ => "",
+    };
+    if !fixed.is_empty() {
+        return fixed.to_string();
+    }
+    if let Some(rest) = kind.strip_prefix("mcp.") {
+        let (server, tool) = rest.split_once('.').unwrap_or((rest, "*"));
+        let server = server.trim_end_matches('*');
+        let name = if server.is_empty() {
+            "a connected service".to_string()
+        } else {
+            let mut c = server.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        };
+        return if tool == "*" || tool.is_empty() {
+            format!("anything through {name}")
+        } else {
+            format!("{} on {name}", tool.replace('_', " "))
+        };
+    }
+    kind.replace(['.', '_'], " ")
 }
 
 fn cmp(field: Option<&Value>, op: &str, want: &Value) -> bool {

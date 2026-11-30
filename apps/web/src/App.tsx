@@ -9,6 +9,7 @@ import { Pillars } from "./sections/Pillars";
 import { Roadmap } from "./sections/Roadmap";
 import { Today } from "./sections/Today";
 import { YourData } from "./sections/YourData";
+import { Pricing } from "./sections/Pricing";
 
 export function App() {
   useReveal();
@@ -27,6 +28,7 @@ export function App() {
         <Today />
         <Everywhere />
         <Roadmap />
+        <Pricing />
         <YourData />
         <OpenSource />
         <Download />

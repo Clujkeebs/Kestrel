@@ -7,7 +7,7 @@ const TERMS = [
   {
     figure: "Apache-2.0",
     title: "Free and open source at the core",
-    body: "The shell and the deterministic Rust core, plus the vault and gateway as they land. Read every line, fork it, ship it.",
+    body: "The whole OS and the code that keeps your agents in check. Read every line, run it yourself, change it.",
   },
   {
     figure: "0%",
@@ -15,9 +15,9 @@ const TERMS = [
     body: "Build and sell on Kestrel and keep what you earn. There is no platform cut on what you make.",
   },
   {
-    figure: "Optional",
-    title: "Cloud VM, later",
-    body: "A paid, always-on VM for 24/7 agents and sync is planned for those who want it. Everything else runs on your own hardware.",
+    figure: "$0",
+    title: "To start",
+    body: "Sign up and use all of it free. Paid plans (below) pay for the always-on server that runs your agents while you're away.",
   },
 ];
 
@@ -29,7 +29,7 @@ export function OpenSource() {
           id="oss-title"
           eyebrow="Open source"
           title="Own your OS. Pay only for what runs in the cloud."
-          lede="Your desktop should not be a subscription. The core of Kestrel is free forever, and the only thing we plan to charge for is compute we run for you."
+          lede="The core of Kestrel is free and open. What a plan pays for is the server we run for you, so your agents keep working when your iPad is closed."
         />
 
         <div className="k-reveal k-card relative mt-16 overflow-hidden">

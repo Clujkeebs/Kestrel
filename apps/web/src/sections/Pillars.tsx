@@ -10,42 +10,42 @@ const PILLARS: Pillar[] = [
     title: "Works while you're away",
     body: "Every few hours Kestrel reads your goals, your list and what its routines found, then does the next useful things by itself: research, drafts, apps, follow-ups. You come back to “Done for you” and a short “Needs you” list.",
     status: "shipped",
-    tag: "Sprint 13",
+    tag: "Live",
   },
   {
     icon: MessagesSquare,
     title: "Bring your Claude",
     body: "Import your Claude export and every chat becomes searchable memory. Add Kestrel as a connector in claude.ai and the Claude you already use can read your list, build apps and set up routines here.",
     status: "shipped",
-    tag: "Sprint 12",
+    tag: "Live",
   },
   {
     icon: RotateCcw,
     title: "Apps on request, undo in one tap",
     body: "Ask for an inventory, a price log or a desktop total and it appears in a locked sandbox, with data its agents can read and update. Every change is snapshotted.",
     status: "shipped",
-    tag: "Sprint 3 + 7",
+    tag: "Live",
   },
   {
     icon: Ghost,
     title: "A real browser it can drive",
     body: "Kestrel opens real pages, records a web workflow once and replays it on a schedule, and fills your saved logins only on their own site.",
     status: "shipped",
-    tag: "Sprint 4",
+    tag: "Live",
   },
   {
     icon: Network,
     title: "Any model, one OS",
-    body: "Free to start with no key. Bring Claude, GPT, Gemini, Grok or a local model when you want more, all through one Rust gateway.",
+    body: "Free to start with no key. Bring Claude, GPT, Gemini, Grok or a local model when you want more, and Auto picks the right one for each step.",
     status: "shipped",
-    tag: "Sprint 1",
+    tag: "Live",
   },
   {
     icon: ShieldCheck,
     title: "Asks before it matters",
-    body: "A deterministic Rust risk engine, not a prompt, decides what agents may do. It never pays, sends as you, deletes or signs in without you. Keys stay in the keychain; every action is in a hash-chained log.",
+    body: "Fixed rules in code, not a prompt, decide what agents may do. It never pays, sends as you, deletes or signs in without you. Keys stay encrypted in your vault; every action is in a log that can't be quietly edited.",
     status: "shipped",
-    tag: "Enforced in Rust",
+    tag: "Enforced in code",
   },
 ];
 
@@ -62,7 +62,7 @@ export function Pillars() {
               <br className="hidden sm:block" /> not the other way round.
             </>
           }
-          lede="Six ideas carry Kestrel. One is live today; the rest ship sprint by sprint, in the open, with every chip below kept honest."
+          lede="What Kestrel does today. Every label below is kept honest: if something isn't built, it says so."
         />
 
         <ul className="k-reveal mt-16 grid grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.07] sm:grid-cols-2 lg:grid-cols-3">

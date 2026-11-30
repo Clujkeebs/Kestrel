@@ -295,7 +295,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             </button>
           </div>
           <p className="mt-2 text-center text-[11px] text-faint">
-            Everything it builds can be undone. Add your own model key any time in Settings → Providers.
+            Everything it builds can be undone. Add your own model key any time in Settings → AI models.
             {!hasHost() && " This preview has no Kestrel behind it, so nothing will be built."}
           </p>
         </div>

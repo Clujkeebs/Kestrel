@@ -56,14 +56,14 @@ pub struct Usage {
 
 #[derive(Debug, Error)]
 pub enum GatewayError {
-    #[error("No {0} key yet. Add one in Vault & Settings → Providers and you're live.")]
+    #[error("No {0} key yet. Add one in Settings → AI models and you're live.")]
     MissingKey(Provider),
     #[error("{0}")]
     BadRequest(String),
     /// Kilo's shared free allowance is busy (keyless 429). Worth another free model.
     #[error("{0}")]
     FreeBusy(String),
-    #[error("{provider} rejected the key ({status}). Update it in Vault & Settings → Providers.")]
+    #[error("{provider} rejected the key ({status}). Update it in Settings → AI models.")]
     Auth { provider: Provider, status: u16 },
     #[error("{provider} is rate-limiting this key right now ({status}). Give it a moment and retry.{detail}")]
     RateLimited {
@@ -312,7 +312,7 @@ impl Gateway {
             401 | 403 => GatewayError::Auth { provider, status },
             // Everyone without a key shares Kilo's free allowance: say how to get your own.
             429 if keyless => GatewayError::FreeBusy(
-                "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → Providers → Kilo Gateway. Or try again in a few minutes.".into(),
+                "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → AI models → Kilo Gateway. Or try again in a few minutes.".into(),
             ),
             429 => GatewayError::RateLimited {
                 provider,
@@ -1128,7 +1128,7 @@ mod tests {
         let (res, _) = collect(&gw(&base), &req(Provider::Kilo, "kilo-auto/free"), &anon).await;
         let msg = res.unwrap_err().to_string();
         assert!(
-            msg.contains("kilo.ai") && msg.contains("Settings → Providers"),
+            msg.contains("kilo.ai") && msg.contains("Settings → AI models"),
             "{msg}"
         );
     }

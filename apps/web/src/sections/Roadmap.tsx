@@ -12,13 +12,13 @@ const STOPS: Stop[] = [
   {
     sprint: "Sprint 1",
     title: "Key vault + model gateway",
-    body: "API keys in the OS keychain behind Rust. One streaming gateway for Claude, GPT, Gemini, Grok and local Ollama, with offline fallback.",
+    body: "Your keys encrypted in a vault. One place for Claude, GPT, Gemini, Grok and local models, with a free model to start.",
     status: "shipped",
   },
   {
     sprint: "Sprint 2",
-    title: "Realms, agents and memory",
-    body: "Hard-walled Realms with their own history, memory and logins. Agents use your files, shell, web and MCP servers behind a Rust autonomy dial.",
+    title: "Spaces, agents and memory",
+    body: "Separate spaces with their own history, memory and logins. Agents use your files, the web and the services you connect, behind a safety setting in each space.",
     status: "shipped",
   },
   {
@@ -30,7 +30,7 @@ const STOPS: Stop[] = [
   {
     sprint: "Sprint 4",
     title: "Ghost-Tabs",
-    body: "Record a web routine once; Kestrel replays it in a background tab with that Realm's own logins, and your agents can call it.",
+    body: "Record a web routine once; Kestrel replays it in a background tab with that space's own logins, and your agents can call it.",
     status: "shipped",
   },
   {
@@ -98,7 +98,6 @@ export function Roadmap() {
                 <Node status={s.status} />
               </span>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="font-mono text-[12px] tracking-[0.06em] text-mute uppercase">{s.sprint}</span>
                 <StatusPill status={s.status} />
               </div>
               <h3

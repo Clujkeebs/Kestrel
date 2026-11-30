@@ -479,11 +479,10 @@ export function AccountPane() {
       <Telegram />
 
       <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
-        <div className="text-[13px] font-medium text-ink">Use this account on a computer</div>
+        <div className="text-[13px] font-medium text-ink">Use this account anywhere</div>
         <p className="mt-1 text-[12px] text-mute">
-          Install the Kestrel desktop app, open Settings → Sync → Kestrel Cloud, and sign in with this same username and password. Your
-          realms, chats, memory, widgets, apps, recipes and routines move over and stay in step both ways, end-to-end encrypted. Nothing to
-          set up again.
+          Open this address in Safari or Chrome on any iPad, phone or computer and sign in with the same username and password. Everything
+          is here, and agents keep working on the server while you're away. On iPad, Share → Add to Home Screen makes it an app.
         </p>
         <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
       </div>

@@ -8,6 +8,7 @@ const COLS = [
       { href: "/#features", label: "Features" },
       { href: "/#everywhere", label: "Everywhere" },
       { href: "/#roadmap", label: "Roadmap" },
+      { href: "/#pricing", label: "Pricing" },
       { href: "/#download", label: "Start" },
     ],
   },

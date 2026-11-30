@@ -1648,6 +1648,35 @@ impl UserOs {
             ),
             None => None,
         };
+        // The setup interview always lands in memory, whatever the model remembers to save:
+        // each real answer ("I design logos for small businesses…") is kept as said.
+        if agent
+            .as_ref()
+            .is_some_and(|a| a.id == kestrel_core::team::SETUP_AGENT_ID)
+        {
+            // Their words, without the "(A file about me in Context…)" note the screen adds.
+            let t = text.split("\n\n(").next().unwrap_or("").trim().to_string();
+            let words = t.split_whitespace().count();
+            let lower = t.to_lowercase();
+            let just_yes = [
+                "yes",
+                "yep",
+                "sure",
+                "go",
+                "do it",
+                "build it",
+                "ok",
+                "okay",
+                "sounds good",
+            ]
+            .iter()
+            .any(|y| lower.trim_end_matches(['.', '!']) == *y);
+            if words >= 4 && !just_yes && !t.starts_with("[Kestrel") {
+                let (st, rid) = (self.store.clone(), args.realm_id.clone());
+                let fact: String = format!("From setup: {t}").chars().take(600).collect();
+                let _ = blocking(move || st.remember(&rid, "fact", &fact, "operator")).await;
+            }
+        }
         // "Remind me to … Friday": added in Rust right away, no model call (seconds → instant).
         if agent.is_none() {
             let (st, realm_id, ask, day) = (

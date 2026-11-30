@@ -80,7 +80,7 @@ export function AppForgeWindow() {
         ) : (
           !hasModel && (
             <p className="mt-2 text-[11.5px] text-faint">
-              Add a model in Vault &amp; Settings → Providers first (Ollama works for free). The agent does the building.
+              Add a model in Settings → AI models first (Ollama works for free). The agent does the building.
             </p>
           )
         )}

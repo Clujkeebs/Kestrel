@@ -67,6 +67,18 @@ const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 
 
 const RISK_LABEL = { read: "read", create: "create", modify: "modify", high: "high risk" } as const;
 
+/** A step that failed and then worked on the next try (same tool) shows once, as done. */
+export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
+  return tools.filter((t, i) => !(t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")));
+}
+
+/** "Wrote Kestrel/Drafts/x.md." → the file, to open from the step. */
+function writtenFile(t: ToolEvent): string | null {
+  if (t.name !== "write_file" || t.status !== "done") return null;
+  const m = /^Wrote (.+?)\.?$/.exec((t.output ?? "").trim());
+  return m?.[1] && !m[1].startsWith("/") ? m[1] : null;
+}
+
 export function ToolCard({ t }: { t: ToolEvent }) {
   // Auto changed model for this step: a quiet line, not an action.
   if (t.name === "switch_model") {
@@ -112,7 +124,21 @@ export function ToolCard({ t }: { t: ToolEvent }) {
       <summary className="flex cursor-default list-none items-center gap-2 px-2.5 py-1.5 text-[11.5px]">
         <Icon className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : ""}`} />
         <span className="min-w-0 flex-1 truncate font-mono text-ink/85">{t.summary}</span>
-        <span className="shrink-0 text-[10px] text-faint">{t.status === "awaiting" ? "waiting for you" : RISK_LABEL[t.risk]}</span>
+        {writtenFile(t) ? (
+          <button
+            className="k-btn !h-6 shrink-0 !px-2 !text-[11px]"
+            onClick={(e) => {
+              e.preventDefault();
+              const f = writtenFile(t)!;
+              const at = f.lastIndexOf("/");
+              openApp("files", at > 0 ? { dir: f.slice(0, at), select: f.slice(at + 1) } : { select: f });
+            }}
+          >
+            Open
+          </button>
+        ) : (
+          <span className="shrink-0 text-[10px] text-faint">{t.status === "awaiting" ? "waiting for you" : RISK_LABEL[t.risk]}</span>
+        )}
       </summary>
       {t.output && (
         <pre className="max-h-[180px] overflow-auto border-t border-white/[0.05] px-2.5 py-2 font-mono text-[10.5px] leading-[1.5] whitespace-pre-wrap text-mute select-text">
@@ -233,7 +259,7 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
       </div>
       {m.tools && m.tools.length > 0 && (
         <div className="mb-2 space-y-1">
-          {m.tools.map((t) => (
+          {foldRetried(m.tools).map((t) => (
             <ToolCard key={t.callId} t={t} />
           ))}
         </div>
@@ -316,6 +342,7 @@ export function AiDrawer() {
   const autoOn = autoModel && inServer();
   const vault = useVault();
   const [picker, setPicker] = useState(false);
+  const [manual, setManual] = useState(false);
   const [custom, setCustom] = useState("");
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -603,77 +630,85 @@ export function AiDrawer() {
                     </div>
                   </button>
                 )}
-                <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] p-1.5">
-                  {PROVIDER_ORDER.map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => setAiModel(p, aiModels[p] ?? "")}
-                      className={`flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[11px] transition-colors ${
-                        p === aiProvider ? "bg-white/[0.1] text-ink" : "text-faint hover:text-ink"
-                      }`}
-                    >
-                      <span className={`size-[5px] rounded-full ${connected.includes(p) ? "bg-ok" : "bg-ghost"}`} />
-                      {PROVIDER_LABEL[p].replace(" (local)", "")}
-                    </button>
-                  ))}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-1">
-                  {!desktop ? (
-                    <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-mute">Model discovery runs in the desktop app.</div>
-                  ) : !connected.includes(aiProvider) ? (
-                    <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-mute">
-                      No {PROVIDER_LABEL[aiProvider]} key yet.{" "}
-                      <button className="text-accent hover:underline" onClick={() => openApp("vault", { section: "providers" })}>
-                        Add one in Vault
-                      </button>
-                    </div>
-                  ) : ml?.loading ? (
-                    <div className="px-2.5 py-3 text-[11.5px] text-faint">
-                      Asking {PROVIDER_LABEL[aiProvider]} which models this key can use…
-                    </div>
-                  ) : ml?.error ? (
-                    <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-danger">{ml.error}</div>
-                  ) : (
-                    ml?.list?.map((m) => (
-                      <button
-                        key={m}
-                        onClick={() => {
-                          setAiModel(aiProvider, m);
-                          setPicker(false);
-                        }}
-                        className={`flex h-[28px] w-full items-center justify-between rounded-[6px] px-2.5 font-mono text-[11.5px] transition-colors hover:bg-white/[0.07] ${
-                          m === model ? "text-accent" : "text-ink/90"
-                        }`}
-                      >
-                        <span className="truncate">{m}</span>
-                        {m === model && <Check className="size-3 shrink-0" />}
-                      </button>
-                    ))
-                  )}
-                </div>
-                <form
-                  className="flex gap-1.5 border-t border-white/[0.06] p-1.5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (custom.trim()) {
-                      setAiModel(aiProvider, custom.trim());
-                      setCustom("");
-                      setPicker(false);
-                    }
-                  }}
-                >
-                  <input
-                    value={custom}
-                    onChange={(e) => setCustom(e.target.value)}
-                    placeholder="or type a model id"
-                    aria-label="Custom model id"
-                    spellCheck={false}
-                    className="k-input !h-[26px] font-mono !text-[11px]"
-                  />
-                  <button type="submit" className="k-btn !h-[26px] shrink-0 !text-[11px]">
-                    Use
+                {autoOn && !manual ? (
+                  <button className="px-3 py-2 text-left text-[11.5px] text-faint hover:text-ink" onClick={() => setManual(true)}>
+                    Pick a model yourself…
                   </button>
-                </form>
+                ) : (
+                  <>
+                    <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] p-1.5">
+                      {PROVIDER_ORDER.map((p) => (
+                        <button
+                          key={p}
+                          onClick={() => setAiModel(p, aiModels[p] ?? "")}
+                          className={`flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[11px] transition-colors ${
+                            p === aiProvider ? "bg-white/[0.1] text-ink" : "text-faint hover:text-ink"
+                          }`}
+                        >
+                          <span className={`size-[5px] rounded-full ${connected.includes(p) ? "bg-ok" : "bg-ghost"}`} />
+                          {PROVIDER_LABEL[p].replace(" (local)", "")}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-y-auto p-1">
+                      {!desktop ? (
+                        <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-mute">Model discovery runs in the desktop app.</div>
+                      ) : !connected.includes(aiProvider) ? (
+                        <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-mute">
+                          No {PROVIDER_LABEL[aiProvider]} key yet.{" "}
+                          <button className="text-accent hover:underline" onClick={() => openApp("vault", { section: "providers" })}>
+                            Add one in Vault
+                          </button>
+                        </div>
+                      ) : ml?.loading ? (
+                        <div className="px-2.5 py-3 text-[11.5px] text-faint">
+                          Asking {PROVIDER_LABEL[aiProvider]} which models this key can use…
+                        </div>
+                      ) : ml?.error ? (
+                        <div className="px-2.5 py-3 text-[11.5px] leading-relaxed text-danger">{ml.error}</div>
+                      ) : (
+                        ml?.list?.map((m) => (
+                          <button
+                            key={m}
+                            onClick={() => {
+                              setAiModel(aiProvider, m);
+                              setPicker(false);
+                            }}
+                            className={`flex h-[28px] w-full items-center justify-between rounded-[6px] px-2.5 font-mono text-[11.5px] transition-colors hover:bg-white/[0.07] ${
+                              m === model ? "text-accent" : "text-ink/90"
+                            }`}
+                          >
+                            <span className="truncate">{m}</span>
+                            {m === model && <Check className="size-3 shrink-0" />}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <form
+                      className="flex gap-1.5 border-t border-white/[0.06] p-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (custom.trim()) {
+                          setAiModel(aiProvider, custom.trim());
+                          setCustom("");
+                          setPicker(false);
+                        }
+                      }}
+                    >
+                      <input
+                        value={custom}
+                        onChange={(e) => setCustom(e.target.value)}
+                        placeholder="or type a model id"
+                        aria-label="Custom model id"
+                        spellCheck={false}
+                        className="k-input !h-[26px] font-mono !text-[11px]"
+                      />
+                      <button type="submit" className="k-btn !h-[26px] shrink-0 !text-[11px]">
+                        Use
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
             )}
             <div className="ml-auto flex items-center gap-1.5">

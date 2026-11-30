@@ -100,7 +100,7 @@ function HeroShot() {
         </div>
       </div>
       <figcaption className="mt-5 text-center font-mono text-[12px] tracking-[0.02em] text-balance text-mute">
-        The actual build, running on Tauri v2. Not a mockup.
+        The real thing, not a mockup.
       </figcaption>
     </figure>
   );

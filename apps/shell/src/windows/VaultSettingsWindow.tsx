@@ -277,6 +277,22 @@ function UsageMeter() {
       .catch(() => setRows([]));
   }, []);
   if (!rows || rows.length === 0) return null;
+  // Every free model is one row: "Free model".
+  const free = rows.filter((r) => r.free);
+  const merged: ModelUsage[] = [
+    ...rows.filter((r) => !r.free),
+    ...(free.length
+      ? [
+          free.reduce((a, r) => ({
+            ...a,
+            calls: a.calls + r.calls,
+            inputTokens: a.inputTokens + r.inputTokens,
+            cachedTokens: a.cachedTokens + r.cachedTokens,
+            outputTokens: a.outputTokens + r.outputTokens,
+          })),
+        ]
+      : []),
+  ];
   const total = rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
   const unknown = rows.some((r) => r.costUsd === null);
   return (
@@ -287,11 +303,11 @@ function UsageMeter() {
         {unknown && <span className="text-[11px] text-faint">+ models without a published price</span>}
       </div>
       <ul className="mt-2 space-y-1">
-        {rows.slice(0, 6).map((r) => (
+        {merged.slice(0, 6).map((r) => (
           <li key={r.provider + r.model} className="flex items-center gap-2 text-[12px]">
             <span className="min-w-0 flex-1 truncate text-mute">{r.free ? "Free model" : r.model}</span>
             <span className="font-mono text-[11px] text-faint tabular-nums">
-              {r.calls} replies · {tok(r.inputTokens + r.cachedTokens + r.outputTokens)} tokens
+              {r.calls} {r.calls === 1 ? "reply" : "replies"} · {tok(r.inputTokens + r.cachedTokens + r.outputTokens)} tokens
             </span>
             <span className="w-[64px] text-right font-mono text-[12px] text-ink tabular-nums">
               {r.free ? "Free" : r.costUsd === null ? "—" : usd(r.costUsd)}
@@ -719,19 +735,22 @@ function About() {
         <KestrelGlyph size={54} className="relative text-accent" />
       </div>
       <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-ink">Kestrel OS</h2>
-      <p className="mt-1 text-[12px] text-mute">Version {boot?.coreVersion ?? "0.0.1"} · developer preview</p>
+      <p className="mt-1 text-[12px] text-mute">Version {boot?.coreVersion ?? "0.0.1"} · early access</p>
       <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
         {[
           ["Host", boot?.host === "tauri" ? "Tauri v2" : boot?.host === "server" ? "Kestrel server (in your browser)" : "Browser preview"],
           ["Core", boot?.host && boot.host !== "browser" ? `kestrel-core ${boot.coreVersion}` : "offline"],
           ["Platform", boot ? `${boot.os} · ${boot.arch}` : "—"],
           ["Uptime", formatUptime(uptime)],
-        ].map(([k, v]) => (
-          <div key={k} className="bg-[#101014] px-3.5 py-2.5">
-            <div className="k-label">{k}</div>
-            <div className="mt-0.5 font-mono text-[12px] text-ink">{v}</div>
-          </div>
-        ))}
+        ]
+          // On the server, the parts a customer cares about.
+          .filter(([k]) => !inServer() || k === "Host" || k === "Uptime")
+          .map(([k, v]) => (
+            <div key={k} className="bg-[#101014] px-3.5 py-2.5">
+              <div className="k-label">{k}</div>
+              <div className="mt-0.5 font-mono text-[12px] text-ink">{v}</div>
+            </div>
+          ))}
       </div>
       {inServer() && <FeedbackBox />}
       <div className="mt-6 w-full max-w-[420px]">

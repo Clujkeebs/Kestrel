@@ -35,7 +35,7 @@ Kestrel is a computer that runs your day. Tell it what you need in plain words a
 
 Adding tasks, notes, apps and reminders just happens, and all of it can be undone. Spending money, sending anything as you, deleting things or anything that can't be undone **asks first** — and that's enforced in code, not left to the AI. The square in the top-right corner stops everything at once.
 
-You start on free AI models with no key. Add your own in **Settings → Providers** any time.
+You start on free AI models with no key. Add your own in **Settings → AI models** any time.
 `;
 
 const NOTES = `# Field notes

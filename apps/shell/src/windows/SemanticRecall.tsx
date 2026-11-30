@@ -4,7 +4,7 @@ import type { EmbedProvider, SemanticStatus } from "@kestrel/protocols";
 import { semantic } from "../lib/host";
 
 const OPTIONS: { id: EmbedProvider; label: string; note: string }[] = [
-  { id: "off", label: "Off", note: "Keyword recall (SQLite FTS5) only. Nothing is sent anywhere." },
+  { id: "off", label: "Off", note: "Finds memories by their words. Nothing is sent anywhere." },
   {
     id: "ollama",
     label: "Ollama · local",

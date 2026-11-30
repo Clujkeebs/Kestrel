@@ -8,9 +8,9 @@ type Surface = { icon: LucideIcon; name: string; title: string; body: string; st
 const SURFACES: Surface[] = [
   {
     icon: Monitor,
-    name: "Desktop",
-    title: "macOS, Windows, Linux",
-    body: "The full shell on Tauri v2 with a deterministic Rust core. This is the build you can run right now.",
+    name: "Browser",
+    title: "iPad, Mac, Windows, Chromebook",
+    body: "The whole Kestrel runs in Safari or Chrome, nothing to install. Your agents keep working on the server when you close the tab.",
     status: "shipped",
     tag: "Available now",
     art: <DesktopArt />,
@@ -19,7 +19,7 @@ const SURFACES: Surface[] = [
     icon: Smartphone,
     name: "Phone",
     title: "Android launcher",
-    body: "Kestrel as your home screen: your Realms, your widgets and your models in your pocket, synced with the desktop.",
+    body: "Kestrel as your home screen: your spaces, your widgets and your models in your pocket, in step with the browser.",
     status: "dev",
     tag: "In development",
     art: <PhoneArt />,
@@ -43,7 +43,7 @@ export function Everywhere() {
           id="everywhere-title"
           eyebrow="Your OS, everywhere"
           title="One shell. Desk, pocket, dashboard."
-          lede="The same Realms and the same models wherever you are. Desktop ships first; phone and car are being built now, and we will say so until they ship."
+          lede="The same spaces and the same models wherever you are. The browser version is live today; phone and car are being built now, and we will say so until they ship."
         />
 
         <ul className="mt-16 grid gap-5 lg:grid-cols-3">
