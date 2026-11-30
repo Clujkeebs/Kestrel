@@ -911,6 +911,36 @@ impl Bridge {
                     Err(e) => Reply::json(400, json!({ "error": e })),
                 };
             }
+            // Forgot the password: the recovery code sets a new one and signs in.
+            ("POST", "/v1/recover") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                let v = body_json(&req);
+                let (user, code, pass) = (
+                    field(&v, "username").to_string(),
+                    field(&v, "code").to_string(),
+                    field(&v, "password").to_string(),
+                );
+                let a = self.accounts.clone();
+                let res = tokio::task::spawn_blocking(move || a.recover(&user, &code, &pass))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                return match res {
+                    Ok(acct) => {
+                        // Anyone else signed in with the old password is signed out.
+                        self.sessions
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .retain(|_, (a, _)| *a != acct.id);
+                        self.start_session(&req, &acct)
+                    }
+                    Err(e) => {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        Reply::json(401, json!({ "error": e }))
+                    }
+                };
+            }
             ("POST", "/v1/signup") | ("POST", "/v1/login") => {
                 // Every client (browser or app) sends X-Kestrel: 1; a cross-site form can't.
                 if !req.csrf_header {
@@ -1039,6 +1069,17 @@ impl Bridge {
                     Reply::json(200, json!({ "ok": n > 0, "sent": n }))
                 }
                 _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+            };
+        }
+        // A new recovery code (shown once): for a forgotten password, with no email needed.
+        if (req.method.as_str(), route.as_str()) == ("POST", "/v1/account/recovery") {
+            let (a, id) = (self.accounts.clone(), acct.id.clone());
+            return match tokio::task::spawn_blocking(move || a.new_recovery_code(&id))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            {
+                Ok(code) => Reply::json(200, json!({ "code": code })),
+                Err(e) => Reply::json(500, json!({ "error": e })),
             };
         }
         // "Download all my data": everything Kestrel keeps for this account, as one zip.

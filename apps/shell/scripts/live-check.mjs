@@ -33,6 +33,11 @@ await step("sign up", async () => {
   await p.fill("#k-user", USER);
   await p.fill("#k-pass", PASS);
   await p.getByRole("button", { name: "Create account" }).click();
+  // The recovery code comes first (the only way back in without email).
+  const rc = p.getByTestId("recovery-code");
+  await rc.waitFor({ timeout: 20000 });
+  if (!/[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}/.test(await rc.innerText())) throw new Error("no recovery code shown");
+  await p.getByRole("button", { name: "I saved it" }).click();
   await p.getByTestId("onboarding").waitFor({ timeout: 20000 });
 });
 const ob = p.getByTestId("onboarding");

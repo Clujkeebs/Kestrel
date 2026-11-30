@@ -171,6 +171,8 @@ impl Accounts {
                 provider TEXT NOT NULL DEFAULT 'kilo', model TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);",
         )
         .map_err(|e| e.to_string())?;
+        // Recovery codes (a forgotten password without email): stored hashed, one use each.
+        let _ = db.execute("ALTER TABLE accounts ADD COLUMN recovery_hash TEXT", []);
         Ok(Self {
             identity: master_identity(dir)?,
             dir: dir.to_path_buf(),
@@ -400,6 +402,77 @@ impl Accounts {
         }
     }
 
+    /// A new recovery code for this account (shown once; the old one stops working).
+    /// Four groups of five letters and digits, without ones that look alike (0/O, 1/I/L).
+    pub fn new_recovery_code(&self, id: &str) -> Result<String, String> {
+        use argon2::password_hash::rand_core::{OsRng, RngCore};
+        const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        let mut bytes = [0u8; 20];
+        OsRng.fill_bytes(&mut bytes);
+        let chars: String = bytes
+            .iter()
+            .map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char)
+            .collect();
+        let code = format!(
+            "{}-{}-{}-{}",
+            &chars[0..5],
+            &chars[5..10],
+            &chars[10..15],
+            &chars[15..20]
+        );
+        let hash = hash_password(&code)?;
+        let n = self
+            .db()
+            .execute(
+                "UPDATE accounts SET recovery_hash=?2 WHERE id=?1",
+                rusqlite::params![id, hash],
+            )
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err("No such account.".into());
+        }
+        Ok(code)
+    }
+
+    /// Forgot the password: the recovery code sets a new one. The code is used up.
+    pub fn recover(
+        &self,
+        username: &str,
+        code: &str,
+        new_password: &str,
+    ) -> Result<Account, String> {
+        if new_password.chars().count() < 8 {
+            return Err("Use at least 8 characters for the new password.".into());
+        }
+        let code = code.trim().to_ascii_uppercase().replace(' ', "");
+        let row: Option<(String, Option<String>)> = self
+            .db()
+            .query_row(
+                "SELECT id, recovery_hash FROM accounts WHERE username=?1",
+                [username.trim()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        match row {
+            Some((id, Some(hash))) if check_password(&code, &hash) => {
+                let pass = hash_password(new_password)?;
+                self.db()
+                    .execute(
+                        "UPDATE accounts SET pass_hash=?2, recovery_hash=NULL WHERE id=?1",
+                        rusqlite::params![id, pass],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.get(&id).ok_or_else(|| "No such account.".to_string())
+            }
+            _ => {
+                let _ = check_password(&code, "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$0000000000000000000000000000000000000000000");
+                Err("That username and recovery code don't match.".into())
+            }
+        }
+    }
+
     pub fn set_model(&self, id: &str, provider: &str, model: &str) -> Result<(), String> {
         if kestrel_core::Provider::parse(provider).is_none()
             || model.len() > 200
@@ -463,6 +536,39 @@ mod tests {
         let d = std::env::temp_dir().join(format!("kestrel-accounts-{}", random_hex(6)));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_recovery_code_resets_the_password_once() {
+        let dir = temp();
+        let a = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+        let acct = a.sign_up("sam@example.com", "first long password").unwrap();
+        let code = a.new_recovery_code(&acct.id).unwrap();
+        assert_eq!(code.len(), 23);
+        assert!(a
+            .recover(
+                "sam@example.com",
+                "AAAAA-BBBBB-CCCCC-DDDDD",
+                "new long password"
+            )
+            .is_err());
+        assert!(a
+            .recover("sam@example.com", &code.to_lowercase(), "short")
+            .is_err());
+        let back = a
+            .recover("sam@example.com", &code.to_lowercase(), "new long password")
+            .unwrap();
+        assert_eq!(back.id, acct.id);
+        assert!(a
+            .sign_in("sam@example.com", "first long password")
+            .is_none());
+        assert!(a.sign_in("sam@example.com", "new long password").is_some());
+        assert!(
+            a.recover("sam@example.com", &code, "another long password")
+                .is_err(),
+            "one use only"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

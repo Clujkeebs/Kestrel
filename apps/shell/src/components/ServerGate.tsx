@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KestrelGlyph } from "./KestrelGlyph";
 import { markHealthy } from "../lib/bootGuard";
-import { loadMe, serverInfo, signIn, type ServerInfo } from "../lib/server";
+import { loadMe, newRecoveryCode, recoverAccount, serverInfo, signIn, type ServerInfo } from "../lib/server";
 
 /**
  * Kestrel on a server: sign in (or create your account) before the OS loads. Each account
@@ -56,14 +56,24 @@ function SignIn({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError(null);
     const err = await signIn(user, pass, create).catch(() => "Can't reach this Kestrel server.");
-    setBusy(false);
     if (err) {
+      setBusy(false);
       setError(err);
       setPass("");
       return;
     }
+    // A new account gets its recovery code first: the only way back in without email.
+    if (create) {
+      const c = await newRecoveryCode().catch(() => null);
+      setBusy(false);
+      if (c) return setCode(c);
+    }
     onDone();
   };
+  const [code, setCode] = useState<string | null>(null);
+  const [forgot, setForgot] = useState(false);
+  if (code) return <RecoveryCode code={code} onDone={onDone} />;
+  if (forgot) return <Forgot onDone={onDone} onBack={() => setForgot(false)} />;
 
   const canCreate = info?.signup ?? true;
   return (
@@ -140,6 +150,13 @@ function SignIn({ onDone }: { onDone: () => void }) {
             .
           </p>
         )}
+        {!create && (
+          <p className="mt-3 text-center text-[12px]">
+            <button type="button" className="text-mute hover:text-ink hover:underline" onClick={() => setForgot(true)}>
+              Forgot your password?
+            </button>
+          </p>
+        )}
         {(canCreate || create) && (
           <p className="mt-4 text-center text-[12px] text-mute">
             {create ? "Already have an account? " : "New here? "}
@@ -158,5 +175,120 @@ function SignIn({ onDone }: { onDone: () => void }) {
         )}
       </form>
     </div>
+  );
+}
+
+function Card({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative grid h-full w-full place-items-center overflow-hidden bg-wall px-4">
+      <div className="k-glass-strong k-shadow-pop relative w-full max-w-[400px] rounded-[18px] p-7">{children}</div>
+    </div>
+  );
+}
+
+/** Shown once after sign-up: the code that resets a forgotten password. */
+function RecoveryCode({ code, onDone }: { code: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Card>
+      <div data-testid="recovery-code">
+        <div className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Save your recovery code</div>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
+          If you forget your password, this code sets a new one. It's shown only now: keep it somewhere safe, like your password manager or
+          Notes. You can make a new one any time in Settings → Account.
+        </p>
+        <div className="mt-4 rounded-[10px] bg-black/30 px-3 py-3 text-center font-mono text-[17px] tracking-[0.08em] text-ink select-all">
+          {code}
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            className="k-btn flex-1 justify-center"
+            onClick={() =>
+              void navigator.clipboard
+                ?.writeText(code)
+                .then(() => setCopied(true))
+                .catch(() => {})
+            }
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button type="button" className="k-btn k-btn-accent flex-1 justify-center" onClick={onDone}>
+            I saved it
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Forgot the password: username + recovery code + a new password. */
+function Forgot({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const [user, setUser] = useState("");
+  const [code, setCode] = useState("");
+  const [pass, setPass] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Card>
+      <form
+        data-testid="forgot"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          void recoverAccount(user, code, pass)
+            .then((err) => (err ? setError(err) : onDone()))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <div className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Reset your password</div>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
+          Use the recovery code you saved when you made the account. It works once; you'll get a new one in Settings → Account.
+        </p>
+        <input
+          className="k-input mt-4 w-full"
+          aria-label="Username"
+          placeholder="Username or email"
+          value={user}
+          onChange={(e) => setUser(e.target.value)}
+          autoComplete="username"
+        />
+        <input
+          className="k-input mt-2 w-full font-mono"
+          aria-label="Recovery code"
+          placeholder="ABCDE-FGHJK-MNPQR-STUVW"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          autoCapitalize="characters"
+        />
+        <input
+          className="k-input mt-2 w-full"
+          type="password"
+          aria-label="New password"
+          placeholder="New password (8 or more characters)"
+          value={pass}
+          onChange={(e) => setPass(e.target.value)}
+          autoComplete="new-password"
+        />
+        {error && (
+          <p role="alert" className="mt-3 text-[12px] text-danger">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          className="k-btn k-btn-accent mt-5 !h-9 w-full justify-center"
+          disabled={busy || !user.trim() || !code.trim() || pass.length < 8}
+        >
+          {busy ? "One moment…" : "Set new password"}
+        </button>
+        <p className="mt-4 text-center text-[12px]">
+          <button type="button" className="text-mute hover:text-ink hover:underline" onClick={onBack}>
+            Back to sign in
+          </button>
+        </p>
+      </form>
+    </Card>
   );
 }

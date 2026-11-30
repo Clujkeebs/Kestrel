@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteAccount, downloadMyData, serverMe, signOut } from "../lib/server";
+import { deleteAccount, downloadMyData, newRecoveryCode, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
@@ -391,6 +391,41 @@ function Notifications() {
   );
 }
 
+/** A fresh recovery code (the way back in if the password is forgotten). Shown once. */
+function Recovery() {
+  const [code, setCode] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="recovery">
+      <div className="text-[13px] font-medium text-ink">Recovery code</div>
+      <p className="mt-1 text-[12px] text-mute">
+        If you forget your password, a recovery code sets a new one from the sign-in screen. Making a new code stops the old one working.
+      </p>
+      {code ? (
+        <div className="mt-3">
+          <div className="rounded-[10px] bg-black/30 px-3 py-2.5 text-center font-mono text-[15px] tracking-[0.08em] text-ink select-all">
+            {code}
+          </div>
+          <p className="mt-2 text-[11.5px] text-faint">Save it now (password manager or Notes): it won't be shown again.</p>
+        </div>
+      ) : (
+        <button
+          className="k-btn mt-3"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void newRecoveryCode()
+              .then(setCode)
+              .finally(() => setBusy(false));
+          }}
+        >
+          Make a new recovery code
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The data promise, and the button that keeps it: everything you have here, in one zip. */
 function YourData() {
   const [busy, setBusy] = useState(false);
@@ -486,6 +521,8 @@ export function AccountPane() {
         </p>
         <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
       </div>
+
+      <Recovery />
 
       <YourData />
 

@@ -104,3 +104,17 @@ export async function listFeedback(): Promise<Feedback[]> {
   const r = await api<{ feedback?: Feedback[] }>("/v1/feedback");
   return r.status === 200 ? (r.body.feedback ?? []) : [];
 }
+
+/** A new recovery code for this account (shown once; the last one stops working). */
+export async function newRecoveryCode(): Promise<string | null> {
+  const r = await api<{ code?: string }>("/v1/account/recovery", {});
+  return r.status === 200 ? (r.body.code ?? null) : null;
+}
+
+/** Forgot the password: the recovery code sets a new one and signs in. Error text, or null. */
+export async function recoverAccount(username: string, code: string, password: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/recover", { username: username.trim(), code, password });
+  if (r.status !== 200) return r.body.error ?? "Couldn't reset the password.";
+  await loadMe();
+  return null;
+}
