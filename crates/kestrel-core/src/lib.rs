@@ -25,6 +25,7 @@ pub mod connector;
 pub mod context;
 pub mod docs;
 pub mod embed;
+pub mod export;
 pub mod files;
 pub mod firewall;
 pub mod forge;

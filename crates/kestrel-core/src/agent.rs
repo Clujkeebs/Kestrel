@@ -2183,7 +2183,7 @@ pub async fn run(
         if let Some(left) = ctx.budget_left {
             let spent = total.input_tokens + total.cached_tokens + total.output_tokens;
             if spent >= left {
-                let note = "\n\n_Stopped: this realm reached its monthly token budget. Raise it in Settings → Realms to continue._";
+                let note = "\n\n_Stopped: this space reached its monthly token budget. Raise it in Settings → Spaces to continue._";
                 events.text(note);
                 text.push_str(note);
                 return Ok((text, total));

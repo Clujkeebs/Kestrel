@@ -174,6 +174,23 @@ test("Realm budgets: set a monthly token budget and see usage", async () => {
   await context.close();
 });
 
+test("Today warns at 80% of a space's monthly budget, before paid models stop", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.budgets = Object.fromEntries(db.realms.map((r) => [r.id, 1000000]));
+    db.used = Object.fromEntries(db.realms.map((r) => [r.id, 850000]));
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  const note = page.getByTestId("budget-notice");
+  await note.waitFor();
+  assert.match(await note.innerText(), /used 85% of its monthly budget/);
+  assert.match(await note.innerText(), /850k of 1\.0M tokens\)\. Paid models stop at 100%/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("talk instead of typing: the mic fills the box, sends when you stop, and replies can be read aloud", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.evaluate(() => {

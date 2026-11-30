@@ -1035,6 +1035,26 @@ impl Bridge {
                 _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
             };
         }
+        // "Download all my data": everything Kestrel keeps for this account, as one zip.
+        if (req.method.as_str(), route.as_str()) == ("POST", "/v1/account/export") {
+            let os = match self.os(&acct.id) {
+                Ok(os) => os,
+                Err(e) => return Reply::json(500, json!({ "error": e })),
+            };
+            let (store, root) = (
+                os.store.clone(),
+                os.files.as_ref().map(|f| f.root().to_path_buf()),
+            );
+            return match tokio::task::spawn_blocking(move || {
+                kestrel_core::export::zip_all(&store, root.as_deref())
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()))
+            {
+                Ok(bytes) => Reply::bytes(200, "application/zip", bytes),
+                Err(e) => Reply::json(500, json!({ "error": e })),
+            };
+        }
         if (req.method.as_str(), route.as_str()) == ("POST", "/v1/account/delete") {
             let password = field(&body_json(&req), "password").to_string();
             let (a, id) = (self.accounts.clone(), acct.id.clone());

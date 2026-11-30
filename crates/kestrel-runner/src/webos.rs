@@ -471,6 +471,10 @@ impl UserOs {
         let mut n = 0;
         for runner in ["desktop", "metal"] {
             for run in host.tick(runner).await {
+                let (st, rid) = (self.store.clone(), run.realm_id.clone());
+                if let Ok(Some(w)) = blocking(move || st.budget_warning_once(&rid)).await {
+                    self.notify("Budget almost used", &w, "budget");
+                }
                 self.emit("kestrel:routine", &run);
                 self.emit("kestrel:tasks", ());
                 self.emit("kestrel:app-data", ());
@@ -1822,6 +1826,14 @@ impl UserOs {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .retain(|_, w| w["requestId"] != json!(id));
+            // 80% of this space's monthly budget: say so once, before the brake.
+            {
+                let (st, rid) = (os.store.clone(), realm.id.clone());
+                if let Ok(Some(w)) = blocking(move || st.budget_warning_once(&rid)).await {
+                    os.notify("Budget almost used", &w, "budget");
+                    os.emit("kestrel:tasks", ());
+                }
+            }
             // Nobody watching (the app is closed): tell their devices it's done.
             if !os.watched() && status != "stopped" {
                 let preview: String = ev.full.chars().take(160).collect();

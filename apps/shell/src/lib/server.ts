@@ -66,3 +66,21 @@ export async function deleteAccount(password: string): Promise<string | null> {
   me = null;
   return null;
 }
+
+/** "Download all my data": the whole account as one zip, saved through the browser. */
+export async function downloadMyData(): Promise<string | null> {
+  const res = await fetch("/v1/account/export", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1" } });
+  if (!res.ok) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string };
+    return b.error ?? "Couldn't make the export.";
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `kestrel-data-${new Date().toISOString().slice(0, 10)}.zip`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return null;
+}

@@ -92,6 +92,36 @@ impl RealmStore {
         })
     }
 
+    /// The heads-up before the brake: once per realm per month, when this month's use
+    /// crosses 80% of its budget, a line to tell the operator. `None` otherwise.
+    pub fn budget_warning_once(&self, realm_id: &str) -> Option<String> {
+        let b = self.budget_status(realm_id).ok()?;
+        if b.monthly_tokens == 0 || b.used_tokens * 5 < b.monthly_tokens * 4 {
+            return None;
+        }
+        let key = format!("budget.warned.{realm_id}");
+        let month = b.resets_at.to_string();
+        if self.setting(&key).ok().flatten().as_deref() == Some(month.as_str()) {
+            return None;
+        }
+        self.set_setting(&key, &month).ok()?;
+        let name = self
+            .get(realm_id)
+            .map(|r| r.name)
+            .unwrap_or_else(|_| "This space".into());
+        let pct = (b.used_tokens * 100 / b.monthly_tokens).min(100);
+        let resets = Utc
+            .timestamp_millis_opt(b.resets_at)
+            .single()
+            .map(|d| d.format("%b %-d").to_string())
+            .unwrap_or_default();
+        Some(format!(
+            "{name} has used {pct}% of its monthly budget ({} of {} tokens). Paid models stop at 100% until {resets}; raise it in Settings → Spaces.",
+            fmt_tokens(b.used_tokens),
+            fmt_tokens(b.monthly_tokens)
+        ))
+    }
+
     /// Tokens this realm may still spend this month with `provider`; `None` = unlimited.
     /// `Err` with a human explanation when the budget is used up.
     pub fn budget_left(&self, realm_id: &str, provider: Provider) -> Result<Option<u64>, String> {
@@ -105,7 +135,7 @@ impl RealmStore {
         let left = b.monthly_tokens - b.used_tokens;
         if left <= 0 {
             return Err(format!(
-                "This realm has used its monthly budget ({} of {} tokens). Raise it in Settings → Realms, wait for the reset, or switch to a free local model.",
+                "This space has used its monthly budget ({} of {} tokens). Raise it in Settings → Spaces, wait for the reset, or switch to a free local model.",
                 fmt_tokens(b.used_tokens),
                 fmt_tokens(b.monthly_tokens)
             ));
@@ -171,6 +201,15 @@ mod tests {
         assert!(s.set_token_budget("realm_ebay", -1).is_err());
         let st = s.budget_status("realm_ebay").unwrap();
         assert_eq!((st.used_tokens, st.monthly_tokens), (1000, 1000));
+        // The heads-up comes once a month, not on every reply.
+        let w = s.budget_warning_once("realm_ebay").unwrap();
+        assert!(w.contains("100%") && w.contains("1k of 1k"), "{w}");
+        assert_eq!(s.budget_warning_once("realm_ebay"), None);
+        assert_eq!(
+            s.budget_warning_once("realm_saas"),
+            None,
+            "no budget, no warning"
+        );
         assert!(st.resets_at > crate::realms::now_ms());
     }
 

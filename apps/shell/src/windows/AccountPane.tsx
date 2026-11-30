@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteAccount, serverMe, signOut } from "../lib/server";
+import { deleteAccount, downloadMyData, serverMe, signOut } from "../lib/server";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
@@ -391,6 +391,42 @@ function Notifications() {
   );
 }
 
+/** The data promise, and the button that keeps it: everything you have here, in one zip. */
+function YourData() {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="your-data">
+      <div className="text-[13px] font-medium text-ink">Your data is yours</div>
+      <ul className="mt-2 space-y-1 text-[12px] leading-relaxed text-mute">
+        <li>
+          Download all of it any time: chats, memory, tasks, routines, apps and their data, widgets, rules and your files, as JSON and your
+          own files.
+        </li>
+        <li>
+          Kestrel never deletes your data unless you ask. If this service ever has to close, you get at least 90 days' notice to download
+          it.
+        </li>
+        <li>Nothing you make is public. Keys, passwords and cards stay in your vault and aren't in the download.</li>
+      </ul>
+      <button
+        className="k-btn mt-3"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setNote(null);
+          void downloadMyData()
+            .then((e) => setNote(e ?? "Downloaded. Look in your Downloads (on iPad: the Files app)."))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Packing it up…" : "Download all my data"}
+      </button>
+      {note && <p className="mt-2 text-[12px] text-mute">{note}</p>}
+    </div>
+  );
+}
+
 /** Kestrel on a server: who's signed in, sign out, or delete the account and everything in it. */
 export function AccountPane() {
   const me = serverMe();
@@ -452,9 +488,13 @@ export function AccountPane() {
         <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
       </div>
 
+      <YourData />
+
       <div className="mt-6 rounded-[12px] bg-danger/[0.06] p-4 shadow-[inset_0_0_0_1px_rgb(255_69_58/0.18)]">
         <div className="text-[13px] font-medium text-ink">Delete account</div>
-        <p className="mt-1 text-[12px] text-mute">Removes this account and everything in it from the server. This can't be undone.</p>
+        <p className="mt-1 text-[12px] text-mute">
+          Removes this account and everything in it from the server. This can't be undone, so download your data first.
+        </p>
         {!confirming ? (
           <button className="k-btn mt-3 !text-danger" onClick={() => setConfirming(true)}>
             Delete account…
