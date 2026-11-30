@@ -33,6 +33,9 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
 | 14 | Send feedback in Settings → About; the owner gets a push and reads it there | done |
 | 15 | A support email address on the Privacy page | **Sam**: pick an address (not a personal one) and we add it |
 | 16 | Usage meter, cost before a run, 80% budget warning | done |
+| 17 | Forgot password: a recovery code at sign-up, "Forgot your password?" on sign-in | done |
+| 18 | "Kestrel is updating" banner while the server restarts, Reload when it's back | done |
+| 19 | Nightly backups of everyone's data | **Sam**: turn on volume backups (step 5) |
 
 ## Sam's steps
 
@@ -46,5 +49,8 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
 3. **Support address.** Choose one (e.g. support@ your domain) and say so; it goes on the Privacy page.
 4. **A domain.** `kestrel.sh` currently redirects somewhere we don't control. Pick a domain and point it at
    the site service; then set `KESTREL_SITE` on the runner to it.
-5. **Stop the beta wipe.** `KESTREL_WIPE_ON_UPDATE` archives the owner's account on every deploy (it was asked for
+5. **Turn on backups.** Railway → kestrel-runner → its volume → Backups: add a Daily and a Weekly schedule
+   (daily kept 6 days, weekly 27). Until then a disk problem could lose everyone's data, and nothing may
+   say Kestrel is backed up.
+6. **Stop the beta wipe.** `KESTREL_WIPE_ON_UPDATE` archives the owner's account on every deploy (it was asked for
    during the beta). Remove it before inviting anyone, so the owner account persists like customers' do.
