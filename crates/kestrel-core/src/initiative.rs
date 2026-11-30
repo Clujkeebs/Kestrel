@@ -308,7 +308,7 @@ pub fn next_slot_in(t: i64, zone: crate::clock::Zone) -> i64 {
         .unwrap_or(t)
 }
 
-fn prompt(store: &RealmStore, context_files: &[String]) -> String {
+fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
     let recent: Vec<String> = store
         .initiative_log(5)
         .unwrap_or_default()
@@ -387,6 +387,11 @@ fn prompt(store: &RealmStore, context_files: &[String]) -> String {
         p.push_str("\nMy open tasks:\n");
         p.push_str(&open.join("\n"));
         p.push('\n');
+    }
+    if mail {
+        p.push_str(
+            "\nMy email is connected (read-only). Use search_email (days 2) to find mail from real people that needs an answer from me (skip newsletters, receipts and notifications). For each, write a short reply draft in my voice to Kestrel/Drafts/ and list it under Needs you as \"Reply to <who> about <what> — draft in Kestrel/Drafts/<file>\". You can't send email; never claim you did.\n",
+        );
     }
     if !context_files.is_empty() {
         p.push_str(&format!(
@@ -517,7 +522,15 @@ impl RoutineHost {
                 &realm.id,
                 p,
                 model,
-                &prompt(&self.store, &files),
+                &prompt(
+                    &self.store,
+                    &files,
+                    self.vault
+                        .named_secret(crate::mail::VAULT_NAME)
+                        .ok()
+                        .flatten()
+                        .is_some(),
+                ),
                 &context,
                 "",
             ),
@@ -583,7 +596,7 @@ mod tests {
         assert_eq!(st.entries[0].done, vec![format!("thing {}", KEEP + 4)]);
         assert_eq!(s.initiative_log(1000).unwrap().len() as i64, KEEP);
         // The prompt carries what was already done, so it isn't repeated.
-        assert!(prompt(&s, &["About me.md".into()]).contains("thing 64"));
+        assert!(prompt(&s, &["About me.md".into()], false).contains("thing 64"));
         // What it knows about you and your open list are in the prompt, not left to recall.
         s.remember(
             &realm,
@@ -611,7 +624,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(e.needs, vec!["Confirm the market date".to_string()]);
-        let p = prompt(&s, &[]);
+        let p = prompt(&s, &[], false);
+        assert!(!p.contains("search_email"));
+        assert!(prompt(&s, &[], true).contains("search_email"));
         assert!(
             p.contains("ceramics studio in Portland") && p.contains("- Price the 12oz planters")
         );
@@ -629,7 +644,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(prompt(&s, &[]).contains("Unfinished chat jobs"));
+        assert!(prompt(&s, &[], false).contains("Unfinished chat jobs"));
     }
 
     #[test]

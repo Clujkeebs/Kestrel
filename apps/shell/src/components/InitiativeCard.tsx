@@ -36,7 +36,7 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
           {rest && <span className={`text-[12px] text-mute ${open ? "block" : "line-clamp-1"}`}>{rest}</span>}
         </span>
       </button>
-      {file && !needs && (
+      {file && (
         <button
           className="mt-0.5 h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink"
           onClick={() => {
