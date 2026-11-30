@@ -63,7 +63,8 @@ export function MailPanel({ compact = false }: { compact?: boolean }) {
         <Mail className="size-3.5 text-mute" />
         <span className="text-ink">{st.user}</span>
         <span className="text-faint">
-          {st.lastCheck ? `checked ${relativeTime(st.lastCheck)}` : "connected"} · every 2 min while a routine waits on email
+          {st.lastCheck ? `checked ${relativeTime(st.lastCheck)}` : "connected"} · agents can search it · checked every 2 min while a
+          routine waits on email
         </span>
         {st.lastError && <span className="w-full text-danger">{st.lastError}</span>}
         {!compact && (
@@ -100,7 +101,8 @@ export function MailPanel({ compact = false }: { compact?: boolean }) {
     <div className="space-y-2 rounded-[10px] bg-white/[0.03] p-3 text-[12px]" data-testid="mail-connect">
       <div className="text-ink">Connect your email</div>
       <p className="text-[11.5px] leading-relaxed text-faint">
-        Kestrel only reads: who it's from, the subject and the start of new mail. It never marks, moves or sends anything. Use an{" "}
+        New mail can start routines, and your agents can search your inbox when you ask ("what did Jane say about the order?"). Kestrel only
+        reads: who it's from, the subject and the start of each message. It never marks, moves or sends anything. Use an{" "}
         <span className="text-ink">app password</span>, not your normal one — AOL: Account Security → Generate app password · Gmail:
         myaccount.google.com/apppasswords (needs 2-Step Verification) · Yahoo: Account Security → App passwords.
       </p>

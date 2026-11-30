@@ -49,6 +49,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
     ("look", &["set_appearance"]),
     ("team", &["create_agent", "list_agents", "create_realm"]),
     ("connect", &["connect_service"]),
+    ("email", &["search_email"]),
     ("connectors", &["mcp__*"]),
 ];
 

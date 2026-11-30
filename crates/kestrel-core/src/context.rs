@@ -85,6 +85,11 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "connect their services (Notion, Stripe, Zapier for Gmail/Shopify…)",
         &["connect_service"],
     ),
+    (
+        "email",
+        "read and search their email inbox (read-only)",
+        &["search_email"],
+    ),
     ("shell", "run a command on the computer", &["run_command"]),
 ];
 
@@ -249,6 +254,22 @@ const CUES: &[(&str, &[&str])] = &[
         "accounts",
         &[
             "log in", "login", "sign in", "password", "checkout", "pay with", "my card",
+        ],
+    ),
+    (
+        "email",
+        &[
+            "email",
+            "e-mail",
+            "inbox",
+            "mail",
+            "gmail",
+            "replied",
+            "reply from",
+            "wrote me",
+            "messages from",
+            "invoice",
+            "receipt",
         ],
     ),
     (

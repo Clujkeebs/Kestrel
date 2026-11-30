@@ -200,18 +200,7 @@ pub async fn fetch_new(
     acct: &MailAccount,
     seen: Option<(u32, u32)>,
 ) -> Result<((u32, u32), Vec<Mail>), String> {
-    let mut c = Conn::open(acct).await?;
-    c.cmd(&format!(
-        "LOGIN {} {}",
-        quote(&acct.user),
-        quote(&acct.password)
-    ))
-    .await
-    .map_err(|e| {
-        format!(
-            "The mail server refused the sign-in ({e}). Use an app password, not your normal one."
-        )
-    })?;
+    let mut c = sign_in(acct).await?;
     let sel = c.cmd("EXAMINE INBOX").await?;
     let validity = bracket_num(&sel, "UIDVALIDITY").unwrap_or(0);
     let next = bracket_num(&sel, "UIDNEXT").unwrap_or(1).max(1);
@@ -228,13 +217,24 @@ pub async fn fetch_new(
         return Ok(((validity, since), vec![]));
     }
     let from_uid = since + 1;
+    let mut mails: Vec<Mail> = fetch(&mut c, &format!("{from_uid}:*")).await?;
+    let _ = c.cmd("LOGOUT").await;
+    mails.retain(|m| m.uid > since);
+    mails.sort_by_key(|m| m.uid);
+    let newest = mails.last().map(|m| m.uid).unwrap_or(since).max(since);
+    mails.truncate(MAX_PER_CHECK);
+    Ok(((validity, newest), mails))
+}
+
+/// Sender, subject, date and the start of the text of the messages in a UID set (PEEK:
+/// nothing is marked read).
+async fn fetch(c: &mut Conn, set: &str) -> Result<Vec<Mail>, String> {
     let lines = c
         .cmd(&format!(
-            "UID FETCH {from_uid}:* (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.6000>)"
+            "UID FETCH {set} (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.6000>)"
         ))
         .await?;
-    let _ = c.cmd("LOGOUT").await;
-    let mut mails: Vec<Mail> = lines
+    Ok(lines
         .iter()
         .filter(|(l, _)| l.contains(" FETCH ("))
         .filter_map(|(l, lits)| {
@@ -252,12 +252,84 @@ pub async fn fetch_new(
                 .unwrap_or_default();
             Some(parse_mail(uid, &head, &body))
         })
-        .filter(|m| m.uid > since)
+        .collect())
+}
+
+async fn sign_in(acct: &MailAccount) -> Result<Conn, String> {
+    let mut c = Conn::open(acct).await?;
+    c.cmd(&format!(
+        "LOGIN {} {}",
+        quote(&acct.user),
+        quote(&acct.password)
+    ))
+    .await
+    .map_err(|e| {
+        format!(
+            "The mail server refused the sign-in ({e}). Use an app password, not your normal one."
+        )
+    })?;
+    Ok(c)
+}
+
+/// IMAP SEARCH for the inbox, read-only: mail from the last `days` days whose text, sender or
+/// subject contains `query` (empty = everything). Quotes and control characters are dropped.
+pub fn search_command(query: &str, days: u32, today: chrono::NaiveDate) -> String {
+    let since = today - chrono::Duration::days(days.clamp(1, 365) as i64);
+    let q: String = query
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .take(100)
         .collect();
-    mails.sort_by_key(|m| m.uid);
-    let newest = mails.last().map(|m| m.uid).unwrap_or(since).max(since);
-    mails.truncate(MAX_PER_CHECK);
-    Ok(((validity, newest), mails))
+    let q = q.trim();
+    let charset = if q.is_ascii() { "" } else { "CHARSET UTF-8 " };
+    let mut cmd = format!("UID SEARCH {charset}SINCE {}", since.format("%-d-%b-%Y"));
+    if !q.is_empty() {
+        cmd.push_str(&format!(" TEXT \"{q}\""));
+    }
+    cmd
+}
+
+/// Search the inbox (newest first, at most `limit`): for agents reading your email. Never
+/// marks anything read, moves or deletes.
+pub async fn search(
+    acct: &MailAccount,
+    query: &str,
+    days: u32,
+    limit: usize,
+) -> Result<Vec<Mail>, String> {
+    let mut c = sign_in(acct).await?;
+    c.cmd("EXAMINE INBOX").await?;
+    let lines = c
+        .cmd(&search_command(
+            query,
+            days,
+            chrono::Local::now().date_naive(),
+        ))
+        .await?;
+    let mut uids: Vec<u32> = lines
+        .iter()
+        .filter_map(|(l, _)| l.strip_prefix("* SEARCH"))
+        .flat_map(|rest| {
+            rest.split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect::<Vec<u32>>()
+        })
+        .collect();
+    uids.sort_unstable();
+    let newest: Vec<String> = uids
+        .iter()
+        .rev()
+        .take(limit.clamp(1, 20))
+        .map(|u| u.to_string())
+        .collect();
+    if newest.is_empty() {
+        let _ = c.cmd("LOGOUT").await;
+        return Ok(vec![]);
+    }
+    let mut mails = fetch(&mut c, &newest.join(",")).await?;
+    let _ = c.cmd("LOGOUT").await;
+    mails.sort_by_key(|m| std::cmp::Reverse(m.uid));
+    Ok(mails)
 }
 
 fn header(head: &str, name: &str) -> String {
@@ -526,6 +598,20 @@ impl RealmStore {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn search_is_read_only_and_safe() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        assert_eq!(search_command("", 14, d), "UID SEARCH SINCE 16-Nov-2026");
+        assert_eq!(
+            search_command("in\"voice\r\n A1 DELETE", 7, d),
+            "UID SEARCH SINCE 23-Nov-2026 TEXT \"invoice A1 DELETE\""
+        );
+        assert!(
+            search_command("café", 1, d).starts_with("UID SEARCH CHARSET UTF-8 SINCE 29-Nov-2026")
+        );
+    }
+
     use super::*;
 
     #[test]

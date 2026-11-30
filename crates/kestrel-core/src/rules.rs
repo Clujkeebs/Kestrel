@@ -167,6 +167,7 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
         }
         "save_ghost_tab" => "web.recipe".into(),
         "list_ghost_tabs" => "web.read".into(),
+        "search_email" => "email.read".into(),
         "create_widget" | "remove_widget" => "os.widget".into(),
         "create_app" => "os.app".into(),
         "set_appearance" => "os.appearance".into(),
