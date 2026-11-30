@@ -1,7 +1,7 @@
 {
   "name": "Kestrel OS",
   "short_name": "Kestrel",
-  "description": "The AI-native operating system you shape by asking.",
+  "description": "Your own operating system in the browser, with agents that work for you.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

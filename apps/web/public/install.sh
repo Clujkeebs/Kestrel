@@ -94,7 +94,7 @@ case "$os" in
 [Desktop Entry]
 Type=Application
 Name=Kestrel OS
-Comment=The self-modifying, AI-native operating system
+Comment=Your own operating system, with agents that work for you
 Exec=$PREFIX/bin/kestrel
 Terminal=false
 Categories=Utility;Development;

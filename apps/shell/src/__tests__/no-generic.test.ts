@@ -84,4 +84,15 @@ describe("no generic AI wording or look", () => {
     }
     expect(hits).toEqual([]);
   });
+
+  it("what the Home Screen and the page title show uses plain words", () => {
+    const pages = import.meta.glob(["../../public/manifest.webmanifest", "../../index.html"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    expect(Object.keys(pages).length).toBe(2);
+    const hits = Object.entries(pages).flatMap(([f, src]) => BANNED_WORDS.filter((w) => w.test(src)).map((w) => `${f} (${w})`));
+    expect(hits).toEqual([]);
+  });
 });
