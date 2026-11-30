@@ -12,3 +12,6 @@ apps/shell/src-tauri/gen/
 apps/web/.ssr/
 apps/shell/public/__generated__/
 __pycache__/
+
+# Throwaway scripts run from apps/shell (screenshots, reviews)
+apps/shell/scripts/.*-tmp.mjs

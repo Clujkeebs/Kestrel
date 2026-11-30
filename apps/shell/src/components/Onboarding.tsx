@@ -84,7 +84,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const mine = messages.slice(startIndex);
-  const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && t.risk === "create"));
+  // "Ready" means something was really built: an app, a widget, a space, a routine, the look
+  // or a specialist — not a saved memory or a to-do.
+  const BUILDS = ["create_app", "create_widget", "create_realm", "schedule_routine", "set_appearance", "create_agent"];
+  const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && BUILDS.includes(t.name)));
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

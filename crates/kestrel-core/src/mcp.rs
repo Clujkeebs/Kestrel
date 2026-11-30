@@ -29,12 +29,24 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const INIT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: usize = 24 * 1024;
 pub const MAX_SERVERS: usize = 16;
+/// Vault key (per server) of a signed-in connector's OAuth access token.
+pub const OAUTH_ACCESS: &str = "OAUTH_ACCESS_TOKEN";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerConfig {
     pub name: String,
+    /// Local server: the program to start (stdio). Empty for a remote one.
+    #[serde(default)]
     pub command: String,
+    /// Remote server: its https address (Streamable HTTP). Empty for a local one.
+    #[serde(default)]
+    pub url: String,
+    /// Remote: how the credential is sent — "bearer" (an API key or token in
+    /// `Authorization: Bearer`, from the first `env_keys` secret), "oauth" (signed in;
+    /// tokens kept in the vault) or "none".
+    #[serde(default)]
+    pub auth: String,
     #[serde(default)]
     pub args: Vec<String>,
     /// Names of environment variables whose values live in the OS keychain.
@@ -95,9 +107,27 @@ pub fn validate_config(c: &McpServerConfig) -> Result<(), RealmError> {
             "Server names are lowercase letters, digits and dashes (e.g. github).".into(),
         ));
     }
-    if c.command.trim().is_empty() || c.command.len() > 512 || c.command.contains('\0') {
+    let remote = !c.url.trim().is_empty();
+    if remote {
+        let u = c.url.trim();
+        let local_test = u.starts_with("http://127.0.0.1:") || u.starts_with("http://localhost:");
+        if !(u.starts_with("https://") || local_test)
+            || u.len() > 512
+            || u.contains(char::is_whitespace)
+        {
+            return Err(RealmError::Invalid(
+                "A connector address starts with https:// (e.g. https://mcp.notion.com/mcp)."
+                    .into(),
+            ));
+        }
+        if !matches!(c.auth.as_str(), "" | "none" | "bearer" | "oauth") {
+            return Err(RealmError::Invalid(
+                "Sign-in is none, bearer (an API key) or oauth.".into(),
+            ));
+        }
+    } else if c.command.trim().is_empty() || c.command.len() > 512 || c.command.contains('\0') {
         return Err(RealmError::Invalid(
-            "Give the command that starts the server (e.g. npx).".into(),
+            "Give the command that starts the server (e.g. npx), or a connector address.".into(),
         ));
     }
     if c.args.len() > 32 || c.args.iter().any(|a| a.len() > 1024 || a.contains('\0')) {
@@ -401,9 +431,46 @@ impl Drop for McpClient {
 }
 
 /// All configured servers, their live clients and status.
+/// A connected server: a local process or a remote address.
+pub enum Conn {
+    Local(McpClient),
+    Remote(crate::mcp_http::RemoteClient),
+}
+
+impl Conn {
+    pub fn tools(&self) -> &[Value] {
+        match self {
+            Conn::Local(c) => &c.tools,
+            Conn::Remote(c) => &c.tools,
+        }
+    }
+    pub fn server_name(&self) -> Option<String> {
+        match self {
+            Conn::Local(c) => c.server_name.clone(),
+            Conn::Remote(c) => c.server_name.clone(),
+        }
+    }
+    async fn call(
+        &self,
+        tool: &str,
+        args: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        match self {
+            Conn::Local(c) => c.call(tool, args, cancel).await,
+            Conn::Remote(c) => c.call(tool, args, cancel).await,
+        }
+    }
+    fn stop(&self) {
+        if let Conn::Local(c) = self {
+            c.stop();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct McpHub {
-    clients: Mutex<HashMap<String, Arc<McpClient>>>,
+    clients: Mutex<HashMap<String, Arc<Conn>>>,
     status: Mutex<HashMap<String, McpServerStatus>>,
     trust: Mutex<HashMap<String, String>>,
 }
@@ -438,12 +505,34 @@ impl McpHub {
                 .insert(cfg.name.clone(), st.clone());
             return st;
         }
-        match McpClient::start(&cfg, &env).await {
+        let started = if cfg.url.trim().is_empty() {
+            McpClient::start(&cfg, &env).await.map(Conn::Local)
+        } else {
+            // The credential goes in one header; the env map holds it under its key name.
+            let mut headers = Vec::new();
+            match cfg.auth.as_str() {
+                "bearer" => {
+                    if let Some(v) = cfg.env_keys.first().and_then(|k| env.get(k)) {
+                        headers.push(("Authorization".to_string(), format!("Bearer {v}")));
+                    }
+                }
+                "oauth" => {
+                    if let Some(v) = env.get(OAUTH_ACCESS) {
+                        headers.push(("Authorization".to_string(), format!("Bearer {v}")));
+                    }
+                }
+                _ => {}
+            }
+            crate::mcp_http::RemoteClient::start(cfg.url.trim(), headers)
+                .await
+                .map(Conn::Remote)
+        };
+        match started {
             Ok(c) => {
                 st.state = "ready".into();
-                st.server_name = c.server_name.clone();
+                st.server_name = c.server_name();
                 st.tools = c
-                    .tools
+                    .tools()
                     .iter()
                     .filter_map(|t| {
                         Some(McpToolInfo {
@@ -513,7 +602,7 @@ impl McpHub {
         let mut names: Vec<&String> = clients.keys().collect();
         names.sort();
         for server in names {
-            for t in &clients[server].tools {
+            for t in clients[server].tools() {
                 let Some(tool) = t.get("name").and_then(Value::as_str) else {
                     continue;
                 };
@@ -575,7 +664,7 @@ impl McpHub {
             .ok_or_else(|| format!("The MCP server \"{server}\" isn't connected. Reconnect it in Settings → Connections."))?;
         // Map the sanitized name back to the server's real tool name.
         let real = client
-            .tools
+            .tools()
             .iter()
             .filter_map(|t| t.get("name").and_then(Value::as_str))
             .find(|n| tool_name(server, n) == full)
@@ -690,6 +779,8 @@ for line in sys.stdin:
             McpServerConfig {
                 name: "mock".into(),
                 command: "python3".into(),
+                url: String::new(),
+                auth: String::new(),
                 args: vec![p.display().to_string()],
                 env_keys: vec!["MOCK_TOKEN".into()],
                 trust: trust.into(),
@@ -811,6 +902,8 @@ for line in sys.stdin:
         let cfg = McpServerConfig {
             name: "broken".into(),
             command: "/definitely/not/here".into(),
+            url: String::new(),
+            auth: String::new(),
             args: vec![],
             env_keys: vec![],
             trust: "ask".into(),

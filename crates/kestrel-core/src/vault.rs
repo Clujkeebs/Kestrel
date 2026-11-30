@@ -253,6 +253,26 @@ impl Vault {
         self.store.delete(&format!("secret.{name}"))
     }
 
+    /// A signed-in connector's tokens (JSON), or a sign-in in progress (`pending.<id>`).
+    pub fn set_oauth(&self, key: &str, json: &str) -> Result<(), VaultError> {
+        if json.len() > 32 * 1024
+            || !key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        {
+            return Err(VaultError::Invalid("That sign-in is too large.".into()));
+        }
+        self.store.set(&format!("oauth.{key}"), json)
+    }
+
+    pub fn oauth(&self, key: &str) -> Result<Option<Zeroizing<String>>, VaultError> {
+        Ok(self.store.get(&format!("oauth.{key}"))?.map(Zeroizing::new))
+    }
+
+    pub fn clear_oauth(&self, key: &str) {
+        let _ = self.store.delete(&format!("oauth.{key}"));
+    }
+
     /// The backing store, for other vault sections in this crate (the wallet).
     pub(crate) fn store(&self) -> &dyn SecretStore {
         self.store.as_ref()

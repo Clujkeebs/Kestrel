@@ -378,7 +378,7 @@ function FileBrowser({ windowId, props }: AppProps) {
         </div>
         <footer className="flex h-7 shrink-0 items-center justify-between border-t border-white/[0.06] px-3 text-[11px] text-faint tabular-nums">
           <span>{visible.length} items</span>
-          <span>Enter open · Backspace up · F2 rename · Del to Trash</span>
+          <span className="[@media(pointer:coarse)]:hidden">Enter open · Backspace up · F2 rename · Del to Trash</span>
         </footer>
       </section>
     </div>

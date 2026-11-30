@@ -258,6 +258,7 @@ mod tests {
             wallet: None,
             tools: None,
             today: None,
+            connectors: None,
         }
     }
 

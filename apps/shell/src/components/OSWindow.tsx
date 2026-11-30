@@ -360,7 +360,7 @@ function WinDot({
         onClick();
       }}
       // Touch screens: bigger dots with their marks showing and a finger-sized hit area.
-      className={`relative grid size-[12px] place-items-center rounded-full after:absolute after:-inset-[7px] after:content-[''] [@media(pointer:coarse)]:size-[20px] shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
+      className={`relative grid size-[12px] place-items-center rounded-full after:absolute after:-inset-[7px] after:content-[''] [@media(pointer:coarse)]:size-[22px] [@media(pointer:coarse)]:after:-inset-[11px] shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
     >
       <Glyph
         className={`size-[8px] opacity-0 transition-opacity group-hover/ctl:opacity-100 [@media(pointer:coarse)]:size-[12px] [@media(pointer:coarse)]:opacity-100 ${kind === "close" ? "text-accent-ink" : "text-[#0a0a0c]"}`}

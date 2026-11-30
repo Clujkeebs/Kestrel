@@ -106,15 +106,20 @@ export function ApprovalCard({ a }: { a: ApprovalRequest }) {
         <Hand className="size-3.5" /> Kestrel wants to
         <span className="ml-auto rounded-full bg-black/30 px-1.5 py-px text-[10px] text-mute">{RISK_LABEL[a.risk]}</span>
       </div>
-      <div className="mt-1.5 font-mono text-[12px] break-words text-ink">{a.summary}</div>
+      <div className={`mt-1.5 text-[13px] break-words text-ink ${a.name === "run_command" ? "font-mono !text-[12px]" : ""}`}>
+        {a.summary}
+      </div>
       {a.cost && (
         <div data-testid="approval-cost" className="mt-2 flex items-baseline gap-2 rounded-[8px] bg-black/25 px-2.5 py-1.5">
           <span className="k-label">Cost</span>
           <span className="font-mono text-[13px] text-ink tabular-nums">{a.cost}</span>
         </div>
       )}
-      {a.name !== "run_command" && (
-        <pre className="mt-1.5 max-h-[100px] overflow-auto font-mono text-[10.5px] whitespace-pre-wrap text-faint">{a.detail}</pre>
+      {a.name !== "run_command" && a.detail && (
+        <details className="mt-1.5 text-[11px] text-faint">
+          <summary className="cursor-pointer hover:text-mute">Details</summary>
+          <pre className="mt-1 max-h-[100px] overflow-auto font-mono text-[10.5px] whitespace-pre-wrap">{a.detail}</pre>
+        </details>
       )}
       <div className="mt-2.5 flex gap-2">
         <button className="k-btn k-btn-accent !h-7 flex-1" onClick={() => respond(a.approvalId, true)}>

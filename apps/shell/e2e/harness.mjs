@@ -495,6 +495,14 @@ function installFakeTauri() {
       }, 80);
     },
     // MCP host — mirrors kestrel-core::mcp (env values only ever reported as present/missing).
+    connector_catalog: () => ({
+      entries: [
+        { id: "notion", name: "Notion", category: "Notes & docs", blurb: "Your pages.", url: "https://mcp.notion.test/mcp", auth: "oauth", keyHelp: "", readOnly: false },
+        { id: "exa", name: "Exa search", category: "Research", blurb: "Web search.", url: "https://mcp.exa.test/mcp", auth: "none", keyHelp: "", readOnly: true },
+      ],
+      indirect: [{ name: "Gmail", category: "Email", via: "zapier", why: "Needs a verified app." }],
+    }),
+    connector_add: ({ id }) => (id === "notion" ? { signIn: "https://mcp.notion.test/authorize?client_id=k&state=s" } : { status: { state: "ready" } }),
     mcp_list: () => (db.mcp ?? []).map((m) => ({ ...m, envPresent: m.config.envKeys.filter((k) => (db.mcpEnv ?? {})[m.config.name + "." + k]) })),
     mcp_save: ({ config, env }) => {
       if (!/^[a-z][a-z0-9-]{0,23}$/.test(config.name)) throw "Server names are lowercase letters, digits and dashes (e.g. github).";

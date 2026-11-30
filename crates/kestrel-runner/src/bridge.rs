@@ -288,6 +288,24 @@ async fn respond(sock: &mut TcpStream, r: Reply) {
     let _ = sock.write_all(&r.body).await;
 }
 
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn query_param<'a>(path: &'a str, key: &str) -> Option<&'a str> {
     path.split_once('?')?
         .1
@@ -712,6 +730,44 @@ impl Bridge {
                 );
             }
             // No OAuth here: the connector address carries its own key. Clients that look for
+            // A connector's sign-in page sends the person back here with a code.
+            ("GET", p) if p.starts_with("/v1/oauth/callback") => {
+                let q = |k: &str| query_param(p, k).map(pct_decode).unwrap_or_default();
+                let (state, code, err) = (q("state"), q("code"), q("error"));
+                let page = |ok: bool, msg: &str| {
+                    let body = format!(
+                        "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Kestrel</title><body style='margin:0;display:grid;place-items:center;height:100vh;background:#0b0b0e;color:#ece9e2;font:15px -apple-system,system-ui,sans-serif'><div style='max-width:420px;padding:24px;text-align:center'><div style='font-size:28px;color:{}'>{}</div><p>{}</p><p style='color:#8b8a93'>You can close this tab and go back to Kestrel.</p></div><script>try{{window.opener&&window.opener.postMessage('kestrel:connected','*')}}catch(e){{}}setTimeout(function(){{window.close()}},1500)</script>",
+                        if ok { "#FF5500" } else { "#e5484d" },
+                        if ok { "Connected" } else { "Not connected" },
+                        msg.replace('<', "&lt;")
+                    );
+                    Reply {
+                        status: 200,
+                        content_type: "text/html; charset=utf-8",
+                        body: body.into_bytes(),
+                        set_cookie: None,
+                        csp: Some("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'".into()),
+                        frameable: false,
+                        immutable: false,
+                    }
+                };
+                if !err.is_empty() {
+                    return page(false, "The sign-in was cancelled or refused.");
+                }
+                let Some((acct, id)) = state.split_once('.') else {
+                    return page(false, "That sign-in link isn't valid.");
+                };
+                if self.accounts.get(acct).is_none() {
+                    return page(false, "That sign-in link isn't valid.");
+                }
+                return match self.os(acct) {
+                    Ok(os) => match os.oauth_finish(id, &code).await {
+                        Ok(name) => page(true, &format!("{name} is connected to your Kestrel.")),
+                        Err(e) => page(false, &e),
+                    },
+                    Err(e) => page(false, &e),
+                };
+            }
             // OAuth metadata first must get "not found", not "sign in".
             ("GET", p) if p.starts_with("/.well-known/oauth") => {
                 return Reply::json(404, json!({ "error": "not found" }));

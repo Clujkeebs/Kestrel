@@ -115,6 +115,11 @@ export const Commands = {
   mcpSave: "mcp_save",
   mcpRemove: "mcp_remove",
   mcpReconnect: "mcp_reconnect",
+  /** Remote connector sign-in (OAuth): returns the page to open. */
+  mcpOauthStart: "mcp_oauth_start",
+  /** The connector catalog, and adding one from it in one step. */
+  connectorCatalog: "connector_catalog",
+  connectorAdd: "connector_add",
   /** Routines: scheduled recipes/prompts on this computer or on Metal (kestrel-runner). */
   routineList: "routine_list",
   /** Email triggers for routines: one mailbox (IMAP, app password in the vault). */
@@ -733,13 +738,37 @@ export interface RoutineRun {
 export interface McpServerConfig {
   /** lowercase-with-dashes */
   name: string;
+  /** Local server: the program to start. Empty for a remote one. */
   command: string;
+  /** Remote server: its https address. Empty for a local one. */
+  url?: string;
+  /** Remote sign-in: "bearer" (API key) | "oauth" | "none". */
+  auth?: string;
   args: string[];
   /** Names only — values live in the OS keychain. */
   envKeys: string[];
   /** "ask" = High risk (default) · "read" = trusted read-only. */
   trust: "ask" | "read";
   enabled: boolean;
+}
+
+/** A service in the connector catalog (kestrel-core::catalog). */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  category: string;
+  blurb: string;
+  url: string;
+  auth: "oauth" | "bearer" | "none";
+  keyHelp: string;
+  readOnly: boolean;
+}
+
+export interface CatalogIndirect {
+  name: string;
+  category: string;
+  via: string;
+  why: string;
 }
 
 export interface McpToolInfo {

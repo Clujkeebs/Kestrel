@@ -33,6 +33,16 @@ describe("Markdown", () => {
     expect(html).not.toContain('href="javascript');
   });
 
+  it("turns bare addresses into links and sign-in pages into a button", () => {
+    const html = renderToStaticMarkup(
+      <Markdown source={"Notion: https://mcp.notion.com/authorize?client_id=x&state=y. Docs at https://example.com/a/b."} />,
+    );
+    expect(html).toContain('href="https://mcp.notion.com/authorize?client_id=x&amp;state=y"');
+    expect(html).toContain("Sign in at mcp.notion.com");
+    expect(html).toContain(">example.com/a/b</a>.");
+    expect(renderToStaticMarkup(<Markdown source={"http://plain.test and javascript:alert(1)"} />)).not.toContain("<a");
+  });
+
   it("keeps numbering across spaced list items and honours the start number", () => {
     const spaced = renderToStaticMarkup(<Markdown source={"1. One\n\n1. Two\n\n1. Three"} />);
     expect(spaced.match(/<ol/g)?.length).toBe(1);

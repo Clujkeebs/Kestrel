@@ -63,6 +63,8 @@ pub struct UserOs {
     /// The initiative engine is working right now (one run at a time per account).
     initiative_busy: Arc<std::sync::atomic::AtomicBool>,
     last_seen: std::sync::atomic::AtomicI64,
+    /// This account's id (its private folder's name): sign-in pages come back with it.
+    acct_id: String,
     /// Replies still being written: request id → (space, text so far). A page that was
     /// closed mid-reply (iPad Safari drops tabs) picks the reply back up from here.
     live: Mutex<std::collections::HashMap<String, (String, String)>>,
@@ -237,6 +239,7 @@ const NO_UPDATE: &str =
     "The server's owner updates this Kestrel; there's nothing to install from the browser.";
 const NO_GHOST: &str =
     "Ghost-Tabs on this server are for its owner, and need a browser installed on the server.";
+const LOCAL_CONNECTOR_OWNER_ONLY: &str = "Connectors that run a program on the server are for its owner. Add a remote connector instead: its https address (most services have one).";
 const OWNER_ONLY: &str =
     "Only the owner of this Kestrel server can do that — it runs programs on the server itself.";
 
@@ -300,12 +303,17 @@ impl UserOs {
             approvals: Arc::new(ApprovalRegistry::default()),
             streams: Arc::new(StreamRegistry::default()),
             pty: owner.then(|| Arc::new(PtyManager::default())),
-            mcp: owner.then(|| Arc::new(McpHub::new())),
+            // Every account gets connectors; only the owner's may be local programs.
+            mcp: Some(Arc::new(McpHub::new())),
             ghost,
             file_index,
             routine_cancel: Mutex::new(server_cancel.child_token()),
             initiative_busy: Default::default(),
             last_seen: Default::default(),
+            acct_id: private_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
             live: Default::default(),
             server_cancel,
             events,
@@ -413,6 +421,7 @@ impl UserOs {
             wallet: None,
             tools: None,
             today: None,
+            connectors: None,
         };
         let out = kestrel_core::connector::handle(msg, &ctx, &self.store).await;
         if msg.get("method").and_then(Value::as_str) == Some("tools/call") {
@@ -545,21 +554,201 @@ impl UserOs {
     }
 
     async fn connect_mcp(&self, cfg: McpServerConfig) -> McpServerStatus {
-        let Some(hub) = self.mcp.clone() else {
+        let local_not_allowed = !self.owner && cfg.url.trim().is_empty();
+        let Some(hub) = self.mcp.clone().filter(|_| !local_not_allowed) else {
             return McpServerStatus {
                 config: cfg,
                 state: "error".into(),
-                error: Some(OWNER_ONLY.into()),
+                error: Some(LOCAL_CONNECTOR_OWNER_ONLY.into()),
                 server_name: None,
                 tools: vec![],
             };
         };
         let v = self.vault.clone();
         let (name, keys) = (cfg.name.clone(), cfg.env_keys.clone());
-        let env = blocking(move || v.mcp_env(&name, &keys).unwrap_or_default())
+        let mut env = blocking(move || v.mcp_env(&name, &keys).unwrap_or_default())
             .await
             .unwrap_or_default();
-        hub.connect(cfg, env).await
+        if cfg.auth != "oauth" {
+            return hub.connect(cfg, env).await;
+        }
+        // Signed-in connector: a fresh access token (refreshed when it ran out), and one more
+        // try with a refreshed token if the connector says the old one stopped working.
+        let tokens = self.oauth_tokens(&cfg.name).await;
+        let Some(mut t) = tokens else {
+            return McpServerStatus {
+                config: cfg,
+                state: "error".into(),
+                error: Some(kestrel_core::mcp_http::NEEDS_SIGN_IN.into()),
+                server_name: None,
+                tools: vec![],
+            };
+        };
+        if kestrel_core::mcp_oauth::expiring(&t) {
+            if let Ok(n) = kestrel_core::mcp_oauth::refresh(&t).await {
+                self.save_oauth_tokens(&cfg.name, &n);
+                t = n;
+            }
+        }
+        env.insert(
+            kestrel_core::mcp::OAUTH_ACCESS.into(),
+            t.access_token.clone(),
+        );
+        let st = hub.connect(cfg.clone(), env.clone()).await;
+        let needs = st
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(kestrel_core::mcp_http::NEEDS_SIGN_IN));
+        if needs && t.refresh_token.is_some() {
+            if let Ok(n) = kestrel_core::mcp_oauth::refresh(&t).await {
+                self.save_oauth_tokens(&cfg.name, &n);
+                env.insert(
+                    kestrel_core::mcp::OAUTH_ACCESS.into(),
+                    n.access_token.clone(),
+                );
+                return hub.connect(cfg, env).await;
+            }
+        }
+        st
+    }
+
+    async fn oauth_tokens(&self, server: &str) -> Option<kestrel_core::mcp_oauth::Tokens> {
+        let (v, k) = (self.vault.clone(), format!("tokens.{server}"));
+        blocking(move || v.oauth(&k).ok().flatten())
+            .await
+            .ok()
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+    }
+
+    fn save_oauth_tokens(&self, server: &str, t: &kestrel_core::mcp_oauth::Tokens) {
+        if let Ok(j) = serde_json::to_string(t) {
+            let _ = self.vault.set_oauth(&format!("tokens.{server}"), &j);
+        }
+    }
+
+    /// Add a catalog connector: keep its key (if any), connect it, or start its sign-in.
+    /// `{"signIn": url}` for sign-in connectors, `{"status": …}` once connected.
+    pub async fn add_connector(&self, id: &str, key: Option<String>) -> Res {
+        let entry =
+            kestrel_core::catalog::entry(id).ok_or("That connector isn't in the catalog.")?;
+        let cfg = kestrel_core::catalog::config_for(entry);
+        let (r2, v, c, k) = (
+            self.store.clone(),
+            self.vault.clone(),
+            cfg.clone(),
+            key.clone(),
+        );
+        blocking(move || -> Result<(), String> {
+            r2.save_mcp_server(&c).map_err(s)?;
+            if let (Some(k), Some(name)) = (k.filter(|k| !k.trim().is_empty()), c.env_keys.first())
+            {
+                v.set_mcp_env(&c.name, name, k.trim()).map_err(s)?;
+            }
+            Ok(())
+        })
+        .await??;
+        if entry.auth == "bearer"
+            && key.as_deref().is_none_or(|k| k.trim().is_empty())
+            && self
+                .vault
+                .mcp_env_present(&cfg.name, &cfg.env_keys)
+                .is_empty()
+        {
+            return Err(format!(
+                "{} needs its API key: {}",
+                entry.name, entry.key_help
+            ));
+        }
+        if entry.auth == "oauth" && self.oauth_tokens(&cfg.name).await.is_none() {
+            let url = self.oauth_start(&cfg.name).await?;
+            return Ok(json!({ "signIn": url }));
+        }
+        let st = self.connect_mcp(cfg).await;
+        self.emit("kestrel:mcp", &st);
+        to_value(json!({ "status": st }))
+    }
+
+    /// The address sign-in pages send people back to (this server's public https address).
+    fn oauth_redirect() -> Result<String, String> {
+        let base = std::env::var("KESTREL_PUBLIC_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                std::env::var("RAILWAY_PUBLIC_DOMAIN")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .map(|d| format!("https://{d}"))
+            })
+            .ok_or("Sign-in needs this server's public address: set KESTREL_PUBLIC_URL.")?;
+        Ok(format!("{}/v1/oauth/callback", base.trim_end_matches('/')))
+    }
+
+    /// Start signing in to a connector: returns the page to open.
+    async fn oauth_start(&self, server: &str) -> Result<String, String> {
+        let cfg = self
+            .store
+            .mcp_servers()
+            .map_err(s)?
+            .into_iter()
+            .find(|c| c.name == server)
+            .ok_or("That connector isn't set up.")?;
+        if cfg.url.trim().is_empty() {
+            return Err("Only remote connectors sign in.".into());
+        }
+        let hint = self
+            .mcp
+            .as_ref()
+            .and_then(|m| m.statuses().into_iter().find(|st| st.config.name == server))
+            .and_then(|st| st.error)
+            .and_then(|e| e.split_once(": ").map(|(_, h)| h.to_string()));
+        let id = kestrel_core::realms::random_hex(12);
+        let state = format!("{}.{id}", self.acct_id);
+        let (url, pending) = kestrel_core::mcp_oauth::begin(
+            server,
+            cfg.url.trim(),
+            hint.as_deref(),
+            &Self::oauth_redirect()?,
+            &state,
+        )
+        .await?;
+        self.vault
+            .set_oauth(
+                &format!("pending.{id}"),
+                &serde_json::to_string(&pending).map_err(s)?,
+            )
+            .map_err(s)?;
+        Ok(url)
+    }
+
+    /// The sign-in page sent the person back: trade the code for tokens and connect.
+    pub async fn oauth_finish(&self, id: &str, code: &str) -> Result<String, String> {
+        let key = format!("pending.{id}");
+        let pending: kestrel_core::mcp_oauth::Pending = self
+            .vault
+            .oauth(&key)
+            .map_err(s)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .ok_or("That sign-in expired. Start it again from Kestrel.")?;
+        self.vault.clear_oauth(&key);
+        if kestrel_core::realms::now_ms() - pending.created_at > 15 * 60_000 {
+            return Err("That sign-in took too long. Start it again from Kestrel.".into());
+        }
+        let t = kestrel_core::mcp_oauth::finish(&pending, code).await?;
+        self.save_oauth_tokens(&pending.server, &t);
+        let cfg = self
+            .store
+            .mcp_servers()
+            .map_err(s)?
+            .into_iter()
+            .find(|c| c.name == pending.server)
+            .ok_or("That connector was removed.")?;
+        let st = self.connect_mcp(cfg).await;
+        self.emit("kestrel:mcp", &st);
+        match st.state.as_str() {
+            "ready" => Ok(pending.server),
+            _ => Err(st.error.unwrap_or_else(|| "It didn't connect.".into())),
+        }
     }
 
     /// Run one IPC command. Same names and arguments as the Tauri host.
@@ -1195,10 +1384,10 @@ impl UserOs {
                 Ok(Value::Array(out))
             }
             "mcp_save" => {
-                if self.mcp.is_none() {
-                    return Err(OWNER_ONLY.into());
-                }
                 let config: McpServerConfig = arg(&a, "config")?;
+                if !self.owner && config.url.trim().is_empty() {
+                    return Err(LOCAL_CONNECTOR_OWNER_ONLY.into());
+                }
                 let env: std::collections::BTreeMap<String, String> = arg(&a, "env")?;
                 let (r, v, c) = (r.clone(), self.vault.clone(), config.clone());
                 blocking(move || -> Result<(), String> {
@@ -1225,6 +1414,7 @@ impl UserOs {
                         if let Ok(list) = r.mcp_servers() {
                             if let Some(c) = list.iter().find(|c| c.name == name) {
                                 v.clear_mcp_env(&c.name, &c.env_keys);
+                                v.clear_oauth(&format!("tokens.{}", c.name));
                             }
                         }
                         r.delete_mcp_server(&name)
@@ -1232,6 +1422,20 @@ impl UserOs {
                     .await?
                     .map_err(s)?,
                 )
+            }
+            "connector_catalog" => Ok(json!({
+                "entries": kestrel_core::catalog::CATALOG,
+                "indirect": kestrel_core::catalog::INDIRECT,
+            })),
+            // One step from the catalog: save it, keep the key (if any) in the vault, connect.
+            // A sign-in connector comes back with the page to open.
+            "connector_add" => {
+                let (id, key): (String, Option<String>) = (arg(&a, "id")?, arg(&a, "key")?);
+                self.add_connector(&id, key).await
+            }
+            "mcp_oauth_start" => {
+                let name: String = arg(&a, "name")?;
+                to_value(self.oauth_start(&name).await?)
             }
             "mcp_reconnect" => {
                 let name: String = arg(&a, "name")?;
@@ -1485,6 +1689,7 @@ impl UserOs {
                     wallet: Some(os.vault.clone()),
                     tools: agent_tools,
                     today,
+                    connectors: Some(Arc::new(OsConnectors(os.clone()))),
                 };
                 let r = agent::run(
                     &os.gateway,
@@ -1713,4 +1918,49 @@ impl UserOs {
 
 fn provider(id: &str) -> Result<Provider, String> {
     Provider::parse(id).ok_or_else(|| format!("Unknown provider '{id}'."))
+}
+
+/// Agents connect services through the account's own OS.
+pub struct OsConnectors(pub Arc<UserOs>);
+
+impl kestrel_core::agent::Connectors for OsConnectors {
+    fn connect(
+        &self,
+        id: String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let name = kestrel_core::catalog::entry(&id)
+                .map(|e| e.name)
+                .ok_or_else(|| format!("“{id}” isn't in the catalog. Ask for one of the services listed in connect_service."))?;
+            match self.0.add_connector(&id, None).await {
+                Ok(v) => Ok(match v.get("signIn").and_then(Value::as_str) {
+                    Some(url) => format!("{name} is ready to connect. Give them this sign-in link to tap (it opens {name}'s own sign-in page; they come back here when done): {url}"),
+                    None => {
+                        let tools = v.pointer("/status/tools").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+                        match v.pointer("/status/state").and_then(Value::as_str) {
+                            Some("ready") => format!("{name} is connected ({tools} tools). You can use them now."),
+                            _ => format!("{name} didn't connect: {}", v.pointer("/status/error").and_then(Value::as_str).unwrap_or("unknown error")),
+                        }
+                    }
+                }),
+                Err(e) if e.contains("needs its API key") => Ok(format!("{e} Tell them to paste it in Settings → Connections → {name} (never in chat).")),
+                Err(e) => Err(e),
+            }
+        })
+    }
+
+    fn connected(&self) -> Vec<String> {
+        self.0
+            .mcp
+            .as_ref()
+            .map(|m| {
+                m.statuses()
+                    .into_iter()
+                    .filter(|s| s.state == "ready")
+                    .map(|s| s.config.name)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }

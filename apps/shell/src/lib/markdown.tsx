@@ -81,7 +81,7 @@ function parseBlocks(src: string): Block[] {
 }
 
 const INLINE_SRC =
-  /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|(?<![A-Za-z0-9])_[^_\s][^_]*_(?![A-Za-z0-9]))|(\[[^\]]+\]\([^)\s]+\))|(<kbd>[^<]+<\/kbd>)/g;
+  /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|(?<![A-Za-z0-9])_[^_\s][^_]*_(?![A-Za-z0-9]))|(\[[^\]]+\]\([^)\s]+\))|(<kbd>[^<]+<\/kbd>)|(https:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g;
 
 function inline(text: string, keyBase: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -128,6 +128,42 @@ function inline(text: string, keyBase: string): ReactNode[] {
         >
           {lm[1]}
         </a>,
+      );
+    } else if (m[7]) {
+      // A bare address. Sign-in pages (OAuth "authorize") read as a button, others as a short link.
+      let host = tok;
+      let path = "";
+      try {
+        const u = new URL(tok);
+        host = u.hostname.replace(/^www\./, "");
+        path = u.pathname;
+      } catch {
+        /* keep as is */
+      }
+      const signIn = /authori[sz]e|oauth/i.test(path);
+      nodes.push(
+        signIn ? (
+          <a
+            key={key}
+            href={tok}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="mx-[2px] inline-flex items-center rounded-[8px] bg-accent px-2.5 py-0.5 text-[12.5px] font-medium text-accent-ink no-underline hover:brightness-110"
+          >
+            Sign in at {host}
+          </a>
+        ) : (
+          <a
+            key={key}
+            href={tok}
+            target="_blank"
+            rel="noreferrer noopener"
+            title={tok}
+            className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+          >
+            {host + (path.length > 1 ? (path.length > 28 ? path.slice(0, 27) + "…" : path) : "")}
+          </a>
+        ),
       );
     } else if (m[6]) {
       nodes.push(

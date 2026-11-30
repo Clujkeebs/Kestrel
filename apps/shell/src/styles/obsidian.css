@@ -90,6 +90,13 @@
 }
 
 @layer base {
+  /* Touch screens: menu bar buttons get a finger-sized width (the bar itself stays slim). */
+  @media (pointer: coarse) {
+    header[aria-label="Menu bar"] button {
+      min-width: 40px;
+    }
+  }
+
   html,
   body,
   #root {

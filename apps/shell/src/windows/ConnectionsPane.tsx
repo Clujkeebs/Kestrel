@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plug, RefreshCw, Trash2 } from "lucide-react";
-import type { McpEntry, McpServerConfig } from "@kestrel/protocols";
-import { hasHost, mcp } from "../lib/host";
+import type { CatalogEntry, CatalogIndirect, McpEntry, McpServerConfig } from "@kestrel/protocols";
+import { hasHost, inServer, mcp } from "../lib/host";
+import { serverMe } from "../lib/server";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -147,11 +148,133 @@ function Editor({ initial, onDone }: { initial: McpServerConfig; onDone: () => v
 }
 
 /** Settings → Connections: MCP servers that give agents new tools. */
+/** Open a sign-in page in a new tab and refresh when it reports back (or the tab returns). */
+function openSignIn(url: string, onBack: () => void) {
+  window.open(url, "_blank", "noopener=no");
+  const done = (e: MessageEvent) => {
+    if (e.data === "kestrel:connected") {
+      window.removeEventListener("message", done);
+      onBack();
+    }
+  };
+  window.addEventListener("message", done);
+  const back = () => {
+    window.removeEventListener("focus", back);
+    setTimeout(onBack, 400);
+  };
+  window.addEventListener("focus", back);
+}
+
+/** The services people connect, and exactly how each one connects. */
+function Catalog({ connected, onChange }: { connected: string[]; onChange: () => void }) {
+  const [entries, setEntries] = useState<CatalogEntry[]>([]);
+  const [indirect, setIndirect] = useState<CatalogIndirect[]>([]);
+  const [keyFor, setKeyFor] = useState<string | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void mcp
+      .catalog()
+      .then((c) => {
+        setEntries(c.entries);
+        setIndirect(c.indirect);
+      })
+      .catch(() => {});
+  }, []);
+  const add = async (e: CatalogEntry, withKey?: string) => {
+    setError(null);
+    if (e.auth === "bearer" && !withKey) {
+      setKeyFor(e.id);
+      setKey("");
+      return;
+    }
+    setBusy(e.id);
+    try {
+      const r = await mcp.add(e.id, withKey);
+      setKeyFor(null);
+      if (r.signIn) openSignIn(r.signIn, onChange);
+      onChange();
+    } catch (x) {
+      setError(err(x));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (entries.length === 0) return null;
+  return (
+    <section className="mb-6" data-testid="connector-catalog">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2">
+        {entries.map((e) => {
+          const on = connected.includes(e.id);
+          return (
+            <div key={e.id} className="flex flex-col rounded-[12px] bg-white/[0.03] p-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+              <div className="flex items-center gap-2">
+                <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-white/[0.06] text-[11px] font-semibold text-ink">
+                  {e.name.charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-medium text-ink">{e.name}</div>
+                  <div className="text-[10.5px] text-faint">{e.category}</div>
+                </div>
+              </div>
+              <p className="mt-2 flex-1 text-[11.5px] leading-snug text-mute">{e.blurb}</p>
+              {keyFor === e.id ? (
+                <div className="mt-2 space-y-1.5">
+                  <p className="text-[11px] leading-snug text-faint">{e.keyHelp}</p>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    className="k-input !h-8 w-full !text-[12px]"
+                    placeholder="Paste the key"
+                    aria-label={`${e.name} API key`}
+                    value={key}
+                    onChange={(x) => setKey(x.target.value)}
+                  />
+                  <button className="k-btn k-btn-accent !h-7 w-full !text-[11.5px]" disabled={!key.trim()} onClick={() => void add(e, key)}>
+                    Connect
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className={`k-btn mt-2 !h-7 !text-[11.5px] ${on ? "" : "k-btn-accent"}`}
+                  disabled={busy === e.id || on}
+                  onClick={() => void add(e)}
+                  aria-label={`Connect ${e.name}`}
+                >
+                  {on ? "Connected" : busy === e.id ? "Connecting…" : e.auth === "oauth" ? "Sign in" : "Connect"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {indirect.length > 0 && (
+        <details className="mt-3 text-[12px] text-mute">
+          <summary className="cursor-pointer text-faint hover:text-mute">
+            Gmail, Calendar, Sheets, Shopify, Etsy, eBay, Slack… — how to connect those
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {indirect.map((i) => (
+              <li key={i.name}>
+                <span className="text-ink">{i.name}</span>: through Zapier for now. {i.why}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </section>
+  );
+}
+
 export function ConnectionsPane() {
   const [items, setItems] = useState<McpEntry[]>([]);
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const desktop = hasHost();
+  // Local servers run a program: on a shared server only its owner may add those.
+  const canLocal = desktop && (!inServer() || !!serverMe()?.owner);
 
   const load = useCallback(async () => {
     try {
@@ -179,19 +302,14 @@ export function ConnectionsPane() {
     <>
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Connections</h2>
-        <p className="mt-1 max-w-[540px] text-[12.5px] leading-relaxed text-mute">
-          Plug any <span className="text-ink/90">MCP server</span> into Kestrel and its tools become your agent's tools — GitHub, databases,
-          calendars, design tools, thousands more. They run as local processes with a clean environment (your API keys are never passed in),
-          and every call goes through the autonomy dial.
+        <p className="mt-1 max-w-[560px] text-[12.5px] leading-relaxed text-mute">
+          Connect the services you use and their tools become your agents' tools. Sign-ins and keys stay in your vault, never in a prompt,
+          and every action that changes something asks first unless you trust it.
         </p>
       </header>
-      {!desktop && (
-        <p className="mb-5 text-[12.5px] text-mute">
-          MCP servers run in the desktop app — they're local processes started by kestrel-core.
-        </p>
-      )}
+      {desktop && <Catalog connected={items.filter((m) => m.state === "ready").map((m) => m.config.name)} onChange={() => void load()} />}
 
-      {editing ? (
+      {!canLocal ? null : editing ? (
         <Editor initial={editing} onDone={() => (setEditing(null), void load())} />
       ) : (
         <div className="mb-5 flex flex-wrap items-center gap-2">
@@ -200,7 +318,7 @@ export function ConnectionsPane() {
             disabled={!desktop}
             onClick={() => setEditing({ name: "", command: "", args: [], envKeys: [], trust: "ask", enabled: true })}
           >
-            <Plug className="size-3.5" strokeWidth={1.75} /> Add a server
+            <Plug className="size-3.5" strokeWidth={1.75} /> Add a local server
           </button>
           {PRESETS.map((p) => (
             <button
@@ -216,8 +334,8 @@ export function ConnectionsPane() {
         </div>
       )}
 
-      {desktop && items.length === 0 && !editing && (
-        <p className="text-[12.5px] text-faint">No servers yet. Start with a preset, or paste the command from any MCP server's README.</p>
+      {canLocal && items.length === 0 && !editing && (
+        <p className="text-[12.5px] text-faint">Or run any MCP server here: start with a preset, or paste the command from its README.</p>
       )}
       <ul className="space-y-2" aria-label="MCP servers">
         {items.map((m) => (
@@ -255,11 +373,23 @@ export function ConnectionsPane() {
               </div>
             </div>
             <div className="mt-1 truncate font-mono text-[11px] text-faint">
-              {m.config.command} {m.config.args.join(" ")}
+              {m.config.url ? m.config.url : `${m.config.command} ${m.config.args.join(" ")}`}
               {m.config.envKeys.length > 0 &&
                 ` · ${m.config.envKeys.map((k) => `${k}${m.envPresent.includes(k) ? " ✓" : " (missing)"}`).join(", ")}`}
             </div>
-            {m.error && <div className="mt-1 text-[11.5px] text-danger">{m.error}</div>}
+            {m.error?.startsWith("needs sign-in") ? (
+              <div className="mt-2 flex items-center gap-2 text-[11.5px] text-mute">
+                Not signed in yet.
+                <button
+                  className="k-btn k-btn-accent !h-7 !text-[11.5px]"
+                  onClick={() => void act(async () => openSignIn(await mcp.signIn(m.config.name), () => void load()))}
+                >
+                  Sign in to {m.config.name}
+                </button>
+              </div>
+            ) : (
+              m.error && <div className="mt-1 text-[11.5px] text-danger">{m.error}</div>
+            )}
             {m.tools.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
                 {m.tools.slice(0, 24).map((t) => (

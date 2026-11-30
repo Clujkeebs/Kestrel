@@ -14,6 +14,8 @@ import {
   Commands,
   Events,
   type Appearance,
+  type CatalogEntry,
+  type CatalogIndirect,
   type InitiativeEntry,
   type InitiativeStatus,
   type AppearanceChange,
@@ -551,6 +553,13 @@ export const mcp = {
   save: (config: McpServerConfig, env: Record<string, string>): Promise<McpServerStatus> => call(Commands.mcpSave, { config, env }),
   remove: (name: string): Promise<boolean> => call(Commands.mcpRemove, { name }),
   reconnect: (name: string): Promise<McpServerStatus> => call(Commands.mcpReconnect, { name }),
+  /** A remote connector's sign-in page (OAuth). */
+  signIn: (name: string): Promise<string> => call(Commands.mcpOauthStart, { name }),
+  catalog: (): Promise<{ entries: CatalogEntry[]; indirect: CatalogIndirect[] }> =>
+    hasHost() ? call(Commands.connectorCatalog) : Promise.resolve({ entries: [], indirect: [] }),
+  /** Add from the catalog: `signIn` is the page to open for sign-in connectors. */
+  add: (id: string, key?: string): Promise<{ signIn?: string; status?: McpServerStatus }> =>
+    call(Commands.connectorAdd, { id, key: key ?? null }),
 };
 
 /** Routines. Scheduling, claiming and running all happen in kestrel-core. */

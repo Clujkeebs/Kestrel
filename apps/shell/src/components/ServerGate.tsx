@@ -85,7 +85,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
                 ? info?.firstAccount
                   ? "You're first here, so this server is yours."
                   : "Your own OS: your spaces, apps and agents."
-                : "Welcome back."}
+                : "Your computer that works on its own: your list, your apps, agents that keep going while you're away."}
             </div>
           </div>
         </div>

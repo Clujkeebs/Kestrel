@@ -483,6 +483,50 @@ async fn mcp_save(
 }
 
 #[tauri::command]
+fn connector_catalog() -> serde_json::Value {
+    serde_json::json!({
+        "entries": kestrel_core::catalog::CATALOG,
+        "indirect": kestrel_core::catalog::INDIRECT,
+    })
+}
+
+/// One step from the catalog. Sign-in (OAuth) connectors need a public address to come
+/// back to, which the desktop app doesn't have: those are added from Kestrel on a server.
+#[tauri::command]
+async fn connector_add(
+    state: State<'_, AppState>,
+    id: String,
+    key: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let entry = kestrel_core::catalog::entry(&id).ok_or("That connector isn't in the catalog.")?;
+    if entry.auth == "oauth" {
+        return Err(format!(
+            "{} signs in through a web page that comes back to Kestrel's public address. Add it from Kestrel in your browser (your server), or connect it through Zapier.",
+            entry.name
+        ));
+    }
+    if entry.auth == "bearer" && key.as_deref().is_none_or(|k| k.trim().is_empty()) {
+        return Err(format!(
+            "{} needs its API key: {}",
+            entry.name, entry.key_help
+        ));
+    }
+    let cfg = kestrel_core::catalog::config_for(entry);
+    let (r, v, c) = (state.realms.clone(), state.vault.clone(), cfg.clone());
+    blocking(move || -> Result<(), String> {
+        r.save_mcp_server(&c).map_err(|e| e.to_string())?;
+        if let (Some(k), Some(name)) = (key.filter(|k| !k.trim().is_empty()), c.env_keys.first()) {
+            v.set_mcp_env(&c.name, name, k.trim())
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await??;
+    let st = connect_mcp(&state, cfg).await;
+    Ok(serde_json::json!({ "status": st }))
+}
+
+#[tauri::command]
 async fn mcp_remove(state: State<'_, AppState>, name: String) -> Result<bool, String> {
     state.mcp.disconnect(&name);
     let (r, v) = (state.realms.clone(), state.vault.clone());
@@ -998,6 +1042,7 @@ async fn chat_stream_start(
                 wallet: Some(vault.clone()),
                 tools: agent_tools,
                 today,
+                connectors: None,
             };
             let r = agent::run(
                 &gateway,
@@ -2278,6 +2323,8 @@ pub fn run() {
             files_mkdir,
             files_upload,
             claude_import,
+            connector_catalog,
+            connector_add,
             initiative_status,
             initiative_set,
             initiative_run_now,

@@ -186,6 +186,7 @@ async fn main() {
             wallet: None,
             tools: None,
             today: Some(chrono::Local::now().date_naive()),
+            connectors: None,
         };
         for (name, prompt, check) in tasks() {
             if only

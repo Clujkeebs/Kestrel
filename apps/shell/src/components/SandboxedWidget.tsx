@@ -7,6 +7,7 @@ import { openApp } from "../lib/actions";
 import { useChat } from "../stores/chatStore";
 import { useGhostTabs } from "../stores/ghostTabStore";
 import { useMutations } from "../stores/mutationStore";
+import { useForge } from "../stores/forgeStore";
 import { useActiveRealm } from "../stores/realmStore";
 import { useRoi } from "../stores/roiStore";
 import { useSettings } from "../stores/settingsStore";
@@ -57,11 +58,15 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const reads = useRef(new Set<string>());
-  const sendApp = (app: string) =>
+  // `as` is the name the widget asked with, so its hook finds the answer.
+  const asked = useRef(new Map<string, string>());
+  const sendApp = (app: string, as?: string) => {
+    if (as) asked.current.set(app, as);
     void forge
       .data(app)
       .catch(() => ({}))
-      .then((data) => frame.current?.contentWindow?.postMessage({ type: "appData", app, data }, "*"));
+      .then((data) => frame.current?.contentWindow?.postMessage({ type: "appData", app: asked.current.get(app) ?? app, data }, "*"));
+  };
 
   useEffect(() => {
     const onMsg = (e: MessageEvent<FromFrame>) => {
@@ -90,9 +95,15 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           if (typeof m.text === "string") useShell.getState().askDrawer(m.text.slice(0, 2000));
           break;
         case "readApp":
-          if (typeof m.app === "string" && APP_NAME.test(m.app) && reads.current.size < 8) {
-            reads.current.add(m.app);
-            sendApp(m.app);
+          if (typeof m.app === "string" && m.app.length <= 60 && reads.current.size < 8) {
+            // Widgets may name an app by its name (CardInventory) or its title (Card Inventory).
+            const want = m.app.trim().toLowerCase();
+            const app = useForge.getState().apps.find((a) => a.name.toLowerCase() === want || a.title.toLowerCase() === want);
+            const name = app?.name ?? (APP_NAME.test(m.app) ? m.app : null);
+            if (name) {
+              reads.current.add(name);
+              sendApp(name, m.app);
+            }
           }
           break;
       }

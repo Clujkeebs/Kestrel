@@ -80,6 +80,11 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "type a saved login or card into the open browser page",
         &["fill_saved_login", "fill_saved_card"],
     ),
+    (
+        "connect",
+        "connect their services (Notion, Stripe, Zapier for Gmail/Shopify…)",
+        &["connect_service"],
+    ),
     ("shell", "run a command on the computer", &["run_command"]),
 ];
 
@@ -244,6 +249,31 @@ const CUES: &[(&str, &[&str])] = &[
         "accounts",
         &[
             "log in", "login", "sign in", "password", "checkout", "pay with", "my card",
+        ],
+    ),
+    (
+        "connect",
+        &[
+            "connect",
+            "notion",
+            "stripe",
+            "zapier",
+            "gmail",
+            "calendar",
+            "shopify",
+            "etsy",
+            "ebay",
+            "slack",
+            "linear",
+            "jira",
+            "github",
+            "paypal",
+            "square",
+            "dropbox",
+            "todoist",
+            "hubspot",
+            "integration",
+            "sign in to",
         ],
     ),
     (
