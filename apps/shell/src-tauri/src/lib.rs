@@ -914,6 +914,10 @@ async fn chat_stream_start(
             let mut sys = persona::system_prompt(Some(&realm.name), Some(&realm.system_rules));
             sys.push_str("\n\n");
             sys.push_str(&persona::today_line(args.local_day.as_deref()));
+            if let Some(line) = state.realms.setup_summary() {
+                sys.push('\n');
+                sys.push_str(&line);
+            }
             if let Some(a) = &agent {
                 sys.push_str("\n\n");
                 sys.push_str(&a.prompt());

@@ -31,7 +31,7 @@ export function Hero() {
               </span>
               NEW
             </span>
-            Meetings, voice and a Today list · see what it does
+            It works on your goals while you’re away · see how
             <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </a>
 

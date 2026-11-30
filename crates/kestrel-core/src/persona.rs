@@ -47,3 +47,79 @@ pub fn today_line(local: Option<&str>) -> String {
         ),
     }
 }
+
+impl crate::realms::RealmStore {
+    /// One line naming what's already set up (apps, routines, specialists, widgets), so an
+    /// agent updates those by name instead of building them again. `None` when nothing is.
+    pub fn setup_summary(&self) -> Option<String> {
+        let names = |v: Vec<String>| v.into_iter().take(20).collect::<Vec<_>>().join(", ");
+        let apps = names(
+            self.apps()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| format!("{} ({})", a.title, a.name))
+                .collect(),
+        );
+        let routines = names(
+            self.routines(None)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| {
+                    format!(
+                        "{} ({})",
+                        r.name,
+                        crate::routines::describe_schedule(&r.schedule)
+                    )
+                })
+                .collect(),
+        );
+        let team = names(
+            self.team()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|t| t.name)
+                .collect(),
+        );
+        let widgets = names(
+            self.widgets()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|w| w.name)
+                .collect(),
+        );
+        let parts: Vec<String> = [
+            ("Apps", apps),
+            ("Routines", routines),
+            ("Specialists", team),
+            ("Desktop widgets", widgets),
+        ]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect();
+        if parts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Already set up — change these by the same name instead of making new ones. {}.",
+            parts.join(". ")
+        ))
+    }
+}
+
+#[cfg(test)]
+mod setup_summary_tests {
+    #[test]
+    fn names_what_exists() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        assert!(s.setup_summary().is_none());
+        let src = "import { Tracker } from \"@kestrel/widget-sdk\"; export default function C() { return <Tracker storageKey=\"cards\" title=\"Cards\" fields={[]} />; }";
+        s.save_app("CardInventory", "Card Inventory", "", src, "")
+            .unwrap();
+        let line = s.setup_summary().unwrap();
+        assert!(
+            line.contains("Apps: Card Inventory (CardInventory)"),
+            "{line}"
+        );
+    }
+}

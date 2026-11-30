@@ -1,51 +1,51 @@
 import type { LucideIcon } from "lucide-react";
-import { Ghost, Layers, MonitorSmartphone, Network, RotateCcw, ShieldCheck } from "lucide-react";
+import { Ghost, MessagesSquare, Network, RotateCcw, ShieldCheck, Sunrise } from "lucide-react";
 import { SectionHeader, StatusPill, type Status } from "../components/ui";
 
 type Pillar = { icon: LucideIcon; title: string; body: string; status: Status; tag: string };
 
 const PILLARS: Pillar[] = [
   {
-    icon: Network,
-    title: "Any model, one OS",
-    body: "Claude, GPT, Gemini, Grok or a local Ollama model, streamed token by token through one Rust gateway. Pick the right model per task, not per subscription.",
+    icon: Sunrise,
+    title: "Works while you're away",
+    body: "Every few hours Kestrel reads your goals, your list and what its routines found, then does the next useful things by itself: research, drafts, apps, follow-ups. You come back to “Done for you” and a short “Needs you” list.",
     status: "shipped",
-    tag: "Sprint 1",
+    tag: "Sprint 13",
   },
   {
-    icon: Layers,
-    title: "Hard-walled Realms",
-    body: "Work, side projects and life each get their own history, memory and browser logins. Models see only the Realm they're in, and nothing leaks across the wall.",
+    icon: MessagesSquare,
+    title: "Bring your Claude",
+    body: "Import your Claude export and every chat becomes searchable memory. Add Kestrel as a connector in claude.ai and the Claude you already use can read your list, build apps and set up routines here.",
     status: "shipped",
-    tag: "Sprint 2",
+    tag: "Sprint 12",
   },
   {
     icon: RotateCcw,
-    title: "Self-modifying, with 1-click rollback",
-    body: "Ask your OS for a widget, or a whole app, and watch it appear in a locked sandbox. Every change is snapshotted, so any change is one click from undone.",
+    title: "Apps on request, undo in one tap",
+    body: "Ask for an inventory, a price log or a desktop total and it appears in a locked sandbox, with data its agents can read and update. Every change is snapshotted.",
     status: "shipped",
     tag: "Sprint 3 + 7",
   },
   {
     icon: Ghost,
-    title: "Ghost-Tabs",
-    body: "Record a web workflow once. Kestrel replays it in a background tab, on a schedule if you like, and your agents can call it as a tool.",
+    title: "A real browser it can drive",
+    body: "Kestrel opens real pages, records a web workflow once and replays it on a schedule, and fills your saved logins only on their own site.",
     status: "shipped",
     tag: "Sprint 4",
   },
   {
-    icon: ShieldCheck,
-    title: "Bulletproof by design",
-    body: "Keys never leave the OS keychain. A deterministic Rust risk engine, not a prompt, decides what agents may do, backed by a prompt-injection firewall, budgets and a hash-chained audit log. Hold the Kill Switch and everything stops.",
+    icon: Network,
+    title: "Any model, one OS",
+    body: "Free to start with no key. Bring Claude, GPT, Gemini, Grok or a local model when you want more, all through one Rust gateway.",
     status: "shipped",
-    tag: "Enforced in Rust",
+    tag: "Sprint 1",
   },
   {
-    icon: MonitorSmartphone,
-    title: "Everywhere",
-    body: "One shell on your desktop today, then your Android phone and the AI box on your car's dashboard. Same Realms, same models, same you.",
-    status: "dev",
-    tag: "Desktop first",
+    icon: ShieldCheck,
+    title: "Asks before it matters",
+    body: "A deterministic Rust risk engine, not a prompt, decides what agents may do. It never pays, sends as you, deletes or signs in without you. Keys stay in the keychain; every action is in a hash-chained log.",
+    status: "shipped",
+    tag: "Enforced in Rust",
   },
 ];
 
