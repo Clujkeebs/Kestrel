@@ -352,6 +352,24 @@ impl RoutineHost {
             return None;
         }
         let realm = self.store.list().ok()?.into_iter().next()?;
+        // Nothing to go on yet (a brand-new account, before setup): don't invent work.
+        let has_context = !self.store.tasks(0).unwrap_or_default().is_empty()
+            || !self
+                .store
+                .memories(&realm.id)
+                .unwrap_or_default()
+                .is_empty()
+            || self.files.as_ref().is_some_and(|f| {
+                std::fs::read_dir(f.root().join("Context"))
+                    .map(|mut d| d.next().is_some())
+                    .unwrap_or(false)
+            });
+        if !has_context {
+            let _ = self
+                .store
+                .set_setting("initiative.next", &(now + FIRST_DELAY_MS).to_string());
+            return None;
+        }
         let _ = self.store.set_setting(
             "initiative.next",
             &next_slot(now + EVERY_HOURS * 3_600_000).to_string(),
@@ -381,7 +399,7 @@ impl RoutineHost {
                 model,
                 &prompt(&self.store, &files),
                 &context,
-                "◆ Working on your goals",
+                "",
             ),
         )
         .await;

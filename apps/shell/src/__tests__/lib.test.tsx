@@ -33,6 +33,15 @@ describe("Markdown", () => {
     expect(html).not.toContain('href="javascript');
   });
 
+  it("keeps numbering across spaced list items and honours the start number", () => {
+    const spaced = renderToStaticMarkup(<Markdown source={"1. One\n\n1. Two\n\n1. Three"} />);
+    expect(spaced.match(/<ol/g)?.length).toBe(1);
+    expect(spaced).toContain(">3</span>");
+    const from = renderToStaticMarkup(<Markdown source={"4. Four\n5. Five"} />);
+    expect(from).toContain(">4</span>");
+    expect(from).not.toContain(">1</span>");
+  });
+
   it("renders lists, task items, quotes and fenced code", () => {
     const html = renderToStaticMarkup(<Markdown source={"- [x] done\n- [ ] todo\n\n> quote\n\n```ts\nconst a = 1;\n```"} />);
     expect(html).toContain("line-through");

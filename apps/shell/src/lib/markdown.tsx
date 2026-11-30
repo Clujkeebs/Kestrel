@@ -12,7 +12,7 @@ type Block =
   | { t: "code"; lang: string; text: string }
   | { t: "hr" }
   | { t: "ul"; items: { text: string; checked?: boolean }[] }
-  | { t: "ol"; items: string[] };
+  | { t: "ol"; items: string[]; start: number };
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
@@ -62,8 +62,13 @@ function parseBlocks(src: string): Block[] {
     }
     if (/^\s*\d+[.)]\s+/.test(line)) {
       const items: string[] = [];
+      // Keep the writer's numbering: "1." … blank line … "2." is one list, not two lists of "1".
+      const start = Number(/^\s*(\d+)/.exec(line)?.[1] ?? 1);
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i]!)) items.push(lines[i++]!.replace(/^\s*\d+[.)]\s+/, ""));
-      out.push({ t: "ol", items });
+      // Items spaced with blank lines (often all written "1.") continue the list above.
+      const prev = out[out.length - 1];
+      if (prev?.t === "ol") prev.items.push(...items);
+      else out.push({ t: "ol", items, start });
       continue;
     }
     const body: string[] = [];
@@ -208,7 +213,9 @@ export function Markdown({ source }: { source: string }) {
               <ol key={k} className="my-3 space-y-1.5 pl-1">
                 {b.items.map((it, j) => (
                   <li key={j} className="flex gap-2.5">
-                    <span className="w-4 shrink-0 text-right font-mono text-[11.5px] leading-[2] text-faint tabular-nums">{j + 1}</span>
+                    <span className="w-4 shrink-0 text-right font-mono text-[11.5px] leading-[2] text-faint tabular-nums">
+                      {b.start + j}
+                    </span>
                     <span>{inline(it, `${k}-${j}`)}</span>
                   </li>
                 ))}

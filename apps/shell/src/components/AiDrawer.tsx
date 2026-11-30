@@ -514,7 +514,9 @@ export function AiDrawer() {
               onClick={() => setPicker((p) => !p)}
               className="flex h-6 max-w-[290px] items-center gap-1 truncate rounded-[6px] px-1.5 font-mono text-[11px] text-mute transition-colors hover:bg-white/[0.06] hover:text-ink"
             >
-              <span className="truncate">{model ? `${aiProvider} · ${model}` : "Choose a model"}</span>
+              <span className="truncate">
+                {model ? (aiProvider === "kilo" && model.endsWith("/free") ? "Free model" : `${aiProvider} · ${model}`) : "Choose a model"}
+              </span>
               <ChevronDown className="size-3 shrink-0" />
             </button>
             {picker && (

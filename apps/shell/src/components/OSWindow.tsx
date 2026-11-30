@@ -256,9 +256,12 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
             if ((e.target as HTMLElement).closest("[data-nodrag]") || exposeRect) return;
             animateModeChange(() => toggleMaximize(id));
           }}
-          className="relative flex h-[38px] shrink-0 items-center border-b border-white/[0.06] bg-surface/85 px-3.5"
+          className="relative flex h-[38px] shrink-0 items-center border-b [@media(pointer:coarse)]:h-[46px] border-white/[0.06] bg-surface/85 px-3.5"
         >
-          <div data-nodrag className="group/ctl flex w-[64px] items-center gap-[7px]">
+          <div
+            data-nodrag
+            className="group/ctl flex w-[64px] items-center gap-[7px] [@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:gap-[16px]"
+          >
             <WinDot label="Close" kind="close" focused={focused} onClick={() => close(id)} />
             <WinDot label="Minimize" kind="min" focused={focused} onClick={() => minimize(id)} />
             <WinDot
@@ -356,10 +359,11 @@ function WinDot({
         e.stopPropagation();
         onClick();
       }}
-      className={`grid size-[12px] place-items-center rounded-full shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
+      // Touch screens: bigger dots with their marks showing and a finger-sized hit area.
+      className={`relative grid size-[12px] place-items-center rounded-full after:absolute after:-inset-[7px] after:content-[''] [@media(pointer:coarse)]:size-[20px] shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
     >
       <Glyph
-        className={`size-[8px] opacity-0 transition-opacity group-hover/ctl:opacity-100 ${kind === "close" ? "text-accent-ink" : "text-[#0a0a0c]"}`}
+        className={`size-[8px] opacity-0 transition-opacity group-hover/ctl:opacity-100 [@media(pointer:coarse)]:size-[12px] [@media(pointer:coarse)]:opacity-100 ${kind === "close" ? "text-accent-ink" : "text-[#0a0a0c]"}`}
         strokeWidth={3}
       />
     </button>

@@ -789,20 +789,26 @@ impl RoutineHost {
             &mut ev,
         )
         .await;
-        let _ = self.store.append_user(realm_id, history_label);
+        // An empty label keeps the run out of the chat (the initiative engine reports on Today).
+        let keep = !history_label.is_empty();
+        if keep {
+            let _ = self.store.append_user(realm_id, history_label);
+        }
         match res {
             Ok((_, usage)) => {
-                let _ = self.store.append_reply(
-                    realm_id,
-                    Reply {
-                        content: &ev.text,
-                        provider: p.id(),
-                        model,
-                        status: "done",
-                        error: None,
-                        usage: Some(usage),
-                    },
-                );
+                if keep {
+                    let _ = self.store.append_reply(
+                        realm_id,
+                        Reply {
+                            content: &ev.text,
+                            provider: p.id(),
+                            model,
+                            status: "done",
+                            error: None,
+                            usage: Some(usage),
+                        },
+                    );
+                }
                 Ok((
                     if ev.needs_you > 0 { "needs_you" } else { "ok" }.into(),
                     ev.text,
@@ -810,17 +816,19 @@ impl RoutineHost {
             }
             Err(e) => {
                 let msg = e.to_string();
-                let _ = self.store.append_reply(
-                    realm_id,
-                    Reply {
-                        content: &ev.text,
-                        provider: p.id(),
-                        model,
-                        status: "error",
-                        error: Some(&msg),
-                        usage: None,
-                    },
-                );
+                if keep {
+                    let _ = self.store.append_reply(
+                        realm_id,
+                        Reply {
+                            content: &ev.text,
+                            provider: p.id(),
+                            model,
+                            status: "error",
+                            error: Some(&msg),
+                            usage: None,
+                        },
+                    );
+                }
                 Err(msg)
             }
         }
