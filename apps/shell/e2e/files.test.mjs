@@ -66,6 +66,6 @@ test("Files in the browser preview explains it needs the desktop app", async () 
   await page.keyboard.press("Control+k");
   await page.keyboard.type("files");
   await page.keyboard.press("Enter");
-  assert.match(await page.locator('[role=dialog][aria-label*="Files"]').innerText(), /runs in the desktop app/);
+  await page.locator('[role=dialog][aria-label*="Files"]').getByText(/runs in the desktop app/).waitFor();
   await context.close();
 });

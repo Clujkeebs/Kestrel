@@ -12,18 +12,39 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import type { AppDef, AppId } from "./types";
-import { TerminalWindow } from "../windows/TerminalWindow";
-import { DocsWindow } from "../windows/DocsWindow";
-import { FilesWindow } from "../windows/FilesWindow";
-import { GhostTabStudio } from "../windows/GhostTabStudio";
-import { VaultSettingsWindow } from "../windows/VaultSettingsWindow";
-import { BrowserWindow } from "../windows/BrowserWindow";
-import { AppForgeWindow } from "../windows/AppForgeWindow";
-import { ForgedAppWindow } from "../windows/ForgedAppWindow";
-import { RoutinesWindow } from "../windows/RoutinesWindow";
-import { MeetingsWindow } from "../windows/MeetingsWindow";
-import { SetupAssistant } from "../windows/SetupAssistant";
 import { useShell } from "../stores/shellStore";
+import { lazy } from "react";
+
+// Each app is its own chunk, fetched the first time it opens.
+const TerminalWindow = lazy(() => import("../windows/TerminalWindow").then((m) => ({ default: m.TerminalWindow })));
+const DocsWindow = lazy(() => import("../windows/DocsWindow").then((m) => ({ default: m.DocsWindow })));
+const FilesWindow = lazy(() => import("../windows/FilesWindow").then((m) => ({ default: m.FilesWindow })));
+const GhostTabStudio = lazy(() => import("../windows/GhostTabStudio").then((m) => ({ default: m.GhostTabStudio })));
+const VaultSettingsWindow = lazy(() => import("../windows/VaultSettingsWindow").then((m) => ({ default: m.VaultSettingsWindow })));
+const BrowserWindow = lazy(() => import("../windows/BrowserWindow").then((m) => ({ default: m.BrowserWindow })));
+const AppForgeWindow = lazy(() => import("../windows/AppForgeWindow").then((m) => ({ default: m.AppForgeWindow })));
+const ForgedAppWindow = lazy(() => import("../windows/ForgedAppWindow").then((m) => ({ default: m.ForgedAppWindow })));
+const RoutinesWindow = lazy(() => import("../windows/RoutinesWindow").then((m) => ({ default: m.RoutinesWindow })));
+const MeetingsWindow = lazy(() => import("../windows/MeetingsWindow").then((m) => ({ default: m.MeetingsWindow })));
+const SetupAssistant = lazy(() => import("../windows/SetupAssistant").then((m) => ({ default: m.SetupAssistant })));
+
+/** Fetch every app's code once the desktop is up, so the first open is instant. */
+export function preloadApps() {
+  const all = [
+    () => import("../windows/TerminalWindow"),
+    () => import("../windows/DocsWindow"),
+    () => import("../windows/FilesWindow"),
+    () => import("../windows/GhostTabStudio"),
+    () => import("../windows/VaultSettingsWindow"),
+    () => import("../windows/BrowserWindow"),
+    () => import("../windows/AppForgeWindow"),
+    () => import("../windows/ForgedAppWindow"),
+    () => import("../windows/RoutinesWindow"),
+    () => import("../windows/MeetingsWindow"),
+    () => import("../windows/SetupAssistant"),
+  ];
+  for (const load of all) void load().catch(() => {});
+}
 
 /**
  * Every app the shell can launch. Order here is Dock order.

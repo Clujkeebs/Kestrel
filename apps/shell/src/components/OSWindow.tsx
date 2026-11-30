@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Maximize2, Minimize2, Minus, Sparkles, X } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { anchorCenter } from "../lib/anchors";
@@ -391,7 +391,9 @@ const WindowContent = memo(function WindowContent({
         <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => useWindows.getState().close(id)} />
       )}
     >
-      <AppBody windowId={id} props={props} />
+      <Suspense fallback={<div className="grid h-full place-items-center text-[12px] text-faint">Opening {app.name}…</div>}>
+        <AppBody windowId={id} props={props} />
+      </Suspense>
     </ErrorBoundary>
   );
 });

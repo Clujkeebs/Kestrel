@@ -42,6 +42,7 @@ import { useActiveRealm, useRealms } from "./stores/realmStore";
 import { useSettings } from "./stores/settingsStore";
 import { useShell } from "./stores/shellStore";
 import { useWindows } from "./stores/windowStore";
+import { preloadApps } from "./apps/registry";
 
 /** Push the live accent + realm color into CSS custom properties. */
 function useThemeVars() {
@@ -79,6 +80,11 @@ function BootVeil() {
 export function Desktop() {
   const dockShown = useAppearance((s) => s.appearance.dock !== "hidden");
   useEffect(markHealthy, []);
+  // Apps load on first open; fetch them quietly once the desktop is up.
+  useEffect(() => {
+    const t = window.setTimeout(preloadApps, 1200);
+    return () => window.clearTimeout(t);
+  }, []);
   // First run: a conversation with the setup guide, full screen, before the desktop.
   const [onboarding, setOnboarding] = useState(() => !onboardingDone());
   useThemeVars();

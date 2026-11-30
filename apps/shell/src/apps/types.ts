@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
 
 export type AppId =
@@ -26,7 +26,8 @@ export interface AppDef {
   /** One-line description used by Spotlight. */
   blurb: string;
   icon: LucideIcon;
-  component?: ComponentType<AppProps>;
+  /** Loaded on first open (its own chunk), so the desktop appears fast. */
+  component?: ComponentType<AppProps> | LazyExoticComponent<ComponentType<AppProps>>;
   /** Apps with a custom launch behaviour (e.g. Mission Control toggles Exposé). */
   launch?: () => void;
   size: { w: number; h: number };
