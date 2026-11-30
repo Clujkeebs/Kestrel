@@ -67,6 +67,8 @@ struct TauriEvents {
     pending: String,
     full: String,
     last: Instant,
+    /// The reply's steps in their final state (call id → step), saved with the reply.
+    steps: Vec<(String, kestrel_core::realms::StoredTool)>,
 }
 
 #[derive(Serialize, Clone)]
@@ -114,6 +116,18 @@ impl AgentEvents for TauriEvents {
     }
     fn tool(&mut self, event: ToolEvent) {
         self.flush();
+        if matches!(event.status, "done" | "error" | "denied") {
+            let step = kestrel_core::realms::StoredTool {
+                name: event.name.clone(),
+                summary: event.summary.clone(),
+                status: event.status.to_string(),
+                output: event.output.as_ref().map(|o| o.chars().take(600).collect()),
+            };
+            match self.steps.iter_mut().find(|(id, _)| *id == event.call_id) {
+                Some(s) => s.1 = step,
+                None => self.steps.push((event.call_id.clone(), step)),
+            }
+        }
         if event.status == "done"
             && matches!(event.name.as_str(), "create_widget" | "remove_widget")
         {
@@ -1038,6 +1052,7 @@ async fn chat_stream_start(
             pending: String::new(),
             full: String::new(),
             last: Instant::now(),
+            steps: Vec::new(),
         };
         let result = if supports_tools(p) {
             let ctx = AgentCtx {
@@ -1126,8 +1141,10 @@ async fn chat_stream_start(
         };
         let content = ev.full.clone();
         let realm_id = realm.id.clone();
+        let steps: Vec<kestrel_core::realms::StoredTool> =
+            ev.steps.iter().map(|(_, t)| t.clone()).collect();
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            realms.append_reply(
+            let id = realms.append_reply(
                 &realm_id,
                 Reply {
                     content: &content,
@@ -1137,7 +1154,8 @@ async fn chat_stream_start(
                     error: err.as_deref(),
                     usage,
                 },
-            )
+            )?;
+            realms.set_reply_tools(id, &steps)
         })
         .await;
         let tail = std::mem::take(&mut ev.pending);
