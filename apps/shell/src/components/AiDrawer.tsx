@@ -262,7 +262,7 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
           data-testid="reply-info"
           className={`size-[6px] rounded-full ${streaming ? "animate-k-pulse bg-accent" : m.status === "error" ? "bg-danger" : "bg-ghost"}`}
         />
-        <span>Kestrel</span>
+        <span>{m.agent ?? "Kestrel"}</span>
         {m.status === "stopped" && <span>stopped</span>}
         {m.content && !streaming && (
           <button
@@ -455,6 +455,7 @@ export function AiDrawer() {
       model,
       realmId: realm.id,
       agentId: useTeam.getState().activeId,
+      agentName: useTeam.getState().agents.find((a) => a.id === useTeam.getState().activeId)?.name,
       auto: autoOn,
     });
   };

@@ -15,6 +15,8 @@ export interface ChatMessage {
   usage?: { inputTokens: number; cachedTokens: number; outputTokens: number };
   error?: string;
   tools?: ToolEvent[];
+  /** The specialist who answered (none = Kestrel itself). */
+  agent?: string;
 }
 
 export interface SendOptions {
@@ -23,6 +25,8 @@ export interface SendOptions {
   realmId: string;
   /** A specialist on the team (null = Kestrel, the base agent). */
   agentId?: string | null;
+  /** Its name, shown on the reply. */
+  agentName?: string;
   /** Auto: the server picks the model for each step. */
   auto?: boolean;
 }
@@ -137,6 +141,7 @@ export const useChat = create<ChatState>()((set, get) => ({
       role: "assistant",
       content: "",
       status: "streaming",
+      ...(opts.agentName ? { agent: opts.agentName } : {}),
       provider: opts.provider,
       model: opts.model,
     });
