@@ -38,6 +38,7 @@ import { useVault } from "../stores/vaultStore";
 import { useAppearance } from "../stores/appearanceStore";
 import { MemoryPane } from "./MemoryPane";
 import { SeedsPane } from "./SeedsPane";
+import { ConnectClaude } from "./AccountPane";
 import { SyncPane } from "./SyncPane";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { ActivityPane } from "./ActivityPane";
@@ -363,6 +364,7 @@ function Providers() {
             : "Bring any model. Keys go straight into your computer's keychain — never into the page, logs or browser storage. This page only ever sees a masked preview. The free models work without a key."
         }
       />
+      {inServer() && <UseClaude />}
       {!hasHost() ? (
         <div className="mb-4 flex items-start gap-3 rounded-[10px] bg-accent/[0.07] px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]">
           <Lock className="mt-0.5 size-4 shrink-0 text-accent" />
@@ -783,6 +785,75 @@ function About() {
       <p className="mt-8 flex items-center gap-1.5 text-[11px] text-faint">
         <ShieldCheck className="size-3.5" /> Open core · Apache-2.0 · 0% revenue tax
       </p>
+    </div>
+  );
+}
+
+/**
+ * "Use your Claude": the ways Anthropic allows. Kestrel can't sign in with a Claude
+ * subscription (Anthropic keeps those for its own apps), so: Kestrel inside Claude through a
+ * connector (uses the subscription), or Claude models inside Kestrel through OpenRouter or a key.
+ */
+function UseClaude() {
+  const [open, setOpen] = useState<"sub" | "models" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const hasOr = useVault((s) => !!s.status?.some((x) => (x.provider === "openrouter" || x.provider === "anthropic") && x.hasKey));
+  return (
+    <div
+      className="mb-5 rounded-[14px] bg-accent/[0.06] p-4 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_22%,transparent)]"
+      data-testid="use-claude"
+    >
+      <div className="text-[14px] font-semibold text-ink">Use your Claude</div>
+      <p className="mt-1 text-[12px] leading-relaxed text-mute">
+        Two ways, both one tap. Anthropic doesn't let other apps sign in with a Claude subscription, so these are the ways it allows.
+      </p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <button
+          className={`rounded-[10px] p-3 text-left transition-colors ${open === "sub" ? "bg-white/[0.08]" : "bg-black/20 hover:bg-white/[0.05]"}`}
+          onClick={() => setOpen(open === "sub" ? null : "sub")}
+        >
+          <div className="text-[13px] font-medium text-ink">I pay for Claude (Pro or Max)</div>
+          <div className="mt-0.5 text-[11.5px] text-mute">Use Kestrel inside Claude: your plan, your Claude, your Kestrel.</div>
+        </button>
+        <button
+          className={`rounded-[10px] p-3 text-left transition-colors ${open === "models" ? "bg-white/[0.08]" : "bg-black/20 hover:bg-white/[0.05]"}`}
+          onClick={() => setOpen(open === "models" ? null : "models")}
+        >
+          <div className="text-[13px] font-medium text-ink">Claude inside Kestrel{hasOr ? " · connected" : ""}</div>
+          <div className="mt-0.5 text-[11.5px] text-mute">Opus, Sonnet and Haiku for Kestrel's agents and Auto, paid per use.</div>
+        </button>
+      </div>
+      {open === "sub" && (
+        <div className="mt-3 rounded-[10px] bg-black/20 p-3">
+          <ConnectClaude bare />
+        </div>
+      )}
+      {open === "models" && (
+        <div className="mt-3 rounded-[10px] bg-black/20 p-3 text-[12px] text-mute">
+          <p>
+            One sign-in with OpenRouter gives Kestrel every Claude model (and GPT and Gemini), billed by OpenRouter for what you use. Or
+            paste an Anthropic key from console.anthropic.com in the Anthropic row below.
+          </p>
+          <button
+            className="k-btn k-btn-accent mt-2.5"
+            onClick={() =>
+              void openrouterSignIn()
+                .then((url) => {
+                  window.open(url, "_blank");
+                  const back = () => {
+                    window.removeEventListener("focus", back);
+                    setTimeout(() => void useVault.getState().refresh(), 500);
+                  };
+                  window.addEventListener("focus", back);
+                })
+                .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+            }
+          >
+            Sign in with OpenRouter
+          </button>
+          {err && <p className="mt-2 text-danger">{err}</p>}
+        </div>
+      )}
     </div>
   );
 }

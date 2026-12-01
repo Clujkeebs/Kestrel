@@ -89,13 +89,16 @@ function Waiting({ since }: { since: number }) {
   }, []);
   const s = Math.max(0, Math.round((now - since) / 1000));
   return (
-    <p className="text-[12.5px] text-mute" data-testid="waiting">
-      {s < 8
-        ? "Working on it…"
-        : s < 25
-          ? `Working on it… ${s} s`
-          : `Still working, ${s} s. The free model is slower when it's busy; your own model key is faster.`}
-    </p>
+    <div className="flex animate-k-fade items-center gap-2.5 py-1" data-testid="waiting">
+      <span className="relative grid size-4 place-items-center" aria-hidden="true">
+        <span className="absolute inset-0 animate-k-ping rounded-full bg-accent/40" />
+        <span className="size-2 rounded-full bg-accent shadow-[0_0_10px_var(--k-accent)]" />
+      </span>
+      <p className="text-[12.5px]">
+        <span className="k-thinking animate-k-shimmer font-medium">{s < 8 ? "Working on it…" : `Working on it… ${s} s`}</span>
+        {s >= 25 && <span className="text-mute"> The free model is slower when it's busy; your own model key is faster.</span>}
+      </p>
+    </div>
   );
 }
 
@@ -140,9 +143,16 @@ export function ToolCard({ t }: { t: ToolEvent }) {
     );
   }
   return (
-    <details className="group/tool rounded-[9px] bg-black/25 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+    <details
+      className={`group/tool animate-k-step-in rounded-[9px] bg-black/25 transition-shadow duration-500 ${
+        t.status === "running" ? "k-step-running animate-k-shimmer" : "shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+      }`}
+    >
       <summary className="flex cursor-default list-none items-center gap-2 px-2.5 py-1.5 text-[11.5px]">
-        <Icon className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : ""}`} />
+        <Icon
+          key={t.status}
+          className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : t.status === "done" ? "animate-k-check" : ""}`}
+        />
         <span className="min-w-0 flex-1 truncate font-mono text-ink/85">{t.summary}</span>
         {writtenFile(t) ? (
           <button
@@ -487,7 +497,13 @@ export function AiDrawer() {
       }}
     >
       {/* Header */}
-      <div className="flex h-[46px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
+      <div className="relative flex h-[46px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
+        {/* While an agent works, a light runs along the top edge of the chat. */}
+        {streaming && (
+          <div className="pointer-events-none absolute inset-x-0 -bottom-px h-px overflow-hidden" aria-hidden="true">
+            <div className="h-full w-1/3 animate-k-sweep bg-gradient-to-r from-transparent via-accent to-transparent" />
+          </div>
+        )}
         <Orb size={18} live={streaming} />
         <AgentPicker />
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />

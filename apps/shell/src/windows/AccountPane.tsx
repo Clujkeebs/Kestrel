@@ -6,7 +6,7 @@ import { restartOnboarding } from "../components/Onboarding";
 import { claudeHistory, connector, type ClaudeImportSummary } from "../lib/host";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
-function ConnectClaude() {
+export function ConnectClaude({ bare = false }: { bare?: boolean } = {}) {
   const [url, setUrl] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -26,8 +26,11 @@ function ConnectClaude() {
       () => setCopied(false),
     );
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="connect-claude">
-      <div className="text-[13px] font-medium text-ink">Use Kestrel from Claude</div>
+    <div
+      className={bare ? "" : "mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"}
+      data-testid={bare ? undefined : "connect-claude"}
+    >
+      {!bare && <div className="text-[13px] font-medium text-ink">Use Kestrel from Claude</div>}
       <p className="mt-1 text-[12px] leading-relaxed text-mute">
         Add Kestrel as a connector in Claude and the Claude you already use can see your tasks, memory, chats and files here — and add
         tasks, build apps and set up routines for you, from any Claude chat. Risky steps still wait for you in Kestrel.
@@ -36,7 +39,10 @@ function ConnectClaude() {
         <li>Copy your private address below.</li>
         <li>
           In claude.ai (or the Claude app): Settings → Connectors → <span className="text-ink">Add custom connector</span>, name it Kestrel,
-          paste the address.
+          paste the address.{" "}
+          <a href="https://claude.ai/settings/connectors" target="_blank" rel="noopener" className="text-accent hover:underline">
+            Open Claude's connectors
+          </a>
         </li>
         <li>In a chat, turn Kestrel on in the tools menu and ask: “what's on my list today?”</li>
       </ol>
