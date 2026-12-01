@@ -2307,7 +2307,13 @@ pub async fn run(
         text.push_str(&turn.text);
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
-            if !did_tools && !specs.is_empty() && claims_action(&turn.text) {
+            // A recap of what an earlier reply really did ("It's already live — I built it in
+            // the previous step") is not a claim about this one.
+            let recap = recaps_earlier(&turn.text)
+                && messages
+                    .iter()
+                    .any(|m| m.to_string().contains("[Done in this reply:"));
+            if !did_tools && !specs.is_empty() && !recap && claims_action(&turn.text) {
                 if !nudged {
                     nudged = true;
                     // Kilo's free auto-router may have picked a model without tool use:
@@ -2474,6 +2480,23 @@ pub async fn run(
     events.text(&note);
     text.push_str(&note);
     Ok((text, total))
+}
+
+/// The reply points back at work from an earlier reply ("already", "in the previous step").
+fn recaps_earlier(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "already",
+        "previous step",
+        "previous reply",
+        "previous message",
+        "earlier",
+        "last step",
+        "last reply",
+        "built everything before",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
 }
 
 /// Does this reply say work was done ("Built…", "I've created…", "Scheduled…")?
@@ -3824,5 +3847,13 @@ mod tests {
             "unknown recipes are treated as risky"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recap_of_earlier_work_is_recognized() {
+        assert!(recaps_earlier(
+            "It's already live — I built everything in the previous step."
+        ));
+        assert!(!recaps_earlier("Built the Invoices app."));
     }
 }

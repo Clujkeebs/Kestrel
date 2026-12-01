@@ -1677,6 +1677,8 @@ impl UserOs {
             ),
             None => None,
         };
+        // A bare "yes" after the setup was built must not build it all again (free models do).
+        let mut built_already = false;
         // The setup interview always lands in memory, whatever the model remembers to save:
         // each real answer ("I design logos for small businesses…") is kept as said.
         if agent
@@ -1711,6 +1713,9 @@ impl UserOs {
             ]
             .iter()
             .any(|p| lower.starts_with(p));
+            if (just_yes || (go_ahead && words <= 6)) && self.store.setup_summary().is_some() {
+                built_already = true;
+            }
             if words >= 4 && !just_yes && !go_ahead && !t.starts_with("[Kestrel") {
                 let (st, rid) = (self.store.clone(), args.realm_id.clone());
                 let fact: String = format!("From setup: {t}").chars().take(600).collect();
@@ -1754,7 +1759,24 @@ impl UserOs {
             args.provider = a.provider.clone();
             args.model = a.model.clone();
         }
-        let agent_tools = agent.as_ref().map(|a| a.allowed_tools());
+        let agent_tools = agent.as_ref().map(|a| {
+            let mut t = a.allowed_tools();
+            // Already built and this is just another "yes": nothing to build again.
+            if built_already {
+                const BUILD: &[&str] = &[
+                    "create_realm",
+                    "set_appearance",
+                    "create_widget",
+                    "create_app",
+                    "create_agent",
+                    "schedule_routine",
+                    "connect_service",
+                    "propose_rule",
+                ];
+                t.retain(|x| !BUILD.contains(&x.as_str()));
+            }
+            t
+        });
         // Auto (not for a specialist with its own model): the first step's model from the job.
         let specialist_model = agent
             .as_ref()
@@ -1831,6 +1853,9 @@ impl UserOs {
                 if let Some(a) = &agent {
                     sys.push_str("\n\n");
                     sys.push_str(&a.prompt());
+                    if a.id == kestrel_core::team::SETUP_AGENT_ID && built_already {
+                        sys.push_str("\n\nTheir setup is already built (see \"Already set up\"). This yes is not a new build, and the build tools are off for this reply: say in one line that it's all in place and give what they can ask next. If they want something new, it's built when they ask for it by name.");
+                    }
                     if a.id == kestrel_core::team::SETUP_AGENT_ID {
                         if let Some(d) = self
                             .files
