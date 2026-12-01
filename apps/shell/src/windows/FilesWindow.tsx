@@ -11,6 +11,7 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  Upload,
   HardDrive,
   ExternalLink,
   Search,
@@ -19,7 +20,7 @@ import {
 } from "lucide-react";
 import type { FileEntry, FileListing, FilePlace, FilePreview } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
-import { files, hasHost } from "../lib/host";
+import { fileToBase64, files, hasHost } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { relativeTime } from "../lib/time";
 import { useShell } from "../stores/shellStore";
@@ -156,6 +157,27 @@ function FileBrowser({ windowId, props }: AppProps) {
       setRenaming(path);
     } catch (err) {
       setError(msg(err));
+    }
+  };
+
+  // Files from this device (an iPad's Files, a phone's photos) into the folder you're in.
+  const [uploading, setUploading] = useState(0);
+  const uploadHere = async (picked: FileList | null) => {
+    if (!listing || !picked?.length) return;
+    const folder = listing.path.slice(root.length).split(/[\\/]/).filter(Boolean).join("/");
+    const list = Array.from(picked);
+    setUploading(list.length);
+    let last: string | undefined;
+    try {
+      for (const f of list) {
+        last = await files.upload(f.name, await fileToBase64(f), folder);
+        setUploading((n) => n - 1);
+      }
+    } catch (err) {
+      setError(msg(err));
+    } finally {
+      setUploading(0);
+      await refresh(last && (root.includes("\\") ? root + "\\" + last.replace(/\//g, "\\") : `${root}/${last}`));
     }
   };
 
@@ -303,6 +325,24 @@ function FileBrowser({ windowId, props }: AppProps) {
           >
             {showHidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
           </button>
+          <label
+            aria-label="Upload files here"
+            title="Upload files here"
+            className={`k-btn !h-7 cursor-pointer !px-2 ${uploading ? "pointer-events-none opacity-60" : ""}`}
+          >
+            <Upload className="size-4" />
+            <span className="text-[12px] max-sm:hidden">{uploading ? `Uploading ${uploading}…` : "Upload"}</span>
+            <input
+              type="file"
+              multiple
+              className="hidden"
+              data-testid="files-upload"
+              onChange={(e) => {
+                void uploadHere(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
           <button aria-label="New folder" title="New folder" onClick={() => void newFolder()} className="k-btn !h-7 !px-2">
             <FolderPlus className="size-4" />
           </button>

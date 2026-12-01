@@ -61,6 +61,27 @@ test("Files: browse, preview markdown, rename, new folder, trash, ask Kestrel", 
   await context.close();
 });
 
+test("Files: Upload puts files from this device into the folder you're in", async () => {
+  const { page, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("files");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label*="Files"]');
+  await w.waitFor();
+  const list = w.getByRole("listbox", { name: "Files" });
+  await list.getByText("Documents").dblclick();
+  await page.waitForTimeout(200);
+  await w.getByTestId("files-upload").setInputFiles([
+    { name: "About me.md", mimeType: "text/markdown", buffer: Buffer.from("I run Clay & Co.") },
+    { name: "Ideas.md", mimeType: "text/markdown", buffer: Buffer.from("A wholesale page.") },
+  ]);
+  await list.getByText("Ideas.md").waitFor();
+  assert.match(await list.innerText(), /About me\.md/);
+  // Still in Documents: the files landed in the folder that's open.
+  assert.match(await list.innerText(), /plan\.md/);
+  assert.deepEqual(errors, []);
+});
+
 test("Files in the browser preview explains it needs the desktop app", async () => {
   const { page, context } = await openPage(browser);
   await page.keyboard.press("Control+k");
