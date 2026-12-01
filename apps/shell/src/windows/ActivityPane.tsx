@@ -57,8 +57,8 @@ export function ActivityPane() {
       <header className="mb-5">
         <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Activity · {realm.name}</h2>
         <p className="mt-1 max-w-[540px] text-[12.5px] leading-relaxed text-mute">
-          Everything Kestrel's agents did or tried in this realm — what the autonomy dial decided and how it ended. Each entry is
-          hash-chained to the one before, so the log can't be quietly edited.
+          Everything Kestrel's agents did or tried in this space — whether the Safety setting let it happen, and how it ended. Each entry is
+          sealed to the one before, so the log can't be quietly edited.
         </p>
       </header>
       {!hasHost() && (
@@ -89,7 +89,7 @@ export function ActivityPane() {
                 .catch(() => setError("Copy isn't available here."))
             }
           >
-            <Copy className="size-3.5" strokeWidth={1.75} /> {copied ? "Copied" : "Copy as JSON"}
+            <Copy className="size-3.5" strokeWidth={1.75} /> {copied ? "Copied" : "Copy the log"}
           </button>
           {check && (
             <span className={`flex items-center gap-1.5 text-[12px] ${check.ok ? "text-ok" : "text-danger"}`} data-testid="audit-check">

@@ -63,6 +63,31 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryItem> {
     })
 }
 
+/// Does the saved memory `old` already say everything in `new`? Most of `new`'s content
+/// words are in it, and neither adds a "not"/"no longer" the other lacks (a change of fact).
+fn covers(old: &str, new: &str) -> bool {
+    if old.trim() == new.trim() {
+        return false;
+    }
+    let (o, n) = (
+        crate::tasks::content_words(old),
+        crate::tasks::content_words(new),
+    );
+    if n.len() < 3 {
+        return false;
+    }
+    const FLIP: &[&str] = &[
+        "not", "no", "never", "don", "doesn", "isn", "won", "stopped", "longer", "now", "instead",
+        "anymore",
+    ];
+    if o.symmetric_difference(&n)
+        .any(|w| FLIP.contains(&w.as_str()))
+    {
+        return false;
+    }
+    n.intersection(&o).count() * 5 >= n.len() * 4
+}
+
 impl RealmStore {
     /// Save a memory. Identical content in the same realm is refreshed, not duplicated.
     pub fn remember(
@@ -88,6 +113,25 @@ impl RealmStore {
             }
         };
         self.get(realm_id)?;
+        // The same fact said again in other words ("Grooms dogs alone in Austin" after
+        // "From setup: I groom dogs on my own in Austin…") refreshes the one already saved.
+        let covering = self
+            .memories(realm_id)?
+            .into_iter()
+            .find(|m| covers(&m.content, content))
+            .map(|m| m.id);
+        if let Some(id) = covering {
+            let db = self.db();
+            db.execute(
+                "UPDATE realm_memory SET updated_at=?2 WHERE id=?1",
+                params![id, now_ms()],
+            )?;
+            return Ok(db.query_row(
+                "SELECT id, kind, content, pinned, source, updated_at FROM realm_memory WHERE id=?1",
+                [id],
+                row,
+            )?);
+        }
         let db = self.db();
         let existing: Option<i64> = db
             .query_row(
@@ -304,5 +348,34 @@ mod tests {
             Some("\"near\" OR \"or\" OR \"price\"".into())
         );
         assert!(s.recall("realm_ebay", "\"\"\" ***", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_same_fact_in_other_words_is_not_saved_twice() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        s.remember(
+            &realm,
+            "fact",
+            "From setup: I groom dogs on my own in Austin and book clients by text.",
+            "operator",
+        )
+        .unwrap();
+        s.remember(
+            &realm,
+            "fact",
+            "Grooms dogs on their own in Austin.",
+            "agent",
+        )
+        .unwrap();
+        s.remember(&realm, "fact", "Books clients by text.", "agent")
+            .unwrap();
+        assert_eq!(s.memories(&realm).unwrap().len(), 1);
+        // A changed fact is kept.
+        s.remember(&realm, "fact", "No longer books clients by text.", "agent")
+            .unwrap();
+        s.remember(&realm, "fact", "Sells shampoo at the counter.", "agent")
+            .unwrap();
+        assert_eq!(s.memories(&realm).unwrap().len(), 3);
     }
 }

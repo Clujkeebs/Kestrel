@@ -98,24 +98,22 @@ export function SeedsPane() {
   return (
     <>
       <header className="mb-5">
-        <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Seeds</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Export &amp; import</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
-          A <span className="font-mono text-ink/90">.seed</span> is your whole setup in one file — spaces and their rules, widgets, built
-          apps, web routines, your agent team, rule cards and accent. Share it, or start a new machine from it.
+          A setup file is your whole setup in one file — spaces and their rules, widgets, built apps, web routines, your agent team, rule
+          cards and accent. Share it, or start a new machine from it.
         </p>
       </header>
 
       <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <span>
-          Never included: chats, memory, app data, API keys, cookies. Kestrel-core redacts keys, emails and phone numbers, and turns typed
+          Never included: chats, memory, app data, API keys, cookies. Kestrel takes out keys, emails and phone numbers, and turns typed
           values in recipes into inputs. Imports never overwrite anything and never arrive on Autopilot.
         </span>
       </div>
 
-      {!desktop && (
-        <p className="mb-5 text-[12.5px] text-mute">Seeds need the desktop app — they're built from kestrel-core's realm database.</p>
-      )}
+      {!desktop && <p className="mb-5 text-[12.5px] text-mute">Setup files need the desktop app.</p>}
 
       <div className="k-label mb-2">Starter setups</div>
       <div className="mb-6 grid max-w-[560px] gap-2">

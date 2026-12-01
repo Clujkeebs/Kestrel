@@ -135,8 +135,11 @@ pub trait Connectors: Send + Sync {
 
 impl AgentCtx {
     fn today(&self) -> chrono::NaiveDate {
-        self.today
-            .unwrap_or_else(|| chrono::Local::now().date_naive())
+        // Routines and On its own pass no day: use the account's time zone, not the server's.
+        self.today.unwrap_or_else(|| match &self.memory {
+            Some((store, _)) => store.zone().now_wall().date(),
+            None => chrono::Local::now().date_naive(),
+        })
     }
 }
 

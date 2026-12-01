@@ -65,7 +65,7 @@ export function WidgetHistoryPane() {
 
       <div className="k-label mb-2">On your desktop</div>
       {widgets.length === 0 ? (
-        <p className="mb-6 text-[12.5px] text-faint">No widgets yet. Ask Kestrel: “/mutate a widget that shows today's profit”.</p>
+        <p className="mb-6 text-[12.5px] text-faint">No widgets yet. Ask Kestrel: “make a widget that shows today's profit”.</p>
       ) : (
         <div className="mb-6 flex flex-wrap gap-2">
           {widgets.map((w) => (

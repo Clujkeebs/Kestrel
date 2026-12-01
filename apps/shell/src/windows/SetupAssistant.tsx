@@ -30,7 +30,7 @@ export function needsOnboarding(): boolean {
 }
 
 const CLOUD: { id: ProviderId; name: string; placeholder: string; where: string }[] = [
-  { id: "kilo", name: "Kilo Gateway (free models)", placeholder: "Your Kilo API key", where: "kilo.ai (free account)" },
+  { id: "kilo", name: "Free models (Kilo)", placeholder: "Your Kilo API key", where: "kilo.ai (free account)" },
   { id: "anthropic", name: "Anthropic (Claude)", placeholder: "sk-ant-…", where: "console.anthropic.com" },
   { id: "openai", name: "OpenAI", placeholder: "sk-…", where: "platform.openai.com" },
   { id: "google", name: "Google (Gemini)", placeholder: "AIza…", where: "aistudio.google.com" },
@@ -40,7 +40,7 @@ const CLOUD: { id: ProviderId; name: string; placeholder: string; where: string 
 const TRY = [
   "What's in my Downloads folder? Group it by type.",
   "Remember what I want you to know about me.",
-  "/mutate a widget that shows today's date and my next routine",
+  "Make a widget that shows today's date and my next routine",
 ];
 
 function Steps({ step }: { step: number }) {
@@ -124,7 +124,7 @@ export function SetupAssistant({ windowId }: AppProps) {
               <Sparkles className="size-5 shrink-0 text-accent" strokeWidth={1.75} />
               <div className="flex-1">
                 <div className="text-[13px] font-medium text-ink">Start free right now</div>
-                <div className="text-[12px] text-mute">Kilo's free models need no key and no account. Add your own key any time.</div>
+                <div className="text-[12px] text-mute">The free models need no key and no account. Add your own key any time.</div>
               </div>
               <button
                 className="k-btn k-btn-accent"
@@ -218,8 +218,8 @@ export function SetupAssistant({ windowId }: AppProps) {
         <div className="min-h-0 flex-1">
           <h3 className="mb-1 text-[14px] font-medium text-ink">2 · How much may it do on its own?</h3>
           <p className="mb-4 text-[12px] text-mute">
-            This is the autonomy dial — enforced in Rust, not in a prompt. You can set it per realm later. Catastrophic commands are always
-            blocked.
+            This is the Safety setting — Kestrel's own code enforces it, not the AI. You can set it for each space later. Catastrophic
+            commands are always blocked.
           </p>
           <div role="radiogroup" aria-label="Safety" className="grid gap-2">
             {AUTONOMY.map((o) => (

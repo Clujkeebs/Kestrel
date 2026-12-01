@@ -628,7 +628,7 @@ impl RealmStore {
 }
 
 /// A title's content words: lowercase, no filler, plurals folded ("planters" = "planter").
-fn content_words(t: &str) -> std::collections::BTreeSet<String> {
+pub(crate) fn content_words(t: &str) -> std::collections::BTreeSet<String> {
     const FILLER: &[&str] = &[
         "the", "a", "an", "for", "to", "of", "and", "our", "my", "your", "set", "do", "make",
         "get", "on", "in", "at", "with", "about", "up", "out", "new",

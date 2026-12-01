@@ -147,6 +147,9 @@ export function Dock() {
     else tiles.current.delete(key);
   };
 
+  // Phones: a minimized built-in app comes back from its own dock icon, so only the newest
+  // two apps you made get a tile of their own — the dock never runs off the screen.
+  const parked = PHONE ? minimized.filter((w) => w.appId === "forged").slice(-2) : minimized;
   const appTile = (id: AppId) => {
     const app = APPS[id];
     const Icon = app.icon;
@@ -210,10 +213,10 @@ export function Dock() {
       {DOCK_ORDER.filter(shown).map(appTile)}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
-      {minimized.length > 0 && (
+      {parked.length > 0 && (
         <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       )}
-      {minimized.map((w) => {
+      {parked.map((w) => {
         const Icon = APPS[w.appId].icon;
         const key = `win:${w.id}`;
         const size = BASE * (scales[key] ?? 1);

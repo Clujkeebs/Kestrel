@@ -91,7 +91,7 @@ const ALL_PROVIDERS: { id: ProviderId; name: string; models: string; placeholder
   { id: "openai", name: "OpenAI", models: "GPT-6.1 Sol · Terra", placeholder: "sk-…" },
   { id: "google", name: "Google", models: "Gemini", placeholder: "AIza…" },
   { id: "xai", name: "xAI", models: "Grok", placeholder: "xai-…" },
-  { id: "kilo", name: "Kilo Gateway", models: "Hundreds of models · free tier", placeholder: "Your Kilo API key" },
+  { id: "kilo", name: "Free models (Kilo)", models: "Free models, no key needed · more with a Kilo key", placeholder: "Your Kilo API key" },
   { id: "openrouter", name: "OpenRouter", models: "Claude, GPT, Gemini, Grok… one account", placeholder: "sk-or-…" },
   { id: "ollama", name: "Ollama", models: "Local open-weights · $0", placeholder: "http://localhost:11434", local: true },
 ];
@@ -359,8 +359,8 @@ function Providers() {
         title="AI models"
         sub={
           inServer()
-            ? "Kilo's free models work without a key. Add your own key for other models or higher limits: it's encrypted on your Kestrel server, only sent to that provider, and this page only ever sees a masked preview."
-            : "Bring any model. Keys go straight into your OS keychain through kestrel-core — they never touch JavaScript state, logs, or localStorage. The UI only ever sees a masked preview. Kilo's free models work without a key."
+            ? "The free models work without a key. Add your own key for other models or higher limits: it's encrypted on your Kestrel server, only sent to that provider, and this page only ever sees a masked preview."
+            : "Bring any model. Keys go straight into your computer's keychain — never into the page, logs or browser storage. This page only ever sees a masked preview. The free models work without a key."
         }
       />
       {!hasHost() ? (

@@ -1,3 +1,4 @@
+import { plainText } from "../lib/plainText";
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, CircleDot, Play } from "lucide-react";
 import type { InitiativeEntry, InitiativeStatus } from "@kestrel/protocols";
@@ -205,7 +206,7 @@ export function InitiativeCard() {
                 {relativeTime(r.at)}
                 {r.status === "needs_you" ? " · needs you" : r.status === "error" ? " · didn't finish" : ""}
               </span>
-              <span className="line-clamp-2 text-[12px] leading-snug text-mute">{r.summary}</span>
+              <span className="line-clamp-2 text-[12px] leading-snug text-mute">{plainText(r.summary)}</span>
             </button>
           ))}
         </div>
