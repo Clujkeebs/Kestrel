@@ -340,8 +340,9 @@ function installFakeTauri() {
       const seed = JSON.parse(raw);
       const added = [];
       for (const r of seed.realms ?? []) {
-        let name = r.name;
-        for (let n = 2; db.realms.some((x) => x.name === name); n++) name = r.name + " (" + n + ")";
+        // Like kestrel-core: a space you already have takes the seed's things; your rules stay.
+        if (db.realms.some((x) => x.name.toLowerCase() === r.name.toLowerCase())) continue;
+        const name = r.name;
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
         db.realms.push({ id: "realm_" + slug, name, slug, systemRules: r.system_rules, defaultBrainModel: "claude-sonnet-5-5", defaultHandsModel: "claude-haiku-5-5", accentColor: "#FF5500", autonomy: "ask_risky" });
         added.push(name);

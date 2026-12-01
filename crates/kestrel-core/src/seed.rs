@@ -401,10 +401,9 @@ impl RealmStore {
             if r.name.trim().is_empty() || r.name.chars().count() > 40 {
                 plan.skipped
                     .push(format!("realm '{}': invalid name", r.name));
-            } else if r.system_rules.trim().is_empty()
-                && mine.contains(&r.name.trim().to_lowercase())
-            {
-                // A plain space you already have (like Home): its things go into yours.
+            } else if mine.contains(&r.name.trim().to_lowercase()) {
+                // A space you already have (Home, or one from an earlier import of this file):
+                // its things go into yours and your own rules for it stay as they are.
             } else {
                 plan.realms.push(r.name.clone());
             }
@@ -576,6 +575,14 @@ impl RealmStore {
             if !plan.apps.contains(&a.title) {
                 continue;
             }
+            // The same app again (this file imported twice): nothing to add.
+            if self
+                .app(&a.name)?
+                .is_some_and(|x| x.source.trim() == a.source.trim())
+            {
+                apps.push(a.title.clone());
+                continue;
+            }
             let mut name = a.name.clone();
             let mut n = 2;
             while self.app(&name)?.is_some() {
@@ -638,8 +645,13 @@ impl RealmStore {
                 continue;
             };
             // Paused until the person switches it on; runs on Auto like the rest of Kestrel.
+            // Imported before: update what it does and when, and keep it on or off as they left it.
+            let earlier = self
+                .routines(Some(&realm_id))?
+                .into_iter()
+                .find(|x| x.name.eq_ignore_ascii_case(r.name.trim()));
             let draft = crate::routines::RoutineDraft {
-                id: None,
+                id: earlier.as_ref().map(|x| x.id.clone()),
                 realm_id,
                 name: r.name.trim().to_string(),
                 kind: "prompt".into(),
@@ -647,7 +659,7 @@ impl RealmStore {
                 inputs: Default::default(),
                 schedule: r.schedule.trim().to_string(),
                 runner: "desktop".into(),
-                enabled: false,
+                enabled: earlier.as_ref().is_some_and(|x| x.enabled),
                 provider: "kilo".into(),
                 model: "auto".into(),
             };
@@ -730,18 +742,19 @@ mod tests {
         let b = RealmStore::in_memory().unwrap();
         let parsed = parse_seed(&json).unwrap();
         let plan = b.import_seed(&parsed).unwrap();
-        assert_eq!(
-            plan.realms,
-            ["eBay Resell (2)", "SaaS Dev (2)", "Personal (2)"],
-            "never overwrites existing realms"
+        assert!(
+            plan.realms.is_empty(),
+            "same-name spaces merge into the ones you have, never copies: {:?}",
+            plan.realms
         );
+        assert_eq!(b.list().unwrap().len(), 3, "no copies made");
         assert_eq!(plan.widgets, ["ProfitToday"]);
         assert_eq!(plan.recipes, ["ebay_search"]);
         let imported = b
             .list()
             .unwrap()
             .into_iter()
-            .find(|r| r.name == "eBay Resell (2)")
+            .find(|r| r.name == "eBay Resell")
             .unwrap();
         assert_eq!(
             imported.autonomy, "ask_risky",
@@ -818,5 +831,50 @@ mod tests {
         assert!(all
             .iter()
             .any(|r| r.name == "Price check" && r.realm_id == reselling.id));
+    }
+
+    #[test]
+    fn importing_the_same_file_twice_updates_instead_of_copying() {
+        let s = RealmStore::in_memory().unwrap();
+        let raw = serde_json::json!({
+            "schema_version": "1.0", "name": "Sam's setup", "theme": { "accent": "" },
+            "realms": [{ "name": "Reselling", "slug": "reselling", "system_rules": "Cards.",
+                "default_brain_model": "", "default_hands_model": "", "accent_color": "#2A9D8F" }],
+            "team": [{ "name": "Reseller", "role": "Sells cards.", "tools": ["web"] }],
+            "routines": [{ "realm_slug": "reselling", "name": "Price check", "prompt": "Check prices.", "schedule": "daily:08:30" }]
+        })
+        .to_string();
+        s.import_seed(&parse_seed(&raw).unwrap()).unwrap();
+        let r = s.routines(None).unwrap().remove(0);
+        let mut on = crate::routines::RoutineDraft {
+            id: Some(r.id.clone()),
+            realm_id: r.realm_id.clone(),
+            name: r.name.clone(),
+            kind: r.kind.clone(),
+            target: r.target.clone(),
+            inputs: Default::default(),
+            schedule: r.schedule.clone(),
+            runner: r.runner.clone(),
+            enabled: true,
+            provider: r.provider.clone(),
+            model: r.model.clone(),
+        };
+        on.enabled = true;
+        s.save_routine(&on).unwrap();
+        let again = raw.replace("Check prices.", "Check sold prices.");
+        s.import_seed(&parse_seed(&again).unwrap()).unwrap();
+        assert_eq!(
+            s.list()
+                .unwrap()
+                .iter()
+                .filter(|x| x.name.starts_with("Reselling"))
+                .count(),
+            1
+        );
+        assert_eq!(s.team().unwrap().len(), 1);
+        let rs = s.routines(None).unwrap();
+        assert_eq!(rs.len(), 1);
+        assert!(rs[0].enabled, "kept on");
+        assert_eq!(rs[0].target, "Check sold prices.");
     }
 }
