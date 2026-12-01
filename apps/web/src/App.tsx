@@ -10,6 +10,8 @@ import { Roadmap } from "./sections/Roadmap";
 import { Today } from "./sections/Today";
 import { YourData } from "./sections/YourData";
 import { Pricing } from "./sections/Pricing";
+import { ForYou } from "./sections/ForYou";
+import { Team } from "./sections/Team";
 
 export function App() {
   useReveal();
@@ -24,12 +26,14 @@ export function App() {
       <Nav />
       <main id="main">
         <Hero />
-        <Pillars />
+        <ForYou />
+        <Team />
         <Today />
+        <Pillars />
         <Everywhere />
-        <Roadmap />
         <Pricing />
         <YourData />
+        <Roadmap />
         <OpenSource />
         <Download />
       </main>

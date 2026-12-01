@@ -567,7 +567,8 @@ export function RoutinesWindow() {
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
                     </div>
                     <div className="truncate text-[11px] text-faint">
-                      {r.kind === "recipe" ? `Web routine ${r.target}` : r.target} · {describeSchedule(r.schedule)}
+                      <span className="text-mute">{describeSchedule(r.schedule)}</span> ·{" "}
+                      {r.kind === "recipe" ? `Web routine ${r.target}` : r.target.replace(/^Act as my [^.]+\.\s*/, "")}
                       {r.nextRunAt && r.enabled
                         ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
                         : ""}

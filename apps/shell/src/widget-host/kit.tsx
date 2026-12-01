@@ -270,6 +270,8 @@ export type TotalDef = {
 };
 
 function fieldValue(f: FieldDef, raw: unknown) {
+  // Not worked out yet (a profit before it sells): a dash, not "$0.00".
+  if (raw === undefined || raw === null || raw === "") return "—";
   if (f.type === "money") return money(raw);
   if (f.type === "date") return shortDate(raw);
   if (f.type === "checkbox") return raw ? "Yes" : "No";

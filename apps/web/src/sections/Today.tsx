@@ -14,33 +14,33 @@ const SHIPPED: { title: string; keys?: string[]; body: string }[] = [
 
 const SHOTS = [
   {
-    key: "forge",
+    key: "team",
+    label: "Agents",
+    src: "/shot-seller.webp",
+    alt: "The Seller agent in Kestrel's side chat: it read the Inventory app, searched for sold prices, saved an eBay listing draft and asked before listing.",
+  },
+  {
+    key: "apps",
     label: "My Apps",
-    src: "/shot-app-forge.webp",
-    alt: "A Tally app running in its own Kestrel window, with its saved count of 41 loaded from the realm database.",
+    src: "/shot-apps.webp",
+    alt: "An Inventory app in its own Kestrel window: cards with cost, list price, sold price, fees, profit and ship-by dates.",
   },
   {
     key: "routines",
     label: "Routines",
     src: "/shot-routines.webp",
-    alt: "The Routines app showing an Inbox digest routine that runs daily on Metal, with its last result marked ok.",
+    alt: "The Routines app with a morning brief, a ship-by check, a price check and a money update, each on its own schedule.",
   },
   {
     key: "mission",
     label: "Mission Control",
     src: "/shot-mission-control.webp",
-    alt: "Mission Control in Kestrel OS: the Docs and Terminal windows laid out side by side for quick switching.",
-  },
-  {
-    key: "accent",
-    label: "Accent theming",
-    src: "/shot-accent.webp",
-    alt: "Kestrel's Vault & Settings window with the Appearance pane open and the accent switched to Acid Lime, recoloring the whole OS.",
+    alt: "Mission Control in Kestrel OS: open windows laid out side by side for quick switching.",
   },
 ] as const;
 
 export function Today() {
-  const [active, setActive] = useState<(typeof SHOTS)[number]["key"]>("forge");
+  const [active, setActive] = useState<(typeof SHOTS)[number]["key"]>("team");
 
   return (
     <section aria-labelledby="today-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
@@ -48,8 +48,8 @@ export function Today() {
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <SectionHeader
             id="today-title"
-            eyebrow="Shipped · developer preview"
-            title="It is real. Fly it today."
+            eyebrow="Live today"
+            title="It's real. Use it today."
             lede="A working computer, not a concept video. Open it in your browser, start on a free model, and say what you need."
           />
           <div
@@ -88,8 +88,8 @@ export function Today() {
                     aria-labelledby={`shot-tab-${s.key}`}
                     hidden={active !== s.key}
                     src={s.src}
-                    width={1600}
-                    height={1000}
+                    width={2160}
+                    height={1350}
                     alt={s.alt}
                     loading="lazy"
                     decoding="async"

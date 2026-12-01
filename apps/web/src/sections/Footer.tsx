@@ -5,6 +5,8 @@ const COLS = [
   {
     title: "Product",
     links: [
+      { href: "/#team", label: "Agents" },
+      { href: "/#for-you", label: "Who it's for" },
       { href: "/#features", label: "Features" },
       { href: "/#everywhere", label: "Everywhere" },
       { href: "/#roadmap", label: "Roadmap" },

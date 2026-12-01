@@ -85,7 +85,7 @@ function DesktopArt() {
   return (
     <div className="w-[78%] max-w-[330px] rounded-[9px] bg-gradient-to-b from-white/[0.14] to-white/[0.03] p-[3px] shadow-[0_18px_50px_-10px_rgb(0_0_0/0.9),0_0_60px_-10px_rgb(255_85_0/0.25)]">
       <img
-        src="/shot-desktop.webp"
+        src="/shot-home.webp"
         width={1440}
         height={900}
         alt=""

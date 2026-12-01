@@ -89,10 +89,10 @@ function HeroShot() {
         />
         <div className="overflow-hidden rounded-[10px] bg-wall ring-1 ring-black sm:rounded-[14px]">
           <img
-            src="/shot-desktop.webp"
-            width={1440}
-            height={900}
-            alt="The Kestrel OS desktop: a Docs window and a Terminal window running on the obsidian wallpaper, with the menu bar on top and the dock below."
+            src="/shot-home.webp"
+            width={2160}
+            height={1350}
+            alt="Kestrel on a card seller's morning: today's tasks on Home, an Inventory app with cost, price and profit for each card, and the side chat answering what to focus on today from the real list."
             className="block h-auto w-full"
             fetchPriority="high"
             decoding="async"
@@ -100,7 +100,7 @@ function HeroShot() {
         </div>
       </div>
       <figcaption className="mt-5 text-center font-mono text-[12px] tracking-[0.02em] text-balance text-mute">
-        The real thing, not a mockup.
+        The real thing, not a mockup: a card seller's morning, answered from her own list on the free model.
       </figcaption>
     </figure>
   );

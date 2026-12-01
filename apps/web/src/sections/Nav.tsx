@@ -4,8 +4,9 @@ import { Wordmark } from "../components/marks";
 import { APP } from "../lib/links";
 
 const LINKS = [
+  { href: "#team", label: "Agents" },
   { href: "#features", label: "Features" },
-  { href: "#roadmap", label: "Roadmap" },
+  { href: "#pricing", label: "Pricing" },
   { href: "#open-source", label: "Open source" },
   { href: "#download", label: "Start" },
 ];
