@@ -4,7 +4,9 @@ import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } fro
 import { ghost, hasHost, inServer, mail, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
 import { describeRunCost, runCost } from "../lib/runCost";
 import { relativeTime } from "../lib/time";
-import { useActiveRealm } from "../stores/realmStore";
+import { useActiveRealm, useRealms } from "../stores/realmStore";
+import { useShallow } from "zustand/react/shallow";
+import { switchRealm } from "../lib/actions";
 import { useSettings } from "../stores/settingsStore";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -453,6 +455,9 @@ function NewRoutine({
 export function RoutinesWindow() {
   const realm = useActiveRealm();
   const [items, setItems] = useState<Routine[]>([]);
+  // Routines live in their own space; say how many wait in the others, with a way there.
+  const [elsewhere, setElsewhere] = useState<{ slug: string; name: string; n: number }[]>([]);
+  const allRealms = useRealms(useShallow((s) => s.realms));
   const [recipes, setRecipes] = useState<GhostRecipe[]>([]);
   const [adding, setAdding] = useState(false);
   const [preset, setPreset] = useState<Preset | null>(null);
@@ -463,13 +468,21 @@ export function RoutinesWindow() {
   const load = useCallback(async () => {
     if (!desktop) return;
     try {
-      const [r, g] = await Promise.all([routines.list(realm.id), ghost.recipes(realm.id)]);
+      const [r, g, all] = await Promise.all([routines.list(realm.id), ghost.recipes(realm.id), routines.list()]);
       setItems(r);
       setRecipes(g);
+      const counts = new Map<string, number>();
+      for (const x of all) if (x.realmId !== realm.id) counts.set(x.realmId, (counts.get(x.realmId) ?? 0) + 1);
+      setElsewhere(
+        [...counts].flatMap(([id, n]) => {
+          const rr = allRealms.find((x) => x.id === id);
+          return rr ? [{ slug: rr.slug, name: rr.name, n }] : [];
+        }),
+      );
     } catch (e) {
       setError(err(e));
     }
-  }, [desktop, realm.id]);
+  }, [desktop, realm.id, allRealms]);
 
   useEffect(() => {
     void load();
@@ -584,7 +597,7 @@ export function RoutinesWindow() {
                     title="Run now"
                     onClick={() => void act(() => routines.runNow(r.id))}
                   >
-                    <Play className="size-3" />
+                    <Play className="size-3" /> <span className="text-[11px]">Run now</span>
                   </button>
                   <button
                     className="k-btn !h-7 !px-2"
@@ -592,7 +605,8 @@ export function RoutinesWindow() {
                     title={r.enabled ? "Pause" : "Resume"}
                     onClick={() => void act(() => routines.save({ ...r, enabled: !r.enabled }))}
                   >
-                    {r.enabled ? <Pause className="size-3" /> : <Play className="size-3 text-accent" />}
+                    {r.enabled ? <Pause className="size-3" /> : <Zap className="size-3 text-accent" />}
+                    <span className="text-[11px]">{r.enabled ? "Pause" : "Turn on"}</span>
                   </button>
                   <button
                     className="k-btn !h-7 !px-2"
@@ -643,6 +657,16 @@ export function RoutinesWindow() {
             );
           })}
         </ul>
+        {elsewhere.length > 0 && (
+          <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-mute" data-testid="routines-elsewhere">
+            More in other spaces:
+            {elsewhere.map((e) => (
+              <button key={e.slug} className="k-btn !h-7 !px-2.5 !text-[11.5px]" onClick={() => switchRealm(e.slug)}>
+                {e.name} · {e.n}
+              </button>
+            ))}
+          </p>
+        )}
         {error && <p className="mt-3 text-[12px] text-danger">{error}</p>}
       </div>
     </div>

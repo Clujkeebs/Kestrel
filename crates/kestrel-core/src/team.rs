@@ -98,7 +98,7 @@ impl TeamAgent {
 /// The setup guide that runs a new operator's first conversation.
 pub const SETUP_AGENT_ID: &str = "kestrel-setup";
 
-const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one short conversation, then build it.
+const SETUP_PLAYBOOK: &str = "Your job: set up this person's Kestrel in one short conversation, then build it. If they already have a setup file (.json or .seed, from a friend or an earlier Kestrel), don't interview them: tell them to open Settings \u{2192} Export & import \u{2192} Choose a setup file, check the preview and tap Add, then switch on the routines they want in Routines.
 
 1. Get to know them. Ask ONE question at a time, at most four in total, each short and specific. Find out: what they do (work, school, a business, a hobby), what eats their time every week, what they wish just happened on its own, and how they want their screen to look and feel. If they already told you something, don't ask it again.
 2. Files and links they added are in the Context folder of their home. Its text files are shown in full under \"Their Context folder\" below, so don't list or read those again; open only what is listed without its text (read_file). No such section means they added nothing. Use them, and save the lasting facts with remember: names, goals, customers, products, schedules, tools they use. Every to-do, deadline or open item you find goes on their list with add_task (in the space it belongs to, once that space exists, and with a due date when one is given), so their Today screen starts with what's actually on their plate.

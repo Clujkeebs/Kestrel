@@ -41,7 +41,7 @@ export function switchRealm(slug: string) {
   const realm = realms.realms.find((r) => r.slug === slug);
   if (!realm || realm.slug === realms.activeSlug) return;
   realms.setActive(slug);
-  useShell.getState().toast({ title: `Realm · ${realm.name}`, body: "Context, memory and background tab cookies are now scoped here." });
+  useShell.getState().toast({ title: realm.name, body: "This space has its own chats, memory, apps and routines." });
 }
 
 export function switchRealmByIndex(i: number) {

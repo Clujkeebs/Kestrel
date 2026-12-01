@@ -61,7 +61,7 @@ test("Seeds: export scrubs, import previews, adds new realms, merges same-name o
   await w.getByRole("button", { name: "Add to Kestrel" }).click();
   const imported = w.getByTestId("seed-imported");
   await imported.waitFor();
-  assert.match(await imported.innerText(), /Added 1 realms, 0 widgets, 0 recipes and 0 apps, 0 agents \(Shop\)/);
+  assert.match(await imported.innerText(), /Added 1 space \(new spaces: Shop\)/);
   const realms = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).realms.map((r) => [r.name, r.autonomy]));
   assert.deepEqual(realms.at(-1), ["Shop", "ask_risky"]);
   assert.equal(realms.filter(([n]) => n === "Personal").length, 1, "the original realm is untouched");

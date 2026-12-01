@@ -321,6 +321,43 @@ fn import_rows(csv: &str, columns: &serde_json::Map<String, Value>) -> Result<Ve
         .collect())
 }
 
+/// The fields a Tracker app declares (`key` and `label`), from its source. Empty for apps
+/// written by hand, which keep whatever shape their code expects.
+fn app_field_keys(source: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = source;
+    while let Some(at) = rest.find("\"key\"").or_else(|| rest.find("key:")) {
+        let after = &rest[at..];
+        let val = |s: &str| -> Option<String> {
+            let q = s.find('"')?;
+            let s = &s[q + 1..];
+            Some(s[..s.find('"')?].to_string())
+        };
+        let colon = after.find(':').map(|c| &after[c + 1..]).unwrap_or("");
+        if let Some(k) = val(colon) {
+            let label = after
+                .find("label")
+                .filter(|l| *l < 200)
+                .and_then(|l| after[l..].find(':').map(|c| &after[l + c + 1..]))
+                .and_then(val)
+                .unwrap_or_else(|| k.clone());
+            if !k.is_empty()
+                && k.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && !out.iter().any(|(x, _): &(String, String)| x == &k)
+            {
+                out.push((k, label));
+            }
+        }
+        rest = &after[4..];
+    }
+    // Only a real field list (a Tracker's `fields`) counts.
+    if source.contains("Tracker") && out.len() >= 2 {
+        out
+    } else {
+        Vec::new()
+    }
+}
+
 fn app_data_tool(
     store: &crate::realms::RealmStore,
     tool: &str,
@@ -358,10 +395,23 @@ fn app_data_tool(
     let data = store.app_data(&app.name).map_err(|e| e.to_string())?;
     match tool {
         "read_app" => {
+            let fields = app_field_keys(&app.source);
+            let fields = if fields.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "Fields (use these keys when adding or updating): {}\n",
+                    fields
+                        .iter()
+                        .map(|(k, l)| format!("{k} ({l})"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             if data.is_empty() {
-                return Ok(format!("{} has no saved data yet.", app.title));
+                return Ok(format!("{} has no saved data yet.\n{fields}", app.title));
             }
-            let mut out = format!("{} — saved data:\n", app.title);
+            let mut out = format!("{} — saved data:\n{fields}", app.title);
             for (k, v) in &data {
                 let shown: String = v.chars().take(6000).collect();
                 let count = serde_json::from_str::<Value>(v)
@@ -406,6 +456,33 @@ fn app_data_tool(
                     (None, Some(one)) => vec![one.clone()],
                     _ => return Err("`item` must be an object of field values.".into()),
                 };
+                // A field the app doesn't have is a row it can't show ("—" with no name): say
+                // which fields it has so the model writes them, instead of saving it wrong.
+                let known = app_field_keys(&app.source);
+                if !known.is_empty() && i.get("_rows").is_none() {
+                    let mut wrong: Vec<String> = items
+                        .iter()
+                        .filter_map(Value::as_object)
+                        .flat_map(|o| o.keys().cloned())
+                        .filter(|k| {
+                            k != "id" && k != "createdAt" && !known.iter().any(|(key, _)| key == k)
+                        })
+                        .collect();
+                    wrong.sort();
+                    wrong.dedup();
+                    if !wrong.is_empty() {
+                        return Err(format!(
+                            "{} has no field {}. Its fields are: {}. Add the entry again with these keys.",
+                            app.title,
+                            wrong.join(", "),
+                            known
+                                .iter()
+                                .map(|(k, l)| format!("{k} ({l})"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                }
                 let now = crate::realms::now_ms();
                 let mut added = 0;
                 for (n, it) in items.iter().enumerate() {
@@ -3949,5 +4026,23 @@ mod tests {
         assert!(a.contains("2026-09-15: 77 days, 11 weeks ago"), "{a}");
         assert!(a.contains("2026-12-04: in 3 days"), "{a}");
         assert!(date_ages("no dates, id 12026-09-150", today).is_none());
+    }
+
+    #[test]
+    fn app_field_keys_read_a_trackers_fields() {
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk";
+const FIELDS = [
+  {"key": "item", "label": "Item", "required": true},
+  {"key": "cost", "label": "Cost", "type": "money"},
+  {"key": "profit", "label": "Profit", "type": "money", "compute": (r) => r.sold - r.cost}
+];
+export default function Inventory() { return <Tracker storageKey="items" title="Inventory" fields={FIELDS} />; }"#;
+        let k = app_field_keys(src);
+        assert_eq!(
+            k.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(),
+            ["item", "cost", "profit"]
+        );
+        assert_eq!(k[0].1, "Item");
+        assert!(app_field_keys("export default function X() { return null; }").is_empty());
     }
 }

@@ -269,6 +269,13 @@ export type TotalDef = {
   tone?: "accent" | "good" | "bad";
 };
 
+/** "entry" → "entries", "box" → "boxes", "card" → "cards". */
+function plural(w: string): string {
+  if (/[^aeiou]y$/i.test(w)) return w.slice(0, -1) + "ies";
+  if (/(s|x|z|ch|sh)$/i.test(w)) return w + "es";
+  return w + "s";
+}
+
 function fieldValue(f: FieldDef, raw: unknown) {
   // Not worked out yet (a profit before it sells): a dash, not "$0.00".
   if (raw === undefined || raw === null || raw === "") return "—";
@@ -423,7 +430,7 @@ export function Tracker({
         {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
       </Section>
       <Section
-        title={`${shown.length} ${shown.length === 1 ? itemName : itemName + "s"}`}
+        title={`${shown.length} ${shown.length === 1 ? itemName : plural(itemName)}`}
         action={
           filterField || lateCount > 0 ? (
             <Tabs
@@ -436,7 +443,7 @@ export function Tracker({
       >
         {shown.length === 0 ? (
           <Empty
-            title={list.items.length ? `Nothing ${filter.toLowerCase()} yet` : `No ${itemName}s yet`}
+            title={list.items.length ? `Nothing ${filter.toLowerCase()} yet` : `No ${plural(itemName)} yet`}
             hint={list.items.length ? undefined : `Add your first ${itemName} above.`}
           />
         ) : (

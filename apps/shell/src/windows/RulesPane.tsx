@@ -14,6 +14,7 @@ const SPEND_STOPS = [0, 5, 25, 100, 500];
  * Cards are enforced in kestrel-core for every agent, routine, background tab and connector.
  */
 export function RulesPane() {
+  const [busy, setBusy] = useState<string | null>(null);
   const [cards, setCards] = useState<RuleCard[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -126,10 +127,25 @@ export function RulesPane() {
                 <div className="text-[13.5px] font-medium text-ink">{c.title}</div>
                 <p className="mt-1 text-[12px] text-mute">{c.reads}</p>
                 <div className="mt-3 flex gap-2">
-                  <button className="k-btn k-btn-accent !h-8" onClick={() => void act(() => rulesApi.setStatus(c.id, "active"))}>
-                    <Check className="size-3.5" /> Approve
+                  {/* One tap at a time: while it saves the list doesn't move under a second tap. */}
+                  <button
+                    className="k-btn k-btn-accent !h-8"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setBusy(c.id);
+                      void act(() => rulesApi.setStatus(c.id, "active")).finally(() => setBusy(null));
+                    }}
+                  >
+                    <Check className="size-3.5" /> {busy === c.id ? "Turning on…" : "Approve"}
                   </button>
-                  <button className="k-btn !h-8" onClick={() => void act(() => rulesApi.remove(c.id))}>
+                  <button
+                    className="k-btn !h-8"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setBusy(c.id);
+                      void act(() => rulesApi.remove(c.id)).finally(() => setBusy(null));
+                    }}
+                  >
                     Discard
                   </button>
                 </div>

@@ -176,7 +176,7 @@ export function SeedsPane() {
         onChange={(e) => void pick(e.target.files?.[0])}
       />
       <button className="k-btn" disabled={!desktop || busy} onClick={() => fileRef.current?.click()}>
-        <Upload className="size-3.5" strokeWidth={1.75} /> Choose a .seed file…
+        <Upload className="size-3.5" strokeWidth={1.75} /> Choose a setup file…
       </button>
 
       {pending && (
@@ -186,7 +186,7 @@ export function SeedsPane() {
         >
           <div className="mb-1 text-[13.5px] font-medium text-ink">{pending.plan.name || "Untitled seed"}</div>
           {pending.plan.author && <div className="mb-2 text-[11.5px] text-faint">by {pending.plan.author}</div>}
-          <PlanList title="Realms" items={pending.plan.realms} />
+          <PlanList title="New spaces" items={pending.plan.realms} />
           <PlanList title="Widgets" items={pending.plan.widgets} />
           <PlanList title="Web routines" items={pending.plan.recipes} />
           <PlanList title="Apps" items={pending.plan.apps ?? []} />
@@ -216,9 +216,21 @@ export function SeedsPane() {
 
       {imported && (
         <p className="mt-4 text-[12px] text-mute" data-testid="seed-imported">
-          Added {imported.realms.length} realms, {imported.widgets.length} widgets, {imported.recipes.length} recipes and{" "}
-          {(imported.apps ?? []).length} apps, {(imported.team ?? []).length} agents
-          {imported.realms.length ? ` (${imported.realms.join(", ")})` : ""}.
+          Added{" "}
+          {[
+            [imported.realms.length, "space", "spaces"],
+            [(imported.team ?? []).length, "agent", "agents"],
+            [(imported.apps ?? []).length, "app", "apps"],
+            [imported.widgets.length, "widget", "widgets"],
+            [imported.recipes.length, "web routine", "web routines"],
+          ]
+            .filter(([n]) => (n as number) > 0)
+            .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+            .join(", ") || "nothing new"}
+          {imported.realms.length ? ` (new spaces: ${imported.realms.join(", ")})` : ""}.
+          {(imported.routines ?? []).length
+            ? ` ${(imported.routines ?? []).length} routines arrived paused: turn on the ones you want in Routines (each space has its own).`
+            : ""}
           {(imported.rules ?? []).length
             ? ` ${(imported.rules ?? []).length} rule cards are waiting for your approval in Settings → Rules.`
             : ""}
