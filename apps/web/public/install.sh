@@ -1,7 +1,7 @@
 #!/bin/sh
 # Kestrel OS installer for macOS and Linux.
 #
-#   curl -fsSL https://kestrel.sh/install.sh | sh
+#   curl -fsSL https://kestrel-site-production.up.railway.app/install.sh | sh
 #
 # Options (env vars):
 #   KESTREL_VERSION=v0.1.0   install a specific release (default: newest)
@@ -50,7 +50,7 @@ case "$os" in
       *) die "No Linux build for $arch yet — build from source: https://github.com/$REPO#run-it" ;;
     esac
     url=$(pick "_${a}\.AppImage$") ;;
-  *) die "On Windows, run this in PowerShell instead:  irm https://kestrel.sh/install.ps1 | iex" ;;
+  *) die "On Windows, run this in PowerShell instead:  irm https://kestrel-site-production.up.railway.app/install.ps1 | iex" ;;
 esac
 [ -n "$url" ] || die "This release has no installer for $os/$arch yet."
 

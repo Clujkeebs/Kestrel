@@ -340,9 +340,23 @@ export function Tracker({
       }),
     [list.items, fields],
   );
+  // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that
+  // means it's finished (paid, done, shipped…). No setup needed in the app's code.
+  const dueField = fields.find((f) => f.type === "date" && /due|deadline|ship|by\b|until|expires/i.test(`${f.key} ${f.label}`));
+  const today = new Date().toISOString().slice(0, 10);
+  const finished = /^(paid|done|shipped|closed|complete|completed|cancel+ed|delivered|archived|no|sold out|returned)$/i;
+  const isLate = (x: Record<string, unknown>) => {
+    if (!dueField) return false;
+    const d = String(x[dueField.key] ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) >= today) return false;
+    return !fields.some((f) => f.type === "select" && finished.test(String(x[f.key] ?? "").trim()));
+  };
+  const lateCount = rows.filter(isLate).length;
   const shown = useMemo(
-    () => (filterField && filter !== "All" ? rows.filter((x) => x[filterField.key] === filter) : rows),
-    [rows, filter, filterField],
+    () =>
+      filter === "Late" ? rows.filter(isLate) : filterField && filter !== "All" ? rows.filter((x) => x[filterField.key] === filter) : rows,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, filter, filterField, today],
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
@@ -410,7 +424,15 @@ export function Tracker({
       </Section>
       <Section
         title={`${shown.length} ${shown.length === 1 ? itemName : itemName + "s"}`}
-        action={filterField ? <Tabs value={filter} onChange={setFilter} options={["All", ...(filterField.options ?? [])]} /> : undefined}
+        action={
+          filterField || lateCount > 0 ? (
+            <Tabs
+              value={filter}
+              onChange={setFilter}
+              options={["All", ...(lateCount > 0 ? ["Late"] : []), ...(filterField?.options ?? [])]}
+            />
+          ) : undefined
+        }
       >
         {shown.length === 0 ? (
           <Empty
@@ -422,7 +444,10 @@ export function Tracker({
             {shown.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
                 <div className="min-w-[160px] flex-1">
-                  <div className="text-[14px] text-ink">{fieldValue(main, x[main.key])}</div>
+                  <div className="flex items-center gap-2 text-[14px] text-ink">
+                    {fieldValue(main, x[main.key])}
+                    {isLate(x) && <span className="rounded-full bg-danger/15 px-2 py-px text-[11px] font-medium text-danger">Late</span>}
+                  </div>
                   <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
                     {fields
                       .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)

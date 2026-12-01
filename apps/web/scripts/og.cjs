@@ -32,7 +32,7 @@ function contourPaths(cx, cy, rings, step, seed) {
 const b64 = (p) => fs.readFileSync(p).toString("base64");
 const sans = b64(`${WEB}/src/assets/fonts/KestrelSans-Variable.woff2`);
 const mono = b64(`${WEB}/src/assets/fonts/KestrelMono-Variable.woff2`);
-const shot = b64(`${WEB}/public/shot-desktop.webp`);
+const shot = b64(`${WEB}/public/shot-home.webp`);
 const glyph = `<svg viewBox="0 0 24 24" width="30" height="30" fill="#FF5500"><path d="M12 3.2 13.15 5.6 12 6.7 10.85 5.6Z"/><path d="M1.4 8.2 12 10.8 22.6 8.2 16.6 12 18 12.3 14.2 13.7 12 21.4 9.8 13.7 6 12.3 7.4 12Z"/></svg>`;
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -58,9 +58,9 @@ p.sub{position:absolute;left:72px;top:356px;width:560px;font-size:24px;line-heig
 <div class="bg"></div>
 <svg class="c" viewBox="0 0 1200 630" width="1200" height="630">${contourPaths(880, 170, 20, 34, 0.7)}${contourPaths(120, 640, 8, 30, 2.1)}</svg>
 <div class="logo">${glyph}Kestrel</div>
-<h1>Stop renting apps.<br>Mutate your OS<i>.</i></h1>
-<p class="sub">An open-source, AI-native operating system. Bring any model. Reshape anything.</p>
-<div class="foot"><span>kestrel.sh</span><span class="pill"><b></b>Developer preview · Sprint 1</span></div>
+<h1>Tell it what you do.<br>It builds the rest<i>.</i></h1>
+<p class="sub">Your own computer in the browser, with a team of agents that keeps working and asks before it matters.</p>
+<div class="foot"><span>Kestrel</span><span class="pill"><b></b>Free to start · any browser</span></div>
 <div class="shot"><img src="data:image/webp;base64,${shot}"></div>
 <div class="grain"></div>
 </body></html>`;

@@ -325,7 +325,7 @@ function remoteResults(r: SearchResults): Result[] {
       id: `file-${f.path}`,
       group: "Files",
       title: f.name,
-      sub: f.parent,
+      sub: homeRelative(f.parent),
       icon: f.isDir ? Folder : File,
       run: () => openApp("files", f.isDir ? { dir: f.path } : { dir: f.parent, select: f.path }),
     });
@@ -348,6 +348,12 @@ function remoteResults(r: SearchResults): Result[] {
       run: () => openApp("vault", { section: "memory" }),
     });
   return out;
+}
+
+/** "/data/users/acct_…/files/Kestrel/Drafts" → "Home/Kestrel/Drafts": never a server's own path. */
+function homeRelative(p: string): string {
+  const m = /^(?:.*?\/files|\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=[\\/]|$)/.exec(p);
+  return m ? `Home${p.slice(m[0].length).replace(/\\/g, "/")}` : p;
 }
 
 export function SpotlightPalette() {
@@ -484,7 +490,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
         )}
         {results.length === 0 && (
           <div className="border-t border-white/[0.06] px-4 py-6 text-center text-[12.5px] text-faint">
-            Nothing matches “{query}”. Try <span className="text-ink">/mutate {query}</span>
+            Nothing matches “{query}”. Try <span className="text-ink">/mutate {query}</span> to build it
           </div>
         )}
         <div className="flex h-8 items-center gap-4 border-t border-white/[0.06] bg-black/20 px-4 text-[11px] text-faint">
@@ -495,7 +501,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
             <span className="k-kbd">↵</span> open
           </span>
           <span className="ml-auto">
-            <span className="text-mute">/mutate</span> to reshape the OS
+            <span className="text-mute">/mutate</span> builds a widget
           </span>
         </div>
       </div>

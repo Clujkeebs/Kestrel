@@ -15,7 +15,7 @@ export function NotFound() {
         <p className="k-lede mt-5">The page you were looking for does not exist, or it has not been built yet.</p>
         <a href="/" className="k-btn k-btn-accent mt-9 h-12 px-6">
           <ArrowLeft size={16} strokeWidth={2.2} aria-hidden="true" />
-          Back to kestrel.sh
+          Back to Kestrel
         </a>
       </div>
       <div className="k-grain" aria-hidden="true" />

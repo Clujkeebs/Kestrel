@@ -50,7 +50,9 @@ Status: **done** (shipped and checked live), **Sam** (only the owner can do it),
 2. **Legal read.** Have a lawyer read `/terms.html` and `/privacy.html`, and add the company name, legal entity, governing law and a contact address (review 6 flagged that the pages name nobody).
 3. **Support address.** Choose one (e.g. support@ your domain) and say so; it goes on the Privacy page.
 4. **A domain.** `kestrel.sh` currently redirects somewhere we don't control. Pick a domain and point it at
-   the site service; then set `KESTREL_SITE` on the runner to it.
+   the site service; then set `KESTREL_SITE` on the runner to it, and replace
+   `https://kestrel-site-production.up.railway.app` with the domain in `apps/web` (page links, link previews,
+   sitemap, install scripts) so shared links and search point at it.
 5. **Turn on backups.** Railway → kestrel-runner → its volume → Backups: add a Daily and a Weekly schedule
    (daily kept 6 days, weekly 27). Until then a disk problem could lose everyone's data, and nothing may
    say Kestrel is backed up.

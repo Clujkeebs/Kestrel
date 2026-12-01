@@ -282,7 +282,14 @@ impl RealmStore {
             } else {
                 None
             },
-            running: self.setting("initiative.running").ok().flatten().as_deref() == Some("1"),
+            // The start time of the run in progress. A run that died with the server (a crash,
+            // a deploy) never cleared it, so anything older than the 15-minute limit isn't running.
+            running: self
+                .setting("initiative.running")
+                .ok()
+                .flatten()
+                .and_then(|v| v.parse::<i64>().ok())
+                .is_some_and(|t| t > 1 && crate::realms::now_ms() - t < 16 * 60_000),
             entries: self.initiative_log(12)?,
             has_context: !self.tasks(0)?.is_empty()
                 || self
@@ -526,7 +533,9 @@ impl RoutineHost {
             "initiative.next",
             &next_slot_in(now + EVERY_HOURS * 3_600_000, zone).to_string(),
         );
-        let _ = self.store.set_setting("initiative.running", "1");
+        let _ = self
+            .store
+            .set_setting("initiative.running", &crate::realms::now_ms().to_string());
         let files: Vec<String> = self
             .files
             .as_ref()
@@ -717,5 +726,19 @@ mod tests {
         let late = Local.timestamp_millis_opt(next_slot(at(23))).unwrap();
         assert_eq!(late.hour(), 7);
         assert!(next_slot(at(23)) > at(23));
+    }
+
+    #[test]
+    fn a_run_that_died_with_the_server_is_not_running() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        s.set_setting("initiative.running", "1").unwrap();
+        assert!(!s.initiative_status(true).unwrap().running);
+        let old = crate::realms::now_ms() - 30 * 60_000;
+        s.set_setting("initiative.running", &old.to_string())
+            .unwrap();
+        assert!(!s.initiative_status(true).unwrap().running);
+        s.set_setting("initiative.running", &crate::realms::now_ms().to_string())
+            .unwrap();
+        assert!(s.initiative_status(true).unwrap().running);
     }
 }

@@ -1,6 +1,6 @@
 # Kestrel OS installer for Windows.
 #
-#   irm https://kestrel.sh/install.ps1 | iex
+#   irm https://kestrel-site-production.up.railway.app/install.ps1 | iex
 #
 # Set $env:KESTREL_VERSION = "v0.1.0" first to pin a release.
 # Every download is verified against the release's SHA256SUMS before it runs.

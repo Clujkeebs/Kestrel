@@ -6,5 +6,5 @@ export const RELEASES = `${REPO}/releases/latest`;
 export const LICENSE = "https://www.apache.org/licenses/LICENSE-2.0";
 export const ISSUES = `${REPO}/issues`;
 
-export const INSTALL_UNIX = "curl -fsSL https://kestrel.sh/install.sh | sh";
-export const INSTALL_WIN = "irm https://kestrel.sh/install.ps1 | iex";
+export const INSTALL_UNIX = "curl -fsSL https://kestrel-site-production.up.railway.app/install.sh | sh";
+export const INSTALL_WIN = "irm https://kestrel-site-production.up.railway.app/install.ps1 | iex";

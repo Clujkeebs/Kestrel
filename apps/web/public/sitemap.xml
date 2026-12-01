@@ -1,37 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://kestrel.sh/</loc>
+    <loc>https://kestrel-site-production.up.railway.app/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/features/</loc>
+    <loc>https://kestrel-site-production.up.railway.app/features/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/agents/</loc>
+    <loc>https://kestrel-site-production.up.railway.app/agents/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/pricing/</loc>
+    <loc>https://kestrel-site-production.up.railway.app/pricing/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/about/</loc>
+    <loc>https://kestrel-site-production.up.railway.app/about/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/privacy.html</loc>
+    <loc>https://kestrel-site-production.up.railway.app/privacy.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kestrel.sh/terms.html</loc>
+    <loc>https://kestrel-site-production.up.railway.app/terms.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
