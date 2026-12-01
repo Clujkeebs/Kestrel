@@ -14,6 +14,14 @@ describe("withoutDoneNote", () => {
     expect(withoutDoneNote("Total outstanding: $5,200.\n\n[Done in this reply: Read app Invoices]")).toBe("Total outstanding: $5,200.");
     expect(withoutDoneNote("Plain answer.")).toBe("Plain answer.");
   });
+  it("asks a repeated question once", () => {
+    const out = withoutDoneNote(
+      "What do you sell, and where?\n\nI made your Inventory app.\n\nWhat do you sell, and where? Tell me and I'll add it.",
+    );
+    expect(out.match(/What do you sell/g)?.length).toBe(1);
+    expect(out).toContain("Tell me and I'll add it.");
+    expect(withoutDoneNote("- one\n- two")).toBe("- one\n- two");
+  });
 });
 
 import { plainStep } from "../components/AiDrawer";

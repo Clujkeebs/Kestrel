@@ -198,6 +198,8 @@ export const useChat = create<ChatState>()((set, get) => ({
         content: m.content + e.delta,
         ...(e.done
           ? {
+              // A step shown as it was being written but never run (the reply stopped) goes.
+              tools: m.tools?.filter((t) => t.status !== "running"),
               status: e.error ? (e.error === "Stopped." ? "stopped" : "error") : "done",
               error: e.error && e.error !== "Stopped." ? e.error : undefined,
               usage: e.usage,

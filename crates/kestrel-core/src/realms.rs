@@ -831,7 +831,8 @@ pub fn without_done_note(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     let mut seen: Vec<String> = Vec::new();
-    let mut out: Vec<&str> = Vec::new();
+    let mut asked: Vec<String> = Vec::new();
+    let mut out: Vec<String> = Vec::new();
     for para in cleaned.split("\n\n") {
         let key: String = para
             .split_whitespace()
@@ -842,14 +843,80 @@ pub fn without_done_note(text: &str) -> String {
             continue;
         }
         seen.push(key);
-        out.push(para);
+        // A question asked again later in the same reply (often after a tool call) is asked once.
+        let lines: Vec<String> = para
+            .lines()
+            .filter_map(|line| {
+                let kept: Vec<&str> = sentences(line)
+                    .into_iter()
+                    .filter(|s| {
+                        if !s.trim_end().ends_with('?') {
+                            return true;
+                        }
+                        let q: String = s
+                            .chars()
+                            .filter(|c| c.is_alphanumeric() || *c == ' ')
+                            .collect::<String>()
+                            .to_lowercase()
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if q.len() < 15 {
+                            return true;
+                        }
+                        if asked.contains(&q) {
+                            return false;
+                        }
+                        asked.push(q);
+                        true
+                    })
+                    .collect();
+                if kept.is_empty() && !line.trim().is_empty() {
+                    None
+                } else {
+                    Some(kept.join(" "))
+                }
+            })
+            .collect();
+        let para = lines.join("\n");
+        if !para.trim().is_empty() {
+            out.push(para);
+        }
     }
     out.join("\n\n").trim_end().to_string()
+}
+
+/// A line cut into sentences after `.`, `!` or `?` followed by a space, keeping the marks.
+fn sentences(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes = line.as_bytes();
+    for (i, b) in bytes.iter().enumerate() {
+        if matches!(b, b'.' | b'!' | b'?') && bytes.get(i + 1) == Some(&b' ') {
+            out.push(line[start..=i].trim_start());
+            start = i + 1;
+        }
+    }
+    let rest = line[start..].trim_start();
+    if !rest.is_empty() || out.is_empty() {
+        out.push(if out.is_empty() { line } else { rest });
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_asked_twice_in_one_reply_shows_once() {
+        let text = "What do you sell, and where?\n\nI made your Inventory app.\n\nWhat do you sell, and where? Tell me and I'll add it.";
+        let out = without_done_note(text);
+        assert_eq!(out.matches("What do you sell").count(), 1, "{out}");
+        assert!(out.contains("Tell me and I'll add it."), "{out}");
+        assert_eq!(without_done_note("Ready?\n\nReady?"), "Ready?\n\nReady?");
+        assert_eq!(without_done_note("- one\n- two"), "- one\n- two");
+    }
 
     #[test]
     fn seeds_defaults_and_migrates_idempotently() {

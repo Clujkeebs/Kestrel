@@ -30,6 +30,7 @@ pub const TOOLS: &[&str] = &[
     "read_app",
     "add_to_app",
     "update_app_item",
+    "remove_app_item",
     "import_into_app",
     "create_widget",
     "schedule_routine",

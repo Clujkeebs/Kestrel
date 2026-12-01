@@ -240,7 +240,10 @@ impl Gateway {
             let mut emitted = false;
             let res = {
                 let mut sink = |d: &str| {
-                    emitted = true;
+                    // A tool-start mark isn't text the person saw: a retry stays possible.
+                    if parse_tool_mark(d).is_none() {
+                        emitted = true;
+                    }
                     on_delta(d);
                 };
                 self.turn(p, &current, system, messages, tools, cred, &mut sink)
@@ -387,6 +390,20 @@ impl Gateway {
     }
 }
 
+/// Sent through `on_delta` (never shown as text) the moment the model starts a tool call:
+/// `TOOL_MARK` + id + `TOOL_MARK` + name. Lets the chat show the step while its input is
+/// still being written (an app's whole source can take 20+ seconds).
+pub const TOOL_MARK: char = '\u{1}';
+
+pub fn tool_mark(id: &str, name: &str) -> String {
+    format!("{TOOL_MARK}{id}{TOOL_MARK}{name}")
+}
+
+/// (id, name) when `delta` is a tool-start mark rather than text.
+pub fn parse_tool_mark(delta: &str) -> Option<(&str, &str)> {
+    delta.strip_prefix(TOOL_MARK)?.split_once(TOOL_MARK)
+}
+
 #[derive(Default)]
 struct TurnState {
     ollama_calls: Vec<Value>,
@@ -397,6 +414,7 @@ struct TurnState {
     partial: BTreeMap<u64, String>,
     // OpenAI: tool call fragments by index.
     oa_calls: BTreeMap<u64, (String, String, String)>,
+    oa_marked: Vec<u64>,
 }
 
 impl TurnState {
@@ -462,6 +480,10 @@ impl TurnState {
                 }
                 "content_block_start" => {
                     if let Some(b) = v.get("content_block") {
+                        if b.get("type").and_then(Value::as_str) == Some("tool_use") {
+                            let s = |k: &str| b.get(k).and_then(Value::as_str).unwrap_or("");
+                            on_delta(&tool_mark(s("id"), s("name")));
+                        }
                         self.blocks.insert(idx, b.clone());
                     }
                 }
@@ -571,6 +593,10 @@ impl TurnState {
                     }
                     if let Some(a) = c.pointer("/function/arguments").and_then(Value::as_str) {
                         e.2.push_str(a);
+                    }
+                    if !e.0.is_empty() && !e.1.is_empty() && !self.oa_marked.contains(&i) {
+                        self.oa_marked.push(i);
+                        on_delta(&tool_mark(&e.0, &e.1));
                     }
                 }
             }

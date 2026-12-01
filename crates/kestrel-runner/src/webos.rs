@@ -224,7 +224,11 @@ impl AgentEvents for WebEvents {
         if event.status == "done" && event.name == "create_app" {
             self.os.emit("kestrel:apps", json!({ "open": true }));
         }
-        if event.status == "done" && matches!(event.name.as_str(), "add_to_app" | "update_app_item")
+        if event.status == "done"
+            && matches!(
+                event.name.as_str(),
+                "add_to_app" | "update_app_item" | "remove_app_item"
+            )
         {
             self.os.emit("kestrel:app-data", ());
         }

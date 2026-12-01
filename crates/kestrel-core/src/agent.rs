@@ -505,6 +505,28 @@ fn app_data_tool(
                         list.len()
                     )
                 }
+            } else if tool == "remove_app_item" {
+                let id = s("id");
+                let at = list
+                    .iter()
+                    .position(|x| x.get("id").and_then(Value::as_str) == Some(id))
+                    .ok_or_else(|| {
+                        format!(
+                            "No entry with id {id} in {} — call read_app for the ids.",
+                            app.title
+                        )
+                    })?;
+                let gone = list.remove(at);
+                let label = gone
+                    .as_object()
+                    .and_then(|o| {
+                        ["name", "title", "item", "client", "card"]
+                            .iter()
+                            .find_map(|k| o.get(*k).and_then(Value::as_str))
+                    })
+                    .map(|n| format!("“{n}” "))
+                    .unwrap_or_default();
+                format!("Removed {label}from {} ({} left).", app.title, list.len())
             } else {
                 let id = s("id");
                 let Some(changes) = i.get("changes").and_then(Value::as_object) else {
@@ -557,7 +579,9 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
                 .unwrap_or_default();
             format!("Added “{}” to your tasks{when}.", s("title"))
         }
-        "complete_task" | "add_to_app" | "update_app_item" => output.to_string(),
+        "complete_task" | "add_to_app" | "update_app_item" | "remove_app_item" => {
+            output.to_string()
+        }
         // The note to the model stays out of what they read.
         "connect_service" => output
             .split(" [Kestrel:")
@@ -639,6 +663,21 @@ fn more_tools_spec(loaded: &[&str]) -> ToolSpec {
     }
 }
 
+/// What the chat shows while a tool call is still being written by the model.
+fn preparing_label(name: &str) -> String {
+    match name {
+        "create_app" => "Writing your app".into(),
+        "create_widget" => "Writing your widget".into(),
+        "write_file" => "Writing a file".into(),
+        "schedule_routine" => "Setting up a routine".into(),
+        "create_agent" => "Setting up a specialist".into(),
+        "add_to_app" | "import_into_app" => "Adding to your app".into(),
+        "add_task" => "Adding a task".into(),
+        "web_search" | "browse" | "sold_prices" => "Looking it up".into(),
+        _ => "Getting the next step ready".into(),
+    }
+}
+
 /// Tools whose output comes from outside the operator's control.
 fn untrusted_source(name: &str) -> bool {
     matches!(
@@ -670,6 +709,8 @@ fn risk_of(name: &str) -> Risk {
         "move_to_trash" | "remove_widget" => Risk::Modify,
         // Deletes the app and its data for good.
         "remove_app" => Risk::High,
+        // One entry gone from their app: always asked first (see `decision`).
+        "remove_app_item" => Risk::High,
         _ => Risk::High,
     }
 }
@@ -809,6 +850,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             schema: obj(
                 json!({ "app": { "type": "string" }, "key": { "type": "string" }, "id": { "type": "string" }, "changes": { "type": "object" } }),
                 &["app", "id", "changes"],
+            ),
+        },
+        ToolSpec {
+            name: "remove_app_item".into(),
+            description: "Delete one entry from an app's list when they ask (a card they no longer have, a duplicate row). `id` comes from read_app. Kestrel asks them first. To change an entry, use update_app_item instead.".into(),
+            schema: obj(
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "id": { "type": "string" } }),
+                &["app", "id"],
             ),
         },
         ToolSpec {
@@ -1136,6 +1185,7 @@ fn summary(c: &ToolCall) -> String {
         "add_to_app" => format!("Add to {}", s(i, "app")),
         "import_into_app" => format!("Import {} into {}", s(i, "path"), s(i, "app")),
         "update_app_item" => format!("Update an entry in {}", s(i, "app")),
+        "remove_app_item" => format!("Remove an entry from {}", s(i, "app")),
         "complete_task" => format!("Tick off: {}", s(i, "task")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
         "create_app" => format!("Build app {}", s(i, "title")),
@@ -1842,6 +1892,19 @@ async fn execute(
                 },
             )
         }
+        "remove_app_item" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err(
+                    "Needs you: removing an entry needs them. List it under Needs you instead."
+                        .into(),
+                );
+            }
+            app_data_tool(&store, "remove_app_item", i)
+        }
         "remove_app" => {
             let (store, _) = ctx
                 .memory
@@ -2376,8 +2439,25 @@ pub async fn run(
                 job = Some(next);
             }
         }
+        let mut prepared: Vec<String> = Vec::new();
         let turn = {
-            let mut on_delta = |d: &str| events.text(d);
+            let mut on_delta = |d: &str| match crate::turn::parse_tool_mark(d) {
+                // The model started a tool call: show the step now, while its input is written.
+                // Loading more tools is bookkeeping, not a step worth showing.
+                Some((_, "more_tools")) => {}
+                Some((id, name)) => {
+                    prepared.push(id.to_string());
+                    events.tool(ToolEvent {
+                        call_id: id.to_string(),
+                        name: name.to_string(),
+                        summary: preparing_label(name),
+                        risk: risk_of(name),
+                        status: "running",
+                        output: None,
+                    });
+                }
+                None => events.text(d),
+            };
             tokio::select! {
                 _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
                 r = gw.turn_resilient(p, &model, system, &messages, &specs, cred, &mut on_delta) => r,
@@ -2401,6 +2481,20 @@ pub async fn run(
         };
         let (turn, used) = turn;
         model = used;
+        // A step shown early that the finished turn doesn't hold (a retry on another model).
+        for id in prepared
+            .iter()
+            .filter(|id| !turn.calls.iter().any(|c| &c.id == *id))
+        {
+            events.tool(ToolEvent {
+                call_id: id.clone(),
+                name: "switch_model".into(),
+                summary: "Started over".into(),
+                risk: Risk::Read,
+                status: "done",
+                output: None,
+            });
+        }
         if let Some(auto) = &ctx.auto {
             auto.record(p, &model, turn.usage);
         }
@@ -2510,6 +2604,16 @@ pub async fn run(
             // Rebuilding what's already there when the latest message didn't ask for it (a weak
             // model re-running the setup from history): refused, and told what was asked.
             if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
+                if prepared.contains(&call.id) {
+                    events.tool(ToolEvent {
+                        call_id: call.id.clone(),
+                        name: "switch_model".into(),
+                        summary: "Skipped: that's already set up".into(),
+                        risk: Risk::Read,
+                        status: "done",
+                        output: None,
+                    });
+                }
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -2844,6 +2948,28 @@ mod tests {
         assert!(app_data_tool(&store, "read_app", &json!({}))
             .unwrap()
             .contains("Card Inventory"));
+        let gone = app_data_tool(
+            &store,
+            "remove_app_item",
+            &json!({ "app": "Card Inventory", "id": id }),
+        )
+        .unwrap();
+        assert!(
+            gone.contains("Charizard") && gone.contains("left)"),
+            "{gone}"
+        );
+        assert!(app_data_tool(
+            &store,
+            "remove_app_item",
+            &json!({ "app": "Card Inventory", "id": id })
+        )
+        .unwrap_err()
+        .contains("No entry"));
+        assert_eq!(
+            risk_of("remove_app_item"),
+            Risk::High,
+            "removing an entry always asks"
+        );
     }
 
     #[test]
@@ -3676,7 +3802,11 @@ mod tests {
         .unwrap();
         assert_eq!(text, "It says hello.");
         assert_eq!(usage.output_tokens, 13);
-        assert_eq!(ev.0, ["read_file:running", "read_file:done"]);
+        // Shown once as the model starts writing the call, then run and finished.
+        assert_eq!(
+            ev.0,
+            ["read_file:running", "read_file:running", "read_file:done"]
+        );
 
         let bodies = server.await.unwrap();
         let second: Value = serde_json::from_str(&bodies[1]).unwrap();
@@ -3900,7 +4030,11 @@ mod tests {
         .await
         .unwrap();
         assert!(text.contains("monthly token budget"), "{text}");
-        assert!(ev.0.is_empty(), "no tool ran past the budget: {:?}", ev.0);
+        assert!(
+            ev.0.iter().all(|e| e.ends_with(":running")) && ev.0.len() <= 1,
+            "no tool ran past the budget (only the early step card): {:?}",
+            ev.0
+        );
         assert_eq!(usage.output_tokens, 9);
         server.abort();
         let _ = std::fs::remove_dir_all(dir);

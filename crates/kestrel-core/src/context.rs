@@ -37,6 +37,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
             "remove_app",
             "add_to_app",
             "update_app_item",
+            "remove_app_item",
             "import_into_app",
         ],
     ),
