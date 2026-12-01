@@ -159,11 +159,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
         <div className="mt-2.5 flex gap-1.5">
           <button
             className="k-btn !h-7 !text-[11px]"
-            onClick={() =>
-              useShell
-                .getState()
-                .askDrawer(`The desktop widget ${widget.name} fails with: "${error}". Fix it with create_widget (same name).`, true)
-            }
+            onClick={() => useShell.getState().askDrawer(`Fix my ${widget.name} widget. It shows this error: "${error}"`, true)}
           >
             <Sparkles className="size-3" /> Ask Kestrel to fix
           </button>

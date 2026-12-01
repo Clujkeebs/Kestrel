@@ -138,6 +138,10 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
       };
       new ResizeObserver(report).observe(rootEl);
       requestAnimationFrame(report);
+      // Browsers pause animation frames and resize callbacks in off-screen sandboxed frames
+      // (a widget below the fold on a phone): plain timers still run, so it reports anyway.
+      window.setTimeout(report, 60);
+      window.setTimeout(report, 600);
     })
     .catch((err: unknown) => post({ type: "error", message: err instanceof Error ? err.message : String(err) }));
 });

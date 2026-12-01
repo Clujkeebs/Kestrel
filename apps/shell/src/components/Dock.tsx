@@ -79,17 +79,19 @@ function Tile({
           {children}
         </span>
       </button>
-      {/* Phones show icons only, like their own dock: every app fits without scrolling. */}
-      {!PHONE && (
-        <span
-          className={`mt-[3px] block max-w-[64px] truncate text-[10.5px] leading-[13px] tracking-[0.01em] transition-colors ${running ? "text-ink" : "text-mute"}`}
-          aria-hidden
-        >
-          {short}
-        </span>
-      )}
+      {/* Phones get a smaller word, so a new person can tell Meetings from Docs. */}
       <span
-        className={`absolute -bottom-[4px] size-[4px] rounded-full bg-accent shadow-[0_0_6px_var(--k-accent)] transition-opacity duration-300 ${
+        className={`tracking-[0.01em] transition-colors ${
+          PHONE
+            ? "pointer-events-none absolute top-full left-1/2 mt-[2px] -translate-x-1/2 text-[8px] leading-[10px] whitespace-nowrap"
+            : "mt-[3px] block max-w-[64px] truncate text-[10.5px] leading-[13px]"
+        } ${running ? "text-ink" : "text-mute"}`}
+        aria-hidden
+      >
+        {short}
+      </span>
+      <span
+        className={`absolute ${PHONE ? "-top-[6px]" : "-bottom-[4px]"} size-[4px] rounded-full bg-accent shadow-[0_0_6px_var(--k-accent)] transition-opacity duration-300 ${
           running ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -192,7 +194,7 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pb-[8px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[16px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile

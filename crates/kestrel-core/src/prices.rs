@@ -278,6 +278,10 @@ pub async fn sold_prices(query: &str) -> Result<String, String> {
         );
         out.push('\n');
     }
+    out.push_str(&format!(
+        "Checked {}. In the answer: link the page, say the date, and use these grade names as they are (Ungraded, Grade 9, PSA 10…), not a mix.\n",
+        chrono::Utc::now().format("%b %-d, %Y")
+    ));
     Ok(out)
 }
 

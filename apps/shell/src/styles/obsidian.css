@@ -543,6 +543,10 @@
   .k-glass-strong {
     background: rgb(14 14 18);
   }
+  /* Windows overlap on a phone: a see-through one shows the text of the one behind. */
+  [data-win-frame] {
+    background: rgb(14 14 18) !important;
+  }
 }
 @media (pointer: coarse) {
   .k-btn {

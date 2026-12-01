@@ -93,7 +93,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [mine.length, mine[mine.length - 1]?.content, approvals.length]);
+  }, [mine.length, mine[mine.length - 1]?.content, mine[mine.length - 1]?.tools?.length, approvals.length, built]);
 
   useEffect(() => {
     const el = input.current;
@@ -185,9 +185,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <span className="hidden font-mono text-[11px] text-faint sm:inline">
           {aiProvider === "kilo" ? "free model · no key needed" : model}
         </span>
-        <button className={`k-btn ml-auto !h-8 ${built ? "k-btn-accent" : ""}`} onClick={finish} data-testid="onboarding-done">
-          {built ? "Show my desktop" : "Skip for now"}
-        </button>
+        {/* One way out at a time: once the setup is ready, the card below has the button. */}
+        {!(built && !streaming) && (
+          <button className="k-btn ml-auto !h-8" onClick={finish} data-testid="onboarding-done">
+            Skip for now
+          </button>
+        )}
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5 sm:px-8">
@@ -236,7 +239,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                   It's on your Home screen now, and Kestrel keeps working on it every few hours. Ask here for any change first.
                 </div>
               </div>
-              <button className="k-btn k-btn-accent !h-9" onClick={finish}>
+              <button className="k-btn k-btn-accent !h-9" onClick={finish} data-testid="onboarding-home">
                 Go to Home
               </button>
             </div>
@@ -300,7 +303,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               className="max-h-[180px] min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
               placeholder={
                 built && !streaming
-                  ? "Ask for a change, or go to Home"
+                  ? "Ask for a change"
                   : mine.length
                     ? "Answer, or say “build it”"
                     : "I run a small resale shop and I'm drowning in listings…"

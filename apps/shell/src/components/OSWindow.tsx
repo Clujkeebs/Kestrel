@@ -237,6 +237,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
     >
       {/* Visual shell — clips content to the rounded frame. Resize handles live outside it. */}
       <div
+        data-win-frame
         className={`absolute inset-0 flex flex-col overflow-hidden ${focused ? "k-shadow-window" : "k-shadow-window-idle"}`}
         style={{
           borderRadius: radius,

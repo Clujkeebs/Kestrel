@@ -183,7 +183,8 @@ test("First run: the setup guide talks, reads your files, builds your setup, the
   await ob.getByLabel("Message").fill("Mon and Fri. Build it.");
   await page.keyboard.press("Enter");
   await ob.getByText("Build desktop widget Ship Days").waitFor();
-  await ob.getByRole("button", { name: "Show my desktop" }).click();
+  // One way out once it's ready: the card's button, not a second one in the header.
+  await ob.getByTestId("onboarding-home").click();
   await page.waitForTimeout(300);
   assert.equal(await ob.count(), 0, "the guide steps aside");
   // It never comes back on its own.

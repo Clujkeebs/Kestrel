@@ -297,6 +297,8 @@ export function TodayPanel() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <WaitingOnYou />
           <BudgetNotice />
+          {/* On a phone their widgets lead: a row to swipe, not buried under the list. */}
+          <InlineWidgets />
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
               <p className="text-ink">Your list is empty.</p>
@@ -333,7 +335,6 @@ export function TodayPanel() {
           <RulesWaiting />
           <ConnectorHealth />
           <InitiativeCard />
-          <InlineWidgets />
         </div>
 
         <div className="shrink-0 border-t border-line p-2.5">

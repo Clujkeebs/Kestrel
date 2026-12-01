@@ -439,6 +439,25 @@ export function AiDrawer() {
     const r = requestAnimationFrame(() => requestAnimationFrame(jump));
     return () => cancelAnimationFrame(r);
   }, [open, realm.slug, messages.length > 0]);
+  // Stuck to the bottom: new steps, an approval card or a taller composer never cover the
+  // latest line. Scrolling up to read unsticks it.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let stuck = true;
+    const onScroll = () => (stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    const follow = () => {
+      if (stuck) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(follow);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [open, realm.slug, messages.length > 0]);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
