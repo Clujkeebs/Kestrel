@@ -84,8 +84,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
         style={{ background: "radial-gradient(circle, var(--k-accent) 0%, transparent 65%)" }}
       />
       <form onSubmit={submit} className="k-glass-strong k-shadow-pop relative w-full max-w-[380px] rounded-[18px] p-7">
-        <div className="mb-6 flex items-center gap-3">
-          <KestrelGlyph size={30} className="text-accent" />
+        <div className="mb-6 flex items-start gap-3">
+          <KestrelGlyph size={30} className="-mt-[3px] shrink-0 text-accent" />
           <div>
             <div className="text-[17px] font-semibold tracking-[-0.015em] text-ink">
               {create ? "Create your Kestrel" : "Sign in to Kestrel"}

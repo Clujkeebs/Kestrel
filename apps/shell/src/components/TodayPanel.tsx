@@ -8,6 +8,7 @@ import { MicButton } from "./MicButton";
 import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { InlineWidgets } from "./WidgetLayer";
+import { openForged, useForge } from "../stores/forgeStore";
 import { ConnectorHealth } from "./ConnectorHealth";
 import { WaitingOnYou } from "./WaitingOnYou";
 import { BudgetNotice } from "./BudgetNotice";
@@ -299,6 +300,7 @@ export function TodayPanel() {
           <BudgetNotice />
           {/* On a phone their widgets lead: a row to swipe, not buried under the list. */}
           <InlineWidgets />
+          {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
               <p className="text-ink">Your list is empty.</p>
@@ -354,5 +356,26 @@ export function TodayPanel() {
         </div>
       </div>
     </section>
+  );
+}
+
+/** An empty list right after setup: point at what was just built, not at nothing. */
+function BuiltForYou() {
+  const apps = useForge((s) => s.apps);
+  useEffect(() => {
+    if (useForge.getState().apps.length === 0) void useForge.getState().load();
+  }, []);
+  if (apps.length === 0) return null;
+  return (
+    <div className="mx-1 mt-1 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
+      <p className="text-[12px] font-medium text-mute">Your apps</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {apps.slice(0, 6).map((a) => (
+          <button key={a.name} className="k-btn !h-8 !text-[12.5px]" onClick={() => openForged(a.name)}>
+            {a.title}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
