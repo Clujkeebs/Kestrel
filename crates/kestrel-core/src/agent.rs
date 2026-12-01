@@ -721,6 +721,63 @@ fn entry_to_remove(ctx: &AgentCtx, i: &Value) -> Option<String> {
     ))
 }
 
+/// A create_app that rewrites an existing app without fields it has (people already fill
+/// them in): refused with the old source, so the change is made on top of what's there.
+fn drops_fields(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "create_app" {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    let s = |k: &str| call.input.get(k).and_then(Value::as_str).unwrap_or("");
+    let old = find_app(store, s("name")).or_else(|| find_app(store, s("title")))?;
+    let new_keys: Vec<String> = app_field_keys(s("source"))
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let dropped: Vec<String> = app_field_keys(&old.source)
+        .into_iter()
+        .filter(|(k, _)| !new_keys.contains(k))
+        .map(|(k, l)| format!("{k} ({l})"))
+        .collect();
+    if dropped.is_empty() || new_keys.is_empty() || asked_to_drop(latest_ask, &dropped) {
+        return None;
+    }
+    let src: String = old.source.chars().take(12_000).collect();
+    Some(format!(
+        "Not saved: this version of {} drops fields it has: {}. Keep everything it has and add the change on top. Its current source:\n{src}",
+        old.title,
+        dropped.join(", ")
+    ))
+}
+
+/// The person asked to remove one of these fields ("drop the condition column").
+fn asked_to_drop(ask: &str, dropped: &[String]) -> bool {
+    let a = ask.to_lowercase();
+    [
+        "remove",
+        "drop",
+        "delete",
+        "get rid",
+        "without",
+        "no more",
+        "simpler",
+        "start over",
+        "rebuild",
+    ]
+    .iter()
+    .any(|w| a.contains(w))
+        && (dropped.is_empty()
+            || dropped.iter().any(|d| {
+                let key = d.split(" (").next().unwrap_or("").to_lowercase();
+                a.contains(&key)
+                    || a.contains("column")
+                    || a.contains("field")
+                    || a.contains("start over")
+                    || a.contains("rebuild")
+                    || a.contains("simpler")
+            }))
+}
+
 /// What the chat shows while a tool call is still being written by the model.
 fn preparing_label(name: &str) -> String {
     match name {
@@ -799,7 +856,7 @@ Taste: \"dark\", \"clean\" or \"minimal\" means colors and accent — keep font 
 For anything beyond these (a new panel, a dashboard, a tool), build a widget or an app instead.";
 
 /// App Forge: same sandbox rules as widgets, but a full window and persistent storage.
-const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it. Apps run offline: no network, no access to other apps or accounts — never build one that pretends to sync, connect or watch an outside service; say what would really do it (Ghost-Tabs, connectors, Telegram in Settings → Account).
+const APP_CONTRACT: &str = "Build a mini-app. It opens in its own Kestrel window right away and is listed in My Apps and Spotlight; the operator can undo the last change or remove it, so just build it — don't ask first. Calling again with the same name updates it: then keep every field, option, filter, tab and total it already has unless they asked to drop one, and say in a short list what changed. Apps run offline: no network, no access to other apps or accounts — never build one that pretends to sync, connect or watch an outside service; say what would really do it (Ghost-Tabs, connectors, Telegram in Settings → Account).
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component filling its window (use h-full / flex layouts; the window is resizable, ~640x480 by default and full screen on an iPad or phone). It must fit at any width from 360px: no fixed widths, let rows wrap (flex-wrap, grid with minmax), inputs w-full or flex-1 min-w-0, long lists scroll inside (overflow-auto).
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no localStorage/sessionStorage/indexedDB, no eval, no window.parent, no innerHTML.
@@ -2459,6 +2516,10 @@ pub async fn run(
     let mut done: Vec<String> = Vec::new();
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
+    // Apps whose data a call really changed this reply (titles), and whether the model was
+    // already sent back once for saying it changed an app it didn't.
+    let mut wrote_apps: Vec<String> = Vec::new();
+    let mut claim_checked = false;
     let mut model: String = model.to_string();
     let mut p = p;
     let mut cred: &Credential = cred;
@@ -2576,6 +2637,29 @@ pub async fn run(
         text.push_str(&turn.text);
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
+            // "Added to Orders: Umbreon, $780" with no call that changed Orders: the sale
+            // would be lost. Checked against the app list in Rust, not the model's word.
+            let unbacked = ctx
+                .memory
+                .as_ref()
+                .map(|(store, _)| unbacked_app_claims(&turn.text, store, &wrote_apps))
+                .unwrap_or_default();
+            if !unbacked.is_empty() {
+                if !claim_checked && step + 1 < MAX_STEPS {
+                    claim_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] You said you changed {} but nothing was saved there in this reply. Do it now with add_to_app or update_app_item (read_app first for the field keys), then report only what was saved.", unbacked.join(" and ")),
+                    ));
+                    continue;
+                }
+                let note = format!(
+                    "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
+                    unbacked.join(" or ")
+                );
+                events.text(&note);
+                text.push_str(&note);
+            }
             // A recap of what an earlier reply really did ("It's already live — I built it in
             // the previous step") is not a claim about this one.
             let recap = recaps_earlier(&turn.text)
@@ -2613,9 +2697,13 @@ pub async fn run(
                         && !crate::context::request_covered(&latest_ask, &called)));
             if unfinished && kept_going < 2 && step + 1 < MAX_STEPS {
                 kept_going += 1;
+                let missing = crate::context::missing_work(&latest_ask, &called);
                 messages.push(text_message(
                     "user",
-                    "[Kestrel system] You stopped before the job was done. Keep going: do the remaining steps now with your tools, without asking. When everything is done, end with a short report of what you did.",
+                    &format!(
+                        "[Kestrel system] You stopped before the job was done.{} Keep going: do the remaining steps now with your tools, without asking. When everything is done, end with a short report of what you did.",
+                        if missing.is_empty() { String::new() } else { format!(" Still missing: {}.", missing.join("; ")) }
+                    ),
                 ));
                 continue;
             }
@@ -2674,6 +2762,10 @@ pub async fn run(
             };
             // Rebuilding what's already there when the latest message didn't ask for it (a weak
             // model re-running the setup from history): refused, and told what was asked.
+            if let Some(why) = drops_fields(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
                 if prepared.contains(&call.id) {
                     events.tool(ToolEvent {
@@ -2690,6 +2782,28 @@ pub async fn run(
             }
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
+            if !err
+                && matches!(
+                    call.name.as_str(),
+                    "add_to_app"
+                        | "update_app_item"
+                        | "remove_app_item"
+                        | "import_into_app"
+                        | "create_app"
+                )
+            {
+                let want = call
+                    .input
+                    .get("app")
+                    .or_else(|| call.input.get("title"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if let Some((store, _)) = &ctx.memory {
+                    if let Some(app) = find_app(store, want) {
+                        wrote_apps.push(app.title.to_lowercase());
+                    }
+                }
+            }
             if !err {
                 done.push(
                     self_report(call, &out, ctx.today())
@@ -2833,6 +2947,56 @@ fn recaps_earlier(text: &str) -> bool {
 }
 
 /// Does this reply say work was done ("Built…", "I've created…", "Scheduled…")?
+/// App titles the reply says it changed ("Added to Orders …", "marked it Sold in Card
+/// Inventory") that no successful call this reply changed. Questions, offers and negations
+/// ("Want me to add it to Orders?", "I didn't add it") aren't claims.
+fn unbacked_app_claims(
+    text: &str,
+    store: &crate::realms::RealmStore,
+    wrote: &[String],
+) -> Vec<String> {
+    let titles: Vec<String> = store
+        .apps()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    let lower = text.to_lowercase();
+    let mut out = Vec::new();
+    for sentence in lower.split(['.', '\n', '!']) {
+        if sentence.contains('?')
+            || [
+                "not ",
+                "n't",
+                "want me",
+                "would you",
+                "shall i",
+                "should i",
+                "i can ",
+                "if you",
+                "once ",
+            ]
+            .iter()
+            .any(|n| sentence.contains(n))
+        {
+            continue;
+        }
+        let claims = ["added", "recorded", "logged", "marked"]
+            .iter()
+            .any(|v| sentence.contains(v));
+        if !claims {
+            continue;
+        }
+        for t in &titles {
+            let tl = t.to_lowercase();
+            if tl.len() >= 3 && sentence.contains(&tl) && !wrote.contains(&tl) && !out.contains(t) {
+                out.push(t.clone());
+            }
+        }
+    }
+    out
+}
+
 fn claims_action(text: &str) -> bool {
     let t = text.to_lowercase();
     [
@@ -3524,6 +3688,33 @@ mod tests {
         )
         .await;
         assert!(!err);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_claimed_write_with_no_call_behind_it_is_caught() {
+        let dir = std::env::temp_dir().join(format!("kestrel-claims-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        store
+            .save_app(
+                "Orders",
+                "Orders",
+                "orders",
+                "export default function A(){return null}",
+                "t",
+            )
+            .unwrap();
+        let said = "Added to Orders (unshipped, ship by Thursday): Umbreon VMAX, eBay, $780.";
+        assert_eq!(unbacked_app_claims(said, &store, &[]), ["Orders"]);
+        assert!(unbacked_app_claims(said, &store, &["orders".into()]).is_empty());
+        for fine in [
+            "Want me to add it to Orders?",
+            "I didn't add anything to Orders.",
+            "Your Orders app is empty.",
+            "Once you import your export, I can add them to Orders.",
+        ] {
+            assert!(unbacked_app_claims(fine, &store, &[]).is_empty(), "{fine}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -4279,5 +4470,31 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         );
         assert_eq!(k[0].1, "Item");
         assert!(app_field_keys("export default function X() { return null; }").is_empty());
+    }
+
+    #[test]
+    fn changing_an_app_keeps_its_fields_unless_asked() {
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        let store =
+            std::sync::Arc::new(crate::realms::RealmStore::open(&dir.join("r.db")).unwrap());
+        let old = r#"const FIELDS = [{"key": "card", "label": "Card"}, {"key": "condition", "label": "Condition", "type": "select"}, {"key": "paid", "label": "Paid", "type": "money"}];
+export default function A() { return <Tracker storageKey="cards" fields={FIELDS} />; }"#;
+        store
+            .save_app("CardInventory", "Card Inventory", "cards", old, "t")
+            .unwrap();
+        c.memory = Some((store, "home".into()));
+        let new = r#"const FIELDS = [{"key": "card", "label": "Card"}, {"key": "paid", "label": "Paid", "type": "money"}, {"key": "profit", "label": "Profit", "type": "money"}];
+export default function A() { return <Tracker storageKey="cards" fields={FIELDS} />; }"#;
+        let call = call(
+            "create_app",
+            json!({ "name": "CardInventory", "title": "Card Inventory", "source": new }),
+        );
+        let why = drops_fields(&call, "Add a profit column to my inventory", &c).unwrap();
+        assert!(
+            why.contains("condition (Condition)") && why.contains("Its current source"),
+            "{why}"
+        );
+        assert!(drops_fields(&call, "Remove the condition column", &c).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

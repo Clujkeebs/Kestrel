@@ -472,7 +472,7 @@ impl RealmStore {
     }
 
     pub fn finish_routine(&self, id: &str, status: &str, output: &str) -> Result<(), RealmError> {
-        let out: String = output.chars().take(8000).collect();
+        let out: String = report_once(output).chars().take(8000).collect();
         let now = now_ms();
         self.db().execute(
             "UPDATE routines SET last_run_at=?2, last_status=?3, last_output=?4, updated_at=?2 WHERE id=?1",
@@ -959,8 +959,48 @@ impl RoutineHost {
     }
 }
 
+/// A routine's report as the person reads it: no internal "[Done in this reply" lines, and a
+/// summary the model wrote again (after being sent back to finish) shown once, the last one.
+pub fn report_once(output: &str) -> String {
+    let clean = crate::realms::without_done_note(output);
+    let words = |p: &str| -> Vec<String> {
+        p.split(|c: char| !c.is_alphanumeric() && c != '$')
+            .filter(|w| w.len() > 2)
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let paras: Vec<&str> = clean.split("\n\n").collect();
+    let kept: Vec<&str> = paras
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| {
+            let mine = words(p);
+            if mine.len() < 6 {
+                return true;
+            }
+            // Said again later: most of its words are in one later paragraph.
+            !paras[i + 1..].iter().any(|later| {
+                let theirs = words(later);
+                let shared = mine.iter().filter(|w| theirs.contains(w)).count();
+                shared * 10 >= mine.len() * 7
+            })
+        })
+        .map(|(_, p)| *p)
+        .collect();
+    kept.join("\n\n")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_report_said_three_times_reads_once() {
+        let out = "Ship today: 0 unshipped orders in Orders. Nothing to pack.\n\nShip today: 0 unshipped orders found in Orders, nothing to pack today.\n\n[Done in this reply: Read app Orders]\n\nShip today: 0 unshipped orders in Orders. Nothing needs packing today.";
+        let r = super::report_once(out);
+        assert_eq!(r.matches("Ship today").count(), 1, "{r}");
+        assert!(!r.contains("[Done in this reply"), "{r}");
+        assert_eq!(super::report_once("Short.\n\nOther."), "Short.\n\nOther.");
+    }
+
     use super::*;
     use chrono::{Local, TimeZone};
 

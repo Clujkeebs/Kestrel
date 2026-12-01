@@ -362,6 +362,12 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         "mark ",
         "log ",
         "add a card",
+        "add to my",
+        "add these",
+        "add them",
+        "i sold",
+        "sold the",
+        "sold my",
     ];
     // "an app to log my mileage" says what the app is for, not that there's data to add.
     let lower = ask
@@ -369,15 +375,54 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         .replace("to log ", "to ")
         .replace("to mark ", "to ");
     let data_act = DATA_ACTS.iter().any(|w| lower.contains(w));
+    // "Sold it, ship by Friday": the shipment is a to-do, or it gets missed.
+    if (lower.contains("ship by") || lower.contains("ships by"))
+        && !called.iter().any(|c| c == "add_task")
+    {
+        return false;
+    }
     route(&[ask])
         .iter()
         .filter(|g| ACTIONS.contains(g) || (**g == "appdata" && data_act))
         .all(|g| {
+            // Changing data means a call that writes it: reading the app isn't the change.
+            if *g == "appdata" {
+                return called.iter().any(|c| {
+                    matches!(
+                        c.as_str(),
+                        "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
+                    )
+                });
+            }
             GROUPS
                 .iter()
                 .find(|(name, _, _)| name == g)
                 .is_none_or(|(_, _, tools)| called.iter().any(|c| tools.contains(&c.as_str())))
         })
+}
+
+/// What `request_covered` found missing, in words the model can act on.
+pub fn missing_work(ask: &str, called: &[String]) -> Vec<&'static str> {
+    let lower = ask.to_lowercase();
+    let has = |names: &[&str]| called.iter().any(|c| names.contains(&c.as_str()));
+    let mut out = Vec::new();
+    if (lower.contains("ship by") || lower.contains("ships by")) && !has(&["add_task"]) {
+        out.push("a task \"Ship <item>\" due on the ship-by date (add_task)");
+    }
+    let writes = [
+        "add_to_app",
+        "update_app_item",
+        "remove_app_item",
+        "import_into_app",
+    ];
+    // Still not covered once a task is counted, it's about their app's data, and nothing
+    // was written there.
+    let mut with_task = called.to_vec();
+    with_task.push("add_task".into());
+    if route(&[ask]).contains(&"appdata") && !has(&writes) && !request_covered(ask, &with_task) {
+        out.push("saving it in their app (add_to_app or update_app_item)");
+    }
+    out
 }
 
 /// Last message verbatim count, and the budget (chars) for everything older.
@@ -484,6 +529,27 @@ mod tests {
             "Remember I ship Fridays",
             &called(&["remember"])
         ));
+        // Items in the ask: building an empty app isn't the job.
+        assert!(!request_covered(
+            "Add to my inventory: Charizard ex 199/165, paid $240; Pikachu VMAX, paid $95.",
+            &called(&["create_app"])
+        ));
+        assert!(!request_covered(
+            "I sold the Umbreon on eBay for $780, ship by Thursday.",
+            &called(&["read_app"])
+        ));
+        assert!(!request_covered(
+            "I sold the Umbreon on eBay for $780, ship by Thursday.",
+            &called(&["update_app_item"])
+        ));
+        assert!(request_covered(
+            "I sold the Umbreon on eBay for $780, ship by Thursday.",
+            &called(&["update_app_item", "add_task"])
+        ));
+        let sold = "I sold the Umbreon on eBay for $780, ship by Thursday.";
+        assert_eq!(missing_work(sold, &called(&["update_app_item"])).len(), 1);
+        assert_eq!(missing_work(sold, &called(&["read_app"])).len(), 2);
+        assert!(missing_work(sold, &called(&["update_app_item", "add_task"])).is_empty());
         // What the app is for, not data to add: done once it's built.
         assert!(request_covered(
             "Build me a small app to log my car mileage: date, miles, purpose.",

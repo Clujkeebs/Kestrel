@@ -4,6 +4,8 @@ import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } fro
 import { ghost, hasHost, inServer, mail, mcp, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
 import { describeRunCost, runCost } from "../lib/runCost";
 import { relativeTime } from "../lib/time";
+import { Markdown } from "../lib/markdown";
+import { withoutDoneNote } from "../lib/plainText";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useShallow } from "zustand/react/shallow";
 import { switchRealm } from "../lib/actions";
@@ -483,6 +485,8 @@ export function RoutinesWindow() {
   const [preset, setPreset] = useState<Preset | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Started with Run now: id → the last run time it had, until a newer run is recorded.
+  const [running, setRunning] = useState<Record<string, number>>({});
   const desktop = hasHost();
 
   const load = useCallback(async () => {
@@ -617,14 +621,23 @@ export function RoutinesWindow() {
                     </div>
                   </button>
                   <span className={`text-[11px] ${st.tone}`} data-testid={`routine-status-${r.name}`}>
-                    {st.label}
-                    {r.lastRunAt ? ` · ${relativeTime(r.lastRunAt)}` : ""}
+                    {r.id in running && (r.lastRunAt ?? 0) === running[r.id] ? (
+                      <span className="k-thinking animate-k-shimmer text-ink">Running…</span>
+                    ) : (
+                      <>
+                        {st.label}
+                        {r.lastRunAt ? ` · ${relativeTime(r.lastRunAt)}` : ""}
+                      </>
+                    )}
                   </span>
                   <button
                     className="k-btn !h-7 !px-2"
                     aria-label={`Run ${r.name} now`}
                     title="Run now"
-                    onClick={() => void act(() => routines.runNow(r.id))}
+                    onClick={() => {
+                      setRunning((m) => ({ ...m, [r.id]: r.lastRunAt ?? 0 }));
+                      void act(() => routines.runNow(r.id));
+                    }}
                   >
                     <Play className="size-3" /> <span className="text-[11px]">Run now</span>
                   </button>
@@ -675,12 +688,12 @@ export function RoutinesWindow() {
                   </div>
                 )}
                 {open === r.id && (
-                  <pre
-                    className="mx-3.5 mb-3 max-h-[220px] overflow-auto rounded-[8px] bg-black/30 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-ink/85"
+                  <div
+                    className="mx-3.5 mb-3 max-h-[260px] overflow-auto rounded-[8px] bg-black/30 px-3 py-2 text-[12.5px] text-ink/90 select-text [&_p]:my-1.5"
                     data-testid="routine-output"
                   >
-                    {r.lastOutput || "No output yet."}
-                  </pre>
+                    {r.lastOutput ? <Markdown source={withoutDoneNote(r.lastOutput)} /> : "No output yet."}
+                  </div>
                 )}
               </li>
             );

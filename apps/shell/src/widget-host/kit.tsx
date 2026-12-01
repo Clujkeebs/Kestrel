@@ -343,13 +343,21 @@ export function Tracker({
         for (const f of fields) {
           if (!f.compute) continue;
           try {
+            // A sum that needs a number nobody entered yet (profit before a sale price) is
+            // blank, not "0 minus what you paid".
+            let missing = false;
             const proxy = new Proxy(r, {
               get: (t, k: string) => {
                 const def = fields.find((d) => d.key === k);
-                return def && (def.type === "money" || def.type === "number") ? num0(t[k]) : t[k];
+                if (def && (def.type === "money" || def.type === "number")) {
+                  if (t[k] === undefined || t[k] === null || String(t[k]).trim() === "") missing = true;
+                  return num0(t[k]);
+                }
+                return t[k];
               },
             });
-            r[f.key] = f.compute(proxy);
+            const value = f.compute(proxy);
+            r[f.key] = missing && typeof value === "number" ? "" : value;
           } catch {
             r[f.key] = "";
           }
@@ -483,6 +491,8 @@ export function Tracker({
                       <Select
                         options={f.options ?? []}
                         value={String(x[f.key] ?? "")}
+                        // Not set yet shows as not set, never as the first choice.
+                        placeholder={String(x[f.key] ?? "") === "" ? "—" : undefined}
                         onChange={(v) => list.update(x.id, { [f.key]: v })}
                       />
                     </div>
