@@ -177,7 +177,13 @@ pub fn job_for(request: &str) -> Job {
 /// The job for the next step, given the tools the last step called.
 pub fn step_job(request_job: Job, last_calls: &[String]) -> Job {
     let any = |names: &[&str]| last_calls.iter().any(|c| names.contains(&c.as_str()));
-    if any(&["web_search", "browse", "run_ghost_tab", "search_email"]) {
+    if any(&[
+        "web_search",
+        "sold_prices",
+        "browse",
+        "run_ghost_tab",
+        "search_email",
+    ]) {
         // Reading what came back: research, unless the job is code (docs while coding).
         if request_job == Job::Code {
             Job::Code

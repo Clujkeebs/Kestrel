@@ -15,20 +15,32 @@ const ROWS: { what: string; free: Cell; pro: Cell; max: Cell }[] = [
 
 const FAQ = [
   {
+    q: "Which model is free, and who sees my messages?",
+    a: "Free replies run on open models through Kilo Gateway, which passes your message to the model and back. With your own key, messages go only to that provider. Keys, passwords and cards never go into a prompt. The Privacy page lists every service involved.",
+  },
+  {
+    q: "What's a routine run, and is 10 a day enough?",
+    a: "One scheduled job doing its work once: a morning brief, a ship-by check, a price check. A morning brief plus a ship-by check and a price check twice a week fits easily in 10 a day. Chats with your agents don't count.",
+  },
+  {
+    q: "What happens if I hit the limit on Free?",
+    a: "Routines that are due wait until the next day; nothing is deleted and chat keeps working. When paid plans open, Pro removes the cap.",
+  },
+  {
     q: "Is it really free?",
     a: "Yes. Free has everything in Kestrel, on a free model that needs no key. Plans pay for the server that keeps your routines running all day and for more storage.",
   },
   {
     q: "Can I pay today?",
-    a: "Not yet. Paid plans open soon; until then nobody is limited and nobody is charged. When they open, you'll see it in the app first.",
+    a: "Not yet. Paid plans open soon; until then nobody is limited and nobody is charged. You'll see it in the app first, before anything changes, and nothing is ever charged without you choosing a plan.",
   },
   {
     q: "What does the AI cost?",
     a: "Nothing on the free model. If you connect your own Claude, GPT or Gemini key, those providers bill you directly, Kestrel adds nothing, and it shows what a run costs before it starts.",
   },
   {
-    q: "Can I cancel?",
-    a: "Any time, from Settings. You keep your plan to the end of the month you paid for, and your data stays yours either way.",
+    q: "Once plans open, can I cancel?",
+    a: "Any time, from Settings. Plans are month to month; you keep yours to the end of the month you paid for, and your data stays yours either way.",
   },
   {
     q: "What happens to my data if I leave?",
@@ -47,7 +59,25 @@ export function PricingDetail() {
     <section aria-labelledby="compare-title" className="relative border-t border-white/[0.06] bg-canvas py-24 sm:py-32">
       <div className="k-container">
         <SectionHeader id="compare-title" eyebrow="Compare" title="What each plan includes." />
-        <div className="k-reveal mt-12 overflow-x-auto rounded-[16px] ring-1 ring-white/[0.08] ring-inset">
+        {/* Phones: one card per plan instead of a table that runs off the screen. */}
+        <div className="k-reveal mt-12 space-y-4 sm:hidden">
+          {(["free", "pro", "max"] as const).map((k) => (
+            <div key={k} className="k-card p-5">
+              <h3 className="text-[16px] font-semibold text-ink">{k === "free" ? "Free" : k === "pro" ? "Pro · $20" : "Max · $60"}</h3>
+              <ul className="mt-3 divide-y divide-white/[0.06]">
+                {ROWS.map((r) => (
+                  <li key={r.what} className="flex items-center justify-between gap-4 py-2.5 text-[14px]">
+                    <span className="text-mute">{r.what}</span>
+                    <span className="shrink-0">
+                      <Mark v={r[k]} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="k-reveal mt-12 hidden overflow-x-auto rounded-[16px] ring-1 ring-white/[0.08] ring-inset sm:block">
           <table className="w-full min-w-[560px] text-[14.5px]">
             <thead className="bg-white/[0.03] text-[13px] text-mute">
               <tr>

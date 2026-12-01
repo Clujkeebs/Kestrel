@@ -24,6 +24,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         "web",
         &[
             "web_search",
+            "sold_prices",
             "browse",
             "run_ghost_tab",
             "list_ghost_tabs",

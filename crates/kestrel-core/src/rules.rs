@@ -150,7 +150,7 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
             put("path", Value::String(s("path")));
             "file.delete".into()
         }
-        "web_search" => {
+        "web_search" | "sold_prices" => {
             put("query", Value::String(s("query")));
             "web.browse".into()
         }

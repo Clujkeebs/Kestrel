@@ -5,11 +5,11 @@ const SHIPPED: { title: string; keys?: string[]; body: string }[] = [
   { title: "A setup guide that builds it", body: "Say what you do, add your notes. It makes your spaces, apps, routines and rules, then steps aside." },
   { title: "Talk to it", body: "Tap the mic and speak; it can read replies aloud. Uses your device's own dictation, so no audio leaves it." },
   { title: "Meetings", body: "A live transcript of any meeting, saved to your files, then a summary, decisions and tasks in one tap." },
-  { title: "Agents that do things", keys: ["⌘", "J"], body: "Files, the web and the services you connect, behind a safety setting in each space." },
+  { title: "Agents that do things", body: "Files, the web and the services you connect, behind a safety setting in each space." },
   { title: "My Apps", body: "Describe a tool and get a real windowed app with saved data, in a locked sandbox." },
   { title: "Passwords & cards", body: "Encrypted. Agents only see masked entries; logins fill on their own site, cards only after you say yes." },
   { title: "Routines + Telegram", body: "Work on a schedule, a morning brief, and text it from your phone when you're away." },
-  { title: "Kill Switch", body: "Hold the dot in the menu bar to stop every agent, stream, tab and routine at once." },
+  { title: "Stop everything", body: "Hold the dot in the menu bar to stop every agent, reply, browser tab and routine at once." },
 ];
 
 const SHOTS = [
@@ -33,7 +33,7 @@ const SHOTS = [
   },
   {
     key: "mission",
-    label: "Mission Control",
+    label: "All windows",
     src: "/shot-mission-control.webp",
     alt: "Mission Control in Kestrel OS: open windows laid out side by side for quick switching.",
   },

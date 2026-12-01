@@ -17,7 +17,7 @@ const COLS = [
     links: [
       { href: "/about/", label: "About" },
       { href: APP, label: "Sign in" },
-      { href: "/pricing/#data", label: "Your data" },
+      { href: "/#data", label: "Your data" },
       { href: "/privacy.html", label: "Privacy" },
       { href: "/terms.html", label: "Terms" },
       { href: LICENSE, label: "License" },

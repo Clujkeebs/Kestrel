@@ -39,6 +39,7 @@ pub mod mcp_oauth;
 pub mod memory;
 pub mod mutator;
 pub mod persona;
+pub mod prices;
 pub mod provider;
 pub mod pty;
 pub mod realms;

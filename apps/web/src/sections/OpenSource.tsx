@@ -7,7 +7,7 @@ const TERMS = [
   {
     figure: "Apache-2.0",
     title: "Free and open source at the core",
-    body: "The whole OS and the code that keeps your agents in check. Read every line, run it yourself, change it.",
+    body: "The whole OS and the code that keeps your agents in check, under Apache-2.0 when the source opens with the first public release.",
   },
   {
     figure: "0%",

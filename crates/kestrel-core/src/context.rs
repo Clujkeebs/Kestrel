@@ -60,6 +60,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "search the web, open websites, read pages, run saved web routines",
         &[
             "web_search",
+            "sold_prices",
             "browse",
             "run_ghost_tab",
             "list_ghost_tabs",

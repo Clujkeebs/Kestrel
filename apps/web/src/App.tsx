@@ -32,9 +32,8 @@ function body(page: PageName) {
           <PageIntro
             eyebrow="What it does"
             title="Everything Kestrel does today."
-            lede="A desktop in your browser with your list, your files, apps it builds on request and agents that keep working. Every label below is kept honest: if something isn't built, it says so."
+            lede="A desktop in your browser with your list, your files, apps it builds on request and agents that keep working, on an iPad, a phone or any computer."
           />
-          <Today />
           <Pillars />
           <Everywhere />
           <Roadmap />
@@ -65,7 +64,6 @@ function body(page: PageName) {
           />
           <Pricing header={false} />
           <PricingDetail />
-          <YourData />
         </>
       );
     case "about":
@@ -86,7 +84,7 @@ function body(page: PageName) {
         <>
           <Hero />
           <ForYou />
-          <Team />
+          <Team teaser />
           <Today />
           <Pricing more />
           <YourData />

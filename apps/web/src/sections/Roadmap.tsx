@@ -6,7 +6,7 @@ const STOPS: Stop[] = [
   {
     sprint: "Sprint 0",
     title: "The desktop",
-    body: "Obsidian window manager, dock, Spotlight, AI drawer, a real terminal, Files, Docs, Vault & Settings and the Kill Switch.",
+    body: "Windows, a dock, search across everything, a side chat, a real terminal, Files, Docs, Settings and a button that stops every agent at once.",
     status: "shipped",
   },
   {
@@ -65,7 +65,7 @@ const STOPS: Stop[] = [
   },
   {
     sprint: "Then",
-    title: "Voice everywhere + P2P sync",
+    title: "Voice everywhere + device-to-device sync",
     body: "Push-to-talk on every surface with local speech models, and device-to-device sync without a shared folder.",
     status: "planned",
   },
@@ -79,8 +79,8 @@ export function Roadmap() {
           <SectionHeader
             id="roadmap-title"
             eyebrow="Roadmap"
-            title="Built in the open, one sprint at a time."
-            lede="Nothing lands unless every gate is green: type-checks, builds, Rust and unit tests, and end-to-end tests against the real UI. Every commit is in the open."
+            title="Built one step at a time."
+            lede="Nothing ships unless every check passes, and every release is tried by people acting as new customers before it goes out. Each line says whether it is live, being built or planned."
           />
           <ul aria-label="Status legend" className="k-reveal mt-10 flex flex-wrap gap-x-6 gap-y-3 font-mono text-[12px] text-mute">
             {(["shipped", "building", "next", "planned"] as const).map((s) => (

@@ -88,19 +88,23 @@ function HeroShot() {
           aria-hidden="true"
         />
         <div className="overflow-hidden rounded-[10px] bg-wall ring-1 ring-black sm:rounded-[14px]">
-          <img
-            src="/shot-home.webp"
-            width={2160}
-            height={1350}
-            alt="Kestrel on a card seller's morning: today's tasks on Home, an Inventory app with cost, price and profit for each card, and the side chat answering what to focus on today from the real list."
-            className="block h-auto w-full"
-            fetchPriority="high"
-            decoding="async"
-          />
+          <picture>
+            {/* Phones get the readable part: the answer, not a shrunken desktop. */}
+            <source media="(max-width: 640px)" srcSet="/shot-home-phone.webp" width={778} height={1036} />
+            <img
+              src="/shot-home.webp"
+              width={2160}
+              height={1350}
+              alt="Kestrel on a card seller's morning: today's tasks on Home, an Inventory app with cost, price and profit for each card, and the side chat answering what to focus on today from the real list."
+              className="block h-auto w-full"
+              fetchPriority="high"
+              decoding="async"
+            />
+          </picture>
         </div>
       </div>
       <figcaption className="mt-5 text-center font-mono text-[12px] tracking-[0.02em] text-balance text-mute">
-        The real thing, not a mockup: a card seller's morning, answered from her own list on the free model.
+        The real thing, not a mockup: a card seller asks what to focus on, and it answers from her own list on the free model.
       </figcaption>
     </figure>
   );

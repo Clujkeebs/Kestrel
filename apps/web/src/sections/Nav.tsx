@@ -62,6 +62,9 @@ export function Nav({ current = "home" }: { current?: PageName }) {
         </ul>
 
         <div className="flex items-center gap-2">
+          <a href={APP.replace("?start", "")} className="hidden px-2 text-[14px] text-mute transition-colors hover:text-ink sm:inline">
+            Sign in
+          </a>
           <a href={APP} className="k-btn k-btn-accent k-btn-sm">
             Start free
           </a>
@@ -92,6 +95,11 @@ export function Nav({ current = "home" }: { current?: PageName }) {
               </a>
             </li>
           ))}
+          <li>
+            <a href={APP.replace("?start", "")} className="flex h-12 items-center text-[16px] text-mute">
+              Sign in
+            </a>
+          </li>
         </ul>
       </div>
     </header>

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { BookOpenCheck, Calculator, Compass, PenLine, Store, Trophy } from "lucide-react";
+import { BookOpenCheck, Calculator, Compass, PenLine, Search, Store } from "lucide-react";
 import { SectionHeader } from "../components/ui";
 
 type Agent = { icon: LucideIcon; name: string; job: string; when: string; tools: string[] };
@@ -41,11 +41,11 @@ const AGENTS: Agent[] = [
     tools: ["Invoices", "Email"],
   },
   {
-    icon: Trophy,
-    name: "Coach",
-    job: "Your fantasy team: injuries, start/sit and the best waiver adds, with sources. You make the moves.",
-    when: "Waivers Tuesday · lineup Thursday and Sunday",
-    tools: ["Web", "Roster"],
+    icon: Search,
+    name: "Researcher",
+    job: "Sold prices, competitors, suppliers and markets, read properly and written up with every source.",
+    when: "When you ask, or weekly on a topic",
+    tools: ["Web", "Sold prices"],
   },
 ];
 
@@ -63,7 +63,7 @@ const STEPS = [
   },
 ];
 
-export function Team({ header = true }: { header?: boolean }) {
+export function Team({ header = true, teaser = false }: { header?: boolean; teaser?: boolean }) {
   return (
     <section id="team" aria-labelledby={header ? "team-title" : undefined} className={`relative ${header ? "py-28 sm:py-36" : "pb-28 sm:pb-36"}`}>
       <div className="k-container">
@@ -95,6 +95,12 @@ export function Team({ header = true }: { header?: boolean }) {
           ))}
         </ol>
 
+        {teaser ? (
+          <a href="/agents/" className="k-reveal k-btn mt-6 h-11 px-5 text-[15px]">
+            Meet the team and how it stays safe →
+          </a>
+        ) : (
+          <>
         {/* Phones swipe through the team instead of scrolling past six tall cards. */}
         <ul className="k-reveal -mx-5 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
           {AGENTS.map((a) => (
@@ -121,6 +127,8 @@ export function Team({ header = true }: { header?: boolean }) {
           Examples, not a fixed list: your team is built from what you tell it. Runs on the free model; connect Claude, GPT or
           Gemini and Auto uses the best one for each step.
         </p>
+          </>
+        )}
       </div>
     </section>
   );
