@@ -363,7 +363,11 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         "log ",
         "add a card",
     ];
-    let lower = ask.to_lowercase();
+    // "an app to log my mileage" says what the app is for, not that there's data to add.
+    let lower = ask
+        .to_lowercase()
+        .replace("to log ", "to ")
+        .replace("to mark ", "to ");
     let data_act = DATA_ACTS.iter().any(|w| lower.contains(w));
     route(&[ask])
         .iter()
@@ -479,6 +483,15 @@ mod tests {
         assert!(request_covered(
             "Remember I ship Fridays",
             &called(&["remember"])
+        ));
+        // What the app is for, not data to add: done once it's built.
+        assert!(request_covered(
+            "Build me a small app to log my car mileage: date, miles, purpose.",
+            &called(&["create_app"])
+        ));
+        assert!(!request_covered(
+            "Log 40 miles to the post office in my Mileage app",
+            &called(&["read_app"])
         ));
     }
 

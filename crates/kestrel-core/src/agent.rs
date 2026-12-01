@@ -663,6 +663,64 @@ fn more_tools_spec(loaded: &[&str]) -> ToolSpec {
     }
 }
 
+/// Steps that send as the operator or delete for good: asked whatever the dial says. Read
+/// from the tool's name (connectors) or the command itself (shell) — never the model's word.
+fn always_asks(call: &ToolCall) -> bool {
+    if let Some(rest) = call.name.strip_prefix("mcp__") {
+        let tool = rest.rsplit("__").next().unwrap_or(rest).to_lowercase();
+        const ACTS: &[&str] = &[
+            "send", "reply", "forward", "post", "publish", "tweet", "comment", "invite", "share",
+            "delete", "remove", "trash", "destroy", "purge", "archive", "pay", "charge", "refund",
+            "transfer", "buy", "order", "cancel",
+        ];
+        return tool
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| ACTS.contains(&w));
+    }
+    if call.name == "run_command" {
+        let cmd = call
+            .input
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
+        return cmd
+            .split(['|', ';', '\n', '&'])
+            .filter_map(|seg| seg.split_whitespace().next())
+            .map(|w| w.rsplit('/').next().unwrap_or(w))
+            .any(|w| matches!(w, "rm" | "rmdir" | "shred" | "truncate" | "unlink"));
+    }
+    false
+}
+
+/// The entry a remove_app_item call would delete, read from the app itself (not the model's
+/// label), so the approval shows exactly what goes.
+fn entry_to_remove(ctx: &AgentCtx, i: &Value) -> Option<String> {
+    let (store, _) = ctx.memory.as_ref()?;
+    let s = |k: &str| i.get(k).and_then(Value::as_str).unwrap_or("");
+    let app = find_app(store, s("app"))?;
+    let data = store.app_data(&app.name).ok()?;
+    let key = list_key(&app, &data, s("key"))?;
+    let list: Vec<Value> = serde_json::from_str(data.get(&key)?).ok()?;
+    let row = list
+        .iter()
+        .find(|x| x.get("id").and_then(Value::as_str) == Some(s("id")))?;
+    let lines: Vec<String> = row
+        .as_object()?
+        .iter()
+        .filter(|(k, _)| *k != "id" && *k != "createdAt")
+        .map(|(k, v)| match v {
+            Value::String(t) => format!("{k}: {t}"),
+            other => format!("{k}: {other}"),
+        })
+        .collect();
+    Some(format!(
+        "This entry in {}:\n{}",
+        app.title,
+        lines.join("\n")
+    ))
+}
+
 /// What the chat shows while a tool call is still being written by the model.
 fn preparing_label(name: &str) -> String {
     match name {
@@ -854,9 +912,9 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "remove_app_item".into(),
-            description: "Delete one entry from an app's list when they ask (a card they no longer have, a duplicate row). `id` comes from read_app. Kestrel asks them first. To change an entry, use update_app_item instead.".into(),
+            description: "Delete one entry from an app's list when they ask (a card they no longer have, a duplicate row). `id` comes from read_app; `label` names the entry in a few words (\"Gengar VMAX alt art\") so they see what goes. Kestrel asks them first. To change an entry, use update_app_item instead.".into(),
             schema: obj(
-                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "id": { "type": "string" } }),
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "id": { "type": "string" }, "label": { "type": "string" } }),
                 &["app", "id"],
             ),
         },
@@ -1185,7 +1243,10 @@ fn summary(c: &ToolCall) -> String {
         "add_to_app" => format!("Add to {}", s(i, "app")),
         "import_into_app" => format!("Import {} into {}", s(i, "path"), s(i, "app")),
         "update_app_item" => format!("Update an entry in {}", s(i, "app")),
-        "remove_app_item" => format!("Remove an entry from {}", s(i, "app")),
+        "remove_app_item" => match s(i, "label") {
+            "" => format!("Remove an entry from {}", s(i, "app")),
+            label => format!("Remove “{label}” from {}", s(i, "app")),
+        },
         "complete_task" => format!("Tick off: {}", s(i, "task")),
         "create_widget" => format!("Build desktop widget {}", s(i, "name")),
         "create_app" => format!("Build app {}", s(i, "title")),
@@ -2152,6 +2213,11 @@ async fn handle_call(
         (Some((crate::rules::Effect::Ask, _, _)), _) => Decision::Ask,
         // A card fill always waits for the operator, whatever the dial or a card says.
         _ if call.name == "fill_saved_card" => Decision::Ask,
+        // Deleting for good (no Trash, no undo) always waits too, even on Autopilot: the
+        // promise is that nothing of theirs is deleted without them.
+        _ if matches!(call.name.as_str(), "remove_app" | "remove_app_item") => Decision::Ask,
+        // The same promise for connectors and the shell: sending as them or deleting asks.
+        _ if always_asks(call) => Decision::Ask,
         // Taint: after reading flagged content, risky steps always go to a human.
         (_, Decision::Allow) | (Some((crate::rules::Effect::Allow, _, _)), _)
             if tainted && matches!(risk, Risk::Modify | Risk::High) =>
@@ -2199,7 +2265,12 @@ async fn handle_call(
                     _ => summary.clone(),
                 },
                 cost: crate::rules::cost_line(&facts),
-                detail: serde_json::to_string_pretty(&call.input).unwrap_or_default(),
+                detail: (call.name == "remove_app_item")
+                    .then(|| entry_to_remove(ctx, &call.input))
+                    .flatten()
+                    .unwrap_or_else(|| {
+                        serde_json::to_string_pretty(&call.input).unwrap_or_default()
+                    }),
                 risk,
             });
             let allowed = tokio::select! {
@@ -3453,6 +3524,36 @@ mod tests {
         )
         .await;
         assert!(!err);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn deleting_for_good_asks_even_on_autopilot() {
+        let (mut c, dir) = ctx(Autonomy::Autopilot);
+        c.unattended = true; // so "ask" shows up as an immediate decline in this test
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        for (name, input) in [
+            (
+                "remove_app_item",
+                json!({ "app": "Inventory", "id": "ab12" }),
+            ),
+            ("remove_app", json!({ "app": "Inventory" })),
+            ("mcp__gmail__send_email", json!({ "to": "a@b.c" })),
+            ("mcp__notion__delete-pages", json!({})),
+        ] {
+            let (out, err) = handle_call(&call(name, input), &c, &cancel, &mut ev).await;
+            assert!(err && out.contains("needs the operator"), "{name}: {out}");
+        }
+        assert!(always_asks(&call(
+            "run_command",
+            json!({ "command": "cd ~/x && rm old.txt" })
+        )));
+        assert!(!always_asks(&call(
+            "run_command",
+            json!({ "command": "ls -la ~/Documents" })
+        )));
+        assert!(!always_asks(&call("mcp__notion__search", json!({}))));
         let _ = std::fs::remove_dir_all(dir);
     }
 
