@@ -21,7 +21,7 @@ const previewCsp: Plugin = {
   },
 };
 
-// Pure static site: HTML entries (home, 404, terms, privacy), no server, no runtime network calls.
+// Pure static site: HTML entries (home, features, agents, pricing, about, 404, terms, privacy), no server, no runtime network calls.
 export default defineConfig({
   plugins: [react(), tailwindcss(), previewCsp],
   server: { port: 1430, strictPort: true },
@@ -33,6 +33,10 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: "index.html",
+        features: "features/index.html",
+        agents: "agents/index.html",
+        pricing: "pricing/index.html",
+        about: "about/index.html",
         notFound: "404.html",
         terms: "terms.html",
         privacy: "privacy.html",

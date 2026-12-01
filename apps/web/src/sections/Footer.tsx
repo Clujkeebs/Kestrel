@@ -5,20 +5,19 @@ const COLS = [
   {
     title: "Product",
     links: [
-      { href: "/#team", label: "Agents" },
-      { href: "/#for-you", label: "Who it's for" },
-      { href: "/#features", label: "Features" },
-      { href: "/#everywhere", label: "Everywhere" },
-      { href: "/#roadmap", label: "Roadmap" },
-      { href: "/#pricing", label: "Pricing" },
-      { href: "/#download", label: "Start" },
+      { href: "/", label: "Home" },
+      { href: "/features/", label: "What it does" },
+      { href: "/agents/", label: "Agents" },
+      { href: "/pricing/", label: "Pricing" },
+      { href: "/features/#roadmap", label: "Roadmap" },
     ],
   },
   {
-    title: "Project",
+    title: "Company",
     links: [
+      { href: "/about/", label: "About" },
       { href: APP, label: "Sign in" },
-      { href: "/#data", label: "Your data" },
+      { href: "/pricing/#data", label: "Your data" },
       { href: "/privacy.html", label: "Privacy" },
       { href: "/terms.html", label: "Terms" },
       { href: LICENSE, label: "License" },

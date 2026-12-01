@@ -63,10 +63,11 @@ const STEPS = [
   },
 ];
 
-export function Team() {
+export function Team({ header = true }: { header?: boolean }) {
   return (
-    <section id="team" aria-labelledby="team-title" className="relative py-28 sm:py-36">
+    <section id="team" aria-labelledby={header ? "team-title" : undefined} className={`relative ${header ? "py-28 sm:py-36" : "pb-28 sm:pb-36"}`}>
       <div className="k-container">
+        {header && (
         <SectionHeader
           id="team-title"
           eyebrow="Your team"
@@ -78,8 +79,9 @@ export function Team() {
           }
           lede="Tell Kestrel what you run and it puts together the specialists you need. Each one has a job, its own tools and a schedule, and every step it takes is in a log you can read."
         />
+        )}
 
-        <ol className="k-reveal mt-14 grid gap-4 md:grid-cols-3">
+        <ol className={`k-reveal grid gap-4 md:grid-cols-3 ${header ? "mt-14" : ""}`}>
           {STEPS.map((s) => (
             <li key={s.n} className="k-card flex gap-4 p-6">
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 font-mono text-[13px] font-semibold text-accent">

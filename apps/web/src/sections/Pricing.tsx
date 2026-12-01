@@ -21,17 +21,17 @@ const PLANS = [
   },
 ];
 
-export function Pricing() {
+export function Pricing({ header = true, more = false }: { header?: boolean; more?: boolean }) {
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="relative py-24 sm:py-32">
+    <section id="pricing" aria-labelledby="pricing-title" className={`relative ${header ? "py-24 sm:py-32" : "pb-24 sm:pb-32"}`}>
       <div className="k-container">
-        <SectionHeader
+        {header && <SectionHeader
           id="pricing-title"
           eyebrow="Pricing"
           title="Free to start. Pay for the always-on part."
           lede="Plans pay for the server that keeps your agents and routines running while your iPad sleeps. Paid plans aren't open yet: until they are, everything is free. Models on your own keys are billed by those providers, not by Kestrel."
-        />
-        <ul className="k-reveal mt-14 grid gap-4 md:grid-cols-3">
+        />}
+        <ul className={`k-reveal grid gap-4 md:grid-cols-3 ${header ? "mt-14" : ""}`}>
           {PLANS.map((p) => (
             <li key={p.name} className="k-card flex flex-col p-7">
               <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">{p.name}</h3>
@@ -54,6 +54,11 @@ export function Pricing() {
           <a href={APP} className="k-btn k-btn-accent">
             Start free
           </a>
+          {more && (
+            <a href="/pricing/" className="k-btn ml-3">
+              Compare plans
+            </a>
+          )}
         </div>
       </div>
     </section>

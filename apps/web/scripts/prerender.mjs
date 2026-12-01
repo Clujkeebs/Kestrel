@@ -10,6 +10,10 @@ const { render } = await import(pathToFileURL(join(ssrDir, "entry-server.js")).h
 
 const pages = [
   ["index.html", "home"],
+  ["features/index.html", "features"],
+  ["agents/index.html", "agents"],
+  ["pricing/index.html", "pricing"],
+  ["about/index.html", "about"],
   ["404.html", "404"],
   ["terms.html", "terms"],
   ["privacy.html", "privacy"],

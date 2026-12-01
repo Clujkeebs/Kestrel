@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { Wordmark } from "../components/marks";
 import { APP } from "../lib/links";
+import type { PageName } from "../site";
 
-const LINKS = [
-  { href: "#team", label: "Agents" },
-  { href: "#features", label: "Features" },
-  { href: "#pricing", label: "Pricing" },
-  { href: "#open-source", label: "Open source" },
-  { href: "#download", label: "Start" },
+const LINKS: { href: string; label: string; page: PageName }[] = [
+  { href: "/features/", label: "What it does", page: "features" },
+  { href: "/agents/", label: "Agents", page: "agents" },
+  { href: "/pricing/", label: "Pricing", page: "pricing" },
+  { href: "/about/", label: "About", page: "about" },
 ];
 
-export function Nav() {
+export function Nav({ current = "home" }: { current?: PageName }) {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -43,14 +43,18 @@ export function Nav() {
       }`}
     >
       <nav aria-label="Primary" className="k-container flex h-16 items-center justify-between gap-4">
-        <a href="#top" className="-m-1.5 rounded-lg p-1.5" aria-label="Kestrel OS home">
+        <a href="/" className="-m-1.5 rounded-lg p-1.5" aria-label="Kestrel home">
           <Wordmark />
         </a>
 
         <ul className="hidden items-center gap-1 md:flex">
           {LINKS.map((l) => (
             <li key={l.href}>
-              <a href={l.href} className="rounded-lg px-3 py-2 text-[14px] text-mute transition-colors hover:text-ink">
+              <a
+                href={l.href}
+                aria-current={current === l.page ? "page" : undefined}
+                className={`rounded-lg px-3 py-2 text-[14px] transition-colors hover:text-ink ${current === l.page ? "text-ink" : "text-mute"}`}
+              >
                 {l.label}
               </a>
             </li>
@@ -80,6 +84,7 @@ export function Nav() {
             <li key={l.href}>
               <a
                 href={l.href}
+                aria-current={current === l.page ? "page" : undefined}
                 onClick={() => setOpen(false)}
                 className="flex h-12 items-center border-b border-white/[0.04] text-[16px] text-ink last:border-0"
               >

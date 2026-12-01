@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Contours } from "../components/Contours";
 import { APP } from "../lib/links";
 
@@ -21,7 +21,7 @@ export function Hero() {
       <div className="k-container">
         <div className="mx-auto flex max-w-[980px] flex-col items-center text-center">
           <a
-            href="#roadmap"
+            href="/agents/"
             className="k-reveal group inline-flex items-center gap-2.5 rounded-full bg-white/[0.04] py-1.5 pr-3 pl-2 text-[13px] text-mute ring-1 ring-white/[0.09] ring-inset transition-colors hover:bg-white/[0.07] hover:text-ink"
           >
             <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/[0.12] px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.04em] text-accent">
@@ -52,9 +52,9 @@ export function Hero() {
               Start free in your browser
               <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
             </a>
-            <a href="#features" className="k-btn h-12 px-6 text-[15px]">
+            <a href="/features/" className="k-btn h-12 px-6 text-[15px]">
               See what it does
-              <ArrowDown size={16} strokeWidth={2.2} aria-hidden="true" />
+              <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />
             </a>
           </div>
           <p className="k-reveal mt-6 font-mono text-[12px] tracking-[0.02em] text-faint [--k-delay:300ms]">
