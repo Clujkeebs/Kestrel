@@ -54,9 +54,20 @@ export function snapRect(side: "left" | "right"): Rect {
   return side === "left" ? { ...m, w: half } : { ...m, x: m.x + half + EDGE, w: m.w - half - EDGE };
 }
 
-/** Keep at least a grabbable strip of the title bar on screen. */
+/**
+ * Keep a window reachable. With a mouse, at least a grabbable strip of the title bar stays on
+ * screen; on a touch screen the whole window stays on screen and above the dock, because a
+ * finger can't fish a half-hidden window back out.
+ */
 export function clampRect(r: Rect): Rect {
   const { w: vw, h: vh } = viewport();
+  if (touchLayout()) {
+    const w = Math.min(Math.max(r.w, 280), vw - EDGE * 2);
+    const h = Math.min(Math.max(r.h, 200), vh - MENU_H - EDGE - dockReserve());
+    const x = Math.min(Math.max(r.x, EDGE), vw - EDGE - w);
+    const y = Math.min(Math.max(r.y, MENU_H + EDGE), vh - dockReserve() - h);
+    return { x, y, w, h };
+  }
   const w = Math.min(r.w, vw - EDGE * 2);
   const h = Math.min(r.h, vh - MENU_H - EDGE * 2);
   const x = Math.min(Math.max(r.x, -w + 120), vw - 120);

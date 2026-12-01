@@ -30,6 +30,7 @@ const MIN_SCALE = 0.06;
 
 function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolean; exposeRect: Rect | null }) {
   const win = useWindows((s) => s.windows[id]);
+  const coarse = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches ?? false);
   const { focus, close, minimize, toggleMaximize, setRect, setMode } = useWindows.getState();
   const setSnap = useSnapPreview((s) => s.set);
   const [live, setLive] = useState<Rect | null>(null);
@@ -248,6 +249,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
       >
         {/* Title bar */}
         <div
+          style={{ touchAction: "none" }}
           onPointerDown={onTitleDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -325,7 +327,10 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
         HANDLES.map((h) => (
           <div
             key={h.dir}
-            className={`absolute z-20 ${h.cls}`}
+            // A finger needs a bigger target than a pointer, and no page panning while it drags.
+            className={`absolute z-20 touch-none ${h.cls} ${coarse && h.dir.length === 2 ? "!size-[34px]" : ""} ${
+              coarse && h.dir.length === 2 ? (h.dir[0] === "n" ? "!top-[-14px]" : "!bottom-[-14px]") : ""
+            } ${coarse && h.dir.length === 2 ? (h.dir[1] === "w" ? "!left-[-14px]" : "!right-[-14px]") : ""}`}
             style={{ cursor: h.cursor }}
             onPointerDown={onResizeDown(h.dir, h.cursor)}
             onPointerMove={onMove}

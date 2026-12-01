@@ -73,8 +73,16 @@ describe("color", () => {
 describe("layout", () => {
   it("keeps windows below the menu bar and grabbable", () => {
     const r = clampRect({ x: -5000, y: -50, w: 400, h: 300 });
-    expect(r.y).toBe(MENU_H);
+    expect(r.y).toBeGreaterThanOrEqual(MENU_H);
     expect(r.x + r.w).toBeGreaterThanOrEqual(120);
+  });
+  it("on a touch-size screen keeps the whole window on screen and above the dock", () => {
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
+    const r = clampRect({ x: -13, y: 700, w: 900, h: 600 });
+    expect(r.x).toBeGreaterThanOrEqual(8);
+    expect(r.x + r.w).toBeLessThanOrEqual(1024 - 8);
+    expect(r.y + r.h).toBeLessThanOrEqual(768 - 92);
   });
   it("snaps halves that tile the maximized area", () => {
     const m = maximizedRect();
