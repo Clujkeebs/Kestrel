@@ -332,7 +332,7 @@ function AgentPicker() {
   const activeId = useTeam((s) => s.activeId);
   if (agents.length === 0) return <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>;
   return (
-    <div className="min-w-0 flex-1">
+    <div className="min-w-[108px] flex-1">
       <select
         aria-label="Talk to"
         value={activeId ?? ""}
@@ -507,9 +507,12 @@ export function AiDrawer() {
         <Orb size={18} live={streaming} />
         <AgentPicker />
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
-        <span className="flex h-[20px] items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
-          <span className="size-[5px] rounded-full bg-realm" />
-          {realm.name}
+        <span
+          title={realm.name}
+          className="flex h-[20px] min-w-0 shrink items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+        >
+          <span className="size-[5px] shrink-0 rounded-full bg-realm" />
+          <span className="max-w-[84px] truncate">{realm.name}</span>
         </span>
         {messages.length > 0 && (
           <button

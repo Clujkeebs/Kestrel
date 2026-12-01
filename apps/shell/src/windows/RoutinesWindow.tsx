@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlarmClock, Copy, Link2, Mail, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
 import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
-import { ghost, hasHost, inServer, mail, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
+import { ghost, hasHost, inServer, mail, mcp, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
 import { describeRunCost, runCost } from "../lib/runCost";
 import { relativeTime } from "../lib/time";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
@@ -458,6 +458,26 @@ export function RoutinesWindow() {
   // Routines live in their own space; say how many wait in the others, with a way there.
   const [elsewhere, setElsewhere] = useState<{ slug: string; name: string; n: number }[]>([]);
   const allRealms = useRealms(useShallow((s) => s.realms));
+  // What a routine's instructions rely on that isn't connected yet, so it doesn't run blind.
+  const [linked, setLinked] = useState<{ mail: boolean; names: string[] } | null>(null);
+  useEffect(() => {
+    if (!hasHost()) return;
+    void Promise.all([mail.status().catch(() => null), mcp.list().catch(() => [])]).then(([m, list]) =>
+      setLinked({
+        mail: !!m?.connected,
+        names: list.filter((x) => x.state === "ready").map((x) => `${x.config.name} ${x.serverName ?? ""}`.toLowerCase()),
+      }),
+    );
+  }, []);
+  const needs = (r: Routine): string[] => {
+    if (!linked || r.kind !== "prompt") return [];
+    const t = r.target.toLowerCase();
+    const out: string[] = [];
+    if ((r.schedule === "on:email" || /\b(e-?mail|inbox)\b/.test(t)) && !linked.mail) out.push("email");
+    for (const svc of ["stripe", "shopify", "notion", "todoist"])
+      if (t.includes(svc) && !linked.names.some((n) => n.includes(svc))) out.push(svc[0]!.toUpperCase() + svc.slice(1));
+    return out;
+  };
   const [recipes, setRecipes] = useState<GhostRecipe[]>([]);
   const [adding, setAdding] = useState(false);
   const [preset, setPreset] = useState<Preset | null>(null);
@@ -578,6 +598,15 @@ export function RoutinesWindow() {
                         {r.runner === "metal" ? "Your server" : inServer() ? "Runs with the app closed" : "This computer"}
                       </span>
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
+                      {needs(r).map((n) => (
+                        <span
+                          key={n}
+                          className="rounded-full bg-accent/[0.12] px-1.5 py-px text-[10px] text-accent"
+                          data-testid="routine-needs"
+                        >
+                          Needs {n} connected
+                        </span>
+                      ))}
                     </div>
                     <div className="truncate text-[11px] text-faint">
                       <span className="text-mute">{describeSchedule(r.schedule)}</span> ·{" "}

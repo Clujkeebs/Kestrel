@@ -65,12 +65,14 @@ export function groupTasks(tasks: Task[], now: Date): Group[] {
 
 function TaskRow({
   t,
+  index = 0,
   now,
   showSpace,
   onToggle,
   onDelete,
 }: {
   t: Task;
+  index?: number;
   now: Date;
   showSpace: boolean;
   onToggle: () => void;
@@ -83,7 +85,10 @@ function TaskRow({
   // A task made with a draft ("Send reminder to Mrs. Ortiz", notes "Kestrel/Drafts/…") opens it.
   const draft = `${t.title} ${t.notes ?? ""}`.match(/Kestrel\/Drafts\/[^\s"”')]+/)?.[0]?.replace(/[.,;:]+$/, "");
   return (
-    <li className="group/task flex items-start gap-3 rounded-[10px] px-2 py-2 transition-colors hover:bg-white/[0.035]">
+    <li
+      className="group/task flex animate-k-step-in items-start gap-3 rounded-[10px] px-2 py-2 transition-colors hover:bg-white/[0.035]"
+      style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+    >
       <button
         onClick={onToggle}
         aria-label={done ? `Mark “${t.title}” not done` : `Done: ${t.title}`}
@@ -93,7 +98,7 @@ function TaskRow({
             : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.28)] hover:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
         }`}
       >
-        {done && <Check className="size-3" strokeWidth={3} />}
+        {done && <Check className="size-3 animate-k-check" strokeWidth={3} />}
       </button>
       <div className="min-w-0 flex-1">
         <div className={`text-[14px] leading-snug ${done ? "text-faint line-through decoration-white/25" : "text-ink"}`}>{t.title}</div>
@@ -310,10 +315,11 @@ export function TodayPanel() {
                 <span className="ml-1.5 font-normal text-faint">{g.items.length}</span>
               </h2>
               <ul>
-                {g.items.map((t) => (
+                {g.items.map((t, n) => (
                   <TaskRow
                     key={t.id}
                     t={t}
+                    index={n}
                     now={now}
                     showSpace={showSpace}
                     onToggle={() => void toggle(t)}

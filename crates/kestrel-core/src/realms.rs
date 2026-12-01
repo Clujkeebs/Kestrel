@@ -822,14 +822,29 @@ impl RealmStore {
     }
 }
 
-/// `text` without trailing "[Done in this reply: …]" lines.
+/// `text` without "[Done in this reply: …]" lines, and without a paragraph it already said
+/// word for word (a model that writes its summary again after a last step).
 pub fn without_done_note(text: &str) -> String {
-    text.lines()
+    let cleaned = text
+        .lines()
         .filter(|l| !l.trim_start().starts_with("[Done in this reply:"))
         .collect::<Vec<_>>()
-        .join("\n")
-        .trim_end()
-        .to_string()
+        .join("\n");
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<&str> = Vec::new();
+    for para in cleaned.split("\n\n") {
+        let key: String = para
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if key.len() >= 40 && seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push(para);
+    }
+    out.join("\n\n").trim_end().to_string()
 }
 
 #[cfg(test)]
@@ -1030,5 +1045,15 @@ mod tests {
             ..Default::default()
         };
         assert!(s.update("realm_ebay", bad).is_err());
+    }
+
+    #[test]
+    fn a_summary_said_twice_is_kept_once() {
+        let t = "Done. Price updated to $1,849 based on recent sold prices.\n\nDraft saved.\n\nDone. Price updated to $1,849 based on recent sold prices.";
+        assert_eq!(
+            without_done_note(t),
+            "Done. Price updated to $1,849 based on recent sold prices.\n\nDraft saved."
+        );
+        assert_eq!(without_done_note("Ok.\n\nOk."), "Ok.\n\nOk.");
     }
 }

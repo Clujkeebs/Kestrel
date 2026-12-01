@@ -114,8 +114,25 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         className="block h-full w-full border-0 bg-transparent"
-        style={{ colorScheme: "dark", opacity: ready ? 1 : 0, transition: "opacity 200ms" }}
+        style={{ colorScheme: "dark", opacity: ready ? 1 : 0, transition: "opacity 260ms" }}
       />
+      {/* While the sandbox starts: the app's name over placeholder rows, never a blank window. */}
+      {!ready && !error && (
+        <div className="pointer-events-none absolute inset-0 animate-k-fade p-5" aria-label={`Opening ${app.title}`} role="status">
+          <div className="text-[17px] font-semibold text-ink">{app.title}</div>
+          <div className="mt-1 h-3 w-1/3 rounded bg-white/[0.06]" />
+          <div className="mt-5 grid grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="k-skeleton h-16 rounded-[12px]" style={{ animationDelay: `${i * 120}ms` }} />
+            ))}
+          </div>
+          <div className="mt-4 space-y-2.5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="k-skeleton h-11 rounded-[10px]" style={{ animationDelay: `${i * 120 + 200}ms` }} />
+            ))}
+          </div>
+        </div>
+      )}
       {error && (
         <div role="alert" className="k-glass absolute inset-x-4 bottom-4 rounded-[12px] p-3 text-[12px]">
           <div className="font-medium text-ink">{app.title} hit an error</div>

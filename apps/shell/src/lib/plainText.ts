@@ -19,5 +19,17 @@ export function plainText(md: string): string {
 
 /** Kestrel's own history note ("[Done in this reply: …]") that a model sometimes copies into its answer. */
 export function withoutDoneNote(text: string): string {
-  return text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "").trimEnd();
+  const cleaned = text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "");
+  // A paragraph said again word for word (a summary written twice) shows once.
+  const seen = new Set<string>();
+  return cleaned
+    .split("\n\n")
+    .filter((p) => {
+      const key = p.split(/\s+/).join(" ").trim().toLowerCase();
+      if (key.length >= 40 && seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .join("\n\n")
+    .trimEnd();
 }
