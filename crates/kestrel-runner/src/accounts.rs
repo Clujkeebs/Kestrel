@@ -173,6 +173,12 @@ impl Accounts {
         .map_err(|e| e.to_string())?;
         // Recovery codes (a forgotten password without email): stored hashed, one use each.
         let _ = db.execute("ALTER TABLE accounts ADD COLUMN recovery_hash TEXT", []);
+        // Sign-ins survive restarts and deploys. Only a hash of each session id is stored.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS sessions (
+                id_hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL);",
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self {
             identity: master_identity(dir)?,
             dir: dir.to_path_buf(),
@@ -210,6 +216,41 @@ impl Accounts {
 
     fn db(&self) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Remember a signed-in session until `expires` (ms).
+    pub fn session_put(&self, sid: &str, account: &str, expires: i64) {
+        let _ = self.db().execute(
+            "INSERT OR REPLACE INTO sessions (id_hash, account, expires) VALUES (?1, ?2, ?3)",
+            rusqlite::params![session_hash(sid), account, expires],
+        );
+    }
+
+    /// The account a live session belongs to (expired ones are cleared on the way).
+    pub fn session_account(&self, sid: &str) -> Option<String> {
+        let db = self.db();
+        let now = kestrel_core::realms::now_ms();
+        let _ = db.execute("DELETE FROM sessions WHERE expires <= ?1", [now]);
+        db.query_row(
+            "SELECT account FROM sessions WHERE id_hash = ?1",
+            [session_hash(sid)],
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
+    pub fn session_drop(&self, sid: &str) {
+        let _ = self.db().execute(
+            "DELETE FROM sessions WHERE id_hash = ?1",
+            [session_hash(sid)],
+        );
+    }
+
+    /// Sign this account out everywhere (password reset, account deleted).
+    pub fn sessions_drop_for(&self, account: &str) {
+        let _ = self
+            .db()
+            .execute("DELETE FROM sessions WHERE account = ?1", [account]);
     }
 
     pub fn count(&self) -> i64 {
@@ -543,6 +584,14 @@ impl Accounts {
     }
 }
 
+fn session_hash(sid: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(sid.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -686,5 +735,26 @@ mod tests {
         assert_eq!(a2.get(&sam.id).unwrap().model, "z-ai/glm-5:free");
         assert!(a2.set_model(&sam.id, "nope", "x").is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sessions_survive_a_restart_and_sign_out_everywhere() {
+        let dir = std::env::temp_dir().join(format!("ksess-{}", kestrel_core::realms::now_ms()));
+        let far = kestrel_core::realms::now_ms() + 60_000;
+        {
+            let a =
+                Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+            a.session_put("s1", "acct_a", far);
+            a.session_put("s2", "acct_a", far);
+            a.session_put("old", "acct_a", 1);
+        }
+        let a = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
+        assert_eq!(a.session_account("s1").as_deref(), Some("acct_a"));
+        assert_eq!(a.session_account("old"), None);
+        a.session_drop("s1");
+        assert_eq!(a.session_account("s1"), None);
+        a.sessions_drop_for("acct_a");
+        assert_eq!(a.session_account("s2"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

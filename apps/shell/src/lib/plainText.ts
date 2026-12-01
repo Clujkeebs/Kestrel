@@ -16,3 +16,8 @@ export function plainText(md: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Kestrel's own history note ("[Done in this reply: …]") that a model sometimes copies into its answer. */
+export function withoutDoneNote(text: string): string {
+  return text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "").trimEnd();
+}

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { FileEntry, FileListing, FilePlace, FilePreview } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
-import { fileToBase64, files, hasHost } from "../lib/host";
+import { fileToBase64, files, hasHost, inServer } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { relativeTime } from "../lib/time";
 import { useShell } from "../stores/shellStore";
@@ -133,6 +133,8 @@ function FileBrowser({ windowId, props }: AppProps) {
 
   const open = (e: FileEntry) => {
     if (e.isDir) void go(e.path);
+    // In a browser there's no other app to hand it to: the preview here is the file.
+    else if (inServer()) setSelected(e.path);
     else void files.open(e.path).catch((err) => setError(msg(err)));
   };
 
@@ -422,9 +424,11 @@ function FileBrowser({ windowId, props }: AppProps) {
                   {humanSize(sel.size)} · {sel.modifiedMs ? relativeTime(sel.modifiedMs) : ""}
                 </div>
                 <div className="mt-2.5 flex gap-1.5">
-                  <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
-                    <ExternalLink className="size-3.5" /> Open
-                  </button>
+                  {!inServer() && (
+                    <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
+                      <ExternalLink className="size-3.5" /> Open
+                    </button>
+                  )}
                   {preview?.text && (
                     <button className="k-btn !h-7 !text-[11.5px]" onClick={copyText} data-testid="file-copy">
                       <Copy className="size-3.5" /> {copied ? "Copied" : "Copy"}

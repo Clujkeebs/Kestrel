@@ -30,8 +30,6 @@ const MAX_SYNC_BODY: usize = 128 * 1024 * 1024;
 
 pub struct Bridge {
     pub accounts: Arc<Accounts>,
-    /// Session id → (account id, expiry ms). Kept in memory: a restart signs everyone out.
-    pub sessions: Mutex<HashMap<String, (String, i64)>>,
     /// One agent turn per account at a time.
     pub busy: Mutex<std::collections::HashSet<String>>,
     /// Each signed-in account's running OS (shared by all its tabs and the phone app).
@@ -335,7 +333,6 @@ impl Bridge {
     pub fn new(accounts: Arc<Accounts>) -> Self {
         Self {
             accounts,
-            sessions: Mutex::new(HashMap::new()),
             busy: Mutex::new(Default::default()),
             oses: Mutex::new(HashMap::new()),
             push: None,
@@ -610,10 +607,7 @@ impl Bridge {
     }
 
     fn session_account(&self, sid: &str) -> Option<String> {
-        let now = kestrel_core::realms::now_ms();
-        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        s.retain(|_, (_, exp)| *exp > now);
-        s.get(sid).map(|(a, _)| a.clone())
+        self.accounts.session_account(sid)
     }
 
     /// Bearer session (apps) or cookie + X-Kestrel header (browsers).
@@ -635,10 +629,7 @@ impl Bridge {
     fn start_session(&self, req: &Request, acct: &Account) -> Reply {
         let sid = kestrel_core::realms::random_hex(32);
         let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
-        self.sessions
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(sid.clone(), (acct.id.clone(), exp));
+        self.accounts.session_put(&sid, &acct.id, exp);
         let secure = if req.secure_context { "; Secure" } else { "" };
         let mut r = Reply::json(
             200,
@@ -929,10 +920,7 @@ impl Bridge {
                 return match res {
                     Ok(acct) => {
                         // Anyone else signed in with the old password is signed out.
-                        self.sessions
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .retain(|_, (a, _)| *a != acct.id);
+                        self.accounts.sessions_drop_for(&acct.id);
                         self.start_session(&req, &acct)
                     }
                     Err(e) => {
@@ -980,10 +968,7 @@ impl Bridge {
                     .into_iter()
                     .flatten()
                 {
-                    self.sessions
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .remove(sid);
+                    self.accounts.session_drop(sid);
                 }
                 let mut r = Reply::json(200, json!({ "ok": true }));
                 r.set_cookie =
@@ -1119,10 +1104,7 @@ impl Bridge {
                     {
                         os.shutdown();
                     }
-                    self.sessions
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .retain(|_, (a, _)| *a != acct.id);
+                    self.accounts.sessions_drop_for(&acct.id);
                     let mut r = Reply::json(200, json!({ "ok": true }));
                     r.set_cookie = Some(
                         "kestrel_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0".into(),

@@ -684,6 +684,13 @@ impl RealmStore {
     }
 
     pub fn append_reply(&self, realm_id: &str, r: Reply<'_>) -> Result<i64, RealmError> {
+        // A model sometimes copies the history note ("[Done in this reply: …]") into its
+        // answer; it's Kestrel's bookkeeping, not part of what they read.
+        let clean = without_done_note(r.content);
+        let r = Reply {
+            content: &clean,
+            ..r
+        };
         let db = self.db();
         let u = r.usage;
         db.execute(
@@ -813,6 +820,16 @@ impl RealmStore {
             .execute("DELETE FROM realm_messages WHERE realm_id=?1", [realm_id])?;
         Ok(())
     }
+}
+
+/// `text` without trailing "[Done in this reply: …]" lines.
+pub fn without_done_note(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with("[Done in this reply:"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_string()
 }
 
 #[cfg(test)]

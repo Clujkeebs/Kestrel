@@ -2497,23 +2497,27 @@ pub async fn run(
 /// Exact ages of the dates in app data ("2026-09-15: 77 days, 11 weeks ago"), so drafts and
 /// reports don't do date math in their heads ("about 6 weeks" for 11).
 fn date_ages(text: &str, today: chrono::NaiveDate) -> Option<String> {
+    // Bytes only: app data is full of "—", "é" and emoji, and slicing a str mid-character panics.
     let mut seen = std::collections::BTreeSet::new();
     let b = text.as_bytes();
-    let mut i = 0;
-    while i + 10 <= b.len() && seen.len() < 40 {
-        let w = &text[i..i + 10];
-        let shape = w.bytes().enumerate().all(|(k, c)| match k {
-            4 | 7 => c == b'-',
+    for i in 0..b.len().saturating_sub(9) {
+        if seen.len() >= 40 {
+            break;
+        }
+        let w = &b[i..i + 10];
+        let shape = w.iter().enumerate().all(|(k, c)| match k {
+            4 | 7 => *c == b'-',
             _ => c.is_ascii_digit(),
         });
-        let edge = |j: usize| j >= b.len() || !b[j].is_ascii_digit();
-        if shape && (i == 0 || !b[i - 1].is_ascii_digit()) && edge(i + 10) {
-            if let Ok(d) = chrono::NaiveDate::parse_from_str(w, "%Y-%m-%d") {
+        let before = i == 0 || !b[i - 1].is_ascii_digit();
+        let after = i + 10 >= b.len() || !b[i + 10].is_ascii_digit();
+        if shape && before && after {
+            let d = std::str::from_utf8(w)
+                .ok()
+                .and_then(|x| chrono::NaiveDate::parse_from_str(x, "%Y-%m-%d").ok());
+            if let Some(d) = d {
                 seen.insert(d);
             }
-            i += 10;
-        } else {
-            i += text[i..].chars().next().map_or(1, char::len_utf8);
         }
     }
     if seen.is_empty() {

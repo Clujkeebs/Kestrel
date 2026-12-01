@@ -264,7 +264,7 @@ impl Files {
         self.resolve(p)
     }
 
-    /// Create a NEW text file (never overwrites). Parent must exist inside the root.
+    /// Create a NEW text file (never overwrites), making missing folders inside the root.
     pub fn write_new(&self, path: &str, content: &str) -> Result<String, FileError> {
         if content.len() > 1024 * 1024 {
             return Err(FileError::Invalid(
@@ -282,6 +282,16 @@ impl Files {
             .and_then(|n| n.to_str())
             .ok_or_else(|| FileError::Invalid("Missing file name.".into()))?;
         let parent = abs.parent().ok_or(FileError::OutsideRoot)?;
+        // "Kestrel/Drafts/x.txt" in a fresh home: make the missing folders first (only plain
+        // names under the root; resolve() below still checks where they really lead).
+        if let Ok(rel) = parent.strip_prefix(&self.root) {
+            if rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+            {
+                let _ = fs::create_dir_all(self.root.join(rel));
+            }
+        }
         let dir = self.resolve(&parent.display().to_string())?;
         let target = dir.join(valid_name(name)?);
         // Kestrel's own folder (drafts, research, plans it wrote) may be edited in place, so a
@@ -445,8 +455,9 @@ mod tests {
     #[test]
     fn agents_edit_their_own_drafts_in_place_but_never_overwrite_yours() {
         let (f, dir) = sandbox();
-        fs::create_dir_all(dir.join("Kestrel/Drafts")).unwrap();
+        // A fresh home: the Drafts folder is made on the way.
         f.write_new("Kestrel/Drafts/plan.md", "v1").unwrap();
+        assert!(f.write_new("../outside/x.md", "no").is_err());
         f.write_new("Kestrel/Drafts/plan.md", "v2").unwrap();
         assert_eq!(
             fs::read_to_string(dir.join("Kestrel/Drafts/plan.md")).unwrap(),

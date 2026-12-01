@@ -1,3 +1,4 @@
+import { withoutDoneNote } from "../lib/plainText";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRightLeft,
@@ -288,7 +289,7 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
       )}
       {m.content ? (
         <div className="text-[13px] select-text [&_p]:my-2">
-          <Markdown source={m.content} />
+          <Markdown source={withoutDoneNote(m.content)} />
           {streaming && <span className="ml-0.5 inline-block h-[13px] w-[6px] translate-y-[2px] animate-k-blink bg-accent" />}
         </div>
       ) : streaming && !m.tools?.length ? (
