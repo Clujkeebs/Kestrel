@@ -64,6 +64,8 @@ pub fn parse_search(html: &str) -> Vec<Match> {
                 .nth(1)
                 .map(|x| text(&format!("<x{}", x.split("</a>").next().unwrap_or(""))))
                 .unwrap_or_default();
+            let href = href.replace("&amp;", "&");
+            let href = href.as_str();
             let url = if href.starts_with("http") {
                 href.to_string()
             } else {
@@ -144,6 +146,40 @@ pub fn parse_product(html: &str) -> (Vec<(String, String)>, Vec<Sale>) {
     (grades, sales)
 }
 
+/// The match whose card number (and then most words) fit the query best.
+pub fn best_match(found: &[Match], query: &str) -> Option<usize> {
+    let q = query.to_lowercase();
+    let number: Option<String> = q
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '/')
+        .find_map(|w| {
+            let n = w.split('/').next().unwrap_or(w).trim_start_matches('#');
+            (!n.is_empty() && n.len() <= 4 && n.chars().all(|c| c.is_ascii_digit()))
+                .then(|| n.to_string())
+        });
+    let words: Vec<&str> = q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 1 && !w.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    let score = |m: &Match| -> i64 {
+        let t = format!("{} {}", m.title, m.set).to_lowercase();
+        let num = number.as_ref().is_some_and(|n| {
+            t.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| {
+                tok.trim_start_matches('0') == n.trim_start_matches('0') && !tok.is_empty()
+            })
+        });
+        let overlap = words.iter().filter(|w| t.contains(*w)).count() as i64;
+        // Words the title has that the query doesn't ("mega", "x") count a little against it.
+        let extra = m
+            .title
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 1 && !w.chars().all(|c| c.is_ascii_digit()) && !q.contains(*w))
+            .count() as i64;
+        (if num { 100 } else { 0 }) + overlap * 3 - extra
+    };
+    (0..found.len()).max_by_key(|&i| (score(&found[i]), -(i as i64)))
+}
+
 fn encode(q: &str) -> String {
     q.bytes()
         .map(|b| match b {
@@ -190,7 +226,13 @@ pub async fn sold_prices(query: &str) -> Result<String, String> {
             page,
         )
     } else {
-        let found = parse_search(&page);
+        let mut found = parse_search(&page);
+        // The right card is the one with the asked-for number ("199/165" → "#199"), not
+        // whichever the site lists first ("Mega Charizard X ex #125").
+        if let Some(i) = best_match(&found, q) {
+            let m = found.remove(i);
+            found.insert(0, m);
+        }
         let Some(first) = found.first().cloned() else {
             return Ok(format!("No sold prices found for “{q}” on PriceCharting (it covers trading cards, video games, Funko, comics and LEGO). Try the card number and set, or use web_search for other items."));
         };
@@ -277,13 +319,27 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn live_sold_prices() {
-        let out = sold_prices("Umbreon VMAX 215 Evolving Skies")
-            .await
-            .unwrap();
+        let out = sold_prices("Charizard ex 199/165 SIR").await.unwrap();
         println!("{out}");
         assert!(
             out.contains("PSA 10") && out.contains("Recent sales"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn picks_the_card_with_the_asked_number() {
+        let m = |t: &str| Match {
+            title: t.into(),
+            set: "Pokemon".into(),
+            url: String::new(),
+        };
+        let found = vec![
+            m("Mega Charizard X ex #125"),
+            m("Charizard ex #199"),
+            m("Charizard ex #223"),
+        ];
+        assert_eq!(best_match(&found, "Charizard ex 199/165 SIR"), Some(1));
+        assert_eq!(best_match(&found, "charizard ex"), Some(1));
     }
 }

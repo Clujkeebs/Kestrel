@@ -15,3 +15,12 @@ describe("withoutDoneNote", () => {
     expect(withoutDoneNote("Plain answer.")).toBe("Plain answer.");
   });
 });
+
+import { plainStep } from "../components/AiDrawer";
+describe("plainStep", () => {
+  it("reads like words, not code", () => {
+    expect(plainStep("Open https://www.pricecharting.com/search/products?q=x")).toBe("Open pricecharting.com");
+    expect(plainStep("Build desktop widget ReadyToShip")).toBe("Build desktop widget Ready To Ship");
+    expect(plainStep("Connect zapier")).toBe("Connect Zapier");
+  });
+});

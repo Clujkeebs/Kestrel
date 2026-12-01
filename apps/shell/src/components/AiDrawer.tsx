@@ -66,7 +66,15 @@ function Orb({ size = 72, live = false }: { size?: number; live?: boolean }) {
 
 const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n));
 
-const RISK_LABEL = { read: "read", create: "create", modify: "modify", high: "high risk" } as const;
+const RISK_LABEL = { read: "looking", create: "adding", modify: "changing", high: "needs care" } as const;
+
+/** A step in plain words: links as their site, "ReadyToShip" as "Ready To Ship", "zapier" as "Zapier". */
+export function plainStep(summary: string): string {
+  return summary
+    .replace(/https?:\/\/(?:www\.)?([^/\s?#]+)[^\s]*/g, "$1")
+    .replace(/\b([A-Z][a-z]+)([A-Z][a-z]+)([A-Z][a-z]+)?\b/g, (_m, a: string, b: string, c?: string) => [a, b, c].filter(Boolean).join(" "))
+    .replace(/\b(zapier|stripe|notion|todoist|shopify|github|slack)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1));
+}
 
 /** A step that failed and then worked on the next try (same tool) shows once, as done. */
 export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
@@ -153,7 +161,7 @@ export function ToolCard({ t }: { t: ToolEvent }) {
           key={t.status}
           className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : t.status === "done" ? "animate-k-check" : ""}`}
         />
-        <span className="min-w-0 flex-1 truncate font-mono text-ink/85">{t.summary}</span>
+        <span className="min-w-0 flex-1 truncate text-ink/90">{plainStep(t.summary)}</span>
         {writtenFile(t) ? (
           <button
             className="k-btn !h-6 shrink-0 !px-2 !text-[11px]"
@@ -289,7 +297,14 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
           </button>
         )}
       </div>
-      {streaming && !m.content && !(m.tools ?? []).some((t) => t.status === "running") && <Waiting since={m.at} />}
+      {streaming && (m.tools ?? []).some((t) => t.status === "awaiting") ? (
+        <p className="flex animate-k-fade items-center gap-2 py-1 text-[12.5px] text-ink" data-testid="waiting-you">
+          <span className="size-2 animate-k-pulse rounded-full bg-accent" aria-hidden="true" />
+          Waiting for your OK below.
+        </p>
+      ) : (
+        streaming && !m.content && !(m.tools ?? []).some((t) => t.status === "running") && <Waiting since={m.at} />
+      )}
       {m.tools && m.tools.length > 0 && (
         <div className="mb-2 space-y-1">
           {foldRetried(m.tools).map((t) => (
@@ -485,7 +500,7 @@ export function AiDrawer() {
       aria-label="AI Drawer"
       aria-hidden={!open}
       data-pinned={pinned || undefined}
-      className={`k-glass-strong absolute right-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)] ${
+      className={`k-glass-strong !bg-[rgb(14_14_18)] absolute right-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)] ${
         pinned ? "top-[38px] bottom-2 z-[8000]" : "top-[38px] bottom-2"
       }`}
       style={{

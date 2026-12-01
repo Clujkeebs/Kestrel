@@ -182,7 +182,7 @@ test("First run: the setup guide talks, reads your files, builds your setup, the
   assert.match(sent.at(-1), /A file about me in Context: prices\.txt/);
   await ob.getByLabel("Message").fill("Mon and Fri. Build it.");
   await page.keyboard.press("Enter");
-  await ob.getByText("Build desktop widget ShipDays").waitFor();
+  await ob.getByText("Build desktop widget Ship Days").waitFor();
   await ob.getByRole("button", { name: "Show my desktop" }).click();
   await page.waitForTimeout(300);
   assert.equal(await ob.count(), 0, "the guide steps aside");

@@ -211,7 +211,18 @@ export function Stat({
   hint?: ReactNode;
   tone?: "accent" | "good" | "bad";
 }) {
-  const color = tone === "accent" ? "text-accent" : tone === "good" ? "text-ok" : tone === "bad" ? "text-danger" : "text-ink";
+  // A "good" total that's below zero (a loss) is shown as one, not in green.
+  const negative = typeof value === "string" && /^[-−]/.test(value.trim());
+  const color =
+    tone === "accent"
+      ? "text-accent"
+      : tone === "good"
+        ? negative
+          ? "text-danger"
+          : "text-ok"
+        : tone === "bad"
+          ? "text-danger"
+          : "text-ink";
   return (
     <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
       <div className="text-[11px] text-mute">{label}</div>

@@ -266,7 +266,6 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
   );
 }
 
-const tok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const usd = (n: number) => "$" + n.toFixed(2);
 
 /** This month's use, per model: what it cost at list prices, or "Free". Never a guess. */
@@ -308,7 +307,7 @@ function UsageMeter() {
           <li key={r.provider + r.model} className="flex items-center gap-2 text-[12px]">
             <span className="min-w-0 flex-1 truncate text-mute">{r.free ? "Free model" : r.model}</span>
             <span className="font-mono text-[11px] text-faint tabular-nums">
-              {r.calls} {r.calls === 1 ? "reply" : "replies"} · {tok(r.inputTokens + r.cachedTokens + r.outputTokens)} tokens
+              {r.calls} {r.calls === 1 ? "reply" : "replies"}
             </span>
             <span className="w-[64px] text-right font-mono text-[12px] text-ink tabular-nums">
               {r.free ? "Free" : r.costUsd === null ? "—" : usd(r.costUsd)}
@@ -805,21 +804,23 @@ function UseClaude() {
     >
       <div className="text-[14px] font-semibold text-ink">Use your Claude</div>
       <p className="mt-1 text-[12px] leading-relaxed text-mute">
-        Two ways, both one tap. Anthropic doesn't let other apps sign in with a Claude subscription, so these are the ways it allows.
+        Pick one. Anthropic doesn't let other apps sign in with a Claude subscription, so these are the two ways it allows.
       </p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         <button
           className={`rounded-[10px] p-3 text-left transition-colors ${open === "sub" ? "bg-white/[0.08]" : "bg-black/20 hover:bg-white/[0.05]"}`}
           onClick={() => setOpen(open === "sub" ? null : "sub")}
         >
-          <div className="text-[13px] font-medium text-ink">I pay for Claude (Pro or Max)</div>
-          <div className="mt-0.5 text-[11.5px] text-mute">Use Kestrel inside Claude: your plan, your Claude, your Kestrel.</div>
+          <div className="text-[13px] font-medium text-ink">I pay for Claude (Pro or Max) →</div>
+          <div className="mt-0.5 text-[11.5px] text-mute">
+            Add Kestrel to the Claude app, so Claude can see and work on your list, apps and files. Uses your plan.
+          </div>
         </button>
         <button
           className={`rounded-[10px] p-3 text-left transition-colors ${open === "models" ? "bg-white/[0.08]" : "bg-black/20 hover:bg-white/[0.05]"}`}
           onClick={() => setOpen(open === "models" ? null : "models")}
         >
-          <div className="text-[13px] font-medium text-ink">Claude inside Kestrel{hasOr ? " · connected" : ""}</div>
+          <div className="text-[13px] font-medium text-ink">Claude for Kestrel's agents{hasOr ? " · connected" : " →"}</div>
           <div className="mt-0.5 text-[11.5px] text-mute">Opus, Sonnet and Haiku for Kestrel's agents and Auto, paid per use.</div>
         </button>
       </div>
