@@ -192,6 +192,7 @@ export function SeedsPane() {
           <PlanList title="Apps" items={pending.plan.apps ?? []} />
           <PlanList title="Agents" items={pending.plan.team ?? []} />
           <PlanList title="Rule cards (you approve each one)" items={pending.plan.rules ?? []} />
+          <PlanList title="Routines (paused: switch each on in Routines)" items={pending.plan.routines ?? []} />
           {pending.plan.skipped.length > 0 && (
             <div className="mb-2">
               <div className="k-label mb-1">Will be skipped</div>

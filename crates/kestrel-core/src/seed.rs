@@ -79,6 +79,9 @@ pub struct Seed {
     /// Rule cards. They always import as DRAFTS: the person installing approves each one.
     #[serde(default)]
     pub rules: Vec<SeedRule>,
+    /// Scheduled prompts. They always import PAUSED: the person switches on each one.
+    #[serde(default)]
+    pub routines: Vec<SeedRoutine>,
     #[serde(default)]
     pub secrets_stripped: bool,
 }
@@ -89,6 +92,18 @@ pub struct SeedAgent {
     pub role: String,
     #[serde(default)]
     pub tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SeedRoutine {
+    /// The seed realm it runs in ("" = the first space, Home).
+    #[serde(default)]
+    pub realm_slug: String,
+    pub name: String,
+    /// What to do each run, as a prompt.
+    pub prompt: String,
+    /// "daily:HH:MM", "days:mon,fri:HH:MM" or "every:<minutes>".
+    pub schedule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -227,7 +242,32 @@ impl RealmStore {
                 });
             }
         }
+        let slugs: std::collections::HashMap<String, String> = realms
+            .iter()
+            .map(|r| (r.id.clone(), r.slug.clone()))
+            .collect();
+        let home = realms.first().map(|r| r.id.clone()).unwrap_or_default();
+        // Prompt routines travel (scrubbed); recipe and email/webhook ones stay here.
+        let routines: Vec<SeedRoutine> = self
+            .routines(None)?
+            .into_iter()
+            .filter(|r| {
+                r.kind == "prompt"
+                    && crate::routines::parse_schedule(&r.schedule).is_ok_and(|s| !s.is_event())
+            })
+            .map(|r| SeedRoutine {
+                realm_slug: if r.realm_id == home {
+                    String::new()
+                } else {
+                    slugs.get(&r.realm_id).cloned().unwrap_or_default()
+                },
+                prompt: scrub_text(&r.target, &mut report),
+                name: r.name,
+                schedule: r.schedule,
+            })
+            .collect();
         let seed = Seed {
+            routines,
             schema_version: SCHEMA_VERSION.into(),
             name: name.trim().chars().take(80).collect(),
             author: author.trim().chars().take(80).collect(),
@@ -307,6 +347,8 @@ pub struct SeedPlan {
     pub team: Vec<String>,
     /// Rule cards (imported as drafts to approve).
     pub rules: Vec<String>,
+    /// Routines (imported paused).
+    pub routines: Vec<String>,
     /// Things that will be skipped, and why.
     pub skipped: Vec<String>,
 }
@@ -332,6 +374,7 @@ pub fn parse_seed(raw: &str) -> Result<Seed, RealmError> {
         || seed.widgets.len() > 24
         || seed.ghost_tab_recipes.len() > 100
         || seed.apps.len() > 32
+        || seed.routines.len() > 40
     {
         return Err(RealmError::Invalid(
             "That seed has more realms, widgets or recipes than Kestrel allows.".into(),
@@ -403,6 +446,30 @@ impl RealmStore {
                 Ok(()) if !r.title.trim().is_empty() => plan.rules.push(r.title.clone()),
                 Ok(()) => plan.skipped.push("rule card: missing title".into()),
                 Err(e) => plan.skipped.push(format!("rule card {}: {e}", r.title)),
+            }
+        }
+        for r in &seed.routines {
+            let sched = crate::routines::parse_schedule(&r.schedule);
+            if r.name.trim().is_empty() || r.name.chars().count() > 60 {
+                plan.skipped
+                    .push(format!("routine {}: invalid name", r.name));
+            } else if r.prompt.trim().is_empty() || r.prompt.chars().count() > 4000 {
+                plan.skipped.push(format!(
+                    "routine {}: its prompt is empty or too long",
+                    r.name
+                ));
+            } else if !r.realm_slug.is_empty()
+                && !seed.realms.iter().any(|x| x.slug == r.realm_slug)
+            {
+                plan.skipped
+                    .push(format!("routine {}: its space isn't in the seed", r.name));
+            } else if sched.as_ref().map_or(true, |s| s.is_event()) {
+                plan.skipped.push(format!(
+                    "routine {}: needs a time schedule (daily, days or every)",
+                    r.name
+                ));
+            } else {
+                plan.routines.push(r.name.clone());
             }
         }
         for r in &seed.ghost_tab_recipes {
@@ -554,6 +621,42 @@ impl RealmStore {
             }
         }
         plan.rules = rules;
+        let home = mine.first().map(|r| r.id.clone());
+        let mut routines = Vec::new();
+        for r in &seed.routines {
+            if !plan.routines.contains(&r.name) {
+                continue;
+            }
+            let realm = if r.realm_slug.is_empty() {
+                home.clone()
+            } else {
+                slug_map.get(&r.realm_slug).cloned()
+            };
+            let Some(realm_id) = realm else {
+                plan.skipped
+                    .push(format!("routine {}: its space wasn't added", r.name));
+                continue;
+            };
+            // Paused until the person switches it on; runs on Auto like the rest of Kestrel.
+            let draft = crate::routines::RoutineDraft {
+                id: None,
+                realm_id,
+                name: r.name.trim().to_string(),
+                kind: "prompt".into(),
+                target: r.prompt.trim().to_string(),
+                inputs: Default::default(),
+                schedule: r.schedule.trim().to_string(),
+                runner: "desktop".into(),
+                enabled: false,
+                provider: "kilo".into(),
+                model: "auto".into(),
+            };
+            match self.save_routine(&draft) {
+                Ok(x) => routines.push(x.name),
+                Err(e) => plan.skipped.push(format!("routine {}: {e}", r.name)),
+            }
+        }
+        plan.routines = routines;
         Ok(plan)
     }
 }
@@ -684,5 +787,36 @@ mod tests {
                 .to_string()
         )
         .is_err());
+    }
+
+    #[test]
+    fn routines_import_paused_in_their_space() {
+        let s = RealmStore::in_memory().unwrap();
+        let raw = serde_json::json!({
+            "schema_version": "1.0", "name": "Sam's setup", "theme": { "accent": "#FF5500" },
+            "realms": [{ "name": "Reselling", "slug": "reselling", "system_rules": "Cards and clothes.",
+                "default_brain_model": "", "default_hands_model": "", "accent_color": "#2A9D8F" }],
+            "routines": [
+                { "realm_slug": "reselling", "name": "Price check", "prompt": "Check prices.", "schedule": "days:mon,thu:08:30" },
+                { "name": "Morning brief", "prompt": "Brief me.", "schedule": "daily:07:30" },
+                { "name": "On mail", "prompt": "x", "schedule": "on:email" },
+                { "realm_slug": "nowhere", "name": "Lost", "prompt": "x", "schedule": "daily:09:00" }
+            ]
+        })
+        .to_string();
+        let plan = s.import_seed(&parse_seed(&raw).unwrap()).unwrap();
+        assert_eq!(plan.routines, vec!["Price check", "Morning brief"]);
+        assert_eq!(plan.skipped.len(), 2, "{:?}", plan.skipped);
+        let all = s.routines(None).unwrap();
+        assert!(all.iter().all(|r| !r.enabled && r.kind == "prompt"));
+        let reselling = s
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.name == "Reselling")
+            .unwrap();
+        assert!(all
+            .iter()
+            .any(|r| r.name == "Price check" && r.realm_id == reselling.id));
     }
 }

@@ -613,6 +613,8 @@ export interface SeedPlan {
   team: string[];
   /** Rule cards (they arrive as drafts to approve). */
   rules: string[];
+  /** Routines (they arrive paused; switch each on in Routines). */
+  routines?: string[];
   skipped: string[];
 }
 
