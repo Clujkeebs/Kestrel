@@ -95,7 +95,8 @@ await step("server really has what the guide said", async () => {
   if (n < 2) throw new Error("server has almost nothing: " + JSON.stringify(got));
 });
 await step("desktop shows what it built", async () => {
-  await ob.getByTestId("onboarding-done").click();
+  // Once the setup is ready, the card's "Go to Home" is the one way out.
+  await ob.getByTestId("onboarding-home").or(ob.getByTestId("onboarding-done")).first().click();
   await p.waitForTimeout(4000);
   await shot(p, "3-desktop");
   const frames = await p.locator("iframe").count();
