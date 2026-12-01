@@ -1739,7 +1739,16 @@ async fn execute(
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
             }
-            app_data_tool(&store, &call.name, i)
+            let out = app_data_tool(&store, &call.name, i)?;
+            Ok(
+                match (call.name == "read_app")
+                    .then(|| date_ages(&out, ctx.today()))
+                    .flatten()
+                {
+                    Some(ages) => format!("{out}\n{ages}"),
+                    None => out,
+                },
+            )
         }
         "remove_app" => {
             let (store, _) = ctx
@@ -2483,6 +2492,56 @@ pub async fn run(
     events.text(&note);
     text.push_str(&note);
     Ok((text, total))
+}
+
+/// Exact ages of the dates in app data ("2026-09-15: 77 days, 11 weeks ago"), so drafts and
+/// reports don't do date math in their heads ("about 6 weeks" for 11).
+fn date_ages(text: &str, today: chrono::NaiveDate) -> Option<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 10 <= b.len() && seen.len() < 40 {
+        let w = &text[i..i + 10];
+        let shape = w.bytes().enumerate().all(|(k, c)| match k {
+            4 | 7 => c == b'-',
+            _ => c.is_ascii_digit(),
+        });
+        let edge = |j: usize| j >= b.len() || !b[j].is_ascii_digit();
+        if shape && (i == 0 || !b[i - 1].is_ascii_digit()) && edge(i + 10) {
+            if let Ok(d) = chrono::NaiveDate::parse_from_str(w, "%Y-%m-%d") {
+                seen.insert(d);
+            }
+            i += 10;
+        } else {
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    if seen.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = seen
+        .into_iter()
+        .map(|d| {
+            let n = (today - d).num_days();
+            let span = |n: i64| {
+                let weeks = if n >= 14 {
+                    format!(", {} weeks", n / 7)
+                } else {
+                    String::new()
+                };
+                format!("{n} day{}{weeks}", if n == 1 { "" } else { "s" })
+            };
+            match n {
+                0 => format!("{d}: today"),
+                n if n > 0 => format!("{d}: {} ago", span(n)),
+                n => format!("{d}: in {}", span(-n)),
+            }
+        })
+        .collect();
+    Some(format!(
+        "Dates above, counted from today ({today}) — use these, don't work them out: {}.",
+        lines.join("; ")
+    ))
 }
 
 /// The reply points back at work from an earlier reply ("already", "in the previous step").
@@ -3858,5 +3917,18 @@ mod tests {
             "It's already live — I built everything in the previous step."
         ));
         assert!(!recaps_earlier("Built the Invoices app."));
+    }
+
+    #[test]
+    fn date_ages_are_exact() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let a = date_ages(
+            r#"[{"name":"Bella","last":"2026-09-15","next":"2026-12-04"}]"#,
+            today,
+        )
+        .unwrap();
+        assert!(a.contains("2026-09-15: 77 days, 11 weeks ago"), "{a}");
+        assert!(a.contains("2026-12-04: in 3 days"), "{a}");
+        assert!(date_ages("no dates, id 12026-09-150", today).is_none());
     }
 }

@@ -24,7 +24,7 @@ import type { AppProps } from "../apps/types";
 import { KestrelGlyph } from "../components/KestrelGlyph";
 import { switchRealm } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
-import { ACCENT_PRESETS, normalizeHex } from "../lib/color";
+import { ACCENT_PRESETS, inkFor, normalizeHex } from "../lib/color";
 import { fetchBootInfo, hasHost, inServer, MOD, openrouterSignIn, usageMonth, type ModelUsage } from "../lib/host";
 import { AccountPane } from "./AccountPane";
 import { LookPane } from "./LookPane";
@@ -574,6 +574,18 @@ function Appearance() {
       <LookPane />
       <div className="k-label mb-2.5">Accent</div>
       <div className="mb-3 flex flex-wrap gap-2.5">
+        {/* A color Kestrel or the hex box set shows as the one in use, not as "none of these". */}
+        {!ACCENT_PRESETS.some((p) => p.hex === s.accent.toUpperCase()) && (
+          <span className="flex items-center gap-2.5 rounded-[10px] bg-white/[0.07] py-2 pr-3.5 pl-2.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]">
+            <span
+              className="grid size-5 place-items-center rounded-full"
+              style={{ background: s.accent, boxShadow: `0 0 0 2px #121216, 0 0 0 3.5px ${s.accent}` }}
+            >
+              <Check className="size-3" style={{ color: inkFor(s.accent) }} strokeWidth={3} />
+            </span>
+            <span className="text-[12px] text-ink/90">Your color</span>
+          </span>
+        )}
         {ACCENT_PRESETS.map((p) => {
           const on = s.accent.toUpperCase() === p.hex;
           return (

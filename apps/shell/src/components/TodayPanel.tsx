@@ -12,6 +12,7 @@ import { ConnectorHealth } from "./ConnectorHealth";
 import { WaitingOnYou } from "./WaitingOnYou";
 import { BudgetNotice } from "./BudgetNotice";
 import { RulesWaiting } from "./RulesWaiting";
+import { openApp } from "../lib/actions";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -79,6 +80,8 @@ function TaskRow({
   const realm = showSpace ? found : undefined;
   const due = dueLabel(t.due, now);
   const done = !!t.doneAt;
+  // A task made with a draft ("Send reminder to Mrs. Ortiz", notes "Kestrel/Drafts/…") opens it.
+  const draft = `${t.title} ${t.notes ?? ""}`.match(/Kestrel\/Drafts\/[^\s"”')]+/)?.[0]?.replace(/[.,;:]+$/, "");
   return (
     <li className="group/task flex items-start gap-3 rounded-[10px] px-2 py-2 transition-colors hover:bg-white/[0.035]">
       <button
@@ -94,7 +97,7 @@ function TaskRow({
       </button>
       <div className="min-w-0 flex-1">
         <div className={`text-[14px] leading-snug ${done ? "text-faint line-through decoration-white/25" : "text-ink"}`}>{t.title}</div>
-        {(due.text || realm || t.source === "agent") && !done && (
+        {(due.text || realm || draft || t.source === "agent") && !done && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-faint">
             {due.text && <span className={due.late ? "font-medium text-accent" : "text-mute"}>{due.text}</span>}
             {realm && (
@@ -102,6 +105,17 @@ function TaskRow({
                 <span className="size-[6px] rounded-full" style={{ background: realm.accentColor }} />
                 {realm.name}
               </span>
+            )}
+            {draft && (
+              <button
+                className="font-medium text-accent hover:underline"
+                onClick={() => {
+                  const at = draft.lastIndexOf("/");
+                  openApp("files", { dir: draft.slice(0, at), select: draft.slice(at + 1) });
+                }}
+              >
+                Open draft
+              </button>
             )}
             {t.source === "agent" && <span>added by Kestrel</span>}
           </div>
