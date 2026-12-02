@@ -282,6 +282,8 @@ function Plans() {
               : ""
           }`
         : "Free";
+  // The card for the plan they're on now (owners have no plan: no limits apply to them).
+  const mine = info.owner ? null : paid ? current : "free";
   return (
     <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="plans">
       <div className="flex items-baseline gap-2">
@@ -299,10 +301,20 @@ function Plans() {
         {info.plans.map((p) => (
           <div
             key={p.id}
-            className={`rounded-[10px] p-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] ${p.id === current && paid ? "bg-accent/[0.08]" : "bg-black/20"}`}
+            className={`rounded-[10px] p-3 ${
+              p.id === mine
+                ? "bg-accent/[0.08] shadow-[inset_0_0_0_1px_rgb(255_85_0/0.35)]"
+                : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+            }`}
+            data-current={p.id === mine ? "" : undefined}
           >
             <div className="flex items-baseline justify-between">
-              <span className="text-[13px] font-medium text-ink">{p.name}</span>
+              <span className="text-[13px] font-medium text-ink">
+                {p.name}
+                {p.id === mine && (
+                  <span className="ml-1.5 rounded-full bg-accent/15 px-1.5 py-px text-[10.5px] font-medium text-accent">Your plan</span>
+                )}
+              </span>
               <span className="font-mono text-[12px] text-mute">{p.price ? `$${p.price}/mo` : "$0"}</span>
             </div>
             <ul className="mt-2 space-y-1 text-[11.5px] text-mute">

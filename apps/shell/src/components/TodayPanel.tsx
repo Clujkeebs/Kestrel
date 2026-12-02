@@ -364,8 +364,6 @@ export function TodayPanel() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
           <WaitingOnYou />
           <BudgetNotice />
-          {/* On a phone their widgets lead: a row to swipe, not buried under the list. */}
-          <InlineWidgets />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
@@ -400,6 +398,8 @@ export function TodayPanel() {
               </ul>
             </div>
           ))}
+          {/* On a phone their widgets follow the list: a row to swipe that never pushes tasks down. */}
+          <InlineWidgets />
           {/* Their list comes first on a small screen; what agents did and want sits below it. */}
           <RulesWaiting />
           <ConnectorHealth />

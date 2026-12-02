@@ -14,6 +14,7 @@ export function PopMenu({
   label,
   onClose,
   above = false,
+  center = false,
 }: {
   at: { x: number; y: number };
   items: MenuItem[];
@@ -21,6 +22,8 @@ export function PopMenu({
   onClose: () => void;
   /** Grow upward from the point (the dock sits at the bottom). */
   above?: boolean;
+  /** Centre the menu on the point (over a dock tile) instead of starting there. */
+  center?: boolean;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -33,7 +36,7 @@ export function PopMenu({
       window.removeEventListener("keydown", key);
     };
   }, [onClose]);
-  const left = Math.max(8, Math.min(at.x, window.innerWidth - 228));
+  const left = Math.max(8, Math.min(center ? at.x - 110 : at.x, window.innerWidth - 228));
   const pos = above ? { left, bottom: Math.max(8, window.innerHeight - at.y) } : { left, top: Math.min(at.y, window.innerHeight - 280) };
   return createPortal(
     <div

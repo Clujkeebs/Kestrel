@@ -9,6 +9,7 @@ import { appAllowed } from "../lib/server";
 const shown = appAllowed;
 import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
+import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
 import { PopMenu, type MenuItem } from "./PopMenu";
 
@@ -26,6 +27,26 @@ function dockMenu(id: AppId): MenuItem[] {
     run: () => useWindows.getState().focus(w.id),
   }));
   if (items.length) items.push(null);
+  // Docs: start a new one, or jump straight to a recent one.
+  if (id === "docs") {
+    items.push({
+      label: "New Doc",
+      run: () => {
+        useDocs.getState().create();
+        openApp("docs");
+      },
+    });
+    const recent = [...useDocs.getState().docs].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
+    for (const d of recent)
+      items.push({
+        label: d.title || "Untitled",
+        run: () => {
+          useDocs.getState().setActive(d.id);
+          openApp("docs");
+        },
+      });
+    items.push(null);
+  }
   items.push({
     label: wins.length && !app.singleton ? "New window" : wins.length ? `Show ${app.name}` : `Open ${app.name}`,
     run: () => {
@@ -105,7 +126,7 @@ function Tile({
           e.preventDefault();
           setHover(false);
           const r = e.currentTarget.getBoundingClientRect();
-          onMenu({ x: r.left, y: r.top - 10 });
+          onMenu({ x: r.left + r.width / 2, y: r.top - 10 });
         }}
         className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
         // Magnify with a transform (no layout, no re-blur of the dock), growing upward.
@@ -264,7 +285,7 @@ export function Dock() {
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
       {DOCK_ORDER.filter(shown).map(appTile)}
-      {menu && <PopMenu above at={menu.at} label={`${APPS[menu.id].name} menu`} onClose={closeMenu} items={dockMenu(menu.id)} />}
+      {menu && <PopMenu above center at={menu.at} label={`${APPS[menu.id].name} menu`} onClose={closeMenu} items={dockMenu(menu.id)} />}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
       {parked.length > 0 && (

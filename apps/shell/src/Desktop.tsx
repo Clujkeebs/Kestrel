@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AiDrawer } from "./components/AiDrawer";
 import { Dock } from "./components/Dock";
 import { KestrelGlyph } from "./components/KestrelGlyph";
@@ -101,6 +101,9 @@ export function Desktop() {
   }, []);
   // First run: a conversation with the setup guide, full screen, before the desktop.
   const [onboarding, setOnboarding] = useState(() => !onboardingDone());
+  // Read from the event handlers below, which are set up once.
+  const onboardingRef = useRef(onboarding);
+  onboardingRef.current = onboarding;
   // A new browser or iPad: ask the server whether this account is already set up.
   useEffect(() => {
     if (!onboarding) return;
@@ -177,7 +180,10 @@ export function Desktop() {
           .getState()
           .load()
           .then((apps) => {
-            if (e.open && apps[0]) openForged(apps[0].name);
+            if (!e.open || !apps[0]) return;
+            const id = openForged(apps[0].name);
+            // Built during setup: keep it in the dock, one click away, so setup ends on an uncovered Today.
+            if (onboardingRef.current && id) useWindows.getState().minimize(id);
           }),
     ).then(keep);
     off = () => offs.forEach((u) => u());

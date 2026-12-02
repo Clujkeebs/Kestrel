@@ -88,6 +88,18 @@ test("corner drag snaps a quarter; dock right-click lists windows and quits", as
   await menu.getByRole("menuitem", { name: "Quit" }).click();
   await page.waitForTimeout(600);
   assert.equal(await t.count(), 0, "quit closes its windows");
+
+  // Docs' menu sits centred over its tile and offers a new doc and the recent ones.
+  const tile = page.locator('nav[aria-label=Dock] button[aria-label="Docs"]').first();
+  await tile.click({ button: "right" });
+  const docsMenu = page.getByRole("menu", { name: "Docs menu" });
+  await docsMenu.waitFor();
+  const tb = await tile.boundingBox();
+  const mb = await docsMenu.boundingBox();
+  assert.ok(Math.abs(mb.x + mb.width / 2 - (tb.x + tb.width / 2)) < 4, "centred over the icon");
+  await docsMenu.getByRole("menuitem", { name: /Welcome to Kestrel/ }).waitFor();
+  await docsMenu.getByRole("menuitem", { name: "New Doc" }).click();
+  await page.locator('[role=dialog][aria-label*="Docs"]').waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });
