@@ -1,11 +1,11 @@
-import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Maximize2, Minimize2, Minus, Sparkles, X } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { anchorCenter } from "../lib/anchors";
-import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, type Rect } from "../lib/layout";
+import { clampRect, MENU_H, snapAt, touchLayout, type Rect } from "../lib/layout";
 import { useShell } from "../stores/shellStore";
-import { useWindows, type WinMode } from "../stores/windowStore";
+import { modeRect, useWindows, type WinMode } from "../stores/windowStore";
+import { PopMenu } from "./PopMenu";
 import { useSnapPreview } from "./snapPreview";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -53,16 +53,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
   }, [focused, exposeRect]);
   // Right-click on the title bar: the window menu (as on Windows and macOS).
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (!ctx) return;
-    const off = () => setCtx(null);
-    window.addEventListener("pointerdown", off);
-    window.addEventListener("blur", off);
-    return () => {
-      window.removeEventListener("pointerdown", off);
-      window.removeEventListener("blur", off);
-    };
-  }, [ctx]);
+  const closeCtx = useCallback(() => setCtx(null), []);
   const setSnap = useSnapPreview((s) => s.set);
   const [live, setLive] = useState<Rect | null>(null);
   const [animRect, setAnimRect] = useState(false);
@@ -143,12 +134,11 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
         return;
       }
       setLive(clampRect({ ...cur.rect, x: cur.rect.x + dx, y: cur.rect.y + dy }));
-      const vw = window.innerWidth;
-      const snap: WinMode | null =
-        e.clientX <= 6 ? "snap-left" : e.clientX >= vw - 6 ? "snap-right" : e.clientY <= MENU_H + 3 ? "maximized" : null;
+      const at = snapAt(e.clientX, e.clientY);
+      const snap: WinMode | null = at === null || at === "maximized" ? at : `snap-${at}`;
       if (snap !== cur.snap) {
         cur.snap = snap;
-        setSnap(snap ? (snap === "maximized" ? maximizedRect() : snapRect(snap === "snap-left" ? "left" : "right")) : null);
+        setSnap(snap ? modeRect(snap) : null);
       }
     } else {
       const { dir, rect: r } = cur;
@@ -380,44 +370,24 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
             onPointerCancel={onUp}
           />
         ))}
-      {ctx &&
-        createPortal(
-          <div
-            role="menu"
-            aria-label={`${win.title} window`}
-            className="k-glass-strong k-shadow-pop fixed z-[9800] w-[210px] animate-k-drop rounded-[10px] p-1 text-[13px]"
-            style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 260) }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {(
-              [
-                ["Minimize", () => minimize(id)],
-                [win.mode === "maximized" ? "Restore size" : "Fill the screen", () => animateModeChange(() => toggleMaximize(id))],
-                ["Snap left", () => animateModeChange(() => setMode(id, "snap-left"))],
-                ["Snap right", () => animateModeChange(() => setMode(id, "snap-right"))],
-                null,
-                ["Close", () => close(id)],
-              ] as const
-            ).map((item, i) =>
-              item ? (
-                <button
-                  key={item[0]}
-                  role="menuitem"
-                  className="flex h-8 w-full items-center rounded-[7px] px-2.5 text-left text-ink/90 hover:bg-white/[0.08]"
-                  onClick={() => {
-                    setCtx(null);
-                    item[1]();
-                  }}
-                >
-                  {item[0]}
-                </button>
-              ) : (
-                <div key={i} className="my-1 h-px bg-white/[0.07]" />
-              ),
-            )}
-          </div>,
-          document.body,
-        )}
+      {ctx && (
+        <PopMenu
+          at={ctx}
+          label={`${win.title} window`}
+          onClose={closeCtx}
+          items={[
+            { label: "Minimize", run: () => minimize(id) },
+            {
+              label: win.mode === "maximized" ? "Restore size" : "Fill the screen",
+              run: () => animateModeChange(() => toggleMaximize(id)),
+            },
+            { label: "Snap left", run: () => animateModeChange(() => setMode(id, "snap-left")) },
+            { label: "Snap right", run: () => animateModeChange(() => setMode(id, "snap-right")) },
+            null,
+            { label: "Close", run: () => close(id) },
+          ]}
+        />
+      )}
     </div>
   );
 }

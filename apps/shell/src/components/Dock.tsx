@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { House } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
@@ -13,6 +13,39 @@ const shown = (id: AppId) => !(inServer() && serverMe() && !serverMe()?.owner &&
 import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";
+import { PopMenu, type MenuItem } from "./PopMenu";
+
+/** A dock tile's menu: its open windows, a new one where the app allows several, and Quit. */
+function dockMenu(id: AppId): MenuItem[] {
+  const app = APPS[id];
+  const store = useWindows.getState();
+  const wins = Object.values(store.windows)
+    .filter((w) => w.appId === id && !w.closing)
+    .sort((a, b) => a.openedAt - b.openedAt);
+  const top = wins.reduce<string | null>((best, w) => (!best || w.z > store.windows[best]!.z ? w.id : best), null);
+  const items: MenuItem[] = wins.map((w) => ({
+    label: `${w.title || app.name}${w.minimized ? " (minimized)" : ""}`,
+    checked: w.id === top && !w.minimized,
+    run: () => useWindows.getState().focus(w.id),
+  }));
+  if (items.length) items.push(null);
+  items.push({
+    label: wins.length && !app.singleton ? "New window" : wins.length ? `Show ${app.name}` : `Open ${app.name}`,
+    run: () => {
+      if (wins.length && app.singleton) useWindows.getState().focus(top!);
+      else openApp(id);
+    },
+  });
+  if (wins.length) {
+    items.push({ label: "Hide", run: () => wins.forEach((w) => useWindows.getState().minimize(w.id)) });
+    items.push(null);
+    items.push({
+      label: wins.length > 1 ? `Close ${wins.length} windows` : "Quit",
+      run: () => wins.forEach((w) => useWindows.getState().close(w.id)),
+    });
+  }
+  return items;
+}
 
 /** Phones get smaller tiles so every app fits without scrolling the dock. */
 const PHONE = typeof window !== "undefined" && window.innerWidth < 500;
@@ -27,6 +60,7 @@ function Tile({
   running,
   dim,
   onClick,
+  onMenu,
   children,
   anchorKey,
   tileRef,
@@ -38,6 +72,8 @@ function Tile({
   running: boolean;
   dim?: boolean;
   onClick: () => void;
+  /** Right-click (or long-press on touch): the tile's menu, opened at this point. */
+  onMenu?: (at: { x: number; y: number }) => void;
   children: ReactNode;
   anchorKey: string;
   tileRef: (el: HTMLElement | null) => void;
@@ -66,6 +102,13 @@ function Tile({
         onClick={() => {
           setBounce((b) => b + 1);
           onClick();
+        }}
+        onContextMenu={(e) => {
+          if (!onMenu) return;
+          e.preventDefault();
+          setHover(false);
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenu({ x: r.left, y: r.top - 10 });
         }}
         className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
         // Magnify with a transform (no layout, no re-blur of the dock), growing upward.
@@ -100,6 +143,8 @@ function Tile({
 }
 
 export function Dock() {
+  const [menu, setMenu] = useState<{ id: AppId; at: { x: number; y: number } } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const tiles = useRef(new Map<string, HTMLElement>());
   const [scales, setScales] = useState<Record<string, number>>({});
   const running = useWindows(
@@ -168,6 +213,7 @@ export function Dock() {
         dim={!!app.arrivesIn}
         anchorKey={`app:${id}`}
         tileRef={refFor(id)}
+        onMenu={app.launch || app.arrivesIn ? undefined : (at) => setMenu({ id, at })}
         onClick={() => {
           // Clicking a running app with only minimized windows restores the most recent one.
           const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
@@ -214,6 +260,7 @@ export function Dock() {
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
       {DOCK_ORDER.filter(shown).map(appTile)}
+      {menu && <PopMenu above at={menu.at} label={`${APPS[menu.id].name} menu`} onClose={closeMenu} items={dockMenu(menu.id)} />}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
       {parked.length > 0 && (

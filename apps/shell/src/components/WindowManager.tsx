@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS } from "../apps/registry";
-import { DOCK_RESERVE, MENU_H, type Rect } from "../lib/layout";
+import { DOCK_RESERVE, MENU_H, viewport, type Rect } from "../lib/layout";
 import { useShell } from "../stores/shellStore";
 import { selectFocusedId, useWindows, type OSWin } from "../stores/windowStore";
 import { OSWindow } from "./OSWindow";
@@ -13,7 +13,8 @@ const LABEL_H = 30;
 function exposeLayout(wins: OSWin[], vw: number, vh: number): Record<string, Rect> {
   const n = wins.length;
   if (!n) return {};
-  const pad = 56;
+  // On a narrow window area (a pinned chat takes the right), the margins shrink with it.
+  const pad = vw < 900 ? 24 : 56;
   const area = { x: pad, y: MENU_H + 64, w: vw - pad * 2, h: vh - MENU_H - 64 - DOCK_RESERVE - 16 };
   const gap = 32;
   const aspect = area.w / area.h;
@@ -47,10 +48,14 @@ export function WindowManager() {
   const zTop = useWindows((s) => s.zTop);
   const exposeOpen = useShell((s) => s.exposeOpen);
   const snap = useSnapPreview((s) => s.rect);
-  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  // The free window area: a pinned side chat keeps its strip, so thumbnails lay out beside it.
+  const [vp, setVp] = useState(viewport);
+  useEffect(() => {
+    if (exposeOpen) setVp(viewport());
+  }, [exposeOpen]);
 
   useEffect(() => {
-    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    const onResize = () => setVp(viewport());
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -65,7 +70,7 @@ export function WindowManager() {
       {exposeOpen && (
         <div
           onClick={() => useShell.getState().setExpose(false)}
-          className="pointer-events-auto absolute inset-0 animate-k-fade bg-black/60"
+          className="pointer-events-auto absolute inset-0 animate-k-fade bg-black/80"
           style={{ zIndex: 0 }}
         />
       )}
@@ -83,13 +88,12 @@ export function WindowManager() {
 
       {exposeOpen && (
         <>
-          <div className="absolute top-[46px] left-1/2 z-[2147483000] -translate-x-1/2 animate-k-drop text-center">
+          <div className="absolute top-[46px] z-[2147483000] -translate-x-1/2 animate-k-drop text-center" style={{ left: vp.w / 2 }}>
             <div className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Mission Control</div>
             <div className="mt-0.5 text-[11px] text-faint">
               {visible.length
                 ? `${visible.length} window${visible.length === 1 ? "" : "s"} · click one to focus · Esc to leave`
                 : "No open windows"}
-              {" · "}agent graph arrives with background tabs
             </div>
           </div>
           {visible.map((w) => {

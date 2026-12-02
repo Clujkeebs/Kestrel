@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AppId } from "../apps/types";
-import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect } from "../lib/layout";
+import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect, type SnapSide } from "../lib/layout";
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
@@ -23,7 +23,15 @@ const KNOWN: Record<AppId, true> = {
 };
 const KNOWN_APPS = Object.keys(KNOWN) as AppId[];
 
-export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right";
+export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right" | "snap-tl" | "snap-tr" | "snap-bl" | "snap-br";
+const WIN_MODES: WinMode[] = ["normal", "maximized", "snap-left", "snap-right", "snap-tl", "snap-tr", "snap-bl", "snap-br"];
+
+/** The rect a snapped or full-screen mode fills, or null for a free window. */
+export function modeRect(mode: WinMode): Rect | null {
+  if (mode === "maximized") return maximizedRect();
+  if (mode.startsWith("snap-")) return snapRect(mode.slice(5) as SnapSide);
+  return null;
+}
 
 export interface OSWin extends Rect {
   id: string;
@@ -177,14 +185,7 @@ export const useWindows = create<WindowState>()(
           const w = s.windows[id];
           if (!w || w.mode === mode) return s;
           const restore = w.mode === "normal" ? { x: w.x, y: w.y, w: w.w, h: w.h } : w.restore;
-          const rect =
-            mode === "maximized"
-              ? maximizedRect()
-              : mode === "snap-left"
-                ? snapRect("left")
-                : mode === "snap-right"
-                  ? snapRect("right")
-                  : clampRect(restore ?? w);
+          const rect = modeRect(mode) ?? clampRect(restore ?? w);
           return { windows: { ...s.windows, [id]: { ...w, ...rect, mode, restore: mode === "normal" ? undefined : restore } } };
         }),
 
@@ -197,8 +198,7 @@ export const useWindows = create<WindowState>()(
           for (const [id, w] of Object.entries(s.windows)) {
             if (w.mode === "maximized") next[id] = { ...w, ...maximizedRect() };
             else if (full) next[id] = { ...w, ...maximizedRect(), mode: "maximized", restore: { x: w.x, y: w.y, w: w.w, h: w.h } };
-            else if (w.mode === "snap-left") next[id] = { ...w, ...snapRect("left") };
-            else if (w.mode === "snap-right") next[id] = { ...w, ...snapRect("right") };
+            else if (w.mode !== "normal") next[id] = { ...w, ...modeRect(w.mode) };
             else {
               const width = Math.min(w.w, vw - edge * 2);
               next[id] = { ...w, w: width, x: Math.min(Math.max(edge, w.x), vw - edge - width) };
@@ -241,7 +241,7 @@ export const useWindows = create<WindowState>()(
             [w.x, w.y, w.w, w.h, w.z].every(isFiniteNum) &&
             w.w > 0 &&
             w.h > 0 &&
-            ["normal", "maximized", "snap-left", "snap-right"].includes(w.mode)
+            WIN_MODES.includes(w.mode)
           ) {
             windows[w.id] = {
               ...w,
@@ -259,14 +259,7 @@ export const useWindows = create<WindowState>()(
         if (!state) return;
         const fixed: Record<string, OSWin> = {};
         for (const w of Object.values(state.windows)) {
-          const rect =
-            w.mode === "maximized"
-              ? maximizedRect()
-              : w.mode === "snap-left"
-                ? snapRect("left")
-                : w.mode === "snap-right"
-                  ? snapRect("right")
-                  : clampRect(w);
+          const rect = modeRect(w.mode) ?? clampRect(w);
           fixed[w.id] = { ...w, ...rect };
         }
         state.windows = fixed;

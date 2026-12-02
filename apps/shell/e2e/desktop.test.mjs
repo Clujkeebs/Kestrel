@@ -66,6 +66,32 @@ test("window manager: drag, resize, snap, maximize/restore, minimize/restore", a
   await context.close();
 });
 
+test("corner drag snaps a quarter; dock right-click lists windows and quits", async () => {
+  const { page, context, errors } = await openPage(browser);
+  const vp = page.viewportSize();
+  await page.locator('nav[aria-label=Dock] button[aria-label="Terminal"]').first().click();
+  await page.waitForTimeout(500);
+  const t = win(page, "Terminal");
+  const b = await t.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(vp.width - 2, 40, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const q = await t.boundingBox();
+  assert.ok(q.x > vp.width / 2 - 20 && q.height < vp.height / 2, "top-right quarter");
+
+  await page.locator('nav[aria-label=Dock] button[aria-label="Terminal"]').first().click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Terminal menu" });
+  await menu.waitFor();
+  assert.ok(await menu.getByRole("menuitem", { name: /Terminal/ }).first().isVisible(), "lists the open window");
+  await menu.getByRole("menuitem", { name: "Quit" }).click();
+  await page.waitForTimeout(600);
+  assert.equal(await t.count(), 0, "quit closes its windows");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("spotlight launches apps and switches realms", async () => {
   const { page, context, errors } = await openPage(browser);
   await page.keyboard.press("Control+k");

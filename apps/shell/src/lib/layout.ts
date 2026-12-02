@@ -48,10 +48,34 @@ export function maximizedRect(): Rect {
   return { x: EDGE, y: MENU_H + EDGE, w: w - EDGE * 2, h: h - MENU_H - EDGE - dockReserve() };
 }
 
-export function snapRect(side: "left" | "right"): Rect {
+export type SnapSide = "left" | "right" | "tl" | "tr" | "bl" | "br";
+
+export function snapRect(side: SnapSide): Rect {
   const m = maximizedRect();
   const half = Math.floor((m.w - EDGE) / 2);
-  return side === "left" ? { ...m, w: half } : { ...m, x: m.x + half + EDGE, w: m.w - half - EDGE };
+  const col = side === "left" || side === "tl" || side === "bl" ? { x: m.x, w: half } : { x: m.x + half + EDGE, w: m.w - half - EDGE };
+  if (side === "left" || side === "right") return { ...m, ...col };
+  const top = Math.floor((m.h - EDGE) / 2);
+  const row = side === "tl" || side === "tr" ? { y: m.y, h: top } : { y: m.y + top + EDGE, h: m.h - top - EDGE };
+  return { ...col, ...row };
+}
+
+/**
+ * Where a dragged window would snap with the pointer at (x, y): a side edge fills that half,
+ * a screen corner fills that quarter, the top edge fills the screen.
+ */
+export function snapAt(x: number, y: number): "maximized" | SnapSide | null {
+  const { w: vw, h: vh } = viewport();
+  const corner = 56;
+  const atLeft = x <= 6;
+  const atRight = x >= vw - 6;
+  const atTop = y <= MENU_H + 3;
+  const nearTop = y <= MENU_H + corner;
+  const nearBottom = y >= vh - dockReserve() - corner;
+  if (atLeft || (atTop && x <= corner)) return nearTop ? "tl" : nearBottom ? "bl" : "left";
+  if (atRight || (atTop && x >= vw - corner)) return nearTop ? "tr" : nearBottom ? "br" : "right";
+  if (atTop) return "maximized";
+  return null;
 }
 
 /**
