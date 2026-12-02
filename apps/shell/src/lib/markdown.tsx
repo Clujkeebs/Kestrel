@@ -12,10 +12,25 @@ type Block =
   | { t: "code"; lang: string; text: string }
   | { t: "hr" }
   | { t: "ul"; items: { text: string; checked?: boolean }[] }
-  | { t: "ol"; items: string[]; start: number };
+  | { t: "ol"; items: string[]; start: number }
+  | { t: "table"; head: string[]; rows: string[][] };
+
+const cells = (row: string) =>
+  row
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+const isDivider = (row: string) => /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(row.trim());
 
 function parseBlocks(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  // A table squeezed onto one line ("| a | b | |---|---| | 1 | 2 |") gets its rows back.
+  const unsqueezed = src.replace(
+    /^(\|[^\n]*\|)\s+(\|\s*:?-{3,}[^\n]*)$/gm,
+    (_, a: string, b: string) => `${a}\n${b.replace(/\|\s+\|/g, "|\n|")}`,
+  );
+  const lines = unsqueezed.replace(/\r\n?/g, "\n").split("\n");
   const out: Block[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -31,6 +46,15 @@ function parseBlocks(src: string): Block[] {
       while (i < lines.length && !/^```/.test(lines[i]!)) body.push(lines[i++]!);
       i++;
       out.push({ t: "code", lang: fence[1] ?? "", text: body.join("\n") });
+      continue;
+    }
+    // A table: a header row, a --- divider row, then rows.
+    if (/^\s*\|/.test(line) && i + 1 < lines.length && isDivider(lines[i + 1]!)) {
+      const head = cells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i]!)) rows.push(cells(lines[i++]!));
+      out.push({ t: "table", head, rows });
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
@@ -229,6 +253,33 @@ export function Markdown({ source }: { source: string }) {
                 {b.lang && <div className="k-label mb-2">{b.lang}</div>}
                 <code>{b.text}</code>
               </pre>
+            );
+          case "table":
+            return (
+              <div key={k} className="my-3 overflow-x-auto">
+                <table className="w-full border-collapse text-[12.5px]">
+                  <thead>
+                    <tr>
+                      {b.head.map((h, j) => (
+                        <th key={j} className="border-b border-white/[0.1] px-2 py-1.5 text-left font-semibold text-ink">
+                          {inline(h, `${k}-h${j}`)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.rows.map((r, ri) => (
+                      <tr key={ri} className="border-b border-white/[0.05]">
+                        {r.map((c, j) => (
+                          <td key={j} className="px-2 py-1.5 text-ink/85 tabular-nums">
+                            {inline(c, `${k}-${ri}-${j}`)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             );
           case "hr":
             return <hr key={k} className="my-6 border-0 k-hairline" />;

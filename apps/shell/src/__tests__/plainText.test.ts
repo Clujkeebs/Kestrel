@@ -41,3 +41,19 @@ describe("shipTarget", () => {
     expect(shipTarget("Reply to Card Throne")).toBeNull();
   });
 });
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { Markdown } from "../lib/markdown";
+describe("Markdown tables", () => {
+  it("draws a table, also when it was squeezed onto one line", () => {
+    const html = renderToStaticMarkup(createElement(Markdown, { source: "| Grade | Price |\n|---|---|\n| PSA 10 | $3,390 |" }));
+    expect(html).toContain("<table");
+    expect(html).toContain("PSA 10");
+    const one = renderToStaticMarkup(
+      createElement(Markdown, { source: "| Condition | Price | |---|---| | Ungraded | $1,466 | | PSA 10 | $3,390 |" }),
+    );
+    expect(one).toContain("<table");
+    expect(one).not.toContain("|---");
+  });
+});

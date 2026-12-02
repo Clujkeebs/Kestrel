@@ -102,11 +102,11 @@ function PhoneArt() {
     <svg viewBox="0 0 120 200" className="h-[190px] w-auto drop-shadow-[0_18px_40px_rgb(0_0_0/0.8)]" aria-hidden="true" focusable="false">
       <rect x="1" y="1" width="118" height="198" rx="20" fill="#0b0b0e" stroke="rgb(255 255 255 / 0.18)" />
       <rect x="47" y="8" width="26" height="5" rx="2.5" fill="rgb(255 255 255 / 0.08)" />
-      <text x="16" y="44" fill="#ececef" fontFamily="Kestrel Sans, sans-serif" fontSize="22" fontWeight="300" letterSpacing="-0.5">
+      <text x="16" y="44" fill="#ececef" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="22" fontWeight="300" letterSpacing="-0.5">
         9:41
       </text>
       <circle cx="18" cy="56" r="2" fill="#ff5500" />
-      <text x="24" y="58.5" fill="#9a9aa6" fontFamily="Kestrel Sans, sans-serif" fontSize="7">
+      <text x="24" y="58.5" fill="#9a9aa6" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fontSize="7">
         SaaS Dev
       </text>
       <rect x="14" y="70" width="92" height="40" rx="9" fill="rgb(255 255 255 / 0.04)" stroke="rgb(255 255 255 / 0.08)" />

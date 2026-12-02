@@ -61,7 +61,7 @@ export function Footer() {
 
         <div className="k-hairline mt-16" />
         <div className="mt-6 flex flex-col gap-3 text-[13px] text-mute sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Kestrel contributors · Apache-2.0 · Set in Kestrel Sans &amp; Kestrel Mono (SIL OFL)</p>
+          <p>© 2026 Kestrel contributors · Apache-2.0</p>
           <p className="inline-flex items-center gap-2">
             <KestrelGlyph size={13} className="text-accent" />
             Made with Kestrel
