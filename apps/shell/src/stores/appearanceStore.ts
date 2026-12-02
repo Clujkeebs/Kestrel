@@ -69,7 +69,9 @@ export function applyAppearance(a: Appearance) {
   const base = coarse ? 1.14 : 1.07;
   set("--k-content-zoom", String(+(base * a.fontScale * DENSITY[a.density]).toFixed(3)));
   root.dataset.wallpaper = a.wallpaper;
-  const right = a.chat === "pinned" ? PINNED_CHAT_W : 0;
+  // A chat pinned on a computer is saved to the account: a phone or narrow window doesn't
+  // keep its strip (that pushed the dock off a phone screen), like the drawer's own rule.
+  const right = a.chat === "pinned" && typeof window !== "undefined" && window.innerWidth >= 1100 ? PINNED_CHAT_W : 0;
   set("--k-right-inset", `${right}px`);
   const changed = setLayoutInsets({ right, dock: a.dock !== "hidden" });
   // Windows make room for a pinned chat (and take the space back when it's unpinned).

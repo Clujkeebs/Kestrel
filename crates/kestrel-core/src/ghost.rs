@@ -580,17 +580,36 @@ pub struct RemoteFrame {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RemoteInput {
-    Click { x: f64, y: f64 },
-    Type { text: String },
-    Key { key: String },
-    Scroll { dy: f64 },
+    Click {
+        x: f64,
+        y: f64,
+    },
+    Type {
+        text: String,
+    },
+    Key {
+        key: String,
+    },
+    Scroll {
+        dy: f64,
+    },
     Back,
-    Navigate { url: String },
+    Navigate {
+        url: String,
+    },
+    /// Fit the page to the viewer's window (CSS pixels), so it fills it instead of letterboxing.
+    Resize {
+        width: u32,
+        height: u32,
+    },
 }
 
 struct Recording {
     browser: Arc<Browser>,
     page: Page,
+    /// Bumped by every new live viewer: only the newest may stop Chrome's screencast, or an
+    /// old viewer going away would freeze the one that replaced it.
+    viewers: Arc<std::sync::atomic::AtomicU64>,
     /// Recording a recipe (vs. a plain browsing / sign-in window).
     record: bool,
     steps: Arc<Mutex<Vec<Step>>>,
@@ -777,6 +796,7 @@ impl GhostManager {
             Recording {
                 browser,
                 page,
+                viewers: Arc::default(),
                 record,
                 steps,
                 task,
@@ -845,13 +865,14 @@ impl GhostManager {
         realm_id: &str,
         max_fps: u32,
     ) -> Result<tokio::sync::mpsc::Receiver<LiveFrame>, String> {
-        let page = {
+        let (page, viewers) = {
             let recs = self.recordings.lock().await;
-            recs.get(realm_id)
-                .ok_or("No sign-in or recording window is open for this realm.")?
-                .page
-                .clone()
+            let r = recs
+                .get(realm_id)
+                .ok_or("No sign-in or recording window is open for this realm.")?;
+            (r.page.clone(), r.viewers.clone())
         };
+        let me = viewers.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let mut events = page.subscribe();
         page.cmd(
             "Page.startScreencast",
@@ -929,7 +950,9 @@ impl GhostManager {
                     Err(_) => break,                                           // viewer gone
                 }
             }
-            let _ = page.cmd("Page.stopScreencast", json!({})).await;
+            if viewers.load(std::sync::atomic::Ordering::SeqCst) == me {
+                let _ = page.cmd("Page.stopScreencast", json!({})).await;
+            }
         });
         Ok(rx)
     }
@@ -1111,9 +1134,26 @@ impl GhostManager {
             }
             RemoteInput::Scroll { dy } => {
                 let dy = dy.clamp(-4000.0, 4000.0);
+                // Wheel at the middle of the page, whatever size the viewer made it.
+                let mid = page
+                    .eval("[innerWidth / 2, innerHeight / 2]")
+                    .await
+                    .ok()
+                    .and_then(|v| Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?)))
+                    .unwrap_or((200.0, 200.0));
                 page.cmd(
                     "Input.dispatchMouseEvent",
-                    json!({ "type": "mouseWheel", "x": 640, "y": 400, "deltaX": 0, "deltaY": dy }),
+                    json!({ "type": "mouseWheel", "x": mid.0, "y": mid.1, "deltaX": 0, "deltaY": dy }),
+                )
+                .await
+                .map(|_| ())
+            }
+            RemoteInput::Resize { width, height } => {
+                let (w, h) = (width.clamp(320, 2560), height.clamp(240, 1600));
+                page.cmd(
+                    "Emulation.setDeviceMetricsOverride",
+                    // Narrow windows get the site's phone layout, as a phone would.
+                    json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": w < 600 }),
                 )
                 .await
                 .map(|_| ())

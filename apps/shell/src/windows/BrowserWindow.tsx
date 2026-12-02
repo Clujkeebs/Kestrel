@@ -33,6 +33,9 @@ export function BrowserWindow(_: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const [fills, setFills] = useState<WalletEntry[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  // The page's own address; the field shows it except while you're typing a new one.
+  const [pageUrl, setPageUrl] = useState("");
+  const [editing, setEditing] = useState(false);
 
   // Saved logins for the page on screen (and cards on https pages), refreshed as you browse.
   useEffect(() => {
@@ -85,6 +88,7 @@ export function BrowserWindow(_: AppProps) {
     const url = toUrl(input);
     setBusy(true);
     setError(null);
+    setEditing(false);
     try {
       if (open) await ghost.remoteInput(realm.id, { kind: "navigate", url });
       else {
@@ -133,37 +137,68 @@ export function BrowserWindow(_: AppProps) {
     );
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3" data-testid="browser-app">
-      <form
-        className="flex items-center gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void go(address);
+  const remote = open && inServer();
+  const addressForm = (
+    <form
+      className={`flex min-w-0 items-center gap-1.5 ${remote ? "flex-1" : "shrink-0"}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        (e.currentTarget.elements.namedItem("address") as HTMLInputElement | null)?.blur();
+        void go(address);
+      }}
+    >
+      <input
+        name="address"
+        className={`k-input min-w-0 flex-1 !text-[13px] ${remote ? "!h-8 [@media(pointer:coarse)]:!h-10" : "!h-9"}`}
+        value={editing || !remote ? address : pageUrl || address}
+        onChange={(e) => setAddress(e.target.value)}
+        onFocus={(e) => {
+          if (remote && pageUrl) setAddress(pageUrl);
+          setEditing(true);
+          const el = e.currentTarget;
+          requestAnimationFrame(() => el.select());
         }}
-      >
-        <input
-          className="k-input !h-9 flex-1 font-mono !text-[12.5px]"
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          placeholder="Search or type an address"
-          aria-label="Address"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          inputMode="url"
-        />
-        <button type="submit" className="k-btn k-btn-accent !h-9" disabled={busy || !address.trim()} aria-label="Go">
+        onBlur={() => setEditing(false)}
+        placeholder="Search or type an address"
+        aria-label="Address"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        inputMode="url"
+      />
+      {(!remote || busy || (editing && address.trim() !== "" && address !== pageUrl)) && (
+        <button
+          type="submit"
+          className={`k-btn k-btn-accent ${remote ? "!h-8" : "!h-9"}`}
+          disabled={busy || !address.trim()}
+          aria-label="Go"
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {busy ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
         </button>
-        {open && inServer() && (
-          <button type="button" className="k-btn !h-9 !px-2.5" aria-label="Close page" onClick={() => void close()}>
-            <X className="size-4" />
-          </button>
-        )}
-      </form>
+      )}
+      {remote && (
+        <button
+          type="button"
+          className="grid size-8 shrink-0 place-items-center rounded-[7px] text-mute hover:bg-white/[0.07] hover:text-ink max-sm:hidden [@media(pointer:coarse)]:size-10"
+          aria-label="Close page"
+          title="Close page"
+          onClick={() => void close()}
+        >
+          <X className="size-4" />
+        </button>
+      )}
+    </form>
+  );
+
+  return (
+    <div className={`flex h-full min-h-0 flex-col ${remote ? "" : "gap-2 p-3"}`} data-testid="browser-app">
+      {!remote && addressForm}
       {open && fills.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Fill from Passwords & cards">
+        <div
+          className={`flex flex-wrap items-center gap-1.5 ${remote ? "order-1 px-2 py-1.5" : ""}`}
+          aria-label="Fill from Passwords & cards"
+        >
           {fills.map((f) => (
             <button key={f.id} className="k-btn !h-7 !text-[11.5px]" onClick={() => void fill(f)}>
               {f.kind === "card" ? <CreditCard className="size-3.5" /> : <KeyRound className="size-3.5" />}
@@ -172,10 +207,10 @@ export function BrowserWindow(_: AppProps) {
           ))}
         </div>
       )}
-      {note && <div className="rounded-[8px] bg-accent/10 px-3 py-2 text-[12px] text-ink">{note}</div>}
-      {error && <div className="rounded-[8px] bg-danger/15 px-3 py-2 text-[12px] text-ink">{error}</div>}
-      {open && inServer() ? (
-        <RemoteBrowser realmId={realm.id} />
+      {note && <div className={`bg-accent/10 px-3 py-2 text-[12px] text-ink ${remote ? "order-1" : "rounded-[8px]"}`}>{note}</div>}
+      {error && <div className={`bg-danger/15 px-3 py-2 text-[12px] text-ink ${remote ? "order-1" : "rounded-[8px]"}`}>{error}</div>}
+      {remote ? (
+        <RemoteBrowser realmId={realm.id} addressBar={addressForm} onUrl={setPageUrl} />
       ) : open ? (
         <div className="grid flex-1 place-items-center text-center text-[12.5px] text-mute">
           The page is open in its own browser window. Type a new address above to go somewhere else.

@@ -280,17 +280,18 @@ function FileBrowser({ windowId, props }: AppProps) {
     return [{ name: "Home", path: root }, ...rel.map((n, i) => ({ name: n, path: root + sep + rel.slice(0, i + 1).join(sep) }))];
   }, [listing, root]);
 
+  // Inside a subfolder, the place it belongs to stays highlighted (the deepest match).
+  const here = listing?.path ?? "";
+  const placeHere = places
+    .filter((x) => here === x.path || here.startsWith(x.path.endsWith("/") ? x.path : x.path + "/"))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+
   return (
     <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70 outline-none" tabIndex={0} onKeyDown={onKey}>
       <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2 max-sm:hidden">
         <div className="k-label px-2 pt-1 pb-2">Places</div>
         {places.map((p) => {
-          // Inside a subfolder, the place it belongs to stays highlighted (the deepest match).
-          const here = listing?.path ?? "";
-          const owner = places
-            .filter((x) => here === x.path || here.startsWith(x.path.endsWith("/") ? x.path : x.path + "/"))
-            .sort((a, b) => b.path.length - a.path.length)[0];
-          const on = owner?.path === p.path;
+          const on = placeHere?.path === p.path;
           return (
             <button
               key={p.path}
@@ -307,6 +308,30 @@ function FileBrowser({ windowId, props }: AppProps) {
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">
+        {/* Phones have no room for the Places column: the same places as a row of chips. */}
+        {places.length > 1 && (
+          <nav
+            aria-label="Places"
+            className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/[0.06] px-2.5 py-2 [scrollbar-width:none] sm:hidden"
+          >
+            {places.map((p) => {
+              const on = placeHere?.path === p.path;
+              return (
+                <button
+                  key={p.path}
+                  onClick={() => void go(p.path)}
+                  aria-current={on ? "location" : undefined}
+                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors ${
+                    on ? "bg-white/[0.1] text-ink" : "bg-white/[0.04] text-mute"
+                  }`}
+                >
+                  <Folder className={`size-[14px] ${on ? "text-accent" : ""}`} strokeWidth={1.75} />
+                  {p.name}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-white/[0.06] px-2.5">
           <button
             aria-label="Up one folder"
@@ -329,7 +354,7 @@ function FileBrowser({ windowId, props }: AppProps) {
               </span>
             ))}
           </nav>
-          <div className="relative w-[150px]">
+          <div className="relative w-[150px] max-sm:w-[104px]">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />
             <input
               value={filter}

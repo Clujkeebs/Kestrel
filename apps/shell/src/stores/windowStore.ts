@@ -106,7 +106,8 @@ export const useWindows = create<WindowState>()(
         const w = Math.min(Math.max(size.w, Math.round(Math.min(vw * 0.7, 1120))), vw - 48);
         const h = Math.min(Math.max(size.h, Math.round(Math.min((vh - MENU_H - 120) * 0.88, 780))), vh - MENU_H - 120);
         const rect = clampRect({
-          x: Math.round((vw - w) / 2 - 90 + k * 30),
+          // Slightly left of center and cascading, but never past the left edge of the area.
+          x: Math.max(8, Math.min(Math.round((vw - w) / 2 - 90 + k * 30), vw - w - 8)),
           y: Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - h) / 2 - 40) + k * 26),
           w,
           h,

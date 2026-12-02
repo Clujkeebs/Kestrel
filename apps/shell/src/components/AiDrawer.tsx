@@ -365,7 +365,15 @@ function AgentPicker() {
 
 export function AiDrawer() {
   // Pinned (Appearance → chat: pinned): always open at the side, windows make room for it.
-  const pinned = useAppearance((s) => s.appearance.chat === "pinned");
+  // Pinning is saved to the account; it only applies where there's room beside the desktop
+  // (on a phone a pinned chat would cover everything and couldn't be closed).
+  const [roomy, setRoomy] = useState(() => window.innerWidth >= 1100);
+  useEffect(() => {
+    const on = () => setRoomy(window.innerWidth >= 1100);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const pinned = useAppearance((s) => s.appearance.chat === "pinned") && roomy;
   const open = useShell((s) => s.drawerOpen) || pinned;
   // On a wide screen the open chat sits beside the desktop: the dock moves over instead
   // of hiding under it. (Pinned already reserves the space.)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { ArrowLeft, Keyboard, LoaderCircle, RotateCw } from "lucide-react";
 import type { GhostRemoteInput } from "@kestrel/protocols";
 import { ghost } from "../lib/host";
@@ -22,6 +22,9 @@ const KEYS: Record<string, Key> = {
   PageDown: "PageDown",
 };
 
+const TOOL =
+  "grid size-8 shrink-0 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink disabled:opacity-30 [@media(pointer:coarse)]:size-10";
+
 interface Live {
   frame: string;
   url: string;
@@ -34,7 +37,17 @@ interface Live {
  * screencast, pushed as it changes) that you use directly — tap to click, drag to scroll, and
  * type with the keyboard straight into the page. Logins stay in this realm's profile.
  */
-export function RemoteBrowser({ realmId }: { realmId: string }) {
+export function RemoteBrowser({
+  realmId,
+  addressBar,
+  onUrl,
+}: {
+  realmId: string;
+  /** The window's one address field, shown between Reload and the keyboard button. */
+  addressBar?: ReactNode;
+  /** The page's address as it changes (links, redirects, Back). */
+  onUrl?: (url: string) => void;
+}) {
   const [url, setUrl] = useState("");
   const [has, setHas] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +56,8 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
   const size = useRef({ width: 1280, height: 800 });
   const keys = useRef<HTMLInputElement>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const onUrlRef = useRef(onUrl);
+  onUrlRef.current = onUrl;
 
   // Live frames: the server pushes one whenever the page changes. Falls back to snapshots.
   useEffect(() => {
@@ -53,6 +68,7 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
       if (img.current) img.current.src = `data:image/jpeg;base64,${f.frame}`;
       setHas(true);
       setUrl(f.url);
+      onUrlRef.current?.(f.url);
     };
     const snapshots = () => {
       const tick = async () => {
@@ -67,6 +83,11 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
       };
       void tick();
     };
+    // One picture straight away: a page that isn't changing sends no live frames.
+    void ghost
+      .remoteFrame(realmId)
+      .then((f) => alive && show(f))
+      .catch(() => {});
     let failures = 0;
     let es: EventSource | null = null;
     const connect = () => {
@@ -153,6 +174,34 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
   };
   const wrap = useRef<HTMLDivElement>(null);
 
+  // Size the page to this window, so it fills it (and gets a site's phone layout on a phone)
+  // instead of a 1280×800 picture with bands around it. Settles for a moment after resizes.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let t = 0;
+    let sent = { width: 0, height: 0 };
+    const fit = () => {
+      // Layout size, not the on-screen box: the window's opening animation scales it.
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      if (width < 200 || height < 150) return;
+      if (Math.abs(width - sent.width) < 8 && Math.abs(height - sent.height) < 8) return;
+      sent = { width, height };
+      send({ kind: "resize", width, height });
+    };
+    const ro = new ResizeObserver(() => {
+      window.clearTimeout(t);
+      t = window.setTimeout(fit, 250);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [realmId]);
+
   // A hardware keyboard (or the iPad's, via the hidden field) types straight into the page.
   const onKey = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -167,17 +216,18 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="remote-browser">
-      <div className="flex items-center gap-1.5 text-[11.5px]">
-        <button className="k-btn !h-7 !px-2" aria-label="Back" onClick={() => send({ kind: "back" })}>
-          <ArrowLeft className="size-3.5" />
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="remote-browser">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-white/[0.06] px-2 text-[11.5px]">
+        <button className={TOOL} aria-label="Back" title="Back" onClick={() => send({ kind: "back" })}>
+          <ArrowLeft className="size-4" />
         </button>
-        <button className="k-btn !h-7 !px-2" aria-label="Reload" onClick={() => url && send({ kind: "navigate", url })} disabled={!url}>
-          <RotateCw className="size-3.5" />
+        <button className={TOOL} aria-label="Reload" title="Reload" onClick={() => url && send({ kind: "navigate", url })} disabled={!url}>
+          <RotateCw className="size-4" />
         </button>
-        <span className="min-w-0 flex-1 truncate font-mono text-mute">{url || "Opening…"}</span>
+        {addressBar ?? <span className="min-w-0 flex-1 truncate text-mute">{url || "Opening…"}</span>}
         <button
-          className={`k-btn !h-7 !px-2 ${keyboard ? "!bg-accent/20" : ""}`}
+          title="Keyboard"
+          className={`${TOOL} [@media(pointer:fine)]:hidden ${keyboard ? "!bg-accent/20 !text-ink" : ""}`}
           aria-label={keyboard ? "Hide keyboard" : "Keyboard"}
           aria-pressed={keyboard}
           onClick={() => {
@@ -187,7 +237,7 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
             else keys.current?.blur();
           }}
         >
-          <Keyboard className="size-3.5" />
+          <Keyboard className="size-4" />
         </button>
       </div>
       <div
@@ -201,7 +251,8 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
         onWheel={(e) => {
           if (Math.abs(e.deltaY) > 2) send({ kind: "scroll", dy: e.deltaY });
         }}
-        className="relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
+        title="Tap to click, drag to scroll. Passwords go straight to the site."
+        className={`relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden outline-none ${has ? "bg-white" : "bg-black/30"}`}
         aria-label="Web page — tap to click, drag to scroll, type to enter text"
       >
         <img
@@ -231,10 +282,7 @@ export function RemoteBrowser({ realmId }: { realmId: string }) {
           onBlur={() => setKeyboard(false)}
         />
       </div>
-      {error && <div className="rounded-[8px] bg-danger/15 px-3 py-2 text-[11.5px] text-ink">{error}</div>}
-      <p className="text-[11px] text-faint">
-        Runs on your Kestrel server. Tap to click, drag to scroll, and use the keyboard button to type. Passwords go straight to the site.
-      </p>
+      {error && <div className="bg-danger/15 px-3 py-2 text-[11.5px] text-ink">{error}</div>}
     </div>
   );
 }

@@ -480,7 +480,9 @@ export type GhostRemoteInput =
     }
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
-  | { kind: "navigate"; url: string };
+  | { kind: "navigate"; url: string }
+  /** Fit the page to the viewer's window (CSS pixels) so it fills it. */
+  | { kind: "resize"; width: number; height: number };
 
 export type ToolGroup = "files" | "shell" | "web" | "memory" | "build" | "routines" | "rules" | "look" | "team" | "connectors";
 
