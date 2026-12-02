@@ -343,7 +343,7 @@ function AgentPicker() {
   const activeId = useTeam((s) => s.activeId);
   if (agents.length === 0) return <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>;
   return (
-    <div className="min-w-0 flex-1">
+    <div className="min-w-[64px] flex-1">
       <select
         aria-label="Talk to"
         value={activeId ?? ""}

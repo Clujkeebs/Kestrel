@@ -53,6 +53,7 @@ test("Semantic recall is opt-in, says what leaves the machine, and indexes on de
   await w.getByRole("button", { name: "Remember" }).click();
   await w.getByLabel("New memory").fill("Ship on Tuesdays");
   await w.getByRole("button", { name: "Remember" }).click();
+  await w.getByText("Advanced: find memories by meaning").click();
   const select = w.getByLabel("Semantic recall provider");
   assert.equal(await select.inputValue(), "off");
   assert.match(await w.innerText(), /Nothing is sent anywhere/);

@@ -126,7 +126,15 @@ export function MemoryPane() {
               </div>
             ))}
           </div>
-          <SemanticRecall realmId={realm.id} version={items?.length ?? 0} />
+          {/* Setting up the embedder is for people who want it: tucked under Advanced. */}
+          <details className="mt-2 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+            <summary className="cursor-pointer list-none text-[12.5px] font-medium text-mute select-none hover:text-ink [@media(pointer:coarse)]:py-2">
+              Advanced: find memories by meaning
+            </summary>
+            <div className="mt-3">
+              <SemanticRecall realmId={realm.id} version={items?.length ?? 0} />
+            </div>
+          </details>
         </>
       )}
     </>

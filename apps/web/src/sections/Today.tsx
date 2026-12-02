@@ -17,24 +17,28 @@ const SHOTS = [
     key: "team",
     label: "Agents",
     src: "/shot-seller.webp",
+    phone: "/shot-seller-phone.webp",
     alt: "The Seller agent in Kestrel's side chat: it read the Inventory app, searched for sold prices, saved an eBay listing draft and asked before listing.",
   },
   {
     key: "apps",
     label: "My Apps",
     src: "/shot-apps.webp",
+    phone: "/shot-apps-phone.webp",
     alt: "An Inventory app in its own Kestrel window: cards with cost, list price, sold price, fees, profit and ship-by dates.",
   },
   {
     key: "routines",
     label: "Routines",
     src: "/shot-routines.webp",
+    phone: "/shot-routines-phone.webp",
     alt: "The Routines app with a morning brief, a ship-by check, a price check and a money update, each on its own schedule.",
   },
   {
     key: "mission",
     label: "All windows",
     src: "/shot-mission-control.webp",
+    phone: "/shot-home-phone.webp",
     alt: "Mission Control in Kestrel OS: open windows laid out side by side for quick switching.",
   },
 ] as const;
@@ -79,22 +83,24 @@ export function Today() {
         <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] lg:gap-14">
           <div className="k-reveal min-w-0">
             <div className="relative rounded-[14px] bg-gradient-to-b from-white/[0.1] to-white/[0.02] p-[5px] shadow-[0_0_0_1px_rgb(0_0_0/0.6),0_24px_70px_-12px_rgb(0_0_0/0.85)]">
-              <div className="relative aspect-[16/10] overflow-hidden rounded-[10px] bg-wall ring-1 ring-black">
+              {/* Phones get phone screenshots (readable at 390 px); wider screens the desktop. */}
+              <div className="relative aspect-[3/4] overflow-hidden rounded-[10px] bg-wall ring-1 ring-black sm:aspect-[16/10]">
                 {SHOTS.map((s) => (
-                  <img
-                    key={s.key}
-                    id={`shot-panel-${s.key}`}
-                    role="tabpanel"
-                    aria-labelledby={`shot-tab-${s.key}`}
-                    hidden={active !== s.key}
-                    src={s.src}
-                    width={2160}
-                    height={1350}
-                    alt={s.alt}
-                    loading="lazy"
-                    decoding="async"
-                    className="absolute inset-0 block size-full object-cover"
-                  />
+                  <picture key={s.key} hidden={active !== s.key}>
+                    <source media="(max-width: 639px)" srcSet={s.phone} width={780} height={1040} />
+                    <img
+                      id={`shot-panel-${s.key}`}
+                      role="tabpanel"
+                      aria-labelledby={`shot-tab-${s.key}`}
+                      src={s.src}
+                      width={2160}
+                      height={1350}
+                      alt={s.alt}
+                      loading="lazy"
+                      decoding="async"
+                      className="absolute inset-0 block size-full object-cover object-top"
+                    />
+                  </picture>
                 ))}
               </div>
             </div>
