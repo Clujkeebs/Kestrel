@@ -30,7 +30,7 @@ import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore
 import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
-import { useAppearance } from "../stores/appearanceStore";
+import { PINNED_CHAT_W, useAppearance } from "../stores/appearanceStore";
 import { useTeam } from "../stores/teamStore";
 import { useVault } from "../stores/vaultStore";
 
@@ -237,7 +237,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
         onClick={() => setOpen((o) => !o)}
         aria-label={`Safety: ${cur.label}`}
         title="Safety — how much Kestrel may do without asking"
-        className={`flex h-[20px] items-center gap-1 rounded-full px-2 text-[11px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.08] ${
+        className={`flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] whitespace-nowrap shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.08] ${
           value === "autopilot" ? "bg-accent/15 text-accent" : "bg-white/[0.05] text-mute"
         }`}
       >
@@ -347,7 +347,7 @@ function AgentPicker() {
   const activeId = useTeam((s) => s.activeId);
   if (agents.length === 0) return <div className="min-w-0 flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink">Kestrel</div>;
   return (
-    <div className="min-w-[108px] flex-1">
+    <div className="min-w-0 flex-1">
       <select
         aria-label="Talk to"
         value={activeId ?? ""}
@@ -371,6 +371,14 @@ export function AiDrawer() {
   // Pinned (Appearance → chat: pinned): always open at the side, windows make room for it.
   const pinned = useAppearance((s) => s.appearance.chat === "pinned");
   const open = useShell((s) => s.drawerOpen) || pinned;
+  // On a wide screen the open chat sits beside the desktop: the dock moves over instead
+  // of hiding under it. (Pinned already reserves the space.)
+  useEffect(() => {
+    if (pinned) return;
+    const root = document.documentElement.style;
+    const wide = window.innerWidth >= 1100;
+    root.setProperty("--k-right-inset", open && wide ? `${PINNED_CHAT_W}px` : "0px");
+  }, [open, pinned]);
   const realm = useActiveRealm();
   const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
   // Read each finished reply aloud once, when that's switched on.
@@ -543,10 +551,10 @@ export function AiDrawer() {
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
         <span
           title={realm.name}
-          className="flex h-[20px] min-w-0 shrink items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+          className="flex h-[22px] max-w-[110px] shrink-0 items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] whitespace-nowrap text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
         >
           <span className="size-[5px] shrink-0 rounded-full bg-realm" />
-          <span className="max-w-[84px] truncate">{realm.name}</span>
+          <span className="truncate">{realm.name}</span>
         </span>
         {messages.length > 0 && (
           <button

@@ -135,7 +135,7 @@ export function WidgetLayer() {
           never on top of each other, never stranded at the far edge. */}
       <div
         className="pointer-events-none absolute flex flex-row flex-wrap content-start items-start gap-3"
-        style={{ left: todayRight(window.innerWidth) + 8, right: 24, top: MENU_H + 56, bottom: 120 }}
+        style={{ left: todayRight(window.innerWidth) + 8, right: "calc(var(--k-right-inset, 0px) + 24px)", top: MENU_H + 56, bottom: 120 }}
       >
         {flowing.map((w) => (
           <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
