@@ -82,3 +82,28 @@ test("On a phone, Docs shows the list, then the doc full screen with a way back"
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("A checklist typed under a bullet list is its own list", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await dockOpen(page, "Docs");
+  const docs = page.locator('[role=dialog][aria-label*="Docs"]');
+  await docs.locator('button[title="New doc"]').first().click();
+  const editor = docs.getByRole("textbox", { name: "Document", exact: true });
+  await editor.waitFor();
+  await page.keyboard.type("- Milk");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Eggs");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter"); // leave the list
+  await page.keyboard.type("[] Call the bank");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Pay rent");
+  const lists = editor.locator("ul");
+  assert.equal(await lists.count(), 2, await editor.innerHTML());
+  assert.equal(await lists.nth(0).getAttribute("data-checklist"), null);
+  assert.equal(await lists.nth(0).locator("li").count(), 2);
+  assert.equal(await lists.nth(1).getAttribute("data-checklist"), "");
+  assert.equal(await lists.nth(1).locator("li").count(), 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

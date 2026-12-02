@@ -73,6 +73,7 @@ function TaskRow({
   settling = false,
   onToggle,
   onDelete,
+  onRename,
 }: {
   t: Task;
   index?: number;
@@ -82,7 +83,9 @@ function TaskRow({
   settling?: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onRename: (title: string) => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const found = useRealms((s) => s.realms.find((r) => r.id === t.realmId));
   const realm = showSpace ? found : undefined;
   const due = dueLabel(t.due, now);
@@ -106,7 +109,36 @@ function TaskRow({
         {done && <Check className="size-3 animate-k-check" strokeWidth={3} />}
       </button>
       <div className="min-w-0 flex-1">
-        <div className={`text-[14px] leading-snug ${done ? "text-faint line-through decoration-white/25" : "text-ink"}`}>{t.title}</div>
+        {editing ? (
+          // Mounted fresh each time, so the first keystrokes are never lost.
+          <input
+            autoFocus
+            defaultValue={t.title}
+            aria-label="Task title"
+            className="-my-0.5 w-full rounded-[6px] bg-white/[0.05] px-1.5 py-0.5 text-[14px] leading-snug text-ink outline-none shadow-[inset_0_0_0_1px_var(--k-accent)]"
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                e.currentTarget.value = t.title;
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={(e) => {
+              const v = e.currentTarget.value.trim();
+              setEditing(false);
+              if (v && v !== t.title) onRename(v);
+            }}
+          />
+        ) : (
+          <div
+            className={`text-[14px] leading-snug ${done ? "text-faint line-through decoration-white/25" : "cursor-text text-ink"}`}
+            onClick={() => !done && setEditing(true)}
+            title={done ? undefined : "Click to edit"}
+          >
+            {t.title}
+          </div>
+        )}
         {(due.text || realm || draft || t.source === "agent") && !done && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-faint">
             {due.text && <span className={due.late ? "font-medium text-accent" : "text-mute"}>{due.text}</span>}
@@ -159,9 +191,12 @@ export function TodayPanel() {
   // With no widgets beside it, Today can use the room (iPad portrait was half empty).
   const hasWidgets = useMutations((s) => s.widgets.length > 0);
 
+  // Deletes still showing their Undo (see `remove`): hidden from every reload meanwhile.
+  const pending = useRef(new Map<string, number>());
   const load = useCallback(async () => {
     try {
-      setTasks(await tasksApi.list());
+      const all = await tasksApi.list();
+      setTasks(all.filter((t) => !pending.current.has(t.id)));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -254,10 +289,52 @@ export function TodayPanel() {
     }
   };
 
-  const remove = async (t: Task) => {
+  // A delete waits while its Undo is on screen, so Undo brings back the very same task
+  // (notes, draft link and all). Leaving the page finishes any that are waiting.
+  const commitRemove = useCallback(
+    async (id: string) => {
+      window.clearTimeout(pending.current.get(id));
+      pending.current.delete(id);
+      try {
+        await tasksApi.remove(id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        void load();
+      }
+    },
+    [load],
+  );
+  useEffect(() => {
+    const flush = () => pending.current.forEach((_, id) => void commitRemove(id));
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [commitRemove]);
+  const remove = (t: Task) => {
     setTasks((l) => l.filter((x) => x.id !== t.id));
+    pending.current.set(
+      t.id,
+      window.setTimeout(() => void commitRemove(t.id), 10_000),
+    );
+    useShell.getState().toast({
+      title: `Deleted: ${t.title}`,
+      action: {
+        label: "Undo",
+        run: () => {
+          window.clearTimeout(pending.current.get(t.id));
+          pending.current.delete(t.id);
+          setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
+        },
+      },
+    });
+  };
+
+  const rename = async (t: Task, title: string) => {
+    setTasks((l) => l.map((x) => (x.id === t.id ? { ...x, title } : x)));
     try {
-      await tasksApi.remove(t.id);
+      await tasksApi.edit(t.id, { title });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       void load();
@@ -393,7 +470,8 @@ export function TodayPanel() {
                     showSpace={showSpace}
                     settling={settling.has(t.id)}
                     onToggle={() => void toggle(t)}
-                    onDelete={() => void remove(t)}
+                    onDelete={() => remove(t)}
+                    onRename={(title) => void rename(t, title)}
                   />
                 ))}
               </ul>

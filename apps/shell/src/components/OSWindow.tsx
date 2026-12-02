@@ -67,13 +67,13 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
   useLayoutEffect(() => {
     if (!win) return;
     if (minimized && (phase === "shown" || phase === "showing")) {
-      dockTarget.current = anchorCenter(`win:${id}`, `app:${win.appId}`);
+      dockTarget.current = anchorCenter(win.appId === "forged" ? `built:${String(win.props.name)}` : `win:${id}`, `app:${win.appId}`);
       setPhase("hiding");
       const t = window.setTimeout(() => setPhase("hidden"), 420);
       return () => window.clearTimeout(t);
     }
     if (!minimized && (phase === "hidden" || phase === "hiding")) {
-      dockTarget.current = anchorCenter(`win:${id}`, `app:${win.appId}`);
+      dockTarget.current = anchorCenter(win.appId === "forged" ? `built:${String(win.props.name)}` : `win:${id}`, `app:${win.appId}`);
       setPhase("showing");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

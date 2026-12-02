@@ -22,7 +22,7 @@ import {
 import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/protocols";
 import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
-import { hasHost, inServer, MOD } from "../lib/host";
+import { files, hasHost, inServer, MOD } from "../lib/host";
 import { Markdown } from "../lib/markdown";
 import { canSpeak, speak, stopSpeaking } from "../lib/voice";
 import { MicButton } from "./MicButton";
@@ -90,6 +90,58 @@ function writtenFile(t: ToolEvent): string | null {
   return m?.[1] && !m[1].startsWith("/") ? m[1] : null;
 }
 
+/** Open a file the agent wrote. A floating chat steps aside so the file isn't hidden under it. */
+function openWritten(f: string) {
+  const at = f.lastIndexOf("/");
+  openApp("files", at > 0 ? { dir: f.slice(0, at), select: f.slice(at + 1) } : { select: f });
+  useShell.getState().setDrawer(false);
+}
+
+/** A draft the agent wrote, right in the chat: read it, copy it, or open it. */
+function DraftCard({ path }: { path: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let live = true;
+    files
+      .preview(path)
+      .then((p) => live && setText(p.text ?? null))
+      .catch(() => live && setText(null));
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (!text) return null;
+  const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|txt)$/i, "");
+  return (
+    <div
+      className="animate-k-step-in overflow-hidden rounded-[10px] bg-white/[0.03] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+      data-testid="draft-card"
+    >
+      <div className="flex items-center gap-2 border-b border-white/[0.05] px-3 py-1.5">
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{name}</span>
+        <button
+          className="k-btn !h-6 !px-2 !text-[11px]"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? <Check className="size-3" /> : <Copy className="size-3" />} {copied ? "Copied" : "Copy"}
+        </button>
+        <button className="k-btn !h-6 !px-2 !text-[11px]" onClick={() => openWritten(path)}>
+          Open
+        </button>
+      </div>
+      <div className="max-h-[260px] overflow-auto px-3 py-2 text-[12.5px] leading-[1.55] whitespace-pre-wrap text-ink/90 select-text">
+        {text.length > 4000 ? text.slice(0, 4000) + "…" : text}
+      </div>
+    </div>
+  );
+}
+
 /** Before the first words arrive (the free model can take a while): say it's working, and how long. */
 function Waiting({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
@@ -113,6 +165,19 @@ function Waiting({ since }: { since: number }) {
 }
 
 export function ToolCard({ t }: { t: ToolEvent }) {
+  const written = writtenFile(t);
+  if (written && /(^|\/)Drafts\//.test(written) && /\.(md|txt)$/i.test(written)) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <ToolStep t={t} />
+        <DraftCard path={written} />
+      </div>
+    );
+  }
+  return <ToolStep t={t} />;
+}
+
+function ToolStep({ t }: { t: ToolEvent }) {
   // Auto changed model for this step: a quiet line, not an action.
   if (t.name === "switch_model") {
     return (
@@ -179,9 +244,7 @@ export function ToolCard({ t }: { t: ToolEvent }) {
             className="k-btn !h-6 shrink-0 !px-2 !text-[11px]"
             onClick={(e) => {
               e.preventDefault();
-              const f = writtenFile(t)!;
-              const at = f.lastIndexOf("/");
-              openApp("files", at > 0 ? { dir: f.slice(0, at), select: f.slice(at + 1) } : { select: f });
+              openWritten(writtenFile(t)!);
             }}
           >
             Open

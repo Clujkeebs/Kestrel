@@ -11,6 +11,7 @@ import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
+import { openForged, useForge } from "../stores/forgeStore";
 import { PopMenu, type MenuItem } from "./PopMenu";
 
 /** A dock tile's menu: its open windows, a new one where the app allows several, and Quit. */
@@ -59,6 +60,60 @@ function dockMenu(id: AppId): MenuItem[] {
     items.push(null);
     items.push({
       label: wins.length > 1 ? `Close ${wins.length} windows` : "Quit",
+      run: () => wins.forEach((w) => useWindows.getState().close(w.id)),
+    });
+  }
+  return items;
+}
+
+/** Built apps you took out of the Dock (a per-device choice, like icon order). */
+const HIDDEN_KEY = "kestrel.dock.hidden";
+function readHidden(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+function writeHidden(names: string[]) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(names));
+  } catch {
+    /* private window: it just won't be remembered */
+  }
+}
+
+const forgedWins = (name: string) =>
+  Object.values(useWindows.getState().windows).filter((w) => w.appId === "forged" && w.props.name === name && !w.closing);
+
+/** A built app's tile menu: show or open it, hide or close its windows, or take it out of the Dock. */
+function builtMenu(name: string, title: string, unpin: () => void): MenuItem[] {
+  const wins = forgedWins(name);
+  const items: MenuItem[] = [{ label: wins.length ? `Show ${title}` : `Open ${title}`, run: () => void openForged(name) }];
+  if (wins.length) {
+    items.push({ label: "Hide", run: () => wins.forEach((w) => useWindows.getState().minimize(w.id)) });
+    items.push({ label: "Quit", run: () => wins.forEach((w) => useWindows.getState().close(w.id)) });
+  }
+  items.push(null, { label: "Remove from Dock", run: unpin });
+  return items;
+}
+
+/** Home's menu: the home screen, every window at a glance, or tidy them all away. */
+function homeMenu(): MenuItem[] {
+  const wins = Object.values(useWindows.getState().windows).filter((w) => !w.closing);
+  const items: MenuItem[] = [
+    {
+      label: "Show Home",
+      run: () => {
+        useShell.getState().setDrawer(false);
+        useWindows.getState().showHome();
+      },
+    },
+  ];
+  if (wins.length) {
+    items.push({ label: "Show all windows", run: () => useShell.getState().setExpose(true) });
+    items.push(null, {
+      label: wins.length > 1 ? `Close ${wins.length} windows` : "Close the window",
       run: () => wins.forEach((w) => useWindows.getState().close(w.id)),
     });
   }
@@ -161,7 +216,17 @@ function Tile({
 }
 
 export function Dock() {
-  const [menu, setMenu] = useState<{ id: AppId; at: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ label: string; items: MenuItem[]; at: { x: number; y: number } } | null>(null);
+  const [hidden, setHidden] = useState(readHidden);
+  const built = useForge((s) => s.apps);
+  const openBuilt = useWindows(
+    useShallow((s) =>
+      Object.values(s.windows)
+        .filter((w) => w.appId === "forged" && !w.closing)
+        .map((w) => `${w.props.name as string}\u0000${w.title}\u0000${w.minimized ? 1 : 0}`)
+        .sort(),
+    ),
+  );
   const closeMenu = useCallback(() => setMenu(null), []);
   const tiles = useRef(new Map<string, HTMLElement>());
   const [scales, setScales] = useState<Record<string, number>>({});
@@ -174,13 +239,6 @@ export function Dock() {
             .map((w) => w.appId),
         ),
       ].sort(),
-    ),
-  );
-  const minimized = useWindows(
-    useShallow((s) =>
-      Object.values(s.windows)
-        .filter((w) => w.minimized && !w.closing)
-        .sort((a, b) => a.openedAt - b.openedAt),
     ),
   );
   const exposeOpen = useShell((s) => s.exposeOpen);
@@ -212,10 +270,29 @@ export function Dock() {
     else tiles.current.delete(key);
   };
 
-  // A minimized built-in app comes back from its own dock icon (like a taskbar): it never
-  // shows twice. Only apps you made get a tile of their own (the newest two on a phone).
-  const mine = minimized.filter((w) => w.appId === "forged");
-  const parked = PHONE ? mine.slice(-2) : mine;
+  // Apps you built keep a tile, open or not (newest first; the newest two on a phone), and
+  // any built app that's open shows too. A minimized built-in app comes back from its own icon.
+  const openNames = new Map<string, { title: string; visible: boolean }>();
+  for (const k of openBuilt) {
+    const [name, title, min] = k.split("\u0000") as [string, string, string];
+    const prev = openNames.get(name);
+    openNames.set(name, { title, visible: (prev?.visible ?? false) || min === "0" });
+  }
+  const pinned = [...built]
+    .filter((a) => !hidden.includes(a.name))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, PHONE ? 2 : 6)
+    .map((a) => ({ name: a.name, title: a.title }));
+  for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
+  const unpin = (name: string) => {
+    const next = [...new Set([...hidden, name])];
+    writeHidden(next);
+    setHidden(next);
+  };
+  const openMenu = (label: string, items: () => MenuItem[]) => (at: { x: number; y: number }) => {
+    setScales({});
+    setMenu({ label, items: items(), at });
+  };
   const appTile = (id: AppId) => {
     const app = APPS[id];
     const Icon = app.icon;
@@ -231,14 +308,7 @@ export function Dock() {
         dim={!!app.arrivesIn}
         anchorKey={`app:${id}`}
         tileRef={refFor(id)}
-        onMenu={
-          app.launch || app.arrivesIn
-            ? undefined
-            : (at) => {
-                setScales({});
-                setMenu({ id, at });
-              }
-        }
+        onMenu={app.launch || app.arrivesIn ? undefined : openMenu(`${app.name} menu`, () => dockMenu(id))}
         onClick={() => {
           // Clicking a running app with only minimized windows restores the most recent one.
           const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
@@ -276,6 +346,7 @@ export function Dock() {
         running={!anyVisible}
         anchorKey="app:home"
         tileRef={refFor("home")}
+        onMenu={openMenu("Home menu", homeMenu)}
         onClick={() => {
           useShell.getState().setDrawer(false);
           useShell.getState().setExpose(false);
@@ -285,46 +356,40 @@ export function Dock() {
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
       {DOCK_ORDER.filter(shown).map(appTile)}
-      {menu && <PopMenu above center at={menu.at} label={`${APPS[menu.id].name} menu`} onClose={closeMenu} items={dockMenu(menu.id)} />}
+      {menu && <PopMenu above center at={menu.at} label={menu.label} onClose={closeMenu} items={menu.items} />}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
-      {parked.length > 0 && (
+      {pinned.length > 0 && (
         <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       )}
-      {parked.map((w) => {
-        const Icon = APPS[w.appId].icon;
-        const key = `win:${w.id}`;
+      {pinned.map(({ name, title }) => {
+        const key = `built:${name}`;
         const size = BASE * (scales[key] ?? 1);
         return (
           <Tile
             key={key}
             id={key}
             size={size}
-            label={w.title}
+            label={title}
             // Long names ("Card Inventory") show their first word under the icon; hover has it all.
-            shortLabel={w.appId === "forged" ? (w.title.length > 9 ? w.title.split(/\s+/)[0]! : w.title) : APPS[w.appId].name}
-            running={false}
+            shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
+            running={openNames.get(name)?.visible ?? false}
             anchorKey={key}
             tileRef={refFor(key)}
-            onClick={() => useWindows.getState().focus(w.id)}
+            onMenu={openMenu(`${title} menu`, () => builtMenu(name, title, () => unpin(name)))}
+            onClick={() => void openForged(name)}
           >
-            <span className="relative grid place-items-center">
-              <span
-                className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
-                style={{ width: BASE * 0.6, height: BASE * 0.46 }}
-              >
-                {w.appId === "forged" ? (
-                  // Each app you made gets its own mark: its initials, not one shared hammer.
-                  <span className="text-[11px] font-semibold tracking-[-0.02em] text-ink/80">
-                    {w.title
-                      .split(/\s+/)
-                      .slice(0, 2)
-                      .map((x) => x.charAt(0).toUpperCase())
-                      .join("")}
-                  </span>
-                ) : (
-                  <Icon style={{ width: BASE * 0.26, height: BASE * 0.26 }} strokeWidth={1.75} className="text-mute" />
-                )}
+            <span
+              className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+              style={{ width: BASE * 0.6, height: BASE * 0.46 }}
+            >
+              {/* Each app you made gets its own mark: its initials, not one shared icon. */}
+              <span className="text-[11px] font-semibold tracking-[-0.02em] text-ink/80">
+                {title
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((x) => x.charAt(0).toUpperCase())
+                  .join("")}
               </span>
             </span>
           </Tile>

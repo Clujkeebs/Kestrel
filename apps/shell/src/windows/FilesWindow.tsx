@@ -418,7 +418,7 @@ function FileBrowser({ windowId, props }: AppProps) {
                   // On a touch screen (iPad) one tap opens a folder; a file is selected to preview.
                   onClick={() => (e.isDir && window.matchMedia?.("(pointer: coarse)").matches ? open(e) : setSelected(e.path))}
                   onDoubleClick={() => open(e)}
-                  className={`group/row grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px_28px] items-center gap-3 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-[46px] [@media(pointer:coarse)]:text-[14px] ${
+                  className={`group/row grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px_28px] items-center max-sm:grid-cols-[minmax(0,1fr)_64px_40px] max-sm:gap-2 gap-3 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-[46px] [@media(pointer:coarse)]:text-[14px] ${
                     isSel ? "bg-accent/15 text-ink" : "text-ink/85 hover:bg-white/[0.035]"
                   } ${e.hidden ? "opacity-60" : ""}`}
                 >
@@ -446,7 +446,10 @@ function FileBrowser({ windowId, props }: AppProps) {
                     )}
                   </span>
                   <span className="truncate text-[11.5px] text-faint tabular-nums">{e.modifiedMs ? relativeTime(e.modifiedMs) : ""}</span>
-                  <span className="text-right text-[11.5px] text-faint tabular-nums">{e.isDir ? "—" : humanSize(e.size)}</span>
+                  {/* A phone keeps the room for the name: size is in the details below. */}
+                  <span className="text-right text-[11.5px] text-faint tabular-nums max-sm:hidden">
+                    {e.isDir ? "—" : humanSize(e.size)}
+                  </span>
                   {/* Rename, trash and more for this item without opening it (folders too). */}
                   <button
                     aria-label={`More for ${e.name}`}

@@ -56,12 +56,32 @@ function itemAt(root: HTMLElement): HTMLLIElement | null {
 /** Turn the list around the caret into a checklist (or back into bullets). */
 function toggleChecklist(root: HTMLElement) {
   let li = itemAt(root);
+  let fresh = false;
   if (!li || li.parentElement?.tagName !== "UL") {
     document.execCommand("insertUnorderedList");
     li = itemAt(root);
+    fresh = true;
   }
-  const ul = li?.parentElement;
-  if (!ul) return;
+  let ul = li?.parentElement;
+  if (!li || !ul) return;
+  if (fresh && ul.children.length > 1) {
+    // The browser joined the new line onto a bullet list next to it: a checklist typed
+    // under bullets is its own list, so split it out (and any bullets after it).
+    const own = document.createElement("ul");
+    const rest = document.createElement("ul");
+    let n = li.nextElementSibling;
+    while (n) {
+      const next = n.nextElementSibling;
+      rest.appendChild(n);
+      n = next;
+    }
+    ul.after(own);
+    own.appendChild(li);
+    if (rest.children.length) own.after(rest);
+    if (!ul.children.length) ul.remove();
+    caretToStart(li.firstChild ?? li);
+    ul = own;
+  }
   if (ul.hasAttribute("data-checklist")) {
     ul.removeAttribute("data-checklist");
     ul.querySelectorAll(":scope > li").forEach((x) => x.removeAttribute("data-check"));

@@ -30,6 +30,7 @@ import { appAllowed } from "../lib/server";
 import { hasHost, MOD, tasksApi } from "../lib/host";
 import { useWindows } from "../stores/windowStore";
 import { useDocs } from "../stores/docsStore";
+import { dueLabel } from "./TodayPanel";
 import { useAppearance } from "../stores/appearanceStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
@@ -48,6 +49,8 @@ interface Result {
   icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
   hint?: string;
   keywords?: string;
+  /** Full text searched for an exact phrase (a doc's body); a hit shows the line it's on. */
+  body?: string;
   run: () => void;
 }
 
@@ -308,6 +311,7 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
         group: "Docs",
         title: d.title,
         sub: "Docs",
+        body: d.body,
         icon: APPS.docs.icon,
         run: () => {
           useDocs.getState().setActive(d.id);
@@ -323,7 +327,7 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
           id: `task-${t.id}`,
           group: "Tasks",
           title: t.title,
-          sub: t.due ? `To-do · due ${t.due}` : "To-do",
+          sub: t.due ? `To-do · ${dueText(t.due)}` : "To-do",
           icon: ListTodo,
           keywords: `task todo ${t.notes}`,
           run: () => useWindows.getState().showHome(),
@@ -333,8 +337,17 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
 
   if (!q) return pool.filter((r) => r.group === "Apps" || r.id === "act-drawer" || r.id === "act-expose" || r.id === "act-mutate");
 
+  const ql = q.trim().toLowerCase();
   const ranked = pool
-    .map((r) => ({ r, s: Math.max(fuzzyScore(q, r.title), fuzzyScore(q, r.keywords ?? "") - 40, fuzzyScore(q, r.sub ?? "") - 120) }))
+    .map((r) => {
+      const s = Math.max(fuzzyScore(q, r.title), fuzzyScore(q, r.keywords ?? "") - 40, fuzzyScore(q, r.sub ?? "") - 120);
+      // Words inside a doc: found when typed as they're written, and the line shows why.
+      if (s <= 0 && r.body && ql.length >= 3) {
+        const line = r.body.split("\n").find((l) => l.toLowerCase().includes(ql));
+        if (line) return { r: { ...r, sub: plainLine(line, ql) }, s: 1 };
+      }
+      return { r, s };
+    })
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)
     .slice(0, 9)
@@ -342,6 +355,26 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
   // Keep each group contiguous, groups ordered by their best hit.
   const order = [...new Set(ranked.map((r) => r.group))];
   return order.flatMap((g) => ranked.filter((r) => r.group === g));
+}
+
+/** A doc line as plain words around the match: "…order 40 sleeves before Friday…". */
+function plainLine(line: string, ql: string): string {
+  const t = line
+    .replace(/^\s*(#{1,6}|[-*]|\d+[.)]|- \[[ x]\])\s+/i, "")
+    .replace(/\*\*|__|`|<\/?kbd>/g, "")
+    .trim();
+  const at = t.toLowerCase().indexOf(ql);
+  if (t.length <= 80 || at < 0) return t.length <= 80 ? t : t.slice(0, 79) + "…";
+  const from = Math.max(0, at - 30);
+  return (from > 0 ? "…" : "") + t.slice(from, from + 78) + (from + 78 < t.length ? "…" : "");
+}
+
+/** "2026-12-04" → "due Friday", "due tomorrow", "3 days late". */
+function dueText(due: string): string {
+  const { text, late } = dueLabel(due, new Date());
+  if (!text) return "";
+  if (late) return text === "Yesterday" ? "due yesterday" : text;
+  return `due ${text === "Today" || text === "Tomorrow" ? text.toLowerCase() : text}`;
 }
 
 function remoteResults(r: SearchResults): Result[] {
