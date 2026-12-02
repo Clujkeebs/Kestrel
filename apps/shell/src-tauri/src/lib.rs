@@ -1380,6 +1380,14 @@ async fn files_trash(state: State<'_, AppState>, path: String) -> Result<(), Str
 }
 
 #[tauri::command]
+async fn files_untrash(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let f = state.files()?;
+    blocking(move || f.untrash(&path))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn files_open(state: State<'_, AppState>, path: String) -> Result<(), String> {
     let f = state.files()?;
     blocking(move || f.open(&path))
@@ -2379,6 +2387,7 @@ pub fn run() {
             wallet_fill,
             files_rename,
             files_trash,
+            files_untrash,
             files_open,
             approval_respond,
             memory_list,

@@ -1107,6 +1107,11 @@ impl UserOs {
                 blocking(move || f.trash(&p)).await?.map_err(s)?;
                 Ok(Value::Null)
             }
+            "files_untrash" => {
+                let (f, p): (_, String) = (self.files()?, arg(&a, "path")?);
+                blocking(move || f.untrash(&p)).await?.map_err(s)?;
+                Ok(Value::Null)
+            }
             "files_open" => Err("Opening a file in another app isn't possible from a browser. Use the preview in Files.".into()),
 
             // ── Agent teams ──────────────────────────────────────────────

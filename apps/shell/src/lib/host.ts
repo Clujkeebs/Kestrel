@@ -364,6 +364,8 @@ export const files = {
   mkdir: (parent: string, name: string): Promise<string> => call(Commands.filesMkdir, { parent, name }),
   rename: (path: string, newName: string): Promise<string> => call(Commands.filesRename, { path, newName }),
   trash: (path: string): Promise<void> => call(Commands.filesTrash, { path }),
+  /** Put the last trashed item from `path` back (the Undo after Move to Trash). */
+  untrash: (path: string): Promise<void> => call(Commands.filesUntrash, { path }),
   open: (path: string): Promise<void> => call(Commands.filesOpen, { path }),
   /** Save a file from this device into the home folder (default "Context"). */
   upload: (name: string, dataBase64: string, folder = "Context"): Promise<string> =>

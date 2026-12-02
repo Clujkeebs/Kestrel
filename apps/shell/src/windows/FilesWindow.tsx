@@ -142,7 +142,18 @@ function FileBrowser({ windowId, props }: AppProps) {
   const trash = async (e: FileEntry) => {
     try {
       await files.trash(e.path);
-      toast({ title: `Moved “${e.name}” to the Trash`, body: "It's in the Trash, not gone." });
+      toast({
+        title: `Moved “${e.name}” to the Trash`,
+        body: "It's in the Trash, not gone.",
+        action: {
+          label: "Undo",
+          run: () =>
+            void files
+              .untrash(e.path)
+              .then(() => refresh(e.path))
+              .catch((err) => toast({ title: `Couldn't put “${e.name}” back`, body: msg(err) })),
+        },
+      });
       await refresh();
     } catch (err) {
       setError(msg(err));

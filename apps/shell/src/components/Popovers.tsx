@@ -9,6 +9,7 @@ import { useRoi } from "../stores/roiStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useDocs } from "../stores/docsStore";
+import { useWindows } from "../stores/windowStore";
 
 function Item({ children, hint, onSelect, danger }: { children: ReactNode; hint?: string; onSelect: () => void; danger?: boolean }) {
   return (
@@ -110,9 +111,14 @@ function RoiCard() {
 
 function DesktopMenu() {
   const accent = useSettings((s) => s.accent);
+  const anyOpen = useWindows((s) => Object.values(s.windows).some((w) => !w.minimized && !w.closing));
+  // On a shared server only the owner gets a terminal.
+  const terminal = !(inServer() && serverMe() && !serverMe()?.owner);
   return (
     <>
-      <Item onSelect={() => openApp("terminal")}>New Terminal</Item>
+      <Item hint={`${MOD}J`} onSelect={() => useShell.getState().setDrawer(true)}>
+        Ask Kestrel
+      </Item>
       <Item
         onSelect={() => {
           useDocs.getState().create();
@@ -121,8 +127,14 @@ function DesktopMenu() {
       >
         New Doc
       </Item>
+      {terminal && <Item onSelect={() => openApp("terminal")}>New Terminal</Item>}
+      <Sep />
+      {anyOpen && <Item onSelect={() => useWindows.getState().showHome()}>Show Today</Item>}
       <Item hint="F3" onSelect={() => useShell.getState().setExpose(true)}>
         Mission Control
+      </Item>
+      <Item hint={`${MOD}/`} onSelect={() => useShell.getState().setShortcuts(true)}>
+        Keyboard Shortcuts
       </Item>
       <Sep />
       <div className="px-2.5 pt-1 pb-1.5">
@@ -143,7 +155,7 @@ function DesktopMenu() {
         </div>
       </div>
       <Sep />
-      <Item onSelect={() => openApp("vault", { section: "appearance" })}>Change Wallpaper…</Item>
+      <Item onSelect={() => openApp("vault", { section: "appearance" })}>Wallpaper & Appearance…</Item>
     </>
   );
 }

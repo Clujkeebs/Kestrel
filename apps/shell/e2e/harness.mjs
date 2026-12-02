@@ -235,7 +235,16 @@ function installFakeTauri() {
     },
     files_trash: ({ path }) => {
       if (path === "/home/op") throw "That's a system folder — it can't be moved to the Trash.";
-      for (const k of Object.keys(fs)) if (k === path || k.startsWith(path + "/")) delete fs[k];
+      const gone = {};
+      for (const k of Object.keys(fs)) if (k === path || k.startsWith(path + "/")) { gone[k] = fs[k]; delete fs[k]; }
+      (window.__fake.trash ||= []).push({ path, gone });
+    },
+    files_untrash: ({ path }) => {
+      if (fs[path]) throw `Something named “${path.split("/").pop()}” is already there.`;
+      const list = window.__fake.trash || [];
+      const i = list.map((t) => t.path).lastIndexOf(path);
+      if (i < 0) throw "It's no longer in the Trash.";
+      Object.assign(fs, list.splice(i, 1)[0].gone);
     },
     files_open: ({ path }) => void (window.__fake.opened = path),
     memory_list: ({ realmId }) => (db.memory?.[realmId] ?? []).slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt),

@@ -386,6 +386,24 @@ impl Files {
         trash::delete(&p).map_err(|e| FileError::Io(e.to_string()))
     }
 
+    /// Puts the most recently trashed item that came from `path` back where it was (the Undo
+    /// after a move to the Trash). Windows and Linux only: macOS gives apps no way to restore.
+    pub fn untrash(&self, path: &str) -> Result<(), FileError> {
+        let raw = Path::new(path);
+        let name = raw
+            .file_name()
+            .ok_or_else(|| FileError::Invalid("That isn't a file name.".into()))?;
+        let parent = self.resolve(&raw.parent().unwrap_or(Path::new("")).display().to_string())?;
+        let target = parent.join(name);
+        if target.exists() {
+            return Err(FileError::Invalid(format!(
+                "Something named “{}” is already there.",
+                name.to_string_lossy()
+            )));
+        }
+        restore_from_trash(&target)
+    }
+
     /// Open with the OS default app (or reveal a folder in the native file manager).
     pub fn open(&self, path: &str) -> Result<(), FileError> {
         let p = self.resolve(path)?;
@@ -393,9 +411,59 @@ impl Files {
     }
 }
 
+#[cfg(any(
+    target_os = "windows",
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+))]
+fn restore_from_trash(target: &Path) -> Result<(), FileError> {
+    let items = trash::os_limited::list().map_err(|e| FileError::Io(e.to_string()))?;
+    let newest = items
+        .into_iter()
+        .filter(|i| i.original_path() == target)
+        .max_by_key(|i| i.time_deleted)
+        .ok_or_else(|| FileError::Invalid("It's no longer in the Trash.".into()))?;
+    trash::os_limited::restore_all([newest]).map_err(|e| FileError::Io(e.to_string()))
+}
+
+#[cfg(not(any(
+    target_os = "windows",
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+)))]
+fn restore_from_trash(_target: &Path) -> Result<(), FileError> {
+    Err(FileError::Invalid(
+        "Open the Trash in Finder and choose Put Back.".into(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn untrash_puts_it_back() {
+        let (f, dir) = sandbox();
+        let p = dir.join("blob.bin").canonicalize().unwrap();
+        let path = p.display().to_string();
+        // Some CI disks have no usable Trash; nothing to undo there.
+        if f.trash(&path).is_err() {
+            return;
+        }
+        assert!(!p.exists());
+        f.untrash(&path).unwrap();
+        assert!(p.exists());
+        assert!(f.untrash(&path).is_err(), "a second undo finds nothing");
+    }
 
     fn sandbox() -> (Files, PathBuf) {
         let dir = std::env::temp_dir().join(format!(

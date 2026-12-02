@@ -42,6 +42,7 @@ export const Commands = {
   filesMkdir: "files_mkdir",
   filesRename: "files_rename",
   filesTrash: "files_trash",
+  filesUntrash: "files_untrash",
   filesOpen: "files_open",
   /** Save an uploaded file into a home folder (default "Context"). Never overwrites. */
   filesUpload: "files_upload",

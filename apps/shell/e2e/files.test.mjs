@@ -53,6 +53,9 @@ test("Files: browse, preview markdown, rename, new folder, trash, ask Kestrel", 
   await page.waitForTimeout(250);
   assert.doesNotMatch(await list.innerText(), /launch\.md/);
   assert.match(await page.locator("[role=status]").first().innerText(), /Moved “launch\.md” to the Trash/);
+  await page.locator("[role=status]").first().getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(250);
+  assert.match(await list.innerText(), /launch\.md/, "Undo puts it back");
 
   await w.getByRole("button", { name: "Up one folder" }).click();
   await list.getByText("notes.txt").dblclick();
