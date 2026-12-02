@@ -2,7 +2,7 @@ import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type Poin
 import { Maximize2, Minimize2, Minus, Sparkles, X } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { anchorCenter } from "../lib/anchors";
-import { clampRect, maximizedRect, MENU_H, snapRect, type Rect } from "../lib/layout";
+import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, type Rect } from "../lib/layout";
 import { useShell } from "../stores/shellStore";
 import { useWindows, type WinMode } from "../stores/windowStore";
 import { useSnapPreview } from "./snapPreview";
@@ -264,13 +264,19 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
             className="group/ctl flex w-[64px] items-center gap-[7px] [@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:gap-[16px]"
           >
             <WinDot label="Close" kind="close" focused={focused} onClick={() => close(id)} />
-            <WinDot label="Minimize" kind="min" focused={focused} onClick={() => minimize(id)} />
-            <WinDot
-              label={win.mode === "maximized" ? "Restore" : "Maximize"}
-              kind={win.mode === "maximized" ? "restore" : "max"}
-              focused={focused}
-              onClick={() => animateModeChange(() => toggleMaximize(id))}
-            />
+            {/* iPad and phone apps are full screen, like an iPad app: Home in the dock puts
+                them away, so the desktop minimize/resize buttons aren't shown. */}
+            {!touchLayout() && (
+              <>
+                <WinDot label="Minimize" kind="min" focused={focused} onClick={() => minimize(id)} />
+                <WinDot
+                  label={win.mode === "maximized" ? "Restore" : "Maximize"}
+                  kind={win.mode === "maximized" ? "restore" : "max"}
+                  focused={focused}
+                  onClick={() => animateModeChange(() => toggleMaximize(id))}
+                />
+              </>
+            )}
           </div>
           <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-center gap-2">
             <app.icon className={`size-[13px] shrink-0 ${focused ? "text-mute" : "text-faint"}`} strokeWidth={1.75} />

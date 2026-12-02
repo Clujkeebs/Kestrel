@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useShell } from "./shellStore";
 import { persist } from "zustand/middleware";
 import { safeMerge } from "../lib/persistSafe";
 import { uid } from "../lib/time";
@@ -141,10 +142,25 @@ export const useDocs = create<DocsState>()(
           persistDoc(id);
         },
         remove: (id) => {
+          const gone = get().docs.find((d) => d.id === id);
           const docs = get().docs.filter((d) => d.id !== id);
           set({ docs, activeId: get().activeId === id ? (docs[0]?.id ?? "") : get().activeId });
           window.clearTimeout(saveTimers.get(id));
-          if (hasHost()) void docsApi.remove(id).catch((e) => set({ error: msg(e) }));
+          if (!gone) return;
+          // Deleted for real only after the Undo window closes.
+          const timer = window.setTimeout(() => {
+            if (hasHost()) void docsApi.remove(id).catch((e) => set({ error: msg(e) }));
+          }, 10_500);
+          useShell.getState().toast({
+            title: `Deleted “${gone.title}”`,
+            action: {
+              label: "Undo",
+              run: () => {
+                window.clearTimeout(timer);
+                set((s) => ({ docs: [gone, ...s.docs.filter((d) => d.id !== id)], activeId: id }));
+              },
+            },
+          });
         },
         setActive: (activeId) => set({ activeId }),
       };

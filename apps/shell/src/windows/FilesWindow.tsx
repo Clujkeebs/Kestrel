@@ -273,18 +273,26 @@ function FileBrowser({ windowId, props }: AppProps) {
     <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70 outline-none" tabIndex={0} onKeyDown={onKey}>
       <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2 max-sm:hidden">
         <div className="k-label px-2 pt-1 pb-2">Places</div>
-        {places.map((p) => (
-          <button
-            key={p.path}
-            onClick={() => void go(p.path)}
-            className={`mb-px flex h-7 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] transition-colors ${
-              listing?.path === p.path ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
-            }`}
-          >
-            <Folder className={`size-[14px] ${listing?.path === p.path ? "text-accent" : ""}`} strokeWidth={1.75} />
-            {p.name}
-          </button>
-        ))}
+        {places.map((p) => {
+          // Inside a subfolder, the place it belongs to stays highlighted (the deepest match).
+          const here = listing?.path ?? "";
+          const owner = places
+            .filter((x) => here === x.path || here.startsWith(x.path.endsWith("/") ? x.path : x.path + "/"))
+            .sort((a, b) => b.path.length - a.path.length)[0];
+          const on = owner?.path === p.path;
+          return (
+            <button
+              key={p.path}
+              onClick={() => void go(p.path)}
+              className={`mb-px flex h-7 w-full items-center gap-2 rounded-[7px] px-2 text-[12.5px] transition-colors [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:text-[14px] ${
+                on ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
+              }`}
+            >
+              <Folder className={`size-[14px] ${on ? "text-accent" : ""}`} strokeWidth={1.75} />
+              {p.name}
+            </button>
+          );
+        })}
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">

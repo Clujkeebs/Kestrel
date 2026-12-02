@@ -7,6 +7,8 @@ export interface Toast {
   title: string;
   body?: string;
   tone: "neutral" | "accent" | "danger";
+  /** One button on the toast (e.g. Undo); a toast with one stays up 10 s. */
+  action?: { label: string; run: () => void };
 }
 
 interface ShellState {
@@ -65,7 +67,7 @@ export const useShell = create<ShellState>()((set, get) => ({
   toast: ({ tone = "neutral", ...t }) => {
     const id = uid("t_");
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, tone, id }] }));
-    window.setTimeout(() => get().dismissToast(id), 4200);
+    window.setTimeout(() => get().dismissToast(id), t.action ? 10_000 : 4200);
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   registerHalt: () => set((s) => ({ haltCount: s.haltCount + 1 })),

@@ -25,6 +25,17 @@ export function Toasts() {
             <div className={`text-[12.5px] font-semibold ${t.tone === "danger" ? "text-danger" : "text-ink"}`}>{t.title}</div>
             {t.body && <div className="mt-0.5 text-[12px] leading-snug text-mute">{t.body}</div>}
           </div>
+          {t.action && (
+            <button
+              onClick={() => {
+                t.action!.run();
+                useShell.getState().dismissToast(t.id);
+              }}
+              className="k-btn shrink-0 self-center !h-7 !text-[12px] [@media(pointer:coarse)]:!h-10"
+            >
+              {t.action.label}
+            </button>
+          )}
           <button
             aria-label="Dismiss"
             onClick={() => useShell.getState().dismissToast(t.id)}
