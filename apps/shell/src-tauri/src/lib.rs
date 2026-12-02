@@ -2250,6 +2250,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let realms = RealmStore::open(&dir.join("kestrel_realms.db"))?;
+            let _ = realms.drop_setup_chores();
             app.manage(AppState {
                 vault: Arc::new(Vault::keychain()),
                 gateway: Arc::new(Gateway::new()),

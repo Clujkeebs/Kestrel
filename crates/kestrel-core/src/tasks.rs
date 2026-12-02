@@ -338,6 +338,18 @@ impl RealmStore {
         Ok(self.task(id)?.expect("just updated"))
     }
 
+    /// Open to-dos Kestrel added that are about setting up Kestrel itself (from before that
+    /// was refused): cleared off their list. Returns how many.
+    pub fn drop_setup_chores(&self) -> Result<usize, RealmError> {
+        let mut n = 0;
+        for t in self.tasks(0)? {
+            if t.done_at.is_none() && t.source == "agent" && is_setup_chore(&t.title) {
+                n += usize::from(self.delete_task(&t.id)?);
+            }
+        }
+        Ok(n)
+    }
+
     pub fn delete_task(&self, id: &str) -> Result<bool, RealmError> {
         Ok(self.db().execute("DELETE FROM tasks WHERE id=?1", [id])? > 0)
     }
@@ -361,8 +373,63 @@ impl RealmStore {
     }
 }
 
+/// A to-do about setting up Kestrel rather than the person's own work ("Import eBay orders
+/// from CSV export", "Finish signing in to Zapier", "Turn on the ship-day routine").
+pub fn is_setup_chore(title: &str) -> bool {
+    let t = format!(" {} ", title.to_lowercase());
+    [
+        " import ",
+        " export",
+        " csv",
+        " connect ",
+        " connect your",
+        " sign in to ",
+        " signing in",
+        " log in to ",
+        " zapier",
+        " kestrel",
+        " api key",
+        " app password",
+        " upload ",
+        " install ",
+        " routine",
+        " widget",
+        " configure",
+        " turn on the",
+        " switch on",
+        " enable ",
+        " set up your",
+        " setup ",
+        " connector",
+        " integration",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn setup_chores_are_not_their_work() {
+        for t in [
+            "Import eBay and Whatnot orders from CSV export",
+            "Finish signing in to Zapier",
+            "Turn on the ship-day routine",
+            "Connect your Stripe account",
+            "Upload your price list to Kestrel",
+        ] {
+            assert!(super::is_setup_chore(t), "{t}");
+        }
+        for t in [
+            "Ship Gengar V",
+            "Reply to Card Throne about the Friday show",
+            "Send invoice #1042 reminder to Dana",
+            "Call the bank",
+        ] {
+            assert!(!super::is_setup_chore(t), "{t}");
+        }
+    }
+
     use super::*;
 
     #[test]

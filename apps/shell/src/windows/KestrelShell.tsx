@@ -70,7 +70,7 @@ async function neofetch(): Promise<ReactNode> {
     ["Realm", active ? `${active.name} (${active.slug})` : "—"],
     ["Windows", String(wins)],
     ["Agents", "0 airborne"],
-    ["Type", "Kestrel Sans / Kestrel Mono"],
+    ["Type", "Your device's own interface font"],
     ["Accent", accent],
   ];
   return (

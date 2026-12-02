@@ -221,6 +221,19 @@ export function TodayPanel() {
     }
   };
 
+  // One tap clears everything Kestrel put on the list that they haven't done.
+  const fromKestrel = tasks.filter((t) => t.source === "agent" && !t.doneAt);
+  const clearKestrels = async () => {
+    const ids = new Set(fromKestrel.map((t) => t.id));
+    setTasks((l) => l.filter((x) => !ids.has(x.id)));
+    try {
+      for (const id of ids) await tasksApi.remove(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      void load();
+    }
+  };
+
   const ask = (text = "") => useShell.getState().askDrawer(text, !!text);
 
   const dateText = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -235,7 +248,7 @@ export function TodayPanel() {
       }`}
     >
       <header className="shrink-0 px-1 pt-3 pb-4">
-        <p className="font-mono text-[11px] tracking-[0.08em] text-faint uppercase">
+        <p className="text-[13px] font-medium text-mute">
           {dateText} · {time}
         </p>
         <h1 className="mt-1.5 text-[30px] leading-[1.1] font-semibold tracking-[-0.02em] text-ink">{greeting(now.getHours())}.</h1>
@@ -247,6 +260,15 @@ export function TodayPanel() {
               : open === 0
                 ? "Nothing on your list."
                 : `${open} thing${open === 1 ? "" : "s"} on your list${groups[0]?.key === "late" ? `, ${groups[0].items.length} overdue` : ""}.`}
+          {fromKestrel.length >= 2 && (
+            <button
+              className="ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline"
+              onClick={() => void clearKestrels()}
+              data-testid="clear-kestrel-tasks"
+            >
+              Clear the {fromKestrel.length} Kestrel added
+            </button>
+          )}
         </p>
       </header>
 

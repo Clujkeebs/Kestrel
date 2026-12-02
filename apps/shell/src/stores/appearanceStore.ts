@@ -27,11 +27,13 @@ export const DEFAULT_APPEARANCE: Appearance = {
 export const PALETTES = ["obsidian", "graphite", "midnight", "forest", "ember", "slate"] as const;
 
 const FONT_STACKS: Record<Appearance["font"], string> = {
-  kestrel: '"Kestrel Sans", ui-sans-serif, system-ui, sans-serif',
-  system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, ui-sans-serif, sans-serif',
+  // The default is the device's own interface font (San Francisco, Segoe UI, Roboto):
+  // crisp at every size and nothing to download.
+  kestrel: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+  system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif',
   serif: 'ui-serif, "New York", "Iowan Old Style", Georgia, "Times New Roman", serif',
-  rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Kestrel Sans", sans-serif',
-  mono: '"Kestrel Mono", ui-monospace, "SF Mono", Menlo, monospace',
+  rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif',
+  mono: 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace',
 };
 
 const DENSITY: Record<Appearance["density"], number> = { compact: 0.92, comfortable: 1, roomy: 1.08 };
@@ -57,7 +59,8 @@ export function applyAppearance(a: Appearance) {
   set("--color-faint", a.colors.faint);
   set("--font-sans", FONT_STACKS[a.font] ?? FONT_STACKS.kestrel);
   set("--k-win-radius", `${a.radius}px`);
-  set("--k-win-bg", `rgb(${hexToRgb(a.colors.surface)} / ${(0.98 - a.glass * 0.2).toFixed(2)})`);
+  // Windows are solid (no live blur: it's what made them lag). Glass only tints slightly.
+  set("--k-win-bg", `rgb(${hexToRgb(a.colors.surface)})`);
   set("--k-win-blur", `blur(${Math.round(a.glass * 45)}px) saturate(${100 + Math.round(a.glass * 60)}%)`);
   set("--k-content-zoom", String(+(a.fontScale * DENSITY[a.density]).toFixed(3)));
   root.dataset.wallpaper = a.wallpaper;

@@ -2087,6 +2087,11 @@ async fn execute(
                             .map(|r| r.id)
                             .unwrap_or_else(|| realm.clone())
                     };
+                    // Their list is for their own work. Chores about Kestrel itself (import a
+                    // CSV, connect Zapier, switch on a routine) never land on it.
+                    if crate::tasks::is_setup_chore(s(i, "title")) {
+                        return Err("Not added: their list is for their own work, not for setting up Kestrel. Say it in your reply once instead, as a suggestion.".into());
+                    }
                     let due = crate::tasks::resolve_due(s(i, "due"), ctx.today())
                         .map_err(|e| e.to_string())?;
                     // Already on the list (same title, open, same day or no day): don't add it twice.

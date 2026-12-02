@@ -173,12 +173,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   }, [built, streaming]);
 
   return (
-    <div
-      className="fixed inset-0 z-[9500] flex flex-col bg-canvas/95 backdrop-blur-xl"
-      data-testid="onboarding"
-      role="dialog"
-      aria-label="Set up Kestrel"
-    >
+    <div className="fixed inset-0 z-[9500] flex flex-col bg-canvas" data-testid="onboarding" role="dialog" aria-label="Set up Kestrel">
       <div className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-2 sm:px-8">
         <KestrelGlyph size={22} className="text-accent" />
         <span className="text-[13px] font-medium text-ink">Setting up your Kestrel</span>

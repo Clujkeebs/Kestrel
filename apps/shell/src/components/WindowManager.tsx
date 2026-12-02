@@ -61,17 +61,18 @@ export function WindowManager() {
   return (
     <div className="pointer-events-none absolute inset-0 isolate z-10">
       {/* Mission Control veil */}
-      <div
-        onClick={() => useShell.getState().setExpose(false)}
-        className={`absolute inset-0 bg-black/45 backdrop-blur-[6px] transition-opacity duration-300 ${
-          exposeOpen ? "pointer-events-auto opacity-100" : "opacity-0"
-        }`}
-        style={{ zIndex: 0 }}
-      />
+      {/* Only there while open: even invisible, a full-screen layer costs every frame. */}
+      {exposeOpen && (
+        <div
+          onClick={() => useShell.getState().setExpose(false)}
+          className="pointer-events-auto absolute inset-0 animate-k-fade bg-black/60"
+          style={{ zIndex: 0 }}
+        />
+      )}
 
       {snap && (
         <div
-          className="absolute animate-k-fade rounded-[12px] bg-accent/[0.08] shadow-[inset_0_0_0_1.5px_color-mix(in_oklab,var(--k-accent)_55%,transparent)] backdrop-blur-sm transition-all duration-200 ease-out-quint"
+          className="absolute animate-k-fade rounded-[12px] bg-accent/[0.08] shadow-[inset_0_0_0_1.5px_color-mix(in_oklab,var(--k-accent)_55%,transparent)] transition-all duration-200 ease-out-quint"
           style={{ left: snap.x, top: snap.y, width: snap.w, height: snap.h, zIndex: zTop }}
         />
       )}

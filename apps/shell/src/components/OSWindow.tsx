@@ -241,11 +241,9 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
         className={`absolute inset-0 flex flex-col overflow-hidden ${focused ? "k-shadow-window" : "k-shadow-window-idle"}`}
         style={{
           borderRadius: radius,
-          background: "var(--k-win-bg, rgb(18 18 22 / 0.82))",
+          background: "var(--k-win-bg, rgb(20 20 24))",
           // No backdrop blur while dragging or resizing: re-blurring the page behind a moving
           // window every frame is what makes it stutter on an iPad.
-          backdropFilter: interacting ? "none" : "var(--k-win-blur, blur(36px) saturate(150%))",
-          WebkitBackdropFilter: interacting ? "none" : "var(--k-win-blur, blur(36px) saturate(150%))",
         }}
       >
         {/* Title bar */}

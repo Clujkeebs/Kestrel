@@ -561,6 +561,7 @@ impl Accounts {
         let _ = std::fs::create_dir_all(home.join("Context"));
         let store =
             Arc::new(RealmStore::open(&root.join("kestrel_realms.db")).map_err(|e| e.to_string())?);
+        let _ = store.drop_setup_chores();
         let vault = Arc::new(Vault::new(Box::new(AccountKeys {
             path: root.join("keys.age"),
             identity: self.identity.clone(),
