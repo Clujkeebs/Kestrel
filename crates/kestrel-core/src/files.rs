@@ -298,6 +298,29 @@ impl Files {
         // better draft replaces the old one instead of piling up v2, v3… Everything else in
         // their home is never overwritten.
         let own = self.root.join("Kestrel");
+        // One draft per subject: a new name for a draft that's already there
+        // ("overdue-chase-halcyon-1042.txt" next to "reminder-halcyon.txt") replaces it.
+        let target = if target.starts_with(own.join("Drafts")) && !target.exists() {
+            let stem = |p: &Path| {
+                p.file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let want = stem(&target);
+            fs::read_dir(&dir)
+                .ok()
+                .and_then(|rd| {
+                    rd.flatten().map(|e| e.path()).find(|p| {
+                        p.is_file()
+                            && p.extension() == target.extension()
+                            && crate::tasks::same_subject(&stem(p), &want)
+                    })
+                })
+                .unwrap_or(target)
+        } else {
+            target
+        };
         let replace = target.starts_with(&own) && target.is_file();
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -534,6 +557,28 @@ mod tests {
         f.write_new("mine.md", "theirs").unwrap();
         assert!(f.write_new("mine.md", "agent").is_err());
         assert_eq!(fs::read_to_string(dir.join("mine.md")).unwrap(), "theirs");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_draft_per_subject() {
+        let (f, dir) = sandbox();
+        f.write_new("Kestrel/Drafts/reminder-halcyon.txt", "v1")
+            .unwrap();
+        let p = f
+            .write_new("Kestrel/Drafts/overdue-chase-halcyon-co-1042.txt", "v2")
+            .unwrap();
+        assert!(p.ends_with("reminder-halcyon.txt"), "{p}");
+        assert_eq!(
+            fs::read_to_string(dir.join("Kestrel/Drafts/reminder-halcyon.txt")).unwrap(),
+            "v2"
+        );
+        // A different client, or a different kind of note, is its own draft.
+        f.write_new("Kestrel/Drafts/reminder-ortiz.txt", "o")
+            .unwrap();
+        f.write_new("Kestrel/Drafts/thank-you-halcyon.txt", "t")
+            .unwrap();
+        assert_eq!(fs::read_dir(dir.join("Kestrel/Drafts")).unwrap().count(), 3);
         let _ = fs::remove_dir_all(dir);
     }
 

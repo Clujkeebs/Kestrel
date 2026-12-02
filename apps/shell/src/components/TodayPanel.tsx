@@ -303,6 +303,7 @@ export function TodayPanel() {
               : open === 0
                 ? "Nothing on your list."
                 : `${open} thing${open === 1 ? "" : "s"} on your list${groups[0]?.key === "late" ? `, ${groups[0].items.length} overdue` : ""}.`}
+          {fromKestrel.length >= 2 && " "}
           {fromKestrel.length >= 2 && (
             <button
               className="ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline"

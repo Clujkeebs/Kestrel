@@ -475,7 +475,11 @@ export function RoutinesWindow() {
     if (!linked || r.kind !== "prompt") return [];
     const t = r.target.toLowerCase();
     const out: string[] = [];
-    if ((r.schedule === "on:email" || /\b(e-?mail|inbox)\b/.test(t)) && !linked.mail) out.push("email");
+    // Only a routine that reads mail needs the inbox; one that writes a reminder "to the
+    // client's email" as a draft doesn't.
+    const readsMail =
+      /\binbox\b/.test(t) || /\b(search|read|check|scan|go through|look through|look in)\b[^.]{0,40}\b(e-?mails?|mail)\b/.test(t);
+    if ((r.schedule === "on:email" || readsMail) && !linked.mail) out.push("email");
     for (const svc of ["stripe", "shopify", "notion", "todoist"])
       if (t.includes(svc) && !linked.names.some((n) => n.includes(svc))) out.push(svc[0]!.toUpperCase() + svc.slice(1));
     return out;

@@ -380,7 +380,8 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
          Don't split my tasks into sub-tasks or add tasks for work you could do yourself — do it. Add a task only for a real next step only I can take. Don't build a new app unless my tasks or notes ask to track something. Don't write files about research that failed; just drop it.\n\
          Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
          Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Never invent prices, terms, materials or product details in what you write: use [bracketed blanks] for anything their notes, files or apps don't say, and list those blanks under Needs you. Ignore files they tried to move to the Trash. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
-         Only report what you did in THIS run: something already set up (see \"Already set up\") is not new work, and never ask me to set up a routine or app that's already listed there.\n\
+         Before writing a draft or adding a task, check my open tasks and Kestrel/Drafts: if one is already about the same person or thing, improve that one instead of making another. Never tick off a task unless what it asks for is really done. Facts I gave in chat or memory are known: never call them missing or leave them as blanks.\n\
+         Only report what you did in THIS run, exactly as your tool calls did it: something already set up (see \"Already set up\") is not new work, and never ask me to set up a routine or app that's already listed there.\n\
          3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
          Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you — you can't change routines yourself here.\n\
          4. End with exactly this report, short, in plain words:\n\
@@ -421,6 +422,25 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
         p.push_str("\nMy open tasks:\n");
         p.push_str(&open.join("\n"));
         p.push('\n');
+    }
+    // What they said in chat lately: facts given there ("invoice #1042, 2,400 EUR, due Nov 18")
+    // are known, so drafts use them instead of [blanks].
+    let since = now_ms() - 3 * 86_400_000;
+    let mut said: Vec<(i64, String)> = Vec::new();
+    for r in store.list().unwrap_or_default() {
+        for m in store.messages(&r.id, 40).unwrap_or_default() {
+            if m.role == "user" && m.at > since && !m.content.starts_with("Work on my goals") {
+                let t: String = m.content.replace('\n', " ").chars().take(300).collect();
+                said.push((m.at, t));
+            }
+        }
+    }
+    said.sort_by_key(|(at, _)| -at);
+    if !said.is_empty() {
+        p.push_str("\nWhat I told you in chat lately (newest first; these are facts you know):\n");
+        for (_, t) in said.into_iter().take(12) {
+            p.push_str(&format!("- {t}\n"));
+        }
     }
     if mail {
         p.push_str(

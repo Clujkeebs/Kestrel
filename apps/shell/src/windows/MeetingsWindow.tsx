@@ -83,6 +83,9 @@ export function MeetingsWindow() {
   const load = useCallback(async () => {
     if (!hasHost()) return;
     try {
+      // Ask the home folder first: listing a folder that isn't there yet is an error.
+      const home = await files.list("");
+      if (!home.entries.some((e) => e.isDir && e.name === FOLDER)) return setPast([]);
       const l = await files.list(FOLDER);
       setPast(l.entries.filter((e) => !e.isDir && !e.hidden && e.name.endsWith(".md")).sort((a, b) => b.modifiedMs - a.modifiedMs));
     } catch {

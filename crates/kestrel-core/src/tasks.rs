@@ -722,7 +722,46 @@ pub fn same_task(a: &str, b: &str) -> bool {
     }
     let common = x.intersection(&y).count();
     let (small, big) = (x.len().min(y.len()), x.len().max(y.len()));
-    (common == small && small >= 2 && big - small <= 1) || common * 4 >= big * 3
+    (common == small && small >= 2 && big - small <= 1)
+        || common * 4 >= big * 3
+        || same_followup(a, b)
+}
+
+/// The subject of a chase or a draft, with the wording stripped: "Send payment reminder to
+/// Dana at Halcyon Co (invoice #1042)" → {remind, dana, halcyon, 1042}. Chase, nudge and
+/// follow-up all read as "remind"; send/draft/payment/invoice/overdue are carriers, not subject.
+pub(crate) fn subject_words(t: &str) -> std::collections::BTreeSet<String> {
+    const CARRIER: &[&str] = &[
+        "send", "draft", "write", "email", "mail", "note", "message", "payment", "invoice",
+        "overdue", "late", "unpaid", "co", "inc", "ltd", "llc", "re", "txt", "md", "polite",
+        "firm", "friendly", "short",
+    ];
+    content_words(t)
+        .into_iter()
+        .filter(|w| !CARRIER.contains(&w.as_str()))
+        .map(|w| match w.as_str() {
+            "chase" | "remind" | "reminder" | "nudge" | "follow" | "followup" => "remind".into(),
+            _ => w,
+        })
+        .collect()
+}
+
+/// Same subject: one side's words are all in the other's (at least two of them).
+pub(crate) fn same_subject(a: &str, b: &str) -> bool {
+    let (x, y) = (subject_words(a), subject_words(b));
+    let (small, big) = if x.len() <= y.len() {
+        (&x, &y)
+    } else {
+        (&y, &x)
+    };
+    small.len() >= 2 && small.is_subset(big)
+}
+
+/// Two chases of the same person or invoice ("Chase Halcyon Co for overdue invoice" and
+/// "Send payment reminder to Dana at Halcyon Co (invoice #1042)"): one is enough.
+fn same_followup(a: &str, b: &str) -> bool {
+    let r = |t: &str| subject_words(t).contains("remind");
+    r(a) && r(b) && same_subject(a, b)
 }
 
 /// Whether a longer line ("Visit 3 Portland cafes about stocking mugs — I won't contact…")
@@ -770,6 +809,20 @@ mod same_task_tests {
         ));
         assert!(!same_task("Price the planters", "Photograph the planters"));
         assert!(!same_task("Call mom", "Call the bank"));
+        // Chasing the same client or invoice, worded three ways, is one task.
+        assert!(same_task(
+            "Chase Halcyon Co for overdue invoice",
+            "Send payment reminder to Dana at Halcyon Co (invoice #1042)"
+        ));
+        assert!(same_task(
+            "Send reminder to Dana",
+            "Send payment reminder to Dana at Halcyon Co (invoice #1042)"
+        ));
+        assert!(!same_task(
+            "Send reminder to Dana",
+            "Send reminder to Ortiz"
+        ));
+        assert!(!same_task("Remind Ana to pay", "Remind Bob to pay"));
         assert!(super::mentions_task(
             "Visit or email 3 Portland cafes about stocking mugs — I won't contact businesses as you.",
             "Visit 3 Portland cafes about stocking mugs"
