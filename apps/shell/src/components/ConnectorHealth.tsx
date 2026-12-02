@@ -8,6 +8,16 @@ import { openApp } from "../lib/actions";
  * Connectors that stopped working, on Today: never "connected" when it isn't. A sign-in that
  * ran out gets a one-tap sign-in; anything else opens Settings → Connections.
  */
+// "Not now" hides an unfinished sign-in for a week on this device (a reminder, not data).
+const WEEK = 7 * 24 * 3600 * 1000;
+const hiddenUntil = (name: string) => {
+  try {
+    return Number(localStorage.getItem(`k-conn-later:${name}`) ?? 0);
+  } catch {
+    return 0;
+  }
+};
+
 export function ConnectorHealth() {
   const [broken, setBroken] = useState<McpEntry[]>([]);
   const load = useCallback(() => {
@@ -15,7 +25,14 @@ export function ConnectorHealth() {
       .list()
       // Broken, or a sign-in that was started and never finished.
       .then((l) =>
-        setBroken(l.filter((m) => m.config.enabled && (m.state === "error" || (m.config.auth === "oauth" && m.state !== "ready")))),
+        setBroken(
+          l.filter(
+            (m) =>
+              m.config.enabled &&
+              (m.state === "error" || (m.config.auth === "oauth" && m.state !== "ready")) &&
+              hiddenUntil(m.config.name) < Date.now(),
+          ),
+        ),
       )
       .catch(() => {});
   }, []);
@@ -55,6 +72,19 @@ export function ConnectorHealth() {
               }
             >
               {signIn ? "Sign in" : "Fix"}
+            </button>
+            <button
+              className="h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-faint hover:bg-white/[0.06] hover:text-ink"
+              onClick={() => {
+                try {
+                  localStorage.setItem(`k-conn-later:${m.config.name}`, String(Date.now() + WEEK));
+                } catch {
+                  /* private mode: it just stays */
+                }
+                load();
+              }}
+            >
+              Not now
             </button>
             <button
               className="h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-faint hover:bg-white/[0.06] hover:text-ink"
