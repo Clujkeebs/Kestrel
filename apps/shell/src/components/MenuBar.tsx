@@ -161,8 +161,8 @@ function RevertButton() {
   if (!show || !last) return null;
   return (
     <button
-      aria-label="Revert last mutation"
-      title={`Revert last mutation (${last.action} ${last.widget})`}
+      aria-label="Undo the last widget change"
+      title={`Undo the last widget change (${last.action} ${last.widget})`}
       onClick={async () => {
         const name = await useMutations.getState().revertLast();
         if (name) useShell.getState().toast({ title: `Reverted ${name}`, body: "The desktop is back to how it was before that change." });

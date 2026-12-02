@@ -83,7 +83,7 @@ export const APPS: Record<AppId, AppDef> = {
   terminal: {
     id: "terminal",
     name: "Terminal",
-    blurb: "Kestrel shell — commands, realms, windows",
+    blurb: "Type commands and run programs",
     icon: SquareTerminal,
     component: TerminalWindow,
     size: { w: 720, h: 460 },
@@ -105,7 +105,7 @@ export const APPS: Record<AppId, AppDef> = {
   docs: {
     id: "docs",
     name: "Docs",
-    blurb: "Local-first markdown workspace",
+    blurb: "Write notes and documents",
     icon: FileText,
     component: DocsWindow,
     size: { w: 900, h: 600 },
@@ -127,7 +127,7 @@ export const APPS: Record<AppId, AppDef> = {
   "ghost-tab": {
     id: "ghost-tab",
     name: "Web Recorder",
-    blurb: "Background browser tabs: read pages, run saved web routines, watch them live",
+    blurb: "Web pages your agents read and the steps they repeat",
     icon: Ghost,
     component: GhostTabStudio,
     size: { w: 1080, h: 640 },
@@ -138,7 +138,7 @@ export const APPS: Record<AppId, AppDef> = {
   routines: {
     id: "routines",
     name: "Routines",
-    blurb: "Scheduled recipes and agent tasks — here, or on Metal 24/7",
+    blurb: "Jobs that run on a schedule or when something happens",
     icon: AlarmClock,
     component: RoutinesWindow,
     size: { w: 820, h: 560 },

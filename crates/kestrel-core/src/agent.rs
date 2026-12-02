@@ -1490,10 +1490,17 @@ fn summary(c: &ToolCall) -> String {
             "Run `{}`",
             s(i, "command").chars().take(120).collect::<String>()
         ),
-        "remember" => format!(
-            "Remember: {}",
-            s(i, "content").chars().take(100).collect::<String>()
-        ),
+        "remember" => {
+            let c = s(i, "content");
+            if c.chars().count() > 100 {
+                format!(
+                    "Remember: {}…",
+                    c.chars().take(99).collect::<String>().trim_end()
+                )
+            } else {
+                format!("Remember: {c}")
+            }
+        }
         "recall" => format!("Search memory for “{}”", s(i, "query")),
         "add_task" => {
             let due = s(i, "due");
@@ -1526,7 +1533,20 @@ fn summary(c: &ToolCall) -> String {
         "browse" => format!("Open {}", s(i, "url").chars().take(100).collect::<String>()),
         "connect_service" => match s(i, "service") {
             "" => "See what's connected".to_string(),
-            x => format!("Connect {x}"),
+            x => {
+                // The catalog's display name ("Zapier", "GitHub"), not the id the model passed.
+                let name = crate::catalog::CATALOG
+                    .iter()
+                    .find(|c| c.id.eq_ignore_ascii_case(x) || c.name.eq_ignore_ascii_case(x))
+                    .map(|c| c.name.to_string())
+                    .unwrap_or_else(|| {
+                        let mut c = x.chars();
+                        c.next()
+                            .map(|f| f.to_uppercase().chain(c).collect())
+                            .unwrap_or_default()
+                    });
+                format!("Connect {name}")
+            }
         },
         "search_email" => match s(i, "query") {
             "" => "Read your newest email".to_string(),

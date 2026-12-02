@@ -39,7 +39,7 @@ export function beginBoot(): boolean {
   write({ attempts });
   if (safe) {
     try {
-      localStorage.removeItem("kestrel.windows");
+      for (const k of ["kestrel.windows", "kestrel.windows.phone", "kestrel.windows.tablet"]) localStorage.removeItem(k);
     } catch {
       /* ignore */
     }

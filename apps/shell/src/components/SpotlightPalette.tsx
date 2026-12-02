@@ -18,6 +18,7 @@ import {
   Sparkles,
   UsersRound,
   Wand2,
+  ListTodo,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { APPS } from "../apps/registry";
@@ -26,7 +27,8 @@ import { openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/ac
 import { ACCENT_PRESETS } from "../lib/color";
 import { fuzzyScore } from "../lib/fuzzy";
 import { appAllowed } from "../lib/server";
-import { hasHost, MOD } from "../lib/host";
+import { hasHost, MOD, tasksApi } from "../lib/host";
+import { useWindows } from "../stores/windowStore";
 import { useDocs } from "../stores/docsStore";
 import { useAppearance } from "../stores/appearanceStore";
 import { useRealms } from "../stores/realmStore";
@@ -36,11 +38,11 @@ import { useMutations } from "../stores/mutationStore";
 import { openForged, useForge } from "../stores/forgeStore";
 import { searchAll } from "../lib/host";
 import { useActiveRealm } from "../stores/realmStore";
-import type { SearchResults } from "@kestrel/protocols";
+import type { SearchResults, Task } from "@kestrel/protocols";
 
 interface Result {
   id: string;
-  group: "Command" | "Apps" | "Spaces" | "Actions" | "Docs" | "Files" | "Chats" | "Memory";
+  group: "Command" | "Apps" | "Spaces" | "Actions" | "Tasks" | "Docs" | "Files" | "Chats" | "Memory";
   title: string;
   sub?: string;
   icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -49,7 +51,7 @@ interface Result {
   run: () => void;
 }
 
-function buildResults(query: string): Result[] {
+function buildResults(query: string, tasks: Task[] = []): Result[] {
   const q = query.trim();
   const out: Result[] = [];
 
@@ -61,10 +63,8 @@ function buildResults(query: string): Result[] {
       out.push({
         id: "cmd-mutate",
         group: "Command",
-        title: arg ? `Mutate: “${arg}”` : "/mutate <prompt>",
-        sub: arg
-          ? "Kestrel builds it as a sandboxed desktop widget — one click to revert"
-          : "Describe the widget you want, e.g. /mutate a focus timer",
+        title: arg ? `Build a widget: “${arg}”` : "Build a widget",
+        sub: arg ? "Kestrel adds it to your desktop. One click undoes it." : "Say what it shows, e.g. /mutate a focus timer",
         icon: Wand2,
         run: () => {
           if (arg) useShell.getState().askDrawer(`/mutate ${arg}`, true);
@@ -107,7 +107,7 @@ function buildResults(query: string): Result[] {
         id: `realm-${r.slug}`,
         group: "Spaces",
         title: `Switch to ${r.name}`,
-        sub: r.slug === realms.activeSlug ? "Active realm" : r.slug,
+        sub: r.slug === realms.activeSlug ? "Current space" : "Space",
         icon: () => <span className="size-2 rounded-full" style={{ background: r.accentColor, boxShadow: `0 0 10px ${r.accentColor}` }} />,
         hint: `${MOD}${i + 1}`,
         keywords: `realm context workspace ${r.slug}`,
@@ -117,7 +117,8 @@ function buildResults(query: string): Result[] {
     {
       id: "act-drawer",
       group: "Actions",
-      title: "Toggle AI Drawer",
+      title: "Ask Kestrel",
+      sub: "Open the chat",
       icon: PanelRight,
       hint: `${MOD}J`,
       keywords: "chat assistant agent claude",
@@ -198,8 +199,8 @@ function buildResults(query: string): Result[] {
     {
       id: "act-mutate",
       group: "Actions",
-      title: "Mutate the OS…",
-      sub: "Type /mutate followed by what you want",
+      title: "Build a widget…",
+      sub: "Describe a small tool for your desktop",
       icon: Sparkles,
       keywords: "mutate widget generate build",
       run: () => useShell.getState().setSpotlight(true, "/mutate "),
@@ -207,7 +208,7 @@ function buildResults(query: string): Result[] {
     {
       id: "act-revert",
       group: "Actions",
-      title: "Revert last mutation",
+      title: "Undo the last widget change",
       sub: "Undo the most recent widget change",
       icon: RotateCcw,
       keywords: "undo mutation widget rollback",
@@ -314,6 +315,20 @@ function buildResults(query: string): Result[] {
         },
       }),
     ),
+    // Open to-dos, so "charizard" finds the task about it.
+    ...tasks
+      .filter((t) => !t.doneAt)
+      .map(
+        (t): Result => ({
+          id: `task-${t.id}`,
+          group: "Tasks",
+          title: t.title,
+          sub: t.due ? `To-do · due ${t.due}` : "To-do",
+          icon: ListTodo,
+          keywords: `task todo ${t.notes}`,
+          run: () => useWindows.getState().showHome(),
+        }),
+      ),
   ];
 
   if (!q) return pool.filter((r) => r.group === "Apps" || r.id === "act-drawer" || r.id === "act-expose" || r.id === "act-mutate");
@@ -400,10 +415,21 @@ function SpotlightPanel({ seed }: { seed: string }) {
       window.clearTimeout(t);
     };
   }, [query, realmId]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  useEffect(() => {
+    let live = true;
+    void tasksApi
+      .list()
+      .then((t) => live && setTasks(t))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   const results = useMemo(() => {
-    const local = spotlightOpen ? buildResults(query) : [];
+    const local = spotlightOpen ? buildResults(query, tasks) : [];
     return remote.q === query.trim() ? [...local, ...remote.items] : local;
-  }, [query, spotlightOpen, remote]);
+  }, [query, spotlightOpen, remote, tasks]);
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-idx="${sel}"]`)?.scrollIntoView({ block: "nearest" });
@@ -501,7 +527,15 @@ function SpotlightPanel({ seed }: { seed: string }) {
         )}
         {results.length === 0 && (
           <div className="border-t border-white/[0.06] px-4 py-6 text-center text-[12.5px] text-faint">
-            Nothing matches “{query}”. Try <span className="text-ink">/mutate {query}</span> to build it
+            Nothing matches “{query}”.{" "}
+            <button
+              className="text-accent hover:underline"
+              onClick={() =>
+                run({ id: "ask", group: "Actions", title: "", icon: Search, run: () => useShell.getState().askDrawer(query, false) })
+              }
+            >
+              Ask Kestrel
+            </button>
           </div>
         )}
         <div className="flex h-8 items-center gap-4 border-t border-white/[0.06] bg-black/20 px-4 text-[11px] text-faint">
@@ -511,9 +545,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
           <span className="flex items-center gap-1.5">
             <span className="k-kbd">↵</span> open
           </span>
-          <span className="ml-auto">
-            <span className="text-mute">/mutate</span> builds a widget
-          </span>
+          <span className="ml-auto">Searches apps, to-dos, docs, files and chats</span>
         </div>
       </div>
     </div>

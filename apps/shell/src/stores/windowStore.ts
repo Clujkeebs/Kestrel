@@ -23,6 +23,17 @@ const KNOWN: Record<AppId, true> = {
 };
 const KNOWN_APPS = Object.keys(KNOWN) as AppId[];
 
+/**
+ * Window layouts are kept per kind of screen: a phone's full-screen apps shouldn't reappear
+ * as stray windows on a desktop (and the other way round). Desktops keep the original key.
+ */
+function layoutKey(): string {
+  if (typeof window === "undefined") return "kestrel.windows";
+  // The device, not the browser window's current size: resizing a window keeps its layout.
+  if (Math.min(window.screen?.width || 9999, window.screen?.height || 9999) < 600) return "kestrel.windows.phone";
+  return window.matchMedia?.("(pointer: coarse)").matches ? "kestrel.windows.tablet" : "kestrel.windows";
+}
+
 export type WinMode = "normal" | "maximized" | "snap-left" | "snap-right" | "snap-tl" | "snap-tr" | "snap-bl" | "snap-br";
 const WIN_MODES: WinMode[] = ["normal", "maximized", "snap-left", "snap-right", "snap-tl", "snap-tr", "snap-bl", "snap-br"];
 
@@ -223,7 +234,7 @@ export const useWindows = create<WindowState>()(
       markSeeded: () => set({ seeded: true }),
     }),
     {
-      name: "kestrel.windows",
+      name: layoutKey(),
       version: 1,
       partialize: (s) => ({
         zTop: s.zTop,

@@ -1,7 +1,7 @@
 import { KestrelGlyph } from "./KestrelGlyph";
 
 /** Layout-only stores. Clearing them can never lose docs, realms or keys. */
-const LAYOUT_KEYS = ["kestrel.windows"];
+const LAYOUT_KEYS = ["kestrel.windows", "kestrel.windows.phone", "kestrel.windows.tablet"];
 
 /**
  * Last line of defence: if the desktop itself fails to render, show a calm

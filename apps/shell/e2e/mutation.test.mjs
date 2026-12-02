@@ -38,11 +38,11 @@ test("/mutate builds a live sandboxed widget, it talks back through the SDK, and
   const color = await frame.getByText("$128.40").evaluate((el) => getComputedStyle(el).color);
   assert.equal(color, "rgb(255, 85, 0)");
 
-  await page.getByRole("button", { name: "Revert last mutation" }).click();
+  await page.getByRole("button", { name: "Undo the last widget change" }).click();
   await page.waitForTimeout(400);
   assert.equal(await page.locator('iframe[title="ProfitToday widget"]').count(), 0, "reverted");
   assert.equal(await page.locator("[role=status]").filter({ hasText: "Reverted ProfitToday" }).count(), 1);
-  assert.equal(await page.getByRole("button", { name: "Revert last mutation" }).count(), 0, "nothing left to revert");
+  assert.equal(await page.getByRole("button", { name: "Undo the last widget change" }).count(), 0, "nothing left to revert");
   assert.deepEqual(errors, []);
   await context.close();
 });

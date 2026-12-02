@@ -79,3 +79,21 @@ test("Today: Kestrel works on its own — a run's Done for you and Needs you sho
   assert.equal(await card.getByRole("button", { name: /Now/ }).count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test("Spotlight finds your to-dos and offers to ask Kestrel when nothing matches", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  const today = page.getByTestId("today");
+  await today.getByLabel("New task").fill("List the Charizard holo");
+  await today.getByRole("button", { name: "Add", exact: true }).click();
+  await today.getByText("List the Charizard holo").waitFor();
+  await page.keyboard.press("Control+k");
+  const spot = page.getByRole("dialog", { name: "Spotlight" });
+  await spot.getByRole("textbox").fill("charizard");
+  await spot.getByText("List the Charizard holo").waitFor();
+  assert.match(await spot.innerText(), /To-do/);
+  await spot.getByRole("textbox").fill("zzqx nothing");
+  await spot.getByRole("button", { name: "Ask Kestrel" }).waitFor();
+  assert.doesNotMatch(await spot.innerText(), /mutate/i);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
