@@ -30,6 +30,8 @@ test("Connections: add an MCP server with a keychain secret, see its tools, remo
   assert.match(signIn.url(), /^https:\/\/mcp\.notion\.test\/authorize/);
   await signIn.close();
 
+  // Custom tools are for developers: they sit under Advanced.
+  if (!(await w.getByRole("button", { name: "Add a local server" }).isVisible())) await w.getByText("Advanced: add a custom tool").click();
   await w.getByRole("button", { name: "Add a local server" }).click();
   await w.getByLabel("Server name").fill("github");
   await w.getByLabel("Server command").fill("npx");
@@ -45,6 +47,8 @@ test("Connections: add an MCP server with a keychain secret, see its tools, remo
   assert.ok(!text.includes("ghp_secretvalue123"), "the secret never comes back to the UI");
 
   // A server that can't start shows why, inline.
+  // Custom tools are for developers: they sit under Advanced.
+  if (!(await w.getByRole("button", { name: "Add a local server" }).isVisible())) await w.getByText("Advanced: add a custom tool").click();
   await w.getByRole("button", { name: "Add a local server" }).click();
   await w.getByLabel("Server name").fill("broken");
   await w.getByLabel("Server command").fill("missing-binary");

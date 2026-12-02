@@ -116,6 +116,7 @@ test("realms can be created and deleted from Settings", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await page.keyboard.press("Control+Shift+Comma");
   await page.getByRole("button", { name: "Spaces" }).click();
+  await page.getByRole("button", { name: "New space" }).click();
   await page.getByLabel("New space name").fill("Trading Lab");
   await page.getByRole("button", { name: "Create space" }).click();
   await page.waitForTimeout(300);

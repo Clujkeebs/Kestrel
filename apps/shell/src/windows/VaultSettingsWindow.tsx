@@ -18,6 +18,7 @@ import {
   UsersRound,
   LockKeyhole,
   Store,
+  Plus,
 } from "lucide-react";
 import type { ProviderId, VaultProviderStatus } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -402,6 +403,14 @@ function NewRealm() {
   const [rules, setRules] = useState("");
   const [color, setColor] = useState(REALM_COLORS[1]!);
   const [busy, setBusy] = useState(false);
+  // A button until they want a new space; the form opens fresh each time.
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button className="k-btn" onClick={() => setOpen(true)}>
+        <Plus className="size-3.5" /> New space
+      </button>
+    );
   return (
     <form
       className="rounded-[12px] bg-black/20 p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
@@ -414,6 +423,7 @@ function NewRealm() {
         if (r) {
           setName("");
           setRules("");
+          setOpen(false);
           switchRealm(r.slug);
         }
       }}
@@ -422,7 +432,8 @@ function NewRealm() {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="New space name — e.g. Halflight"
+          placeholder="Name — e.g. Card shop"
+          autoFocus
           aria-label="New space name"
           maxLength={40}
           className="k-input flex-1"
@@ -450,7 +461,10 @@ function NewRealm() {
         aria-label="New space rules"
         className="k-input !h-auto resize-none !py-2 leading-relaxed"
       />
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" className="k-btn" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
         <button type="submit" disabled={busy || !name.trim()} className="k-btn k-btn-accent">
           {busy ? "Creating…" : "Create space"}
         </button>

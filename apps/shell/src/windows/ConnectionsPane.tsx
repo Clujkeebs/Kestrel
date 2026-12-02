@@ -318,29 +318,42 @@ export function ConnectionsPane() {
       )}
       {desktop && <Catalog connected={items.filter((m) => m.state === "ready").map((m) => m.config.name)} onChange={() => void load()} />}
 
-      {!canLocal ? null : editing ? (
-        <Editor initial={editing} onDone={() => (setEditing(null), void load())} />
-      ) : (
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <button
-            className="k-btn"
-            disabled={!desktop}
-            onClick={() => setEditing({ name: "", command: "", args: [], envKeys: [], trust: "ask", enabled: true })}
-          >
-            <Plug className="size-3.5" strokeWidth={1.75} /> Add a local server
-          </button>
-          {PRESETS.map((p) => (
-            <button
-              key={p.label}
-              title={p.note}
-              disabled={!desktop}
-              className="rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-mute hover:bg-white/[0.08] hover:text-ink disabled:opacity-40"
-              onClick={() => setEditing({ ...p.config, trust: "ask", enabled: true })}
-            >
-              + {p.label}
-            </button>
-          ))}
-        </div>
+      {/* Developer tools (a program run on the server) stay out of the way until asked for. */}
+      {canLocal && (
+        <details
+          className="group mb-5 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+          open={!!editing || undefined}
+        >
+          <summary className="cursor-pointer list-none text-[12.5px] font-medium text-mute select-none hover:text-ink [@media(pointer:coarse)]:py-2">
+            Advanced: add a custom tool <span className="text-faint">(for developers)</span>
+          </summary>
+          <div className="mt-3">
+            {editing ? (
+              <Editor initial={editing} onDone={() => (setEditing(null), void load())} />
+            ) : (
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                <button
+                  className="k-btn"
+                  disabled={!desktop}
+                  onClick={() => setEditing({ name: "", command: "", args: [], envKeys: [], trust: "ask", enabled: true })}
+                >
+                  <Plug className="size-3.5" strokeWidth={1.75} /> Add a local server
+                </button>
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    title={p.note}
+                    disabled={!desktop}
+                    className="rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-mute hover:bg-white/[0.08] hover:text-ink disabled:opacity-40"
+                    onClick={() => setEditing({ ...p.config, trust: "ask", enabled: true })}
+                  >
+                    + {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
       )}
 
       {canLocal && items.length === 0 && !editing && (
