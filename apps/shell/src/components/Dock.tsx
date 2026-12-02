@@ -213,7 +213,14 @@ export function Dock() {
         dim={!!app.arrivesIn}
         anchorKey={`app:${id}`}
         tileRef={refFor(id)}
-        onMenu={app.launch || app.arrivesIn ? undefined : (at) => setMenu({ id, at })}
+        onMenu={
+          app.launch || app.arrivesIn
+            ? undefined
+            : (at) => {
+                setScales({});
+                setMenu({ id, at });
+              }
+        }
         onClick={() => {
           // Clicking a running app with only minimized windows restores the most recent one.
           const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
