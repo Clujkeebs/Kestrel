@@ -257,6 +257,8 @@ export const useWindows = create<WindowState>()(
           ) {
             windows[w.id] = {
               ...w,
+              // A fresh visit opens on Home: windows from last time wait in the Dock.
+              minimized: true,
               closing: false,
               props: w.props && typeof w.props === "object" ? w.props : {},
               title: String(w.title ?? ""),

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Hammer, Play, RotateCcw, Trash2 } from "lucide-react";
+import { AppMark } from "../lib/appMark";
 import { forge, hasHost } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { openForged, useForge } from "../stores/forgeStore";
@@ -111,13 +112,7 @@ export function AppForgeWindow() {
                 key={a.name}
                 className="group flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] px-3 py-2 hover:bg-white/[0.035]"
               >
-                <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-accent/10 text-[12px] font-semibold text-accent">
-                  {a.title
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((x) => x.charAt(0).toUpperCase())
-                    .join("")}
-                </div>
+                <AppMark name={a.name} title={a.title} size={32} />
                 <div className="min-w-[160px] flex-1">
                   <div className="text-[13px] text-ink">{a.title}</div>
                   <div className="truncate text-[11px] text-faint">

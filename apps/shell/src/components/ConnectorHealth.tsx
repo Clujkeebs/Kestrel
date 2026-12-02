@@ -18,6 +18,9 @@ const hiddenUntil = (name: string) => {
   }
 };
 
+/** "zapier" → "Zapier": connectors are stored by id, shown by name. */
+const brand = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+
 export function ConnectorHealth() {
   const [broken, setBroken] = useState<McpEntry[]>([]);
   const load = useCallback(() => {
@@ -58,7 +61,7 @@ export function ConnectorHealth() {
           <div key={m.config.name} className="flex items-center gap-2 py-0.5 text-[12.5px]">
             <Plug className={`size-3.5 shrink-0 ${signIn ? "text-mute" : "text-danger"}`} />
             <span className="min-w-0 flex-1 truncate text-ink">
-              {signIn ? `Finish signing in to ${m.config.name}` : `${m.config.name} isn't working`}
+              {signIn ? `${brand(m.config.name)}: finish signing in` : `${brand(m.config.name)} isn't working`}
             </span>
             <button
               className="h-6 shrink-0 rounded-[6px] bg-white/[0.07] px-2 text-[11.5px] text-ink hover:bg-white/[0.12]"

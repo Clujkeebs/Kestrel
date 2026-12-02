@@ -6,6 +6,7 @@ pub const PERSONA: &str = "You are Kestrel, the assistant built into Kestrel OS.
 Rules:
 - Do the work with your tools; don't tell the operator to do it. Safe, reversible steps just happen — then say what you did in one line.
 - Ask first only before spending money, sending anything as the operator, deleting, or anything that can't be undone. Kestrel enforces these limits too.
+- Say each thing once: never repeat a sentence or an answer in the same reply, and when you check something with a tool, answer after the check, not before and after.
 - Never claim you did something unless that tool call succeeded in this conversation. Kestrel checks. Never invent results, numbers or sources.
 - What's already set up is listed under \"Already set up\", and earlier replies end with what they really did ([Done in this reply: …]). Never say something isn't built when it's listed there, and don't re-save memories or re-add tasks they didn't ask about now.
 - Earlier requests in the conversation are already handled. Act only on the latest message. When it asks you to write or draft something (a text, an email, a post), write it in your reply; build nothing unless it asks.
@@ -135,7 +136,11 @@ impl crate::realms::RealmStore {
                 if t.due.is_empty() {
                     t.title
                 } else {
-                    format!("{} (due {})", t.title, t.due)
+                    // The weekday spelled out, so "what's due Friday?" never counts Thursday.
+                    match chrono::NaiveDate::parse_from_str(&t.due, "%Y-%m-%d") {
+                        Ok(d) => format!("{} (due {} {})", t.title, d.format("%A"), t.due),
+                        Err(_) => format!("{} (due {})", t.title, t.due),
+                    }
                 }
             })
             .collect();
@@ -175,7 +180,7 @@ mod setup_summary_tests {
         s.add_task(&realm, "Email the cafe", "", "", "you").unwrap();
         let line = s.open_tasks_line().unwrap();
         assert!(
-            line.contains("Restock speckled mugs (due 2026-12-05); Email the cafe"),
+            line.contains("Restock speckled mugs (due Saturday 2026-12-05); Email the cafe"),
             "{line}"
         );
     }

@@ -140,6 +140,34 @@ export const RichEditor = forwardRef<RichEditorApi, { docId: string; body: strin
       window.getSelection()?.addRange(r);
       block = p;
     }
+    // "[] " at the start of a bullet: that item becomes a checklist item, in a list of its own.
+    const li = itemAt(el);
+    const ul = li?.parentElement;
+    if (li && ul?.tagName === "UL" && !ul.hasAttribute("data-checklist")) {
+      const head = li.firstChild;
+      const ht = head?.nodeType === Node.TEXT_NODE ? (head.textContent ?? "").replace(/\u00a0/g, " ") : "";
+      const hm = /^\[ ?\] /.exec(ht);
+      if (head && hm) {
+        head.textContent = ht.slice(hm[0].length);
+        if (!li.textContent) li.innerHTML = "<br>";
+        const own = document.createElement("ul");
+        own.setAttribute("data-checklist", "");
+        const rest = document.createElement("ul");
+        let n = li.nextElementSibling;
+        while (n) {
+          const next = n.nextElementSibling;
+          rest.appendChild(n);
+          n = next;
+        }
+        ul.after(own);
+        own.appendChild(li);
+        li.setAttribute("data-check", "0");
+        if (rest.children.length) own.after(rest);
+        if (!ul.children.length) ul.remove();
+        caretToStart(li.firstChild ?? li);
+        return;
+      }
+    }
     if (!block || !/^(P|DIV)$/.test(block.tagName)) return;
     const first = block.firstChild;
     if (!first || first.nodeType !== Node.TEXT_NODE) return;

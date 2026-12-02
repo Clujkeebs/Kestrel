@@ -12,6 +12,7 @@ import { useShell } from "../stores/shellStore";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
 import { openForged, useForge } from "../stores/forgeStore";
+import { AppMark } from "../lib/appMark";
 import { PopMenu, type MenuItem } from "./PopMenu";
 
 /** A dock tile's menu: its open windows, a new one where the app allows several, and Quit. */
@@ -379,19 +380,7 @@ export function Dock() {
             onMenu={openMenu(`${title} menu`, () => builtMenu(name, title, () => unpin(name)))}
             onClick={() => void openForged(name)}
           >
-            <span
-              className="grid place-items-center rounded-[5px] bg-[#0c0c0f] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
-              style={{ width: BASE * 0.6, height: BASE * 0.46 }}
-            >
-              {/* Each app you made gets its own mark: its initials, not one shared icon. */}
-              <span className="text-[11px] font-semibold tracking-[-0.02em] text-ink/80">
-                {title
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((x) => x.charAt(0).toUpperCase())
-                  .join("")}
-              </span>
-            </span>
+            <AppMark name={name} title={title} size={BASE * 0.62} />
           </Tile>
         );
       })}

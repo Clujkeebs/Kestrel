@@ -61,6 +61,8 @@ test("My Apps: describe → the agent builds a sandboxed app with saved data tha
   // Reload: the window is restored and the app's data came back through Rust.
   await page.reload();
   await page.waitForTimeout(1100);
+  // A fresh visit opens on Home; the app waits in the Dock.
+  await page.getByRole("navigation", { name: "Dock" }).getByRole("button", { name: "Tally", exact: true }).click();
   const again = page.frameLocator('iframe[title="Tally app"]');
   await again.getByTestId("count").waitFor({ timeout: 8000 });
   assert.equal(await again.getByTestId("count").innerText(), "8");

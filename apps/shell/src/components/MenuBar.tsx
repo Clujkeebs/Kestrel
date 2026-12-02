@@ -154,23 +154,50 @@ export function KillSwitchButton() {
   );
 }
 
-/** One click undoes the last Live Mutation. Only visible when there's something to undo. */
+/** Undo the last widget change: asks right there first, so a stray click doesn't lose a widget. */
 function RevertButton() {
   const show = useMutations(canRevert);
   const last = useMutations((s) => s.history.find((m) => m.status === "applied"));
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!asking) return;
+    const t = window.setTimeout(() => setAsking(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [asking]);
   if (!show || !last) return null;
+  const what = `${last.action === "removed" ? "removing" : last.action === "created" ? "adding" : "changing"} ${last.widget}`;
+  if (asking)
+    return (
+      <span className="flex h-[22px] animate-k-fade items-center gap-1 text-[11px]" data-testid="revert-confirm">
+        <span className="max-w-[220px] truncate text-mute">Undo {what}?</span>
+        <button
+          className="rounded-[6px] bg-accent px-1.5 py-px font-medium text-accent-ink"
+          onClick={async () => {
+            setAsking(false);
+            const name = await useMutations.getState().revertLast();
+            if (name)
+              useShell.getState().toast({
+                title: `Undid ${what}`,
+                body: "Every widget change stays in Settings → Widget history, with what each one changed.",
+              });
+          }}
+        >
+          Undo
+        </button>
+        <button className="rounded-[6px] px-1.5 py-px text-mute hover:bg-white/[0.07] hover:text-ink" onClick={() => setAsking(false)}>
+          Cancel
+        </button>
+      </span>
+    );
   return (
     <button
       aria-label="Undo the last widget change"
       title={`Undo the last widget change (${last.action} ${last.widget})`}
-      onClick={async () => {
-        const name = await useMutations.getState().revertLast();
-        if (name) useShell.getState().toast({ title: `Reverted ${name}`, body: "The desktop is back to how it was before that change." });
-      }}
+      onClick={() => setAsking(true)}
       className="flex h-[22px] items-center gap-1 rounded-[6px] px-1.5 text-[11px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
     >
       <Undo2 className="size-[13px]" strokeWidth={1.75} />
-      <span className="hidden xl:inline">Revert</span>
+      <span className="hidden xl:inline">Undo widget</span>
     </button>
   );
 }

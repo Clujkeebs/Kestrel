@@ -19,7 +19,7 @@ Kestrel is a computer that runs your day. Tell it what you need in plain words a
 ## Getting around
 
 - **Home** (first in the dock) shows **Today**: your tasks, what's due and what's late.
-- **Ask Kestrel** (the bar under your list, or the orange dot in the top bar) — ask anything or tell it to do something. Tap the mic to talk instead of typing.
+- **Ask Kestrel** (the bar under your list, or the round button at the top right) — ask anything or tell it to do something. Tap the mic to talk instead of typing.
 - **The dock** opens apps. On an iPad each one opens full screen; Home brings you back.
 - **Spaces** (the pill in the top bar) keep parts of your life apart — a business, school, a side project — each with its own chats, memory and rules.
 - With a keyboard: <kbd>${MOD}K</kbd> searches everything, <kbd>${MOD}J</kbd> opens the chat.

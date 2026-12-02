@@ -342,8 +342,13 @@ function FileBrowser({ windowId, props }: AppProps) {
             <ArrowUp className="size-4" />
           </button>
           <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[12.5px]">
+            {/* A phone shows the last two folders in full ("… / Kestrel / Drafts"), not "H/ K/ D". */}
+            {crumbs.length > 2 && <span className="hidden shrink-0 px-1 text-faint max-sm:inline">…</span>}
             {crumbs.map((c, i) => (
-              <span key={c.path} className="flex min-w-0 items-center gap-0.5">
+              <span
+                key={c.path}
+                className={`flex items-center gap-0.5 ${i === crumbs.length - 1 ? "min-w-0" : "min-w-0 max-sm:shrink-0"} ${i < crumbs.length - 2 ? "max-sm:hidden" : ""}`}
+              >
                 {i > 0 && <span className="text-faint">/</span>}
                 <button
                   onClick={() => void go(c.path)}
@@ -512,7 +517,8 @@ function FileBrowser({ windowId, props }: AppProps) {
                     <X className="size-4" />
                   </button>
                 </div>
-                <div className="mt-2.5 flex gap-1.5">
+                {/* One row that scrolls sideways on a phone: buttons never wrap or run off. */}
+                <div className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0 [&>*]:whitespace-nowrap">
                   {sel.isDir && (
                     <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
                       Open folder
@@ -558,7 +564,9 @@ function FileBrowser({ windowId, props }: AppProps) {
                     <Markdown source={preview.text} />
                   </div>
                 ) : (
-                  <pre className="font-mono text-[11px] leading-[1.55] whitespace-pre-wrap text-ink/85">
+                  <pre
+                    className={`${/\.txt$/i.test(sel.name) ? "font-sans text-[13px]" : "font-mono text-[11px]"} leading-[1.55] whitespace-pre-wrap text-ink/85`}
+                  >
                     {preview.text.slice(0, 40_000)}
                   </pre>
                 )}

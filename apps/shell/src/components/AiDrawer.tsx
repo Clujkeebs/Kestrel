@@ -169,7 +169,7 @@ export function ToolCard({ t }: { t: ToolEvent }) {
   if (written && /(^|\/)Drafts\//.test(written) && /\.(md|txt)$/i.test(written)) {
     return (
       <div className="flex flex-col gap-1.5">
-        <ToolStep t={t} />
+        <ToolStep t={t} noOpen />
         <DraftCard path={written} />
       </div>
     );
@@ -177,7 +177,7 @@ export function ToolCard({ t }: { t: ToolEvent }) {
   return <ToolStep t={t} />;
 }
 
-function ToolStep({ t }: { t: ToolEvent }) {
+function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
   // Auto changed model for this step: a quiet line, not an action.
   if (t.name === "switch_model") {
     return (
@@ -239,7 +239,7 @@ function ToolStep({ t }: { t: ToolEvent }) {
           className={`size-3.5 shrink-0 ${tone} ${t.status === "running" ? "animate-spin" : t.status === "done" ? "animate-k-check" : ""}`}
         />
         <span className="min-w-0 flex-1 truncate text-ink/90">{plainStep(t.summary)}</span>
-        {writtenFile(t) ? (
+        {writtenFile(t) && !noOpen ? (
           <button
             className="k-btn !h-6 shrink-0 !px-2 !text-[11px]"
             onClick={(e) => {

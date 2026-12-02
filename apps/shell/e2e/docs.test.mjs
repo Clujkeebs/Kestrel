@@ -42,6 +42,7 @@ test("Docs are saved to kestrel-core and come back after the browser forgets the
   await page.evaluate(() => localStorage.removeItem("kestrel.docs"));
   await page.reload();
   await page.waitForTimeout(1500);
+  await dockOpen(page, "Docs");
   assert.match(await docs.innerText(), /Restock plan/);
   assert.deepEqual(errors, []);
   await context.close();
@@ -104,6 +105,24 @@ test("A checklist typed under a bullet list is its own list", async () => {
   assert.equal(await lists.nth(0).locator("li").count(), 2);
   assert.equal(await lists.nth(1).getAttribute("data-checklist"), "");
   assert.equal(await lists.nth(1).locator("li").count(), 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("“[] ” at the start of a bullet makes it a checklist item", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await dockOpen(page, "Docs");
+  const docs = page.locator('[role=dialog][aria-label*="Docs"]');
+  await docs.locator('button[title="New doc"]').first().click();
+  const editor = docs.getByRole("textbox", { name: "Document", exact: true });
+  await editor.waitFor();
+  await page.keyboard.type("- pack box");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("[] tape it");
+  const lists = editor.locator("ul");
+  assert.equal(await lists.count(), 2, await editor.innerHTML());
+  assert.equal(await lists.nth(1).getAttribute("data-checklist"), "");
+  assert.equal((await lists.nth(1).innerText()).trim(), "tape it");
   assert.deepEqual(errors, []);
   await context.close();
 });

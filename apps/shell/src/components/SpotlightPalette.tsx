@@ -485,7 +485,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
       <div
         role="dialog"
         aria-label="Spotlight"
-        className="k-glass-strong k-shadow-pop absolute top-[18vh] left-1/2 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 animate-k-pop overflow-hidden rounded-[16px]"
+        className="k-glass-strong !bg-[rgb(16_16_20)] k-shadow-pop absolute top-[18vh] left-1/2 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 animate-k-pop overflow-hidden rounded-[16px]"
       >
         <div className="flex h-[54px] items-center gap-3 px-4">
           {query.startsWith("/") ? <Wand2 className="size-[18px] text-accent" /> : <Search className="size-[18px] text-mute" />}
@@ -495,6 +495,14 @@ function SpotlightPanel({ seed }: { seed: string }) {
             onFocus={(e) => {
               const l = e.currentTarget.value.length;
               e.currentTarget.setSelectionRange(l, l);
+            }}
+            // An app's sandbox finishing its load can pull focus into its frame, where typing and
+            // Escape would go to the app: while Spotlight is open, the search box keeps it.
+            onBlur={(e) => {
+              const el = e.currentTarget;
+              window.setTimeout(() => {
+                if (el.isConnected && document.activeElement?.tagName === "IFRAME") el.focus();
+              }, 0);
             }}
             value={query}
             onChange={(e) => {

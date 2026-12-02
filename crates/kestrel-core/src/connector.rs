@@ -87,7 +87,10 @@ fn today(store: &RealmStore) -> String {
         } else if t.due < today {
             format!(" — OVERDUE (due {})", t.due)
         } else {
-            format!(" — due {}", t.due)
+            let day = chrono::NaiveDate::parse_from_str(&t.due, "%Y-%m-%d")
+                .map(|d| d.format("%A ").to_string())
+                .unwrap_or_default();
+            format!(" — due {day}{}", t.due)
         };
         out.push_str(&format!(
             "- {}{when} [{}] (id {})\n",
@@ -305,7 +308,7 @@ mod tests {
         let t = handle(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kestrel_today","arguments":{}}}), &c, &store).await.unwrap();
         let text = t["result"]["content"][0]["text"].as_str().unwrap();
         assert!(
-            text.contains("Order hoodie samples — due 2030-01-04"),
+            text.contains("Order hoodie samples — due Friday 2030-01-04"),
             "{text}"
         );
         let bad = handle(&json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"ls"}}}), &c, &store).await.unwrap();
