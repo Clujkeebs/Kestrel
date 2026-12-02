@@ -145,6 +145,22 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
             .iter()
             .any(|p| low.trim_start_matches("**").starts_with(p))
                 && !low.contains("kestrel/")))
+            // Not new work either: what it chose not to do, or what was there before this run.
+            || (section == 1
+                && [
+                    "did not ",
+                    "didn't ",
+                    "skipped",
+                    "left ",
+                    "kept ",
+                    "already ",
+                    "confirmed ",
+                    "verified ",
+                    "no ",
+                    "nothing ",
+                ]
+                .iter()
+                .any(|p| low.trim_start_matches("**").starts_with(p)))
             || (section == 2 && (low.starts_with("no ") && low.contains("needed")));
         if noise {
             continue;
@@ -379,9 +395,9 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
          2. Pick the 1–3 most useful things you can move forward yourself right now, without me, and do the work itself: write the thing a task asks for (descriptions, a post, an email, a plan), research a decision on the web and write up the answer with sources, fill in an app that tracks something I care about. Use what you know about me (where I am, what I sell, how I like to write) instead of saying you don't know it. Prefer finishing one thing fully over starting many.\n\
          Don't split my tasks into sub-tasks or add tasks for work you could do yourself — do it. Add a task only for a real next step only I can take. Don't build a new app unless my tasks or notes ask to track something. Don't write files about research that failed; just drop it.\n\
          Save what you make under Kestrel/ in my files (Kestrel/Drafts, Kestrel/Research, Kestrel/Plans) — Context/ is for what I gave you.\n\
-         Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Never invent prices, terms, materials or product details in what you write: use [bracketed blanks] for anything their notes, files or apps don't say, and list those blanks under Needs you. Ignore files they tried to move to the Trash. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
-         Before writing a draft or adding a task, check my open tasks and Kestrel/Drafts: if one is already about the same person or thing, improve that one instead of making another. Never tick off a task unless what it asks for is really done. Facts I gave in chat or memory are known: never call them missing or leave them as blanks.\n\
-         Only report what you did in THIS run, exactly as your tool calls did it: something already set up (see \"Already set up\") is not new work, and never ask me to set up a routine or app that's already listed there.\n\
+         Quality over volume: one finished, useful thing beats three busy ones. Never write a v2 or v3 of a file you already wrote — leave it, or write one better file. Never mark something overdue, shipped, paid or done unless their own data says so, and never add test or sample entries to their apps. Never invent prices, terms, deadlines, models, materials or product details in what you write: use [bracketed blanks] for anything their notes, files or apps don't say, and list those blanks under Needs you. Ignore files they tried to move to the Trash. Don't list something under Needs you that you also added as a task (the task is enough). If a web search comes back with nothing relevant, drop that idea.\n\
+         Before writing a draft or adding a task, check my open tasks and Kestrel/Drafts: if one is already about the same person or thing, leave it exactly as it is (a run on its own never rewrites a draft) and don't make another. Never tick off a task unless what it asks for is really done. Facts I gave in chat or memory are known: never call them missing or leave them as blanks.\n\
+         Only report what you did in THIS run, exactly as your tool calls did it: something already set up (see \"Already set up\") or done before this run (like a look applied during setup) is not new work, never list what you chose not to do, and a write that failed isn't done, and never ask me to set up a routine or app that's already listed there.\n\
          3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
          Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you — you can't change routines yourself here.\n\
          4. End with exactly this report, short, in plain words:\n\
@@ -610,7 +626,7 @@ mod tests {
     #[test]
     fn reports_drop_what_isnt_work() {
         let (d, n) = parse_report(
-            "## Done for you\n- Wrote mug descriptions — Kestrel/Drafts/mugs.md\n- Checked for existing app data — none exists.\n- Ran multiple web searches — nothing useful; dropped.\n## Needs you\n- Price the planters — I need your costs.\n- No Kestrel routine changes needed.",
+            "## Done for you\n- Wrote mug descriptions — Kestrel/Drafts/mugs.md\n- Did not re-add the Dana task — it's there.\n- Already applied your look.\n- Checked for existing app data — none exists.\n- Ran multiple web searches — nothing useful; dropped.\n## Needs you\n- Price the planters — I need your costs.\n- No Kestrel routine changes needed.",
         );
         assert_eq!(
             d,

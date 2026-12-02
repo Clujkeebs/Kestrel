@@ -266,6 +266,21 @@ impl Files {
 
     /// Create a NEW text file (never overwrites), making missing folders inside the root.
     pub fn write_new(&self, path: &str, content: &str) -> Result<String, FileError> {
+        self.write_agent(path, content, true)
+    }
+
+    /// Like [`Files::write_new`], but never replaces anything: a run nobody is watching leaves a
+    /// draft that's already there (maybe one they asked for in chat) exactly as it is.
+    pub fn write_keep(&self, path: &str, content: &str) -> Result<String, FileError> {
+        self.write_agent(path, content, false)
+    }
+
+    fn write_agent(
+        &self,
+        path: &str,
+        content: &str,
+        may_replace: bool,
+    ) -> Result<String, FileError> {
         if content.len() > 1024 * 1024 {
             return Err(FileError::Invalid(
                 "Files written by agents are limited to 1 MB.".into(),
@@ -322,6 +337,12 @@ impl Files {
             target
         };
         let replace = target.starts_with(&own) && target.is_file();
+        if replace && !may_replace {
+            return Err(FileError::Invalid(format!(
+                "{} is already there. A run on its own leaves an existing draft as it is: don't rewrite it, and don't list it as done.",
+                target.strip_prefix(&self.root).unwrap_or(&target).display()
+            )));
+        }
         let mut f = fs::OpenOptions::new()
             .write(true)
             .create_new(!replace)
@@ -574,11 +595,18 @@ mod tests {
             "v2"
         );
         // A different client, or a different kind of note, is its own draft.
+        // A run on its own never rewrites a draft that's there, under any name for it.
+        assert!(f
+            .write_keep("Kestrel/Drafts/halcyon-reminder.txt", "v3")
+            .is_err());
+        assert!(f
+            .write_keep("Kestrel/Drafts/new-subject-alpha.txt", "n")
+            .is_ok());
         f.write_new("Kestrel/Drafts/reminder-ortiz.txt", "o")
             .unwrap();
         f.write_new("Kestrel/Drafts/thank-you-halcyon.txt", "t")
             .unwrap();
-        assert_eq!(fs::read_dir(dir.join("Kestrel/Drafts")).unwrap().count(), 3);
+        assert_eq!(fs::read_dir(dir.join("Kestrel/Drafts")).unwrap().count(), 4);
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -1728,6 +1728,10 @@ async fn execute(
             .mkdir(s(i, "parent"), s(i, "name"))
             .map(|p| format!("Created {}", home(&p)))
             .map_err(|e| e.to_string()),
+        "write_file" if ctx.unattended => files()?
+            .write_keep(s(i, "path"), s(i, "content"))
+            .map(|p| format!("Wrote {}", home(&p)))
+            .map_err(|e| e.to_string()),
         "write_file" => files()?
             .write_new(s(i, "path"), s(i, "content"))
             .map(|p| format!("Wrote {}", home(&p)))
