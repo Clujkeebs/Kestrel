@@ -1717,7 +1717,21 @@ impl UserOs {
             ]
             .iter()
             .any(|p| lower.starts_with(p));
-            if (just_yes || (go_ahead && words <= 6)) && self.store.setup_summary().is_some() {
+            // A yes to the guide's own "Build it?" is the build itself, even when something
+            // (an app from the first reply) already exists. Only a yes after a finished build
+            // is a repeat.
+            let (st, rid) = (self.store.clone(), args.realm_id.clone());
+            let asked_to_build = blocking(move || st.messages(&rid, 6))
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                // Oldest first: the last assistant message is the guide's latest reply.
+                .and_then(|m| m.into_iter().rev().find(|x| x.role == "assistant"))
+                .is_some_and(|m| m.content.trim_end().ends_with('?'));
+            if (just_yes || (go_ahead && words <= 6))
+                && !asked_to_build
+                && self.store.setup_summary().is_some()
+            {
                 built_already = true;
             }
             if words >= 4 && !just_yes && !go_ahead && !t.starts_with("[Kestrel") {
