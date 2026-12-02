@@ -134,7 +134,7 @@ export function AppForgeWindow() {
                     </button>
                   )}
                   <button
-                    className="k-btn !h-7 !text-[11.5px]"
+                    className={`k-btn !h-7 !text-[11.5px] ${confirm === a.name ? "" : "k-btn-ghost"}`}
                     onClick={() =>
                       confirm === a.name ? void act(() => forge.remove(a.name)).then(() => setConfirm(null)) : setConfirm(a.name)
                     }

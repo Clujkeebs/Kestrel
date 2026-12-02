@@ -831,7 +831,7 @@ fn risk_of(name: &str) -> Risk {
 }
 
 /// The contract generated widgets must follow — enforced by kestrel-core::mutator and the iframe sandbox.
-const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. It appears on their desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
+const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. Write its text in text-ink / text-mute; the accent (text-accent, bg-accent) is only for one small thing (a dot, a count, something late), never whole sentences. It appears on their desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
 A widget must show something real: live data from one of their apps via useAppData (read_app first to learn the app's name and storage key), or the time, a date, a countdown to a day they named. Never build one that says \"open the app for the list\".
 Example — a desktop total for an app whose Tracker uses storageKey \"cards\": `const rows = useAppData(\"CardInventory\", \"cards\", []); const profit = rows.reduce((n, r) => n + (Number(r.price) || 0) - (Number(r.paid) || 0), 0);` — it stays live as the app changes.
 Rules (violations are rejected):

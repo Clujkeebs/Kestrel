@@ -242,7 +242,17 @@
     transition:
       background 120ms,
       transform 120ms;
+  } /* Secondary row actions (Remove, Delete): present but quiet, so the main action leads. */
+  .k-btn-ghost {
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--color-mute);
   }
+  .k-btn-ghost:hover {
+    background: rgb(255 255 255 / 0.07) !important;
+    color: var(--color-ink);
+  }
+
   .k-btn:hover:not(:disabled) {
     background: rgb(255 255 255 / 0.1);
   }

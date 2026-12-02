@@ -651,7 +651,7 @@ export function RoutinesWindow() {
                     <span className="text-[11px]">{r.enabled ? "Pause" : "Turn on"}</span>
                   </button>
                   <button
-                    className="k-btn !h-7 !px-2"
+                    className="k-btn k-btn-ghost !h-7 !px-2"
                     aria-label={`Delete ${r.name}`}
                     title="Delete"
                     onClick={() => void act(() => routines.remove(r.id))}
