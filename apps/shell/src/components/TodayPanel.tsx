@@ -9,6 +9,7 @@ import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { InlineWidgets } from "./WidgetLayer";
 import { openForged, useForge } from "../stores/forgeStore";
+import { findShippable, markShipped } from "../lib/shipped";
 import { ConnectorHealth } from "./ConnectorHealth";
 import { WaitingOnYou } from "./WaitingOnYou";
 import { BudgetNotice } from "./BudgetNotice";
@@ -218,11 +219,32 @@ export function TodayPanel() {
           return n;
         });
       }, 650);
-      if (!undoing)
+      if (!undoing) {
         useShell.getState().toast({
           title: `Done: ${t.title}`,
           action: { label: "Undo", run: () => void toggle({ ...t, doneAt: Date.now() }, true) },
         });
+        // "Ship Mew ex" ticked: offer to mark that order Shipped where it's kept (one tap, undoable).
+        void findShippable(t.title)
+          .then((found) => {
+            if (!found.length) return;
+            const where = [...new Set(found.map((f) => f.title))].join(" and ");
+            useShell.getState().toast({
+              title: `Mark ${found[0]!.name} Shipped in ${where}?`,
+              action: {
+                label: "Mark shipped",
+                run: () =>
+                  void markShipped(found).then((undo) =>
+                    useShell.getState().toast({
+                      title: `${found[0]!.name} is Shipped in ${where}`,
+                      action: { label: "Undo", run: () => void undo() },
+                    }),
+                  ),
+              },
+            });
+          })
+          .catch(() => {});
+      }
     } else apply();
     try {
       await tasksApi.done(t.id, done);

@@ -395,6 +395,9 @@ export function Tracker({
     return picked.length.toLocaleString();
   };
 
+  // Phones: the list first, the form behind "+ Add" (until there's nothing in the list yet).
+  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+  const [adding, setAdding] = useState(() => !narrow || list.items.length === 0);
   const add = () => {
     const missing = fields.find((f) => f.required && (draft[f.key] === "" || draft[f.key] === undefined));
     if (missing) return setError(`Add the ${missing.label.toLowerCase()} first.`);
@@ -404,6 +407,7 @@ export function Tracker({
     list.add(clean);
     setDraft(blank());
     setError("");
+    if (narrow) setAdding(false);
   };
 
   const control = (f: FieldDef, value: unknown, set: (v: unknown) => void) => {
@@ -433,21 +437,30 @@ export function Tracker({
           ))}
         </Stats>
       )}
-      <Section title={`Add ${itemName}`}>
-        <Row>
-          {fields
-            .filter((f) => !f.compute)
-            .map((f) => (
-              <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
-                {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
-              </Field>
-            ))}
-          <Button variant="primary" onClick={add}>
-            Add
+      {!adding ? (
+        // On a phone the list comes first: the add form opens when asked for.
+        <div className="mb-3">
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            + Add {itemName}
           </Button>
-        </Row>
-        {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
-      </Section>
+        </div>
+      ) : (
+        <Section title={`Add ${itemName}`}>
+          <Row>
+            {fields
+              .filter((f) => !f.compute)
+              .map((f) => (
+                <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
+                  {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
+                </Field>
+              ))}
+            <Button variant="primary" onClick={add}>
+              Add
+            </Button>
+          </Row>
+          {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+        </Section>
+      )}
       <Section
         title={`${shown.length} ${shown.length === 1 ? itemName : plural(itemName)}`}
         action={

@@ -32,3 +32,12 @@ describe("plainStep", () => {
     expect(plainStep("Connect zapier")).toBe("Connect Zapier");
   });
 });
+
+import { shipTarget } from "../lib/shipped";
+describe("shipTarget", () => {
+  it("reads the item a ship to-do is about", () => {
+    expect(shipTarget("Ship Mew ex")).toBe("Mew ex");
+    expect(shipTarget("Ship Charizard ex SIR to buyer")).toBe("Charizard ex SIR");
+    expect(shipTarget("Reply to Card Throne")).toBeNull();
+  });
+});

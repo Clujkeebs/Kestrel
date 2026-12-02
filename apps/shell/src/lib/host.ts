@@ -699,7 +699,19 @@ export interface LiveChat {
 export const chatLive = (): Promise<LiveChat[]> => (inServer() ? call<LiveChat[]>(Commands.chatLive).catch(() => []) : Promise.resolve([]));
 
 export async function onAppData(handler: () => void): Promise<UnlistenFn> {
-  return on<unknown>(Events.appData, () => handler());
+  // The shell itself changed an app's data (e.g. "Mark shipped" on Home): same refresh.
+  const local = () => handler();
+  window.addEventListener("kestrel-app-data-local", local);
+  const off = await on<unknown>(Events.appData, () => handler());
+  return () => {
+    window.removeEventListener("kestrel-app-data-local", local);
+    off();
+  };
+}
+
+/** Tell open apps and widgets that the shell changed app data. */
+export function appDataChangedHere() {
+  window.dispatchEvent(new Event("kestrel-app-data-local"));
 }
 
 export async function onInitiative(handler: (e: InitiativeEntry) => void): Promise<UnlistenFn> {

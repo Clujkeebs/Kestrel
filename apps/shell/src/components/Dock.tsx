@@ -229,7 +229,8 @@ export function Dock() {
             id={key}
             size={size}
             label={w.title}
-            shortLabel={w.appId === "forged" ? w.title : APPS[w.appId].name}
+            // Long names ("Card Inventory") show their first word under the icon; hover has it all.
+            shortLabel={w.appId === "forged" ? (w.title.length > 9 ? w.title.split(/\s+/)[0]! : w.title) : APPS[w.appId].name}
             running={false}
             anchorKey={key}
             tileRef={refFor(key)}
