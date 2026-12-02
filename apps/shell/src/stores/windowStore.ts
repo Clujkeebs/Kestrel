@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AppId } from "../apps/types";
-import { clampRect, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect, type SnapSide } from "../lib/layout";
+import { clampRect, DOCK_RESERVE, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect, type SnapSide } from "../lib/layout";
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
@@ -116,12 +116,16 @@ export const useWindows = create<WindowState>()(
         // size wins), never past the edges.
         const w = Math.min(Math.max(size.w, Math.round(Math.min(vw * 0.7, 1120))), vw - 48);
         const h = Math.min(Math.max(size.h, Math.round(Math.min((vh - MENU_H - 120) * 0.88, 780))), vh - MENU_H - 120);
+        // A new window sits wholly above the dock (an app's own taller size included).
+        const room = vh - MENU_H - 8 - DOCK_RESERVE;
+        const fitH = Math.max(200, Math.min(h, room));
+        const y0 = Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - fitH) / 2 - 40) + k * 26);
         const rect = clampRect({
           // Slightly left of center and cascading, but never past the left edge of the area.
           x: Math.max(8, Math.min(Math.round((vw - w) / 2 - 90 + k * 30), vw - w - 8)),
-          y: Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - h) / 2 - 40) + k * 26),
+          y: Math.max(MENU_H + 4, Math.min(y0, vh - DOCK_RESERVE - fitH)),
           w,
-          h,
+          h: fitH,
         });
         const id = uid("w_");
         // iPad / phone: full screen, like an app (the free-window size is kept for later).

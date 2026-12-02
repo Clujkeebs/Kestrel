@@ -78,9 +78,18 @@ export function plainStep(summary: string): string {
     .replace(/\b(zapier|stripe|notion|todoist|shopify|github|slack)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1));
 }
 
-/** A step that failed and then worked on the next try (same tool) shows once, as done. */
+/** A step that failed and then worked on the next try (same tool) shows once, as done; so does a repeat. */
 export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
-  return tools.filter((t, i) => !(t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")));
+  const seen = new Set<string>();
+  return tools.filter((t, i) => {
+    if (t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")) return false;
+    // The same finished step twice ("Remember: ships Mon and Thu" after a retry) shows once.
+    if (t.status !== "done") return true;
+    const k = `${t.name}\u0000${t.summary}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 /** "Wrote Kestrel/Drafts/x.md." → the file, to open from the step. */

@@ -58,7 +58,9 @@ function useThemeVars() {
     root.style.setProperty("--k-accent-ink", inkFor(accent));
   }, [accent]);
   useEffect(() => {
-    document.documentElement.style.setProperty("--k-realm", realm.accentColor);
+    // A space still on the default color has none of its own: it follows the theme's accent.
+    const own = realm.accentColor && realm.accentColor.toUpperCase() !== "#FF5500";
+    document.documentElement.style.setProperty("--k-realm", own ? realm.accentColor : "var(--k-accent)");
   }, [realm.accentColor]);
   useEffect(() => {
     document.documentElement.dataset.reduceMotion = String(reduce);
