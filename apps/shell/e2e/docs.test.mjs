@@ -18,7 +18,7 @@ test("Docs are saved to kestrel-core and come back after the browser forgets the
   await dockOpen(page, "Docs");
   const docs = page.locator('[role=dialog][aria-label*="Docs"]');
   await docs.locator('button[title="New doc"]').first().click();
-  await docs.getByLabel("Document source").fill("# Restock plan\n\nOrder 40 sleeves");
+  await docs.getByRole("textbox", { name: "Document", exact: true }).fill("# Restock plan\n\nOrder 40 sleeves");
   await page.waitForTimeout(900); // debounced write-through
   assert.match(await docs.getByTestId("docs-saved").innerText(), /Saved on this computer/);
 

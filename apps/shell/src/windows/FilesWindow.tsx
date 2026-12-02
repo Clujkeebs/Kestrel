@@ -12,6 +12,7 @@ import {
   Folder,
   FolderPlus,
   Upload,
+  X,
   HardDrive,
   ExternalLink,
   Search,
@@ -141,7 +142,7 @@ function FileBrowser({ windowId, props }: AppProps) {
   const trash = async (e: FileEntry) => {
     try {
       await files.trash(e.path);
-      toast({ title: `Moved “${e.name}” to the Trash`, body: "Restore it from your system Trash any time." });
+      toast({ title: `Moved “${e.name}” to the Trash`, body: "It's in the Trash, not gone." });
       await refresh();
     } catch (err) {
       setError(msg(err));
@@ -373,7 +374,7 @@ function FileBrowser({ windowId, props }: AppProps) {
                   // On a touch screen (iPad) one tap opens a folder; a file is selected to preview.
                   onClick={() => (e.isDir && window.matchMedia?.("(pointer: coarse)").matches ? open(e) : setSelected(e.path))}
                   onDoubleClick={() => open(e)}
-                  className={`grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px] items-center gap-3 rounded-[7px] px-2.5 text-[12.5px] ${
+                  className={`group/row grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px_28px] items-center gap-3 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-[46px] [@media(pointer:coarse)]:text-[14px] ${
                     isSel ? "bg-accent/15 text-ink" : "text-ink/85 hover:bg-white/[0.035]"
                   } ${e.hidden ? "opacity-60" : ""}`}
                 >
@@ -402,29 +403,78 @@ function FileBrowser({ windowId, props }: AppProps) {
                   </span>
                   <span className="truncate text-[11.5px] text-faint tabular-nums">{e.modifiedMs ? relativeTime(e.modifiedMs) : ""}</span>
                   <span className="text-right text-[11.5px] text-faint tabular-nums">{e.isDir ? "—" : humanSize(e.size)}</span>
+                  {/* Rename, trash and more for this item without opening it (folders too). */}
+                  <button
+                    aria-label={`More for ${e.name}`}
+                    title="More"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setSelected(e.path);
+                    }}
+                    className="grid size-7 place-items-center rounded-[6px] text-faint opacity-0 transition-opacity group-hover/row:opacity-100 hover:bg-white/[0.08] hover:text-ink [@media(pointer:coarse)]:size-10 [@media(pointer:coarse)]:opacity-100"
+                  >
+                    <span className="text-[15px] leading-none">⋯</span>
+                  </button>
                 </div>
               );
             })}
             {listing && !visible.length && (
-              <div className="py-10 text-center text-[12px] text-faint">
-                {filter ? `Nothing matches “${filter}”.` : "This folder is empty."}
+              <div className="flex flex-col items-center gap-3 py-12 text-center">
+                <FolderPlus className="size-8 text-ghost" strokeWidth={1.4} />
+                <div className="text-[13px] text-mute">{filter ? `Nothing matches “${filter}”.` : "This folder is empty."}</div>
+                {!filter && (
+                  <div className="flex gap-2">
+                    <label className={`k-btn cursor-pointer ${uploading ? "pointer-events-none opacity-60" : ""}`}>
+                      <Upload className="size-4" /> Upload files
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(ev) => {
+                          void uploadHere(ev.target.files);
+                          ev.target.value = "";
+                        }}
+                      />
+                    </label>
+                    <button className="k-btn" onClick={() => void newFolder()}>
+                      <FolderPlus className="size-4" /> New folder
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {listing?.truncated && <div className="py-2 text-center text-[11px] text-faint">Showing the first 5,000 items.</div>}
           </div>
 
-          {sel && !sel.isDir && (
+          {sel && (
             <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:absolute max-sm:inset-0 max-sm:z-10 max-sm:w-full max-sm:bg-[#0b0b0e]">
               <div className="border-b border-white/[0.06] p-3">
-                <button className="mb-2 text-[12px] text-mute hover:text-ink sm:hidden" onClick={() => setSelected(null)}>
-                  ← Back
-                </button>
-                <div className="truncate text-[13px] font-medium text-ink">{sel.name}</div>
-                <div className="mt-0.5 text-[11px] text-faint">
-                  {humanSize(sel.size)} · {sel.modifiedMs ? relativeTime(sel.modifiedMs) : ""}
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium text-ink">{sel.name}</div>
+                    <div className="mt-0.5 text-[11px] text-faint">
+                      {sel.isDir ? "Folder" : humanSize(sel.size)} · {sel.modifiedMs ? relativeTime(sel.modifiedMs) : ""}
+                    </div>
+                  </div>
+                  <button
+                    aria-label="Close preview"
+                    title="Close"
+                    onClick={() => setSelected(null)}
+                    className="grid size-7 shrink-0 place-items-center rounded-[7px] text-faint hover:bg-white/[0.07] hover:text-ink [@media(pointer:coarse)]:size-10"
+                  >
+                    <X className="size-4" />
+                  </button>
                 </div>
                 <div className="mt-2.5 flex gap-1.5">
-                  {!inServer() && (
+                  {sel.isDir && (
+                    <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
+                      Open folder
+                    </button>
+                  )}
+                  <button className="k-btn !h-7 !text-[11.5px]" onClick={() => setRenaming(sel.path)}>
+                    Rename
+                  </button>
+                  {!inServer() && !sel.isDir && (
                     <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
                       <ExternalLink className="size-3.5" /> Open
                     </button>
@@ -450,7 +500,9 @@ function FileBrowser({ windowId, props }: AppProps) {
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-auto p-3 select-text">
-                {!preview ? (
+                {sel.isDir ? (
+                  <div className="text-[12px] text-faint">Open it to see what's inside, or rename or trash it above.</div>
+                ) : !preview ? (
                   <div className="text-[11.5px] text-faint">Loading preview…</div>
                 ) : preview.text === null ? (
                   <div className="text-[11.5px] text-faint">{preview.reason}</div>

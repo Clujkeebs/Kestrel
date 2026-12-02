@@ -1,6 +1,6 @@
 import { touchLayout } from "../lib/layout";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Columns2, PenLine, Plus, Search, Trash2 } from "lucide-react";
+import { Bold, BookOpen, Columns2, Heading1, Heading2, List, ListChecks, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import type { AppProps } from "../apps/types";
 import { Markdown } from "../lib/markdown";
 import { hasHost, inServer } from "../lib/host";
@@ -11,7 +11,9 @@ import { useWindows } from "../stores/windowStore";
 type Mode = "write" | "split" | "read";
 
 export function DocsWindow({ windowId }: AppProps) {
-  const { docs, activeId, create, update, remove, setActive, error: saveError } = useDocs();
+  const { docs, activeId, create, update, remove, setActive, error: saveError, saving } = useDocs();
+  // Delete asks once: the first tap arms it, the second deletes.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // Side-by-side needs room; an iPad or phone opens on the formatted page.
   const [mode, setMode] = useState<Mode>(() => (touchLayout() ? "read" : "split"));
   const [query, setQuery] = useState("");
@@ -36,6 +38,32 @@ export function DocsWindow({ windowId }: AppProps) {
 
   const words = doc ? (doc.body.match(/\S+/g)?.length ?? 0) : 0;
 
+  // The format bar: write the formatting for them, at the line (or selection) they're on.
+  const format = (kind: "h1" | "h2" | "list" | "check" | "bold") => {
+    const el = editorRef.current;
+    if (!el || !doc) return;
+    const { selectionStart: a, selectionEnd: b, value } = el;
+    let next = value;
+    let caret = b;
+    if (kind === "bold") {
+      next = `${value.slice(0, a)}**${value.slice(a, b) || "bold"}**${value.slice(b)}`;
+      caret = b + (a === b ? 6 : 4);
+    } else {
+      const start = value.lastIndexOf("\n", a - 1) + 1;
+      const line = value.slice(start).split("\n")[0] ?? "";
+      const bare = line.replace(/^(#{1,6}\s+|[-*]\s+\[[ x]\]\s+|[-*]\s+)/, "");
+      const prefix = { h1: "# ", h2: "## ", list: "- ", check: "- [ ] " }[kind];
+      const replaced = line.startsWith(prefix) ? bare : prefix + bare;
+      next = value.slice(0, start) + replaced + value.slice(start + line.length);
+      caret = start + replaced.length;
+    }
+    update(doc.id, next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
+
   return (
     <div className="flex h-full bg-[#0c0c0f]/70">
       {/* Sidebar */}
@@ -52,6 +80,7 @@ export function DocsWindow({ windowId }: AppProps) {
           </div>
           <button
             title="New doc"
+            aria-label="New doc"
             onClick={() => {
               create();
               setMode("write");
@@ -87,7 +116,11 @@ export function DocsWindow({ windowId }: AppProps) {
               </button>
             );
           })}
-          {!filtered.length && <div className="px-3 py-6 text-center text-[12px] text-faint">No docs match “{query}”.</div>}
+          {!filtered.length && (
+            <div className="px-3 py-6 text-center text-[12px] text-faint">
+              {query.trim() ? `No docs match “${query}”.` : "No docs yet."}
+            </div>
+          )}
         </div>
       </aside>
 
@@ -105,7 +138,7 @@ export function DocsWindow({ windowId }: AppProps) {
               <button
                 key={m}
                 onClick={() => setMode(m)}
-                className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors ${
+                className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:px-3.5 ${
                   mode === m ? "bg-white/[0.09] text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-faint hover:text-mute"
                 }`}
               >
@@ -114,13 +147,49 @@ export function DocsWindow({ windowId }: AppProps) {
               </button>
             ))}
           </div>
+          {mode !== "read" && doc && (
+            <div className="flex items-center gap-0.5" aria-label="Formatting">
+              {(
+                [
+                  ["h1", Heading1, "Title"],
+                  ["h2", Heading2, "Heading"],
+                  ["bold", Bold, "Bold"],
+                  ["list", List, "List"],
+                  ["check", ListChecks, "Checklist"],
+                ] as const
+              ).map(([k, Icon, label]) => (
+                <button
+                  key={k}
+                  title={label}
+                  aria-label={label}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => format(k)}
+                  className="grid size-7 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink [@media(pointer:coarse)]:size-10"
+                >
+                  <Icon className="size-4" />
+                </button>
+              ))}
+            </div>
+          )}
           {doc && (
             <button
               title="Delete doc"
-              onClick={() => remove(doc.id)}
-              className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-danger/10 hover:text-danger"
+              aria-label={confirmDelete === doc.id ? "Confirm delete" : "Delete doc"}
+              onClick={() => {
+                if (confirmDelete === doc.id) {
+                  remove(doc.id);
+                  setConfirmDelete(null);
+                } else {
+                  setConfirmDelete(doc.id);
+                  window.setTimeout(() => setConfirmDelete((c) => (c === doc.id ? null : c)), 4000);
+                }
+              }}
+              className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors [@media(pointer:coarse)]:h-10 ${
+                confirmDelete === doc.id ? "bg-danger/15 text-danger" : "text-faint hover:bg-danger/10 hover:text-danger"
+              }`}
             >
               <Trash2 className="size-3.5" />
+              {confirmDelete === doc.id && "Delete this doc?"}
             </button>
           )}
         </div>
@@ -132,9 +201,10 @@ export function DocsWindow({ windowId }: AppProps) {
                 ref={editorRef}
                 value={doc.body}
                 onChange={(e) => update(doc.id, e.target.value)}
-                spellCheck={false}
-                aria-label="Document source"
-                className={`min-h-0 flex-1 resize-none bg-transparent px-6 py-5 font-mono text-[12.5px] leading-[1.75] text-ink/90 outline-none placeholder:text-faint ${
+                aria-label="Document"
+                placeholder={"Title\n\nStart writing…"}
+                // Written in the normal reading font (not code): the format bar adds the marks.
+                className={`min-h-0 flex-1 resize-none bg-transparent px-7 py-6 text-[15px] leading-[1.7] text-ink/90 outline-none placeholder:text-faint ${
                   mode === "split" ? "border-r border-white/[0.06]" : ""
                 }`}
               />
@@ -160,10 +230,12 @@ export function DocsWindow({ windowId }: AppProps) {
             {words.toLocaleString()} words · {(doc?.body.length ?? 0).toLocaleString()} chars
           </span>
           <span className="flex items-center gap-1.5" data-testid="docs-saved">
-            <span className={`size-1.5 rounded-full ${saveError ? "bg-danger" : "bg-ok/80"}`} />
+            <span className={`size-1.5 rounded-full ${saveError ? "bg-danger" : saving ? "animate-k-pulse bg-mute" : "bg-ok/80"}`} />
             {saveError
               ? `Not saved: ${saveError}`
-              : `${inServer() ? "Saved to your account" : hasHost() ? "Saved on this computer" : "Saved in this browser"} · ${doc ? relativeTime(doc.updatedAt) : "—"}`}
+              : saving
+                ? "Saving…"
+                : `${inServer() ? "Saved to your account" : hasHost() ? "Saved on this computer" : "Saved in this browser"} · ${doc ? relativeTime(doc.updatedAt) : "—"}`}
           </span>
         </footer>
       </section>

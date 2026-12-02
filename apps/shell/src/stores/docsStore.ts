@@ -55,6 +55,8 @@ interface DocsState {
   activeId: string;
   /** Last save problem (shown in Docs), or null. */
   error: string | null;
+  /** A change is waiting to be saved or on its way. */
+  saving: boolean;
   /** Load docs from kestrel-core; the first time, upload what this browser has. */
   syncFromCore: () => Promise<void>;
   create: () => string;
@@ -91,6 +93,7 @@ export const useDocs = create<DocsState>()(
       const persistDoc = (id: string) => {
         if (!hasHost()) return;
         window.clearTimeout(saveTimers.get(id));
+        set({ saving: true });
         saveTimers.set(
           id,
           window.setTimeout(() => {
@@ -98,8 +101,9 @@ export const useDocs = create<DocsState>()(
             if (d)
               void docsApi
                 .save(d.id, d.body)
-                .then(() => set({ error: null }))
-                .catch((e) => set({ error: msg(e) }));
+                .then(() => set({ error: null, saving: false }))
+                .catch((e) => set({ error: msg(e), saving: false }));
+            else set({ saving: false });
           }, 500),
         );
       };
@@ -107,6 +111,7 @@ export const useDocs = create<DocsState>()(
         docs: seed,
         activeId: seed[0]!.id,
         error: null,
+        saving: false,
         syncFromCore: async () => {
           if (!hasHost()) return;
           try {
@@ -125,7 +130,8 @@ export const useDocs = create<DocsState>()(
         },
         create: () => {
           const id = uid("doc_");
-          const body = "# Untitled\n\n";
+          // Empty: the first line they write becomes the title (no "# Untitled" to type over).
+          const body = "";
           set((s) => ({ docs: [{ id, title: "Untitled", body, updatedAt: Date.now() }, ...s.docs], activeId: id }));
           persistDoc(id);
           return id;
