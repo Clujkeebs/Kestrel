@@ -410,7 +410,13 @@ fn fit_entry(
     meta: &[(String, String, Vec<String>)],
     today: chrono::NaiveDate,
 ) -> Result<(), String> {
-    for (k, ty, options) in meta {
+    // Keys the app doesn't describe but that are named like dates still get real dates.
+    let extra: Vec<(String, String, Vec<String>)> = obj
+        .keys()
+        .filter(|k| date_named(k) && !meta.iter().any(|m| &m.0 == *k))
+        .map(|k| (k.clone(), String::new(), Vec::new()))
+        .collect();
+    for (k, ty, options) in meta.iter().chain(extra.iter()) {
         let Some(Value::String(v)) = obj.get(k).cloned() else {
             continue;
         };
@@ -441,15 +447,73 @@ fn fit_entry(
                     ))
                 }
             }
-        } else if ty == "date" {
-            if let Ok(d) = crate::tasks::resolve_due(&v, today) {
-                if !d.is_empty() {
-                    obj.insert(k.clone(), json!(d));
-                }
+        } else if ty == "date" || date_named(k) {
+            let d = crate::tasks::resolve_due(&v, today)
+                .ok()
+                .filter(|d| !d.is_empty())
+                .or_else(|| loose_date(&v, today));
+            if let Some(d) = d {
+                obj.insert(k.clone(), json!(d));
             }
         }
     }
     Ok(())
+}
+
+/// "Monday Dec 7", "Dec 7, 2026", "12/7" → YYYY-MM-DD (the year that keeps it near today).
+fn loose_date(raw: &str, today: chrono::NaiveDate) -> Option<String> {
+    use chrono::Datelike;
+    let days = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "mon",
+        "tue",
+        "tues",
+        "wed",
+        "thu",
+        "thur",
+        "thurs",
+        "fri",
+        "sat",
+        "sun",
+    ];
+    let words: Vec<String> = raw
+        .replace(',', " ")
+        .split_whitespace()
+        .filter(|w| !days.contains(&w.to_lowercase().trim_end_matches('.')))
+        .map(str::to_string)
+        .collect();
+    let t = words.join(" ");
+    for f in ["%b %d %Y", "%B %d %Y", "%m/%d/%Y", "%Y/%m/%d"] {
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(&t, f) {
+            return Some(d.format("%Y-%m-%d").to_string());
+        }
+    }
+    for f in ["%b %d %Y", "%B %d %Y", "%m/%d %Y"] {
+        let with_year = format!("{t} {}", today.year());
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(&with_year, f) {
+            // Without a year: the nearest one (a "Jan 3" seen in December is next year's).
+            let d = if (today - d).num_days() > 180 {
+                d.with_year(today.year() + 1).unwrap_or(d)
+            } else {
+                d
+            };
+            return Some(d.format("%Y-%m-%d").to_string());
+        }
+    }
+    None
+}
+
+/// A field whose name says it holds a day (shipBy, due, orderDate, deadline), even when the
+/// app didn't mark it as a date: "Monday Dec 7" is saved as 2026-12-07 so it sorts and counts.
+fn date_named(key: &str) -> bool {
+    let k = key.to_lowercase().replace(['_', '-', ' '], "");
+    k.contains("date") || k.contains("due") || k.contains("shipby") || k.contains("deadline")
 }
 
 /// A short name for an entry ("Mew ex"), from its first naming field.
@@ -4664,6 +4728,17 @@ export default function A() { return <Tracker storageKey="cards" fields={FIELDS}
         assert_eq!(ok["status"], "In stock");
         assert_eq!(ok["platform"], "eBay");
         assert_eq!(ok["shipBy"], "2026-12-03");
+        let mut loose = json!({ "orderDate": "Monday Dec 7", "note": "ship Monday" });
+        fit_entry(loose.as_object_mut().unwrap(), &[], today).unwrap();
+        assert_eq!(loose["orderDate"], "2026-12-07");
+        assert_eq!(loose["note"], "ship Monday");
+        assert_eq!(
+            loose_date("Dec 7, 2026", today).as_deref(),
+            Some("2026-12-07")
+        );
+        assert_eq!(loose_date("Jan 3", today).as_deref(), Some("2027-01-03"));
+        assert_eq!(loose_date("12/9", today).as_deref(), Some("2026-12-09"));
+        assert!(loose_date("soon", today).is_none());
         let mut bad = json!({ "platform": "TCGplayer" });
         let e = fit_entry(bad.as_object_mut().unwrap(), &meta, today).unwrap_err();
         assert!(e.contains("eBay, Whatnot"), "{e}");
