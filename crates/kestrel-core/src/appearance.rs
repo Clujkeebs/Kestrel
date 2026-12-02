@@ -108,7 +108,7 @@ const PRESETS: &[(&str, Preset)] = &[
             raised: "#18181d",
             ink: "#ececef",
             mute: "#9a9aa6",
-            faint: "#5d5d69",
+            faint: "#7c7c88",
         },
     ),
     (

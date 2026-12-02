@@ -12,7 +12,7 @@ import { useWindows } from "./windowStore";
  */
 export const DEFAULT_APPEARANCE: Appearance = {
   palette: "obsidian",
-  colors: { wall: "#070709", surface: "#121216", raised: "#18181d", ink: "#ececef", mute: "#9a9aa6", faint: "#5d5d69" },
+  colors: { wall: "#070709", surface: "#121216", raised: "#18181d", ink: "#ececef", mute: "#9a9aa6", faint: "#7c7c88" },
   accent: "#FF5500",
   font: "kestrel",
   fontScale: 1,
@@ -56,13 +56,18 @@ export function applyAppearance(a: Appearance) {
   set("--color-raised", a.colors.raised);
   set("--color-ink", a.colors.ink);
   set("--color-mute", a.colors.mute);
-  set("--color-faint", a.colors.faint);
+  // The old default grey (2.8:1) is lifted to a readable one; a chosen color stays.
+  set("--color-faint", a.colors.faint.toLowerCase() === "#5d5d69" ? "#7c7c88" : a.colors.faint);
   set("--font-sans", FONT_STACKS[a.font] ?? FONT_STACKS.kestrel);
   set("--k-win-radius", `${a.radius}px`);
   // Windows are solid (no live blur: it's what made them lag). Glass only tints slightly.
   set("--k-win-bg", `rgb(${hexToRgb(a.colors.surface)})`);
   set("--k-win-blur", `blur(${Math.round(a.glass * 45)}px) saturate(${100 + Math.round(a.glass * 60)}%)`);
-  set("--k-content-zoom", String(+(a.fontScale * DENSITY[a.density]).toFixed(3)));
+  // Window content is drawn a step larger than its 11–12px source sizes: 13px-class body on a
+  // computer, bigger again for fingers (an iPad reads like an iPad, not a shrunk web page).
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const base = coarse ? 1.14 : 1.07;
+  set("--k-content-zoom", String(+(base * a.fontScale * DENSITY[a.density]).toFixed(3)));
   root.dataset.wallpaper = a.wallpaper;
   const right = a.chat === "pinned" ? PINNED_CHAT_W : 0;
   set("--k-right-inset", `${right}px`);

@@ -93,8 +93,10 @@ export const useWindows = create<WindowState>()(
         }
         const { w: vw, h: vh } = viewport();
         const k = Object.keys(s.windows).length % 6;
-        const w = Math.min(size.w, vw - 48);
-        const h = Math.min(size.h, vh - MENU_H - 120);
+        // Big enough to use without resizing: about 70% of the screen (an app's own larger
+        // size wins), never past the edges.
+        const w = Math.min(Math.max(size.w, Math.round(Math.min(vw * 0.7, 1120))), vw - 48);
+        const h = Math.min(Math.max(size.h, Math.round(Math.min((vh - MENU_H - 120) * 0.88, 780))), vh - MENU_H - 120);
         const rect = clampRect({
           x: Math.round((vw - w) / 2 - 90 + k * 30),
           y: Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - h) / 2 - 40) + k * 26),

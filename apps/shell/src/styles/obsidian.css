@@ -35,7 +35,8 @@
   --color-line: #1f1f28;
   --color-ink: #ececef;
   --color-mute: #9a9aa6;
-  --color-faint: #5d5d69;
+  /* 4.5:1 on the surface: small grey text stays readable. */
+  --color-faint: #7c7c88;
   --color-ghost: #3a3a44;
   --color-danger: #ff453a;
   --color-ok: #3ddc97;

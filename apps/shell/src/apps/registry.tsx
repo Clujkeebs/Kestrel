@@ -28,6 +28,35 @@ const RoutinesWindow = lazy(() => import("../windows/RoutinesWindow").then((m) =
 const MeetingsWindow = lazy(() => import("../windows/MeetingsWindow").then((m) => ({ default: m.MeetingsWindow })));
 const SetupAssistant = lazy(() => import("../windows/SetupAssistant").then((m) => ({ default: m.SetupAssistant })));
 
+// Once the desktop is up and idle, fetch every app's code so a window opens straight to its
+// content (no "Opening…" frame). The Terminal (the biggest) comes last.
+if (typeof window !== "undefined") {
+  const warm = () =>
+    [
+      () => import("../windows/FilesWindow"),
+      () => import("../windows/RoutinesWindow"),
+      () => import("../windows/AppForgeWindow"),
+      () => import("../windows/ForgedAppWindow"),
+      () => import("../windows/VaultSettingsWindow"),
+      () => import("../windows/DocsWindow"),
+      () => import("../windows/MeetingsWindow"),
+      () => import("../windows/BrowserWindow"),
+      () => import("../windows/GhostTabStudio"),
+      () => import("../windows/TerminalWindow"),
+    ].reduce(
+      (p, load) =>
+        p.then(() =>
+          load().then(
+            () => undefined,
+            () => undefined,
+          ),
+        ),
+      Promise.resolve(),
+    );
+  const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o?: object) => void }).requestIdleCallback;
+  window.setTimeout(() => (idle ? idle(() => void warm(), { timeout: 6000 }) : void warm()), 6000);
+}
+
 /** Fetch every app's code once the desktop is up, so the first open is instant. */
 export function preloadApps() {
   const all = [

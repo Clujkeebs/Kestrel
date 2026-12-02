@@ -23,7 +23,7 @@ tokens.textContent = `
      the interface font with even-width digits reads like a real OS. */
   --font-mono: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --color-surface: #121216; --color-raised: #18181d; --color-line: #1f1f28;
-  --color-ink: #ececef; --color-mute: #9a9aa6; --color-faint: #5d5d69; --color-ghost: #3a3a44;
+  --color-ink: #ececef; --color-mute: #9a9aa6; --color-faint: #7c7c88; --color-ghost: #3a3a44;
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
@@ -45,13 +45,22 @@ html.k-app #root { display: block !important; }
   }
   textarea { padding: 8px 10px; }
   input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
-  input::placeholder, textarea::placeholder { color: #5d5d69; }
+  input::placeholder, textarea::placeholder { color: #7c7c88; }
   button { cursor: pointer; min-height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
     color: #ececef; background-color: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
   button:hover:not(:disabled) { background-color: rgb(255 255 255 / .1); }
   button:disabled { opacity: .45; cursor: default; }
   input[type=checkbox], input[type=radio] { accent-color: var(--k-accent); }
+  /* Dropdowns and dates drawn like the OS's own fields, not the browser's. */
+  select { appearance: none; -webkit-appearance: none; padding-right: 28px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239a9aa6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+  select option { background: #18181d; color: #ececef; }
+  input[type=date], input[type=time], input[type=datetime-local] { color-scheme: dark; }
+  input[type=date]::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
 }
+/* An app's last row is never cut off by the window's bottom edge. */
+html.k-app #root { padding-bottom: 16px; box-sizing: border-box; overflow: auto; }
 .k-btn:hover { background-color: rgb(255 255 255 / .1); }
 .k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
 .k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }

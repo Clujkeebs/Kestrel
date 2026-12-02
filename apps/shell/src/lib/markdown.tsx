@@ -199,12 +199,21 @@ export function Markdown({ source }: { source: string }) {
               </Tag>
             );
           }
-          case "p":
-            return (
+          case "p": {
+            // A short line that introduces what follows ("Overdue:", "**Today**") is a
+            // heading, not body text.
+            const t = b.text.trim();
+            const lead = t.length <= 60 && !t.includes("\n") && (/:$/.test(t) || /^\*\*[^*]+\*\*:?$/.test(t));
+            return lead ? (
+              <p key={k} className="mt-4 mb-1 text-[13.5px] font-semibold text-ink first:mt-0">
+                {inline(t.replace(/^\*\*|\*\*(?=:?$)/g, ""), k)}
+              </p>
+            ) : (
               <p key={k} className="my-3">
                 {inline(b.text, k)}
               </p>
             );
+          }
           case "quote":
             return (
               <blockquote key={k} className="my-4 border-l-2 border-accent/70 pl-4 text-mute italic">

@@ -1,6 +1,6 @@
 /** Desktop geometry shared by the window manager, dock and Exposé. */
 export const MENU_H = 30;
-export const DOCK_RESERVE = 92;
+export const DOCK_RESERVE = 104;
 export const EDGE = 8;
 
 /** Where the Today panel ends (it sits on the left: 16 or 24px in, up to 400 wide). */

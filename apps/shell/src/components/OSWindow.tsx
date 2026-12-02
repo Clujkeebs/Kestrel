@@ -395,7 +395,23 @@ const WindowContent = memo(function WindowContent({
         <AppCrash name={app.name} error={error} onRestart={reset} onClose={() => useWindows.getState().close(id)} />
       )}
     >
-      <Suspense fallback={<div className="grid h-full place-items-center text-[12px] text-faint">Opening {app.name}…</div>}>
+      <Suspense
+        fallback={
+          // A quiet outline of an app while its code arrives, not a line of text.
+          <div className="flex h-full gap-4 p-4" aria-label={`Opening ${app.name}`}>
+            <div className="hidden w-[180px] shrink-0 space-y-2.5 sm:block">
+              {[70, 55, 62, 48].map((w, i) => (
+                <div key={i} className="k-skeleton h-3 rounded" style={{ width: `${w}%` }} />
+              ))}
+            </div>
+            <div className="flex-1 space-y-3">
+              <div className="k-skeleton h-5 w-1/3 rounded" />
+              <div className="k-skeleton h-3 w-2/3 rounded" />
+              <div className="k-skeleton h-3 w-1/2 rounded" />
+            </div>
+          </div>
+        }
+      >
         <AppBody windowId={id} props={props} />
       </Suspense>
     </ErrorBoundary>

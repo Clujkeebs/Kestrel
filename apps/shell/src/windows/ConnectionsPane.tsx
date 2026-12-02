@@ -237,7 +237,7 @@ function Catalog({ connected, onChange }: { connected: string[]; onChange: () =>
                 </div>
               ) : (
                 <button
-                  className={`k-btn mt-2 !h-7 !text-[11.5px] ${on ? "" : "k-btn-accent"}`}
+                  className="k-btn mt-2 !h-7 !text-[11.5px]"
                   disabled={busy === e.id || on}
                   onClick={() => void add(e)}
                   aria-label={`Connect ${e.name}`}
@@ -381,7 +381,7 @@ export function ConnectionsPane() {
               <div className="mt-2 flex items-center gap-2 text-[11.5px] text-mute">
                 Not signed in yet — finish signing in, or remove it.
                 <button
-                  className="k-btn k-btn-accent !h-7 !text-[11.5px]"
+                  className="k-btn !h-7 !text-[11.5px]"
                   onClick={() => void act(async () => openSignIn(await mcp.signIn(m.config.name), () => void load()))}
                 >
                   Sign in to {m.config.name}

@@ -317,7 +317,8 @@ export function TodayPanel() {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {/* The list fades out at the bottom instead of cutting a row in half. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
           <WaitingOnYou />
           <BudgetNotice />
           {/* On a phone their widgets lead: a row to swipe, not buried under the list. */}

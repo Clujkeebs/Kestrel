@@ -317,12 +317,6 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
           <Markdown source={withoutDoneNote(m.content)} />
           {streaming && <span className="ml-0.5 inline-block h-[13px] w-[6px] translate-y-[2px] animate-k-blink bg-accent" />}
         </div>
-      ) : streaming && !m.tools?.length ? (
-        <div className="flex gap-1 py-2">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="size-[5px] animate-k-pulse rounded-full bg-mute" style={{ animationDelay: `${i * 180}ms` }} />
-          ))}
-        </div>
       ) : null}
       {m.error && (
         <div className="mt-2 rounded-[9px] bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_69_58/0.25)]">
