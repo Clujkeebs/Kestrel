@@ -5,6 +5,7 @@
  */
 import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
+import { appAllowed } from "./server";
 import { useChat } from "../stores/chatStore";
 import { useGhostTabs } from "../stores/ghostTabStore";
 import { useRealms } from "../stores/realmStore";
@@ -13,6 +14,8 @@ import { selectFocusedId, useWindows } from "../stores/windowStore";
 
 export function openApp(appId: AppId, props: Record<string, unknown> = {}): string | null {
   const app = APPS[appId];
+  // Apps this account can't use on a shared server (the owner's Browser and Terminal).
+  if (!appAllowed(appId)) return null;
   if (app.launch) {
     app.launch();
     return null;

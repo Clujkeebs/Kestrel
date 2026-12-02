@@ -22,6 +22,15 @@ export interface ServerInfo {
 
 let me: ServerMe | null = null;
 
+/**
+ * On a shared server the Browser and Terminal run as the owner only, so other accounts
+ * don't see them anywhere (dock, Spotlight, menus) rather than opening a dead end.
+ */
+export function appAllowed(id: string): boolean {
+  // `me` is only ever set when signed in to a server.
+  return !(me && !me.owner && (id === "browser" || id === "terminal"));
+}
+
 /** The signed-in account (after `loadMe`), or null. */
 export const serverMe = (): ServerMe | null => me;
 

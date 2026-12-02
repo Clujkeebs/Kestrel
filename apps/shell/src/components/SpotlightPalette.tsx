@@ -25,6 +25,7 @@ import type { AppId } from "../apps/types";
 import { openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/actions";
 import { ACCENT_PRESETS } from "../lib/color";
 import { fuzzyScore } from "../lib/fuzzy";
+import { appAllowed } from "../lib/server";
 import { hasHost, MOD } from "../lib/host";
 import { useDocs } from "../stores/docsStore";
 import { useAppearance } from "../stores/appearanceStore";
@@ -78,7 +79,7 @@ function buildResults(query: string): Result[] {
   const accent = useSettings.getState().accent;
   const pool: Result[] = [
     ...(Object.keys(APPS) as AppId[])
-      .filter((id) => !APPS[id].hidden)
+      .filter((id) => !APPS[id].hidden && appAllowed(id))
       .map(
         (id): Result => ({
           id: `app-${id}`,

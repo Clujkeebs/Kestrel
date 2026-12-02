@@ -4,12 +4,9 @@ import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
 import type { AppId } from "../apps/types";
 import { openApp } from "../lib/actions";
-import { inServer } from "../lib/host";
-import { serverMe } from "../lib/server";
+import { appAllowed } from "../lib/server";
 
-/** On a shared server, the Browser and Terminal run as the owner only: others don't get the tiles. */
-const OWNER_ONLY: AppId[] = ["browser", "terminal"];
-const shown = (id: AppId) => !(inServer() && serverMe() && !serverMe()?.owner && OWNER_ONLY.includes(id));
+const shown = appAllowed;
 import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";

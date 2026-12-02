@@ -46,4 +46,13 @@ describe("rich doc editor ↔ Markdown", () => {
     el.innerHTML = "<h1>Plan</h1><div><ul><li>a</li><li>b</li></ul></div><div>after</div>";
     expect(richToMd(el)).toBe("# Plan\n\n- a\n- b\n\nafter");
   });
+
+  it("keeps key caps", () => {
+    const md = "Press <kbd>Ctrl+K</kbd> to search.";
+    expect(richSupported(md)).toBe(true);
+    const el = document.createElement("div");
+    el.innerHTML = mdToRich(md);
+    expect(el.querySelector("kbd")?.textContent).toBe("Ctrl+K");
+    expect(richToMd(el)).toBe(md);
+  });
 });

@@ -175,7 +175,7 @@ export const RichEditor = forwardRef<RichEditorApi, { docId: string; body: strin
       contentEditable
       suppressContentEditableWarning
       spellCheck
-      className="k-rich min-h-0 flex-1 overflow-y-auto px-8 py-6 outline-none select-text"
+      className="k-rich min-h-0 flex-1 overflow-y-auto py-6 outline-none select-text"
       onInput={() => {
         shortcuts();
         if (root.current) liftLists(root.current);

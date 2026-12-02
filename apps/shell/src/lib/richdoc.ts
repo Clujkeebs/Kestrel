@@ -9,7 +9,8 @@ const UNSUPPORTED = /^\s*(```|~~~|>|\||-{3,}\s*$|\*{3,}\s*$|#{4,}\s)/m;
 
 /** True when every line of the doc survives a trip through the rich editor. */
 export function richSupported(md: string): boolean {
-  return !UNSUPPORTED.test(md) && !/<[a-z/][^>]*>/i.test(md);
+  // Key caps (<kbd>⌘K</kbd>) are the one bit of HTML it shows and keeps.
+  return !UNSUPPORTED.test(md) && !/<[a-z/][^>]*>/i.test(md.replace(/<kbd>[^<]+<\/kbd>/g, ""));
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -22,6 +23,7 @@ function inlineHtml(text: string): string {
     .map((p) => {
       if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
       return esc(p)
+        .replace(/&lt;kbd&gt;([^&]+?)&lt;\/kbd&gt;/g, "<kbd>$1</kbd>")
         .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, t: string, u: string) => `<a href="${u}">${t}</a>`)
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
@@ -106,6 +108,9 @@ function inlineMd(node: Node): string {
       case "EM":
       case "I":
         s += inner.trim() ? `*${inner}*` : inner;
+        break;
+      case "KBD":
+        s += inner ? `<kbd>${inner}</kbd>` : "";
         break;
       case "CODE":
         s += inner ? `\`${inner}\`` : "";

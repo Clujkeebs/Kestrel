@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bold, BookOpen, Columns2, Heading1, Heading2, List, ListChecks, PenLine, Plus, Search, Trash2 } from "lucide-react";
+import { Bold, ChevronLeft, BookOpen, Columns2, Heading1, Heading2, List, ListChecks, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import type { AppProps } from "../apps/types";
 import { Markdown } from "../lib/markdown";
 import { hasHost, inServer } from "../lib/host";
@@ -15,9 +15,23 @@ export function DocsWindow({ windowId }: AppProps) {
   const { docs, activeId, create, update, remove, setActive, error: saveError, saving } = useDocs();
   // Delete asks once: the first tap arms it, the second deletes.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  // Docs open as a formatted page (no # or ** marks); clicking the page starts editing it.
-  // Split view stays one tap away for people who like to see both.
-  const [mode, setMode] = useState<Mode>("read");
+  // Docs open as a formatted page you can type on directly (no # or ** marks). Split view
+  // stays one tap away for people who like to see the Markdown too.
+  const [mode, setMode] = useState<Mode>("write");
+  // A doc the styled editor can't show losslessly (tables, code) opens formatted; clicking
+  // it opens the plain Markdown editor.
+  const [plain, setPlain] = useState(false);
+  // In a narrow window (a phone) the list and the doc take turns filling it.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [pane, setPane] = useState<"list" | "doc">("list");
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setNarrow(el.offsetWidth < 600));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [query, setQuery] = useState("");
   const [, tick] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -30,6 +44,12 @@ export function DocsWindow({ windowId }: AppProps) {
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const rich = useMemo(() => mode === "write" && richSupported(bodyRef.current), [mode, doc?.id]);
+  useEffect(() => setPlain(false), [doc?.id]);
+  useEffect(() => {
+    if (narrow && mode === "split") setMode("write");
+  }, [narrow, mode]);
+  // Write view on a doc the styled editor can't hold: the formatted page until it's clicked.
+  const page = mode === "read" || (mode === "write" && !rich && !plain);
   const focusEnd = () =>
     requestAnimationFrame(() => {
       if (richRef.current) return richRef.current.focusEnd();
@@ -84,9 +104,13 @@ export function DocsWindow({ windowId }: AppProps) {
   };
 
   return (
-    <div className="flex h-full bg-[#0c0c0f]/70">
+    <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70">
       {/* Sidebar */}
-      <aside className="flex w-[212px] shrink-0 flex-col border-r border-white/[0.06] bg-black/20">
+      <aside
+        className={`flex shrink-0 flex-col border-r border-white/[0.06] bg-black/20 ${
+          narrow ? (pane === "list" ? "w-full border-r-0" : "hidden") : "w-[212px]"
+        }`}
+      >
         <div className="flex items-center gap-1.5 p-2.5">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
@@ -103,6 +127,7 @@ export function DocsWindow({ windowId }: AppProps) {
             onClick={() => {
               create();
               setMode("write");
+              setPane("doc");
               focusEnd();
             }}
             className="k-btn !size-[28px] !p-0"
@@ -124,6 +149,7 @@ export function DocsWindow({ windowId }: AppProps) {
                 key={d.id}
                 onClick={() => {
                   setActive(d.id);
+                  setPane("doc");
                   if (!d.body.trim()) setMode("write");
                 }}
                 className={`group relative w-full rounded-[8px] px-2.5 py-2 text-left transition-colors ${
@@ -148,8 +174,18 @@ export function DocsWindow({ windowId }: AppProps) {
       </aside>
 
       {/* Editor */}
-      <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
+      <section className={`min-w-0 flex-1 flex-col ${narrow && pane === "list" ? "hidden" : "flex"}`}>
+        <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b border-white/[0.06] px-3 [@media(pointer:coarse)]:h-12">
+          {narrow && (
+            <button
+              aria-label="All docs"
+              title="All docs"
+              onClick={() => setPane("list")}
+              className="grid size-9 shrink-0 place-items-center rounded-[8px] text-mute hover:bg-white/[0.07] hover:text-ink"
+            >
+              <ChevronLeft className="size-5" />
+            </button>
+          )}
           <div className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
             {(
               [
@@ -157,21 +193,24 @@ export function DocsWindow({ windowId }: AppProps) {
                 ["split", Columns2, "Split"],
                 ["read", BookOpen, "Read"],
               ] as const
-            ).map(([m, Icon, label]) => (
-              <button
-                key={m}
-                onClick={() => setMode(m)}
-                className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:px-3.5 ${
-                  mode === m ? "bg-white/[0.09] text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-faint hover:text-mute"
-                }`}
-              >
-                <Icon className="size-3.5" />
-                {label}
-              </button>
-            ))}
+            )
+              // Side by side doesn't fit a phone.
+              .filter(([m]) => !(narrow && m === "split"))
+              .map(([m, Icon, label]) => (
+                <button
+                  key={m}
+                  onClick={() => setMode(m)}
+                  className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:px-3.5 ${
+                    mode === m ? "bg-white/[0.09] text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-faint hover:text-mute"
+                  }`}
+                >
+                  <Icon className="size-3.5" />
+                  <span className={narrow ? "sr-only" : ""}>{label}</span>
+                </button>
+              ))}
           </div>
-          {mode !== "read" && doc && (
-            <div className="flex items-center gap-0.5" aria-label="Formatting">
+          {!page && doc && (
+            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]" aria-label="Formatting">
               {(
                 [
                   ["h1", Heading1, "Title"],
@@ -187,7 +226,7 @@ export function DocsWindow({ windowId }: AppProps) {
                   aria-label={label}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => format(k)}
-                  className="grid size-7 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink [@media(pointer:coarse)]:size-10"
+                  className="grid size-7 shrink-0 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink [@media(pointer:coarse)]:size-10"
                 >
                   <Icon className="size-4" />
                 </button>
@@ -207,7 +246,7 @@ export function DocsWindow({ windowId }: AppProps) {
                   window.setTimeout(() => setConfirmDelete((c) => (c === doc.id ? null : c)), 4000);
                 }
               }}
-              className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors [@media(pointer:coarse)]:h-10 ${
+              className={`flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors [@media(pointer:coarse)]:h-10 ${
                 confirmDelete === doc.id ? "bg-danger/15 text-danger" : "text-faint hover:bg-danger/10 hover:text-danger"
               }`}
             >
@@ -220,7 +259,7 @@ export function DocsWindow({ windowId }: AppProps) {
         {doc ? (
           <div className="flex min-h-0 flex-1">
             {rich && doc && <RichEditor ref={richRef} docId={doc.id} body={doc.body} onChange={(md) => update(doc.id, md)} />}
-            {mode !== "read" && !rich && (
+            {(mode === "split" || (mode === "write" && !rich && plain)) && (
               <textarea
                 ref={editorRef}
                 value={doc.body}
@@ -233,16 +272,17 @@ export function DocsWindow({ windowId }: AppProps) {
                 }`}
               />
             )}
-            {mode !== "write" && (
+            {(mode === "split" || page) && (
               <article
-                className={`min-h-0 flex-1 overflow-y-auto px-8 py-6 select-text ${mode === "read" ? "cursor-text" : ""}`}
-                title={mode === "read" ? "Click to edit" : undefined}
+                className={`min-h-0 flex-1 overflow-y-auto px-8 py-6 select-text max-sm:px-5 ${page ? "cursor-text" : ""}`}
+                title={page ? "Click to edit" : undefined}
                 onClick={(e) => {
-                  if (mode !== "read") return;
+                  if (!page) return;
                   // Links, check boxes and selected text keep working; anywhere else starts editing.
                   if ((e.target as HTMLElement).closest("a, button, input, label")) return;
                   if (window.getSelection()?.toString()) return;
                   setMode("write");
+                  setPlain(true);
                   focusEnd();
                 }}
               >
@@ -260,11 +300,12 @@ export function DocsWindow({ windowId }: AppProps) {
           </div>
         )}
 
-        <footer className="flex h-7 shrink-0 items-center justify-between border-t border-white/[0.06] px-3 text-[11px] text-faint tabular-nums">
-          <span>
-            {words.toLocaleString()} words · {(doc?.body.length ?? 0).toLocaleString()} chars
+        <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-3 text-[11px] whitespace-nowrap text-faint tabular-nums">
+          <span className="shrink-0">
+            {words.toLocaleString()} words
+            <span className={narrow ? "hidden" : ""}> · {(doc?.body.length ?? 0).toLocaleString()} chars</span>
           </span>
-          <span className="flex items-center gap-1.5" data-testid="docs-saved">
+          <span className="flex min-w-0 items-center gap-1.5 truncate" data-testid="docs-saved">
             <span className={`size-1.5 rounded-full ${saveError ? "bg-danger" : saving ? "animate-k-pulse bg-mute" : "bg-ok/80"}`} />
             {saveError
               ? `Not saved: ${saveError}`
