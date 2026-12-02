@@ -109,10 +109,11 @@ async fn metal_runs_a_desktop_routine_and_reports_back() {
     let got = desk.routine(&r.id).unwrap().unwrap();
     assert_eq!(got.last_status, "ok");
     assert!(got.last_output.contains("All quiet"), "{}", got.last_output);
+    // The result is the routine's (Home and Routines show it), not a chat message.
     let msgs = desk.messages("realm_home", 10).unwrap();
     assert!(
-        msgs.iter().any(|m| m.content.contains("All quiet")),
-        "the run lands in the realm's history"
+        !msgs.iter().any(|m| m.content.contains("All quiet")),
+        "a routine's run stays out of the chat"
     );
 
     // Wrong passphrase: the runner refuses the folder's contents and says why.

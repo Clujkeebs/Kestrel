@@ -1,4 +1,4 @@
-import { plainText } from "../lib/plainText";
+import { plainText, withoutDoneNote } from "../lib/plainText";
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, CircleDot, Play } from "lucide-react";
 import type { InitiativeEntry, InitiativeStatus } from "@kestrel/protocols";
@@ -195,20 +195,32 @@ export function InitiativeCard() {
       {(st.routineRuns ?? []).length > 0 && (
         <div className="mt-1 border-t border-line px-3 pt-2 pb-1" data-testid="routine-runs">
           <div className="pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">From your routines</div>
-          {st.routineRuns.slice(0, 3).map((r) => (
-            <button
-              key={r.id}
-              className="block w-full rounded-[6px] py-1 text-left hover:bg-white/[0.03]"
-              onClick={() => openApp("routines")}
-            >
-              <span className="text-[13px] text-ink">{r.name}</span>
-              <span className="ml-1.5 text-[11.5px] text-faint">
-                {relativeTime(r.at)}
-                {r.status === "needs_you" ? " · needs you" : r.status === "error" ? " · didn't finish" : ""}
-              </span>
-              <span className="line-clamp-2 text-[12px] leading-snug text-mute">{plainText(r.summary)}</span>
-            </button>
-          ))}
+          {/* One line per routine: its newest run (an older result is out of date), and the
+              result itself, not the run's notes. */}
+          {st.routineRuns
+            .filter((r, i, all) => all.findIndex((x) => x.name === r.name) === i)
+            .slice(0, 3)
+            .map((r) => (
+              <button
+                key={r.id}
+                className="block w-full rounded-[6px] py-1 text-left hover:bg-white/[0.03]"
+                onClick={() => openApp("routines")}
+              >
+                <span className="text-[13px] text-ink">{r.name}</span>
+                <span className="ml-1.5 text-[11.5px] text-faint">
+                  {relativeTime(r.at)}
+                  {r.status === "needs_you" ? " · needs you" : r.status === "error" ? " · didn't finish" : ""}
+                </span>
+                <span className="line-clamp-2 text-[12px] leading-snug text-mute">
+                  {plainText(
+                    withoutDoneNote(r.summary)
+                      .split("\n\n")
+                      .filter((p) => p.trim())
+                      .pop() ?? "",
+                  )}
+                </span>
+              </button>
+            ))}
         </div>
       )}
       {st.entries.length > 2 && (

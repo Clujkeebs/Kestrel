@@ -69,6 +69,7 @@ function TaskRow({
   index = 0,
   now,
   showSpace,
+  settling = false,
   onToggle,
   onDelete,
 }: {
@@ -76,13 +77,15 @@ function TaskRow({
   index?: number;
   now: Date;
   showSpace: boolean;
+  /** Just ticked: shown checked in place for a moment before it moves to Done. */
+  settling?: boolean;
   onToggle: () => void;
   onDelete: () => void;
 }) {
   const found = useRealms((s) => s.realms.find((r) => r.id === t.realmId));
   const realm = showSpace ? found : undefined;
   const due = dueLabel(t.due, now);
-  const done = !!t.doneAt;
+  const done = !!t.doneAt || settling;
   // A task made with a draft ("Send reminder to Mrs. Ortiz", notes "Kestrel/Drafts/…") opens it.
   const draft = `${t.title} ${t.notes ?? ""}`.match(/Kestrel\/Drafts\/[^\s"”')]+/)?.[0]?.replace(/[.,;:]+$/, "");
   return (
@@ -93,7 +96,7 @@ function TaskRow({
       <button
         onClick={onToggle}
         aria-label={done ? `Mark “${t.title}” not done` : `Done: ${t.title}`}
-        className={`mt-[1px] grid size-[20px] shrink-0 place-items-center rounded-full transition-[background,box-shadow,transform] active:scale-90 ${
+        className={`relative mt-[1px] grid size-[20px] shrink-0 place-items-center rounded-full transition-[background,box-shadow,transform] before:absolute before:-inset-3 before:content-[''] active:scale-90 [@media(pointer:coarse)]:size-[24px] ${
           done
             ? "bg-accent text-accent-ink"
             : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.28)] hover:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
@@ -200,9 +203,27 @@ export function TodayPanel() {
     }
   };
 
-  const toggle = async (t: Task) => {
+  const [settling, setSettling] = useState<Set<string>>(() => new Set());
+  const toggle = async (t: Task, undoing = false) => {
     const done = !t.doneAt;
-    setTasks((l) => l.map((x) => (x.id === t.id ? { ...x, doneAt: done ? Date.now() : null } : x)));
+    const apply = () => setTasks((l) => l.map((x) => (x.id === t.id ? { ...x, doneAt: done ? Date.now() : null } : x)));
+    if (done) {
+      // The tick shows where it was tapped (check + strike-through), then the row moves on.
+      setSettling((s) => new Set(s).add(t.id));
+      window.setTimeout(() => {
+        apply();
+        setSettling((s) => {
+          const n = new Set(s);
+          n.delete(t.id);
+          return n;
+        });
+      }, 650);
+      if (!undoing)
+        useShell.getState().toast({
+          title: `Done: ${t.title}`,
+          action: { label: "Undo", run: () => void toggle({ ...t, doneAt: Date.now() }, true) },
+        });
+    } else apply();
     try {
       await tasksApi.done(t.id, done);
     } catch (e) {
@@ -349,6 +370,7 @@ export function TodayPanel() {
                     index={n}
                     now={now}
                     showSpace={showSpace}
+                    settling={settling.has(t.id)}
                     onToggle={() => void toggle(t)}
                     onDelete={() => void remove(t)}
                   />

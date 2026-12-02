@@ -943,13 +943,16 @@ impl RoutineHost {
                     ),
                     None => format!("⏱ Routine · {} — {}", r.name, r.target),
                 };
+                // A routine's run isn't a conversation: its result goes on Home and in Routines,
+                // not into the chat (where runs piled up as near-identical messages).
+                let _ = &label;
                 self.ask_with(
                     &r.realm_id,
                     p,
                     &r.model,
                     &r.target,
                     &context,
-                    &label,
+                    "",
                     event.as_deref(),
                 )
                 .await

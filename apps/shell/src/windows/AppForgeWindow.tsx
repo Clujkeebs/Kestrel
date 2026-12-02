@@ -49,10 +49,13 @@ export function AppForgeWindow() {
         <div className="mb-1 flex items-center gap-2 text-[15px] font-semibold tracking-[-0.01em] text-ink">
           <Hammer className="size-4 text-accent" strokeWidth={1.75} /> My Apps
         </div>
-        <p className="mb-3 max-w-[560px] text-[12px] leading-relaxed text-mute">
-          Say what you need — a tracker, a log, a calculator, a checklist — and Kestrel builds it in a few seconds. Apps keep their own
-          data, can't reach anything else, and you can undo any change or remove them here.
-        </p>
+        {/* Once they have apps, the apps are the point: the explainer and ideas step aside. */}
+        {apps.length === 0 && (
+          <p className="mb-3 max-w-[560px] text-[12px] leading-relaxed text-mute">
+            Say what you need — a tracker, a log, a calculator, a checklist — and Kestrel builds it in a few seconds. Apps keep their own
+            data, can't reach anything else, and you can undo any change or remove them here.
+          </p>
+        )}
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -61,10 +64,11 @@ export function AppForgeWindow() {
           }}
         >
           <input
-            autoFocus
+            // No keyboard popping up over a phone, and none when they came to open an app.
+            autoFocus={apps.length === 0 && !window.matchMedia?.("(pointer: coarse)").matches}
             className="k-input flex-1"
             aria-label="Describe an app"
-            placeholder="e.g. a reading list with progress bars"
+            placeholder={apps.length ? "Build another app…" : "e.g. a reading list"}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={1500}
@@ -84,7 +88,7 @@ export function AppForgeWindow() {
             </p>
           )
         )}
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <div className={`mt-2.5 flex flex-wrap gap-1.5 ${apps.length ? "hidden" : ""}`}>
           {IDEAS.map((i) => (
             <button
               key={i}
