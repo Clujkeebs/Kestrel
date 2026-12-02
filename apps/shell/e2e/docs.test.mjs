@@ -34,3 +34,18 @@ test("Docs are saved to kestrel-core and come back after the browser forgets the
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Docs open as a formatted page; clicking the page starts editing", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await dockOpen(page, "Docs");
+  const docs = page.locator('[role=dialog][aria-label*="Docs"]');
+  await docs.getByRole("heading", { name: /Welcome to Kestrel/ }).first().waitFor();
+  assert.equal(await docs.getByRole("textbox", { name: "Document", exact: true }).count(), 0, "no raw markdown on open");
+  assert.doesNotMatch(await docs.locator("article").innerText(), /^#\s/m);
+  await docs.locator("article p").first().click();
+  const editor = docs.getByRole("textbox", { name: "Document", exact: true });
+  await editor.waitFor();
+  assert.ok(await editor.evaluate((el) => el === document.activeElement), "editor has the caret");
+  assert.deepEqual(errors, []);
+  await context.close();
+});

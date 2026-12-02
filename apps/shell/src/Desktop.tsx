@@ -66,11 +66,22 @@ function useThemeVars() {
 }
 
 function BootVeil() {
+  // Gone once it has faded: an invisible full-screen layer (with a blur inside) above
+  // everything still costs every frame for the rest of the session.
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDone(true), 2000);
+    return () => window.clearTimeout(t);
+  }, []);
+  if (done) return null;
   return (
     <div
       aria-hidden
       className="pointer-events-none absolute inset-0 z-[10000] grid place-items-center bg-wall"
       style={{ animation: "k-boot-veil 900ms ease-out both" }}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setDone(true);
+      }}
     >
       <div style={{ animation: "k-boot-glyph 820ms var(--ease-out-quint) both" }} className="relative">
         <div className="absolute inset-0 rounded-full bg-accent/30 blur-2xl" />

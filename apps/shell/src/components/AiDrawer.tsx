@@ -577,18 +577,21 @@ export function AiDrawer() {
             <Trash2 className="size-3.5" />
           </button>
         )}
-        <button
-          aria-label={pinned ? "Unpin chat from the side" : "Pin chat to the side"}
-          title={pinned ? "Unpin: slide the chat away again" : "Pin: keep the chat open at the side"}
-          onClick={() =>
-            void useAppearance
-              .getState()
-              .change({ chat: pinned ? "drawer" : "pinned" }, pinned ? "Unpinned the chat" : "Pinned the chat to the side")
-          }
-          className={`grid size-7 place-items-center rounded-[7px] transition-colors hover:bg-white/[0.07] hover:text-ink ${pinned ? "text-accent" : "text-faint"}`}
-        >
-          {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
-        </button>
+        {/* Pinning needs room beside the desktop; a phone or narrow window has none. */}
+        {roomy && (
+          <button
+            aria-label={pinned ? "Unpin chat from the side" : "Pin chat to the side"}
+            title={pinned ? "Unpin: slide the chat away again" : "Pin: keep the chat open at the side"}
+            onClick={() =>
+              void useAppearance
+                .getState()
+                .change({ chat: pinned ? "drawer" : "pinned" }, pinned ? "Unpinned the chat" : "Pinned the chat to the side")
+            }
+            className={`grid size-7 place-items-center rounded-[7px] transition-colors hover:bg-white/[0.07] hover:text-ink ${pinned ? "text-accent" : "text-faint"}`}
+          >
+            {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+          </button>
+        )}
         {!pinned && (
           <button
             aria-label="Close drawer"

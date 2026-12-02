@@ -1,4 +1,3 @@
-import { touchLayout } from "../lib/layout";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bold, BookOpen, Columns2, Heading1, Heading2, List, ListChecks, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import type { AppProps } from "../apps/types";
@@ -14,8 +13,9 @@ export function DocsWindow({ windowId }: AppProps) {
   const { docs, activeId, create, update, remove, setActive, error: saveError, saving } = useDocs();
   // Delete asks once: the first tap arms it, the second deletes.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  // Side-by-side needs room; an iPad or phone opens on the formatted page.
-  const [mode, setMode] = useState<Mode>(() => (touchLayout() ? "read" : "split"));
+  // Docs open as a formatted page (no # or ** marks); clicking the page starts editing it.
+  // Split view stays one tap away for people who like to see both.
+  const [mode, setMode] = useState<Mode>("read");
   const [query, setQuery] = useState("");
   const [, tick] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +102,10 @@ export function DocsWindow({ windowId }: AppProps) {
             return (
               <button
                 key={d.id}
-                onClick={() => setActive(d.id)}
+                onClick={() => {
+                  setActive(d.id);
+                  if (!d.body.trim()) setMode("write");
+                }}
                 className={`group relative w-full rounded-[8px] px-2.5 py-2 text-left transition-colors ${
                   active ? "bg-white/[0.07]" : "hover:bg-white/[0.035]"
                 }`}
@@ -210,7 +213,23 @@ export function DocsWindow({ windowId }: AppProps) {
               />
             )}
             {mode !== "write" && (
-              <article className="min-h-0 flex-1 overflow-y-auto px-8 py-6 select-text">
+              <article
+                className={`min-h-0 flex-1 overflow-y-auto px-8 py-6 select-text ${mode === "read" ? "cursor-text" : ""}`}
+                title={mode === "read" ? "Click to edit" : undefined}
+                onClick={(e) => {
+                  if (mode !== "read") return;
+                  // Links, check boxes and selected text keep working; anywhere else starts editing.
+                  if ((e.target as HTMLElement).closest("a, button, input, label")) return;
+                  if (window.getSelection()?.toString()) return;
+                  setMode("write");
+                  requestAnimationFrame(() => {
+                    const el = editorRef.current;
+                    if (!el) return;
+                    el.focus();
+                    el.setSelectionRange(el.value.length, el.value.length);
+                  });
+                }}
+              >
                 <div className="mx-auto max-w-[640px]">
                   <Markdown source={doc.body} />
                 </div>
