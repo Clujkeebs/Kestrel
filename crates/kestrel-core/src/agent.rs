@@ -358,10 +358,121 @@ fn app_field_keys(source: &str) -> Vec<(String, String)> {
     }
 }
 
+/// A Tracker field's type and its fixed choices, read from the app's source:
+/// key → (type, options). Only fields that declare them are listed.
+fn app_field_meta(source: &str) -> Vec<(String, String, Vec<String>)> {
+    let keys: Vec<String> = app_field_keys(source).into_iter().map(|(k, _)| k).collect();
+    let mut out = Vec::new();
+    for k in keys {
+        // The field's own object: from its "key" to the closing brace of that object.
+        let Some(at) = source
+            .find(&format!("\"key\": \"{k}\""))
+            .or_else(|| source.find(&format!("key: \"{k}\"")))
+            .or_else(|| source.find(&format!("\"key\":\"{k}\"")))
+        else {
+            continue;
+        };
+        let rest = &source[at..];
+        let end = rest.find('}').unwrap_or(rest.len());
+        let obj = &rest[..end];
+        // "type": "date" — the value after the colon, between its quotes.
+        let ty = obj
+            .find("type")
+            .and_then(|t| obj[t..].find(':').map(|c| &obj[t + c + 1..]))
+            .and_then(|r| r.find('"').map(|q| &r[q + 1..]))
+            .and_then(|r| r.find('"').map(|e| r[..e].to_string()))
+            .unwrap_or_default();
+        let options: Vec<String> = obj
+            .find("options")
+            .and_then(|o| {
+                let r = &obj[o..];
+                let a = r.find('[')?;
+                let b = r[a..].find(']')? + a;
+                Some(
+                    r[a + 1..b]
+                        .split(',')
+                        .map(|x| x.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+                        .filter(|x| !x.is_empty())
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        out.push((k, ty, options));
+    }
+    out
+}
+
+/// Fit one entry to the app before it's saved: a choice field takes one of its choices
+/// (matched without regard to case, "Unsold" → the in-stock choice), and a date field gets
+/// a real YYYY-MM-DD date ("Thursday", "Dec 3"). A value that fits no choice is refused.
+fn fit_entry(
+    obj: &mut serde_json::Map<String, Value>,
+    meta: &[(String, String, Vec<String>)],
+    today: chrono::NaiveDate,
+) -> Result<(), String> {
+    for (k, ty, options) in meta {
+        let Some(Value::String(v)) = obj.get(k).cloned() else {
+            continue;
+        };
+        let v = v.trim().to_string();
+        if v.is_empty() {
+            continue;
+        }
+        if !options.is_empty() {
+            let lower = v.to_lowercase();
+            let pick = options
+                .iter()
+                .find(|o| o.to_lowercase() == lower)
+                .or_else(|| {
+                    // Plain synonyms for "not sold yet".
+                    ["unsold", "available", "in hand", "have it", "owned"]
+                        .contains(&lower.as_str())
+                        .then(|| options.iter().find(|o| o.to_lowercase().contains("stock")))
+                        .flatten()
+                });
+            match pick {
+                Some(o) => {
+                    obj.insert(k.clone(), json!(o));
+                }
+                None => {
+                    return Err(format!(
+                        "\"{v}\" isn't a choice for {k} (choices: {}). Use one of them, or add the choice to the app first (create_app with the option added).",
+                        options.join(", ")
+                    ))
+                }
+            }
+        } else if ty == "date" {
+            if let Ok(d) = crate::tasks::resolve_due(&v, today) {
+                if !d.is_empty() {
+                    obj.insert(k.clone(), json!(d));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A short name for an entry ("Mew ex"), from its first naming field.
+fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
+    ["name", "card", "title", "item", "client", "product"]
+        .iter()
+        .find_map(|k| obj.get(*k).and_then(Value::as_str))
+        .map(str::to_string)
+}
+
 fn app_data_tool(
     store: &crate::realms::RealmStore,
     tool: &str,
     i: &Value,
+) -> Result<String, String> {
+    app_data_tool_on(store, tool, i, chrono::Utc::now().date_naive())
+}
+
+fn app_data_tool_on(
+    store: &crate::realms::RealmStore,
+    tool: &str,
+    i: &Value,
+    today: chrono::NaiveDate,
 ) -> Result<String, String> {
     let s = |k: &str| i.get(k).and_then(Value::as_str).unwrap_or("");
     let name = s("app");
@@ -484,19 +595,37 @@ fn app_data_tool(
                     }
                 }
                 let now = crate::realms::now_ms();
+                let meta = app_field_meta(&app.source);
+                let importing = i.get("_rows").is_some();
                 let mut added = 0;
+                let mut names: Vec<String> = Vec::new();
                 for (n, it) in items.iter().enumerate() {
                     let Some(obj) = it.as_object() else {
                         return Err("Each entry must be an object of field values.".into());
                     };
                     let mut obj = obj.clone();
+                    // A file's rows keep what they say; what an agent writes must fit the app.
+                    match fit_entry(&mut obj, &meta, today) {
+                        Err(e) if !importing => return Err(e),
+                        _ => {}
+                    }
+                    if let Some(nm) = entry_name(&obj) {
+                        names.push(nm);
+                    }
                     obj.insert("id".into(), json!(crate::realms::random_hex(4)));
                     // Keep the file's order: the first row ends up on top.
                     obj.insert("createdAt".into(), json!(now - n as i64));
                     list.insert(added, Value::Object(obj));
                     added += 1;
                 }
-                if added == 1 {
+                if !importing && !names.is_empty() && names.len() == added && added <= 5 {
+                    format!(
+                        "Added {} to {} ({} now).",
+                        names.join(", "),
+                        app.title,
+                        list.len()
+                    )
+                } else if added == 1 {
                     format!("Added an entry to {} ({} now).", app.title, list.len())
                 } else {
                     format!(
@@ -532,6 +661,8 @@ fn app_data_tool(
                 let Some(changes) = i.get("changes").and_then(Value::as_object) else {
                     return Err("`changes` must be an object of field values.".into());
                 };
+                let mut changes = changes.clone();
+                fit_entry(&mut changes, &app_field_meta(&app.source), today)?;
                 let row = list
                     .iter_mut()
                     .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
@@ -541,14 +672,30 @@ fn app_data_tool(
                             app.title
                         )
                     })?;
+                let mut name = None;
+                let said: Vec<String> = changes
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != "id")
+                    .map(|(k, v)| match v {
+                        Value::String(t) => format!("{k} {t}"),
+                        other => format!("{k} {other}"),
+                    })
+                    .collect();
                 if let Some(obj) = row.as_object_mut() {
-                    for (k, v) in changes {
+                    for (k, v) in &changes {
                         if k != "id" {
                             obj.insert(k.clone(), v.clone());
                         }
                     }
+                    name = entry_name(obj);
                 }
-                format!("Updated the entry in {}.", app.title)
+                // Says what changed ("Mew ex in Card Inventory: status Sold, price 55").
+                match name {
+                    Some(n) if !said.is_empty() => {
+                        format!("Updated {n} in {}: {}.", app.title, said.join(", "))
+                    }
+                    _ => format!("Updated the entry in {}.", app.title),
+                }
             };
             let text = serde_json::to_string(&list).map_err(|e| e.to_string())?;
             store
@@ -1999,7 +2146,7 @@ async fn execute(
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
             }
-            let out = app_data_tool(&store, &call.name, i)?;
+            let out = app_data_tool_on(&store, &call.name, i, ctx.today())?;
             Ok(
                 match (call.name == "read_app")
                     .then(|| date_ages(&out, ctx.today()))
@@ -4493,6 +4640,33 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         );
         assert_eq!(k[0].1, "Item");
         assert!(app_field_keys("export default function X() { return null; }").is_empty());
+    }
+
+    #[test]
+    fn entries_fit_the_apps_choices_and_dates() {
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk";
+const FIELDS = [
+  {"key": "card", "label": "Card"},
+  {"key": "status", "label": "Status", "type": "select", "options": ["In stock", "Listed", "Sold", "Shipped"]},
+  {"key": "platform", "label": "Platform", "type": "select", "options": ["eBay", "Whatnot"]},
+  {"key": "shipBy", "label": "Ship by", "type": "date"}
+];
+export default function A() { return <Tracker storageKey="cards" fields={FIELDS} />; }"#;
+        let meta = app_field_meta(src);
+        assert_eq!(
+            meta.iter().find(|m| m.0 == "status").unwrap().2.len(),
+            4,
+            "{meta:?}"
+        );
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let mut ok = json!({ "card": "Mew ex", "status": "unsold", "platform": "ebay", "shipBy": "Thursday" });
+        fit_entry(ok.as_object_mut().unwrap(), &meta, today).unwrap();
+        assert_eq!(ok["status"], "In stock");
+        assert_eq!(ok["platform"], "eBay");
+        assert_eq!(ok["shipBy"], "2026-12-03");
+        let mut bad = json!({ "platform": "TCGplayer" });
+        let e = fit_entry(bad.as_object_mut().unwrap(), &meta, today).unwrap_err();
+        assert!(e.contains("eBay, Whatnot"), "{e}");
     }
 
     #[test]

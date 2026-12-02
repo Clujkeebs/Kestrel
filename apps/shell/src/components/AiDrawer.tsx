@@ -31,6 +31,8 @@ import { useActiveRealm, useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { PINNED_CHAT_W, useAppearance } from "../stores/appearanceStore";
+import { setLayoutInsets, touchLayout } from "../lib/layout";
+import { useWindows } from "../stores/windowStore";
 import { useTeam } from "../stores/teamStore";
 import { useVault } from "../stores/vaultStore";
 
@@ -371,7 +373,13 @@ export function AiDrawer() {
     if (pinned) return;
     const root = document.documentElement.style;
     const wide = window.innerWidth >= 1100;
-    root.setProperty("--k-right-inset", open && wide ? `${PINNED_CHAT_W}px` : "0px");
+    const right = open && wide ? PINNED_CHAT_W : 0;
+    root.setProperty("--k-right-inset", `${right}px`);
+    // iPad: full-screen apps make room beside the chat instead of hiding under it.
+    if (touchLayout()) {
+      const dock = useAppearance.getState().appearance.dock !== "hidden";
+      if (setLayoutInsets({ right, dock })) useWindows.getState().fitToScreen();
+    }
   }, [open, pinned]);
   const realm = useActiveRealm();
   const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
