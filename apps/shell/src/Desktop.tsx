@@ -8,6 +8,7 @@ import { SpotlightPalette } from "./components/SpotlightPalette";
 import { Toasts } from "./components/Toasts";
 import { WallpaperCanvas } from "./components/WallpaperCanvas";
 import { WidgetLayer } from "./components/WidgetLayer";
+import { ShortcutsSheet } from "./components/ShortcutsSheet";
 import { TodayPanel } from "./components/TodayPanel";
 import { inSafeMode, leaveSafeMode, markHealthy } from "./lib/bootGuard";
 import { markOnboardingDone, Onboarding, onboardingDone } from "./components/Onboarding";
@@ -237,6 +238,7 @@ export function Desktop() {
       {dockShown && <Dock />}
       <AiDrawer />
       <Toasts />
+      <ShortcutsSheet />
       <SpotlightPalette />
       <Popovers />
       <BootVeil />

@@ -133,6 +133,16 @@ function buildResults(query: string): Result[] {
       run: () => useShell.getState().setExpose(true),
     },
     {
+      id: "act-shortcuts",
+      group: "Actions",
+      title: "Keyboard shortcuts",
+      sub: "Every shortcut on one sheet",
+      icon: LayoutGrid,
+      hint: "Ctrl /",
+      keywords: "shortcuts keys keyboard hotkeys help",
+      run: () => useShell.getState().setShortcuts(true),
+    },
+    {
       id: "act-newdoc",
       group: "Actions",
       title: "New Doc",

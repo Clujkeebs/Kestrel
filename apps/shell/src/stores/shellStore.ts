@@ -22,6 +22,9 @@ interface ShellState {
   askDrawer: (text: string, send?: boolean) => void;
   takeDrawerDraft: () => string | null;
   exposeOpen: boolean;
+  /** The keyboard shortcuts sheet (Ctrl+/). */
+  shortcutsOpen: boolean;
+  setShortcuts: (open: boolean) => void;
   menu: null | { kind: "kernel" | "realm" | "roi" | "desktop"; x: number; y: number };
   toasts: Toast[];
   haltCount: number;
@@ -52,6 +55,8 @@ export const useShell = create<ShellState>()((set, get) => ({
     return d;
   },
   exposeOpen: false,
+  shortcutsOpen: false,
+  setShortcuts: (shortcutsOpen) => set({ shortcutsOpen, menu: null }),
   menu: null,
   toasts: [],
   haltCount: 0,

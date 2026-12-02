@@ -31,6 +31,25 @@ export function closeFocused() {
   if (id) useWindows.getState().close(id);
 }
 
+/** Ctrl+` / Alt+`: bring the next window forward (most recently used order), like Alt+Tab. */
+export function cycleWindows(back = false) {
+  const st = useWindows.getState();
+  const list = Object.values(st.windows)
+    .filter((w) => !w.closing)
+    .sort((a, b) => b.z - a.z);
+  if (list.length < 2) return;
+  // Forward: the window right behind the front one; back: the one at the very back.
+  const next = back ? list[list.length - 1]! : list[1]!;
+  st.focus(next.id);
+}
+
+/** Ctrl+Alt+←/→/↑/↓: snap the front window to a half, maximize it, or put it back. */
+export function snapFocused(to: "snap-left" | "snap-right" | "maximized" | "normal") {
+  const st = useWindows.getState();
+  const id = selectFocusedId(st);
+  if (id) st.setMode(id, to);
+}
+
 export function minimizeFocused() {
   const id = selectFocusedId(useWindows.getState());
   if (id) useWindows.getState().minimize(id);
