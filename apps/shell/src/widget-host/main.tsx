@@ -18,16 +18,20 @@ const tokens = document.createElement("style");
 tokens.setAttribute("type", "text/tailwindcss");
 tokens.textContent = `
 @theme {
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  /* Generated widgets reach for font-mono for numbers and end up with typewriter text:
+     the interface font with even-width digits reads like a real OS. */
+  --font-mono: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --color-surface: #121216; --color-raised: #18181d; --color-line: #1f1f28;
   --color-ink: #ececef; --color-mute: #9a9aa6; --color-faint: #5d5d69; --color-ghost: #3a3a44;
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
-:root { --k-accent: #ff5500; color: #ececef; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-.k-glass { background: rgb(18 18 22 / 0.78); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06); }
-.k-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #5d5d69; }
+:root { --k-accent: #ff5500; color: #ececef; font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+/* A desktop widget is a card, not a column one word wide. */
+html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
+.k-glass { background: rgb(20 20 24); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06); }
+.k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: #9a9aa6; }
 .k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #ececef; background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); outline: none; }
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
 html.k-app, html.k-app body, html.k-app #root { height: 100%; width: 100%; }

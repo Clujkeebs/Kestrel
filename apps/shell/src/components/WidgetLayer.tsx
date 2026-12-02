@@ -131,10 +131,11 @@ export function WidgetLayer() {
         .map((w) => (
           <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} />
         ))}
-      {/* Widgets nobody has placed yet line up beside Today: never on top of each other. */}
+      {/* Widgets nobody has placed yet sit in a grid right beside Today, like a dashboard:
+          never on top of each other, never stranded at the far edge. */}
       <div
-        className="pointer-events-none absolute flex flex-col flex-wrap content-end items-end gap-3"
-        style={{ left: todayRight(window.innerWidth), right: 16, top: MENU_H + 56, bottom: 120 }}
+        className="pointer-events-none absolute flex flex-row flex-wrap content-start items-start gap-3"
+        style={{ left: todayRight(window.innerWidth) + 8, right: 24, top: MENU_H + 56, bottom: 120 }}
       >
         {flowing.map((w) => (
           <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
