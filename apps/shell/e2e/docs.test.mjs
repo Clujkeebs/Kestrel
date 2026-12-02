@@ -18,12 +18,23 @@ test("Docs are saved to kestrel-core and come back after the browser forgets the
   await dockOpen(page, "Docs");
   const docs = page.locator('[role=dialog][aria-label*="Docs"]');
   await docs.locator('button[title="New doc"]').first().click();
-  await docs.getByRole("textbox", { name: "Document", exact: true }).fill("# Restock plan\n\nOrder 40 sleeves");
+  // The editor shows formatting as you type: "# " makes a heading, saved as Markdown.
+  const editor = docs.getByRole("textbox", { name: "Document", exact: true });
+  await editor.waitFor();
+  await page.keyboard.type("# Restock plan");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- Order 40 sleeves");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Call the printer");
+  await docs.getByRole("heading", { name: "Restock plan" }).waitFor();
+  assert.equal(await editor.locator("li").count(), 2);
   await page.waitForTimeout(900); // debounced write-through
   assert.match(await docs.getByTestId("docs-saved").innerText(), /Saved on this computer/);
 
-  const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).docs.map((d) => d.title));
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).docs);
+  const stored = saved.map((d) => d.title);
   assert.ok(stored.includes("Restock plan"), JSON.stringify(stored));
+  assert.equal(saved.find((d) => d.title === "Restock plan").body, "# Restock plan\n\n- Order 40 sleeves\n- Call the printer");
   assert.ok(stored.some((t) => /Welcome to Kestrel/.test(t)), "the browser's first docs are uploaded on first run");
 
   // The browser's own copy is gone (a new device): the doc still comes back from the core.

@@ -3,7 +3,9 @@ import { Bold, BookOpen, Columns2, Heading1, Heading2, List, ListChecks, PenLine
 import type { AppProps } from "../apps/types";
 import { Markdown } from "../lib/markdown";
 import { hasHost, inServer } from "../lib/host";
+import { richSupported } from "../lib/richdoc";
 import { relativeTime } from "../lib/time";
+import { RichEditor, type RichEditorApi } from "./RichEditor";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
 
@@ -19,7 +21,23 @@ export function DocsWindow({ windowId }: AppProps) {
   const [query, setQuery] = useState("");
   const [, tick] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const richRef = useRef<RichEditorApi>(null);
   const doc = docs.find((d) => d.id === activeId) ?? docs[0];
+  // Write mode shows headings, bold and lists styled as you type. Docs with tables, code
+  // blocks or quotes keep the plain Markdown editor, so nothing gets lost.
+  // Decided when a doc opens for writing, so typing a "> " mid-sentence doesn't swap editors.
+  const body = doc?.body ?? "";
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
+  const rich = useMemo(() => mode === "write" && richSupported(bodyRef.current), [mode, doc?.id]);
+  const focusEnd = () =>
+    requestAnimationFrame(() => {
+      if (richRef.current) return richRef.current.focusEnd();
+      const el = editorRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
 
   useEffect(() => {
     const t = window.setInterval(() => tick((n) => n + 1), 15_000);
@@ -40,6 +58,7 @@ export function DocsWindow({ windowId }: AppProps) {
 
   // The format bar: write the formatting for them, at the line (or selection) they're on.
   const format = (kind: "h1" | "h2" | "list" | "check" | "bold") => {
+    if (rich) return richRef.current?.run(kind);
     const el = editorRef.current;
     if (!el || !doc) return;
     const { selectionStart: a, selectionEnd: b, value } = el;
@@ -84,7 +103,7 @@ export function DocsWindow({ windowId }: AppProps) {
             onClick={() => {
               create();
               setMode("write");
-              requestAnimationFrame(() => editorRef.current?.focus());
+              focusEnd();
             }}
             className="k-btn !size-[28px] !p-0"
           >
@@ -96,6 +115,7 @@ export function DocsWindow({ windowId }: AppProps) {
             const active = d.id === doc?.id;
             const preview = d.body
               .replace(/^#.*$/m, "")
+              .replace(/\[[ xX]\]/g, "")
               .replace(/[#*`>\-[\]]/g, "")
               .trim()
               .slice(0, 70);
@@ -199,7 +219,8 @@ export function DocsWindow({ windowId }: AppProps) {
 
         {doc ? (
           <div className="flex min-h-0 flex-1">
-            {mode !== "read" && (
+            {rich && doc && <RichEditor ref={richRef} docId={doc.id} body={doc.body} onChange={(md) => update(doc.id, md)} />}
+            {mode !== "read" && !rich && (
               <textarea
                 ref={editorRef}
                 value={doc.body}
@@ -222,12 +243,7 @@ export function DocsWindow({ windowId }: AppProps) {
                   if ((e.target as HTMLElement).closest("a, button, input, label")) return;
                   if (window.getSelection()?.toString()) return;
                   setMode("write");
-                  requestAnimationFrame(() => {
-                    const el = editorRef.current;
-                    if (!el) return;
-                    el.focus();
-                    el.setSelectionRange(el.value.length, el.value.length);
-                  });
+                  focusEnd();
                 }}
               >
                 <div className="mx-auto max-w-[640px]">
