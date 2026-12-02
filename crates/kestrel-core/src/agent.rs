@@ -2434,6 +2434,21 @@ pub async fn run(
     // KESTREL_CONTEXT_ENGINE=off sends every tool and the full history (for comparisons).
     let engine = std::env::var("KESTREL_CONTEXT_ENGINE").map_or(true, |v| v != "off");
     let routing = engine && ctx.tools.is_none();
+    // "Build it." approves the plan in the reply before it: what that plan lists must be
+    // built before the job counts as done.
+    let approved_plan: String = {
+        let mut it = history.iter().rev();
+        let last_user = it.next().filter(|m| m.role == Role::User);
+        match (last_user, it.find(|m| m.role != Role::User)) {
+            (Some(u), Some(a))
+                if crate::context::is_go_ahead(&u.content)
+                    && a.content.trim_end().ends_with('?') =>
+            {
+                a.content.clone()
+            }
+            _ => String::new(),
+        }
+    };
     let latest_ask: String = history
         .iter()
         .rev()
@@ -2695,14 +2710,17 @@ pub async fn run(
             }
             // It did some of the work, then stopped while saying what it would do next, or
             // before doing every kind of work that was asked: send it back to finish.
+            let plan_left = crate::context::plan_missing(&approved_plan, &called);
             let unfinished = did_tools
                 && (stops_midway(&turn.text)
+                    || !plan_left.is_empty()
                     || (routing
                         && !latest_ask.contains('?')
                         && !crate::context::request_covered(&latest_ask, &called)));
-            if unfinished && kept_going < 2 && step + 1 < MAX_STEPS {
+            if unfinished && kept_going < 3 && step + 1 < MAX_STEPS {
                 kept_going += 1;
-                let missing = crate::context::missing_work(&latest_ask, &called);
+                let mut missing = crate::context::missing_work(&latest_ask, &called);
+                missing.extend(plan_left);
                 messages.push(text_message(
                     "user",
                     &format!(

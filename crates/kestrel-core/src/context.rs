@@ -401,6 +401,80 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         })
 }
 
+/// A short yes to a proposal ("Build it.", "yes", "go ahead").
+pub fn is_go_ahead(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches(['.', '!']);
+    t.split_whitespace().count() <= 6
+        && [
+            "yes",
+            "yep",
+            "yeah",
+            "sure",
+            "ok",
+            "okay",
+            "go",
+            "go ahead",
+            "do it",
+            "build it",
+            "sounds good",
+            "set it up",
+            "please",
+            "let's do it",
+            "perfect",
+        ]
+        .iter()
+        .any(|y| t == *y || t.starts_with(&format!("{y} ")) || t.starts_with(&format!("{y},")))
+}
+
+/// Kinds of thing the approved plan lists that no call has built yet.
+pub fn plan_missing(plan: &str, called: &[String]) -> Vec<&'static str> {
+    if plan.is_empty() {
+        return Vec::new();
+    }
+    let p = plan.to_lowercase();
+    let has = |t: &str| called.iter().any(|c| c == t);
+    let mut out = Vec::new();
+    for (words, tool, what) in [
+        (
+            &["widget"][..],
+            "create_widget",
+            "the widget(s) in the plan (create_widget)",
+        ),
+        (
+            &[" app", "tracker"][..],
+            "create_app",
+            "the app(s) in the plan (create_app)",
+        ),
+        (
+            &[
+                "routine",
+                "every monday",
+                "every day",
+                "each morning",
+                "weekly",
+            ][..],
+            "schedule_routine",
+            "the routine(s) in the plan (schedule_routine)",
+        ),
+        (
+            &["rule card", "rule:", "spending limit", "never send"][..],
+            "propose_rule",
+            "the rule(s) in the plan (propose_rule)",
+        ),
+        (
+            &["specialist", "team:", "agent:"][..],
+            "create_agent",
+            "the specialist(s) in the plan (create_agent)",
+        ),
+    ] {
+        if words.iter().any(|w| p.contains(w)) && !has(tool) {
+            out.push(what);
+        }
+    }
+    out
+}
+
 /// What `request_covered` found missing, in words the model can act on.
 pub fn missing_work(ask: &str, called: &[String]) -> Vec<&'static str> {
     let lower = ask.to_lowercase();
@@ -546,6 +620,25 @@ mod tests {
             "I sold the Umbreon on eBay for $780, ship by Thursday.",
             &called(&["update_app_item", "add_task"])
         ));
+        assert!(
+            is_go_ahead("Build it.")
+                && is_go_ahead("yes, go ahead")
+                && !is_go_ahead("Build me an app for my mileage and a widget for today's total")
+        );
+        let plan = "1. Card Inventory app\n2. Ship Days widget\n3. A routine every Monday at 9:00\n4. Rule card: never send a listing without asking\n5. A Lister specialist";
+        assert_eq!(plan_missing(plan, &called(&["create_app"])).len(), 4);
+        assert!(plan_missing(
+            plan,
+            &called(&[
+                "create_app",
+                "create_widget",
+                "schedule_routine",
+                "propose_rule",
+                "create_agent"
+            ])
+        )
+        .is_empty());
+        assert!(plan_missing("", &called(&[])).is_empty());
         let sold = "I sold the Umbreon on eBay for $780, ship by Thursday.";
         assert_eq!(missing_work(sold, &called(&["update_app_item"])).len(), 1);
         assert_eq!(missing_work(sold, &called(&["read_app"])).len(), 2);
