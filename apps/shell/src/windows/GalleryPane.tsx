@@ -249,7 +249,7 @@ export function GalleryPane() {
                     <span className="grid h-8 place-items-center px-2 text-[12px] text-faint">Added</span>
                   ) : (
                     <button
-                      className="k-btn k-btn-accent !h-8"
+                      className="k-btn !h-8"
                       disabled={!!busy}
                       aria-label={`Add ${st.seed.name}`}
                       onClick={() =>
@@ -323,12 +323,7 @@ export function GalleryPane() {
                   ) : s.added ? (
                     <span className="grid h-8 place-items-center px-2 text-[12px] text-faint">Added</span>
                   ) : (
-                    <button
-                      className="k-btn k-btn-accent !h-8"
-                      disabled={!!busy}
-                      onClick={() => void install(s)}
-                      aria-label={`Add ${s.title}`}
-                    >
+                    <button className="k-btn !h-8" disabled={!!busy} onClick={() => void install(s)} aria-label={`Add ${s.title}`}>
                       {busy === s.id ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Add
                     </button>
                   )}

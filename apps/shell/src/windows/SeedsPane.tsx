@@ -7,7 +7,6 @@ import { useMutations } from "../stores/mutationStore";
 import { useRealms } from "../stores/realmStore";
 import { useSettings } from "../stores/settingsStore";
 import { useTeam } from "../stores/teamStore";
-import { STARTERS } from "../lib/starters";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -50,16 +49,6 @@ export function SeedsPane() {
       setError(err(e));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const previewStarter = async (raw: string) => {
-    setError(null);
-    setImported(null);
-    try {
-      setPending({ raw, plan: await seeds.preview(raw) });
-    } catch (e) {
-      setError(err(e));
     }
   };
 
@@ -115,29 +104,7 @@ export function SeedsPane() {
 
       {!desktop && <p className="mb-5 text-[12.5px] text-mute">Setup files need the desktop app.</p>}
 
-      <div className="k-label mb-2">Starter setups</div>
-      <div className="mb-6 grid max-w-[560px] gap-2">
-        {STARTERS.map(({ seed, who, what }) => (
-          <div
-            key={seed.name}
-            className="flex items-center gap-3 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-medium text-ink">{seed.name}</div>
-              <div className="text-[11.5px] text-faint">For {who}</div>
-              <p className="mt-1 text-[12px] text-mute">{what}</p>
-            </div>
-            <button
-              className="k-btn k-btn-accent shrink-0"
-              disabled={!desktop || busy}
-              onClick={() => void previewStarter(JSON.stringify(seed))}
-            >
-              Preview
-            </button>
-          </div>
-        ))}
-      </div>
-
+      {/* Starter setups live in Gallery; this page is for your own export and import. */}
       <div className="k-label mb-2">Export</div>
       <div className="mb-3 flex max-w-[520px] gap-2">
         <input

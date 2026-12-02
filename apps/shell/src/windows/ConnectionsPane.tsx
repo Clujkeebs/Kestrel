@@ -1,3 +1,4 @@
+import { ClaudeHistory, ConnectClaude, Telegram } from "./AccountPane";
 import { useCallback, useEffect, useState } from "react";
 import { Plug, RefreshCw, Trash2 } from "lucide-react";
 import type { CatalogEntry, CatalogIndirect, McpEntry, McpServerConfig } from "@kestrel/protocols";
@@ -307,6 +308,14 @@ export function ConnectionsPane() {
           and every action that changes something asks first unless you trust it.
         </p>
       </header>
+      {/* Claude and Telegram (account-level links on a Kestrel server) sit with the rest. */}
+      {inServer() && (
+        <div className="mb-6">
+          <ConnectClaude />
+          <ClaudeHistory />
+          <Telegram />
+        </div>
+      )}
       {desktop && <Catalog connected={items.filter((m) => m.state === "ready").map((m) => m.config.name)} onChange={() => void load()} />}
 
       {!canLocal ? null : editing ? (

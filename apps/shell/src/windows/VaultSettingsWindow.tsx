@@ -120,11 +120,12 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors duration-200 ${on ? "bg-accent" : "bg-white/[0.12]"}`}
+      // A real switch: the knob stays inside the track, and a finger has room to hit it.
+      className={`relative h-[24px] w-[42px] shrink-0 rounded-full transition-colors duration-200 before:absolute before:-inset-2.5 before:content-[''] ${on ? "bg-accent" : "bg-white/[0.14]"}`}
     >
       <span
-        className={`absolute top-[2px] size-[14px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-200 ease-out-quint ${
-          on ? "translate-x-[14px]" : "translate-x-[2px]"
+        className={`absolute top-[2px] left-0 size-[20px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-200 ease-out-quint ${
+          on ? "translate-x-[20px]" : "translate-x-[2px]"
         }`}
       />
     </button>
@@ -489,7 +490,6 @@ function Realms() {
               <div className="mb-3 flex items-center gap-3">
                 <span className="size-2.5 rounded-full" style={{ background: r.accentColor, boxShadow: `0 0 12px ${r.accentColor}66` }} />
                 <span className="text-[13px] font-medium text-ink">{r.name}</span>
-                <span className="font-mono text-[11px] text-faint">{r.slug}</span>
                 <span className="ml-auto flex items-center gap-2">
                   {fromCore && realms.length > 1 && (
                     <button
@@ -516,12 +516,13 @@ function Realms() {
                   )}
                 </span>
               </div>
-              <label className="k-label mb-1.5 block">System rules</label>
+              <label className="k-label mb-1.5 block">What Kestrel should know here</label>
               <textarea
                 value={r.systemRules}
                 onChange={(e) => updateRealm(r.slug, { systemRules: e.target.value })}
                 rows={2}
-                spellCheck={false}
+                aria-label="System rules"
+                placeholder="e.g. This is my card shop. Prices in USD. Write like me: short and friendly."
                 className="k-input !h-auto resize-none !py-2 leading-relaxed"
               />
               <div className="mt-3 flex items-center justify-between gap-3">

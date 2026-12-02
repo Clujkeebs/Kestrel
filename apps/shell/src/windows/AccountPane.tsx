@@ -75,7 +75,7 @@ export function ConnectClaude({ bare = false }: { bare?: boolean } = {}) {
 }
 
 /** Bring Claude history in: the data export becomes searchable past chats + memories. */
-function ClaudeHistory() {
+export function ClaudeHistory() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [done, setDone] = useState<ClaudeImportSummary | null>(null);
@@ -160,7 +160,7 @@ async function tg<T>(path: string, body?: unknown): Promise<T> {
 }
 
 /** Text your Kestrel from Telegram: your own bot, one linked chat. */
-function Telegram() {
+export function Telegram() {
   const [st, setSt] = useState<TelegramState | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -552,14 +552,11 @@ export function AccountPane() {
         </div>
       </div>
 
-      <ConnectClaude />
-      <ClaudeHistory />
-
       <Plans />
 
       <Notifications />
 
-      <Telegram />
+      <p className="mt-6 text-[12.5px] text-mute">Claude, Telegram and your other services are in Connections.</p>
 
       <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
         <div className="text-[13px] font-medium text-ink">Use this account anywhere</div>

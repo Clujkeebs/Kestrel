@@ -97,7 +97,7 @@ export function RulesPane() {
           onClick={() => void act(() => rulesApi.setSpending(null))}
           className={`h-8 rounded-[8px] px-3 text-[12px] ${spendNow === null ? "bg-white/[0.1] text-ink" : "bg-black/20 text-mute hover:text-ink"}`}
         >
-          Dial decides
+          Use space setting
         </button>
         {SPEND_STOPS.map((usd) => (
           <button

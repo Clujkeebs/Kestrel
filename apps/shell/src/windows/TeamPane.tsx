@@ -53,7 +53,7 @@ export function TeamPane() {
       <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">Team</h2>
       <p className="mt-1 mb-5 max-w-[560px] text-[12.5px] text-mute">
         Specialists for the jobs you do, each with a role and only the tools it needs. Pick one from the chat's agent menu. They follow your
-        rule cards and autonomy dial, and can't give themselves more power.
+        rules and each space's Safety setting, and can't give themselves more power.
       </p>
 
       <form

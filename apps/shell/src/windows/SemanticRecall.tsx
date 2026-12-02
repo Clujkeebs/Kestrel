@@ -50,7 +50,7 @@ export function SemanticRecall({ realmId, version }: { realmId: string; version:
   return (
     <div className="mt-6">
       <div className="k-label mb-2 flex items-center gap-1.5">
-        <Sparkles className="size-3 text-accent" strokeWidth={2} /> Semantic recall
+        <Sparkles className="size-3 text-accent" strokeWidth={2} /> Find memories by meaning
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <select
