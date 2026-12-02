@@ -23,7 +23,7 @@ const PLANS = [
 
 export function Pricing({ header = true, more = false }: { header?: boolean; more?: boolean }) {
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className={`relative ${header ? "py-24 sm:py-32" : "pb-24 sm:pb-32"}`}>
+    <section id="pricing" aria-labelledby="pricing-title" className={`relative ${header ? "py-16 sm:py-24 lg:py-32" : "pb-16 sm:pb-24 lg:pb-32"}`}>
       <div className="k-container">
         {header && <SectionHeader
           id="pricing-title"
@@ -38,6 +38,11 @@ export function Pricing({ header = true, more = false }: { header?: boolean; mor
               <p className="mt-3 text-[2.25rem] leading-none font-semibold tracking-[-0.04em] text-ink">
                 {p.price}
                 {p.price !== "$0" && <span className="text-[15px] font-normal tracking-normal text-mute"> / month</span>}
+                {p.price !== "$0" && (
+                  <span className="ml-2 inline-block rounded-full bg-white/[0.06] px-2 py-0.5 align-middle text-[11.5px] font-medium tracking-normal text-mute">
+                    Not open yet: free until launch
+                  </span>
+                )}
               </p>
               <ul className="mt-6 space-y-2.5">
                 {p.lines.map((l) => (

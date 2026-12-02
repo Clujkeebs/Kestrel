@@ -23,7 +23,7 @@ const TERMS = [
 
 export function OpenSource() {
   return (
-    <section id="open-source" aria-labelledby="oss-title" className="relative py-28 sm:py-36">
+    <section id="open-source" aria-labelledby="oss-title" className="relative py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <SectionHeader
           id="oss-title"

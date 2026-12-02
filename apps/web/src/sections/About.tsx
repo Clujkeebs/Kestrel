@@ -42,7 +42,7 @@ export function About() {
         </div>
       </section>
 
-      <section aria-labelledby="principles-title" className="relative border-y border-white/[0.06] bg-canvas py-24 sm:py-32">
+      <section aria-labelledby="principles-title" className="relative border-y border-white/[0.06] bg-canvas py-16 sm:py-24 lg:py-32">
         <div className="k-container">
           <SectionHeader id="principles-title" eyebrow="How we build" title="Four rules we don't bend." />
           <ul className="k-reveal mt-12 grid gap-4 sm:grid-cols-2">
@@ -56,7 +56,7 @@ export function About() {
         </div>
       </section>
 
-      <section aria-labelledby="contact-title" className="relative py-24 sm:py-32">
+      <section aria-labelledby="contact-title" className="relative py-16 sm:py-24 lg:py-32">
         <div className="k-container">
           <SectionHeader
             id="contact-title"

@@ -37,7 +37,7 @@ const GUARDS: { icon: LucideIcon; title: string; body: string }[] = [
 
 export function Safety() {
   return (
-    <section id="safety" aria-labelledby="safety-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
+    <section id="safety" aria-labelledby="safety-title" className="relative border-y border-white/[0.06] bg-canvas py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <SectionHeader
           id="safety-title"

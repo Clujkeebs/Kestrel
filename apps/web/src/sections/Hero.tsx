@@ -29,9 +29,9 @@ export function Hero() {
                 <span className="absolute inset-0 animate-k-ping rounded-full bg-accent" />
                 <span className="relative size-full rounded-full bg-accent" />
               </span>
-              NEW
+              FOR SELLERS, FREELANCERS & CREATORS
             </span>
-            It works on your goals while you’re away · see how
+            See how it works
             <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </a>
 
@@ -43,8 +43,8 @@ export function Hero() {
           </h1>
 
           <p className="k-lede k-reveal mt-7 max-w-[640px] text-[clamp(1.0625rem,1.6vw,1.25rem)] [--k-delay:160ms]">
-            Kestrel is a computer that runs your day: your to-dos, your meetings, the apps your work needs and the jobs that repeat.
-            Talk to it and it does the work — and asks before it spends money or speaks for you.
+            Kestrel is a workspace in your browser with a team of AI agents. They keep your to-dos, orders, meetings and repeat jobs
+            moving — and ask before they spend money or speak for you.
           </p>
 
           <div className="k-reveal mt-10 flex w-full flex-col items-stretch justify-center gap-3 [--k-delay:240ms] sm:w-auto sm:flex-row sm:items-center">

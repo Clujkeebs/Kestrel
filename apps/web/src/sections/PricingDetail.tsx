@@ -56,7 +56,7 @@ function Mark({ v }: { v: Cell }) {
 
 export function PricingDetail() {
   return (
-    <section aria-labelledby="compare-title" className="relative border-t border-white/[0.06] bg-canvas py-24 sm:py-32">
+    <section aria-labelledby="compare-title" className="relative border-t border-white/[0.06] bg-canvas py-16 sm:py-24 lg:py-32">
       <div className="k-container">
         <SectionHeader id="compare-title" eyebrow="Compare" title="What each plan includes." />
         {/* Phones: one card per plan instead of a table that runs off the screen. */}

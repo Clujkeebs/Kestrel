@@ -100,10 +100,9 @@
     }
   }
 
+  /* Solid: nothing reads through the header while the page scrolls under it. */
   .k-glass {
-    background: rgb(10 10 13 / 0.9);
-    backdrop-filter: blur(24px) saturate(150%);
-    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    background: rgb(10 10 13);
   }
 
   /* Mono overline used above every section title. */

@@ -65,7 +65,7 @@ const STEPS = [
 
 export function Team({ header = true, teaser = false }: { header?: boolean; teaser?: boolean }) {
   return (
-    <section id="team" aria-labelledby={header ? "team-title" : undefined} className={`relative ${header ? "py-28 sm:py-36" : "pb-28 sm:pb-36"}`}>
+    <section id="team" aria-labelledby={header ? "team-title" : undefined} className={`relative ${header ? "py-16 sm:py-28 lg:py-36" : "pb-16 sm:pb-28 lg:pb-36"}`}>
       <div className="k-container">
         {header && (
         <SectionHeader

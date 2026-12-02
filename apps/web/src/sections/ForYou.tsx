@@ -37,7 +37,7 @@ const PEOPLE = [
 
 export function ForYou() {
   return (
-    <section id="for-you" aria-labelledby="foryou-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
+    <section id="for-you" aria-labelledby="foryou-title" className="relative border-y border-white/[0.06] bg-canvas py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <SectionHeader
           id="foryou-title"

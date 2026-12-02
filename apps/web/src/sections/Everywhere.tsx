@@ -37,7 +37,7 @@ const SURFACES: Surface[] = [
 
 export function Everywhere() {
   return (
-    <section id="everywhere" aria-labelledby="everywhere-title" className="relative py-28 sm:py-36">
+    <section id="everywhere" aria-labelledby="everywhere-title" className="relative py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <SectionHeader
           id="everywhere-title"

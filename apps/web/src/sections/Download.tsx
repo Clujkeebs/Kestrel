@@ -27,7 +27,7 @@ export function Download() {
     <section
       id="download"
       aria-labelledby="download-title"
-      className="relative isolate overflow-hidden border-t border-white/[0.06] py-28 sm:py-36"
+      className="relative isolate overflow-hidden border-t border-white/[0.06] py-16 sm:py-28 lg:py-36"
     >
       <div
         className="pointer-events-none absolute inset-x-0 top-[34%] -z-10 mx-auto h-[56%] max-w-[1100px] bg-[radial-gradient(closest-side,rgb(255_85_0/0.13),transparent)]"

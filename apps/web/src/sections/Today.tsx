@@ -43,7 +43,7 @@ export function Today() {
   const [active, setActive] = useState<(typeof SHOTS)[number]["key"]>("team");
 
   return (
-    <section aria-labelledby="today-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
+    <section aria-labelledby="today-title" className="relative border-y border-white/[0.06] bg-canvas py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <SectionHeader

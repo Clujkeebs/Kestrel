@@ -65,12 +65,12 @@ export function Nav({ current = "home" }: { current?: PageName }) {
           <a href={APP.replace("?start", "")} className="hidden px-2 text-[14px] text-mute transition-colors hover:text-ink sm:inline">
             Sign in
           </a>
-          <a href={APP} className="k-btn k-btn-accent k-btn-sm">
+          <a href={APP} className="k-btn k-btn-accent k-btn-sm max-md:min-h-11">
             Start free
           </a>
           <button
             type="button"
-            className="k-btn k-btn-sm w-[34px] px-0 md:hidden"
+            className="k-btn k-btn-sm w-11 min-h-11 px-0 md:hidden"
             aria-expanded={open}
             aria-controls="mobile-menu"
             aria-label={open ? "Close menu" : "Open menu"}

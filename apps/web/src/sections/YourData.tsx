@@ -17,7 +17,7 @@ const PROMISES = [
 
 export function YourData() {
   return (
-    <section id="data" aria-labelledby="data-title" className="relative py-24 sm:py-32">
+    <section id="data" aria-labelledby="data-title" className="relative py-16 sm:py-24 lg:py-32">
       <div className="k-container">
         <SectionHeader
           id="data-title"

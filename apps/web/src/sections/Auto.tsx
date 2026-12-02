@@ -9,7 +9,7 @@ const JOBS = [
 
 export function Auto() {
   return (
-    <section id="auto" aria-labelledby="auto-title" className="relative py-28 sm:py-36">
+    <section id="auto" aria-labelledby="auto-title" className="relative py-16 sm:py-28 lg:py-36">
       <div className="k-container">
         <SectionHeader
           id="auto-title"

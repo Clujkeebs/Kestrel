@@ -73,7 +73,7 @@ const STOPS: Stop[] = [
 
 export function Roadmap() {
   return (
-    <section id="roadmap" aria-labelledby="roadmap-title" className="relative border-y border-white/[0.06] bg-canvas py-28 sm:py-36">
+    <section id="roadmap" aria-labelledby="roadmap-title" className="relative border-y border-white/[0.06] bg-canvas py-16 sm:py-28 lg:py-36">
       <div className="k-container grid gap-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHeader

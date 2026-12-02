@@ -1,6 +1,6 @@
 // Inlines server-rendered markup into dist/*.html so the static site ships real content
 // (crawlers, link previews, no-JS readers) and the client hydrates instead of painting from empty.
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -25,5 +25,11 @@ for (const [file, page] of pages) {
   if (!html.includes(marker)) throw new Error(`prerender: no empty #root in ${file}`);
   await writeFile(path, html.replace(marker, `<div id="root">${render(page)}</div>`));
   console.log(`prerendered dist/${file}`);
+}
+// /privacy and /terms (no .html) work too: the same page as privacy/index.html.
+for (const name of ["privacy", "terms"]) {
+  await mkdir(join(root, "dist", name), { recursive: true });
+  await writeFile(join(root, "dist", name, "index.html"), await readFile(join(root, "dist", `${name}.html`), "utf8"));
+  console.log(`copied dist/${name}/index.html`);
 }
 await rm(ssrDir, { recursive: true, force: true });
