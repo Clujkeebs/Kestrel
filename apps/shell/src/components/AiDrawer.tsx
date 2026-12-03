@@ -181,7 +181,7 @@ function Waiting({ since }: { since: number }) {
       </span>
       <p className="text-[12.5px]">
         <span className="k-thinking animate-k-shimmer font-medium">{s < 8 ? "Working on it…" : `Working on it… ${s} s`}</span>
-        {s >= 25 && <span className="text-mute"> The free model is slower when it's busy; your own model key is faster.</span>}
+        {s >= 25 && <span className="block text-mute">The free model is slower when it's busy; your own model key is faster.</span>}
       </p>
     </div>
   );

@@ -1,4 +1,5 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { AppMark } from "../lib/appMark";
 import { Maximize2, Minimize2, Minus, Sparkles, X } from "lucide-react";
 import { APPS } from "../apps/registry";
 import { anchorCenter } from "../lib/anchors";
@@ -306,7 +307,12 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
             )}
           </div>
           <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-center gap-2">
-            <app.icon className={`size-[13px] shrink-0 ${focused ? "text-mute" : "text-faint"}`} strokeWidth={1.75} />
+            {/* An app they built wears the same mark as its Dock tile. */}
+            {win.appId === "forged" ? (
+              <AppMark name={String(win.props.name ?? win.title)} title={win.title} size={15} />
+            ) : (
+              <app.icon className={`size-[13px] shrink-0 ${focused ? "text-mute" : "text-faint"}`} strokeWidth={1.75} />
+            )}
             <span className={`truncate text-[12.5px] font-medium tracking-[-0.005em] ${focused ? "text-ink/90" : "text-faint"}`}>
               {win.title}
             </span>

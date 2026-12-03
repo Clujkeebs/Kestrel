@@ -153,10 +153,7 @@ export function InlineWidgets() {
   return (
     <section aria-label="Widgets" className="mb-2">
       <h2 className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">Widgets</h2>
-      <div
-        className="flex snap-x snap-mandatory scroll-px-2 items-start gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none]"
-        data-testid="inline-widgets"
-      >
+      <div className="flex flex-wrap items-start gap-2 px-2 pb-1" data-testid="inline-widgets">
         {[...widgets, ...genDefs].map((d) => {
           const Body = d.component;
           return (

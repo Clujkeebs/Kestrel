@@ -25,6 +25,7 @@ import {
   Wrench,
   Heart,
   PartyPopper,
+  Briefcase,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +38,7 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/caf[eé]|coffee|wholesale/i, Coffee],
   [/wedding|bride|couple|engage/i, Heart],
   [/event|party|venue/i, PartyPopper],
+  [/project|deadline|milestone|design/i, Briefcase],
   [/shoot|photo|gallery/i, Camera],
   [/salon|groom|hair|barber/i, Scissors],
   [/clean|suppl|spray|mop/i, SprayCan],

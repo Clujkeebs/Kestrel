@@ -202,7 +202,7 @@ function Tile({
       <span
         className={`tracking-[0.01em] transition-colors ${
           PHONE
-            ? "pointer-events-none absolute top-full left-1/2 mt-[2px] max-w-[36px] -translate-x-1/2 truncate text-center text-[8px] leading-[10px]"
+            ? "pointer-events-none absolute top-full left-1/2 mt-[2px] max-w-[33px] -translate-x-1/2 truncate text-center text-[8px] leading-[10px]"
             : "mt-[3px] block max-w-[54px] truncate text-center text-[10.5px] leading-[13px]"
         } ${running ? "text-ink" : "text-mute"}`}
         aria-hidden

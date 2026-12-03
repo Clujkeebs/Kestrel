@@ -3565,6 +3565,8 @@ pub async fn run(
     let mut nudged = false;
     // Times the model stopped mid-job ("Now let me build the app.") and was told to go on.
     let mut kept_going = 0;
+    // Tools called when it was last sent back (no new call since means it's finished).
+    let mut calls_at_sendback = 0;
     // One line per action that succeeded this turn (for a reply cut off by the network).
     let mut done: Vec<String> = Vec::new();
     // Every tool called this turn (to know when the request has been covered).
@@ -3774,14 +3776,18 @@ pub async fn run(
                     || (routing
                         && !latest_ask.contains('?')
                         && !crate::context::request_covered(&latest_ask, &called)));
-            if unfinished && kept_going < 3 && step + 1 < MAX_STEPS {
+            // Sent back once already and it called nothing new: it's done (or the check was
+            // wrong). Sending it back again only makes it write the same report again.
+            let stalled = kept_going > 0 && called.len() == calls_at_sendback;
+            if unfinished && !stalled && kept_going < 3 && step + 1 < MAX_STEPS {
                 kept_going += 1;
+                calls_at_sendback = called.len();
                 let mut missing = crate::context::missing_work(&latest_ask, &called);
                 missing.extend(plan_left);
                 messages.push(text_message(
                     "user",
                     &format!(
-                        "[Kestrel system] You stopped before the job was done.{} Keep going: do the remaining steps now with your tools, without asking. When everything is done, end with a short report of what you did.",
+                        "[Kestrel system] You stopped before the job was done.{} Keep going: do the remaining steps now with your tools, without asking. Don't repeat a report you already wrote: report only what you do now, in a line each. If it's all already done, reply with exactly [Done in this reply: nothing more] and nothing else.",
                         if missing.is_empty() { String::new() } else { format!(" Still missing: {}.", missing.join("; ")) }
                     ),
                 ));

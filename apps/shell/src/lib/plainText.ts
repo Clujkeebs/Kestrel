@@ -25,6 +25,8 @@ export function isMetaNote(sentence: string): boolean {
   if (/^(it's|it is|that's) saved\.?$/i.test(s)) return true;
   if (/\b(i'm|i am) (still )?waiting (on|for) your (answer|reply)\b/i.test(s)) return true;
   if (/\bbefore i ask anything else\b/i.test(s)) return true;
+  // "Let me check what apps you already have before I propose the setup."
+  if (/^(let me|i'll|i will|first,? i'll) (check|look at|see) what\b.*\b(already|have|exists?)\b/i.test(s)) return true;
   return /^(save|saving|saved|i've saved|i saved|noted|noting)\b/i.test(s) && /\b(lasting fact|to memory|in memory|as a fact)\b/i.test(s);
 }
 

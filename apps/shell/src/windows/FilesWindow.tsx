@@ -359,14 +359,14 @@ function FileBrowser({ windowId, props }: AppProps) {
               </span>
             ))}
           </nav>
-          <div className="relative w-[150px] max-sm:w-[84px] max-sm:min-w-[64px] max-sm:shrink">
+          <div className="relative w-[150px] max-sm:w-[96px] max-sm:min-w-[84px] max-sm:shrink-0">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />
             <input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter"
               aria-label="Filter files"
-              className="k-input !h-[26px] !pl-7 !text-[12px]"
+              className="k-input !h-[26px] w-full !pl-7 !text-[12px]"
             />
           </div>
           <button

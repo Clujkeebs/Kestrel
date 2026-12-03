@@ -623,7 +623,7 @@ export function Tracker({
                           options={f.options ?? []}
                           value={String(x[f.key] ?? "")}
                           // Not set yet shows as not set, never as the first choice.
-                          placeholder={String(x[f.key] ?? "") === "" ? "—" : undefined}
+                          placeholder={String(x[f.key] ?? "") === "" ? f.label : undefined}
                           onChange={(v) => list.update(x.id, { [f.key]: v })}
                         />
                       </div>

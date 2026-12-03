@@ -510,7 +510,7 @@ export function TodayPanel() {
           ))}
           {/* Their apps stay one tap away under the list, not only while it's empty. */}
           {loaded && host && tasks.length > 0 && <BuiltForYou />}
-          {/* On a phone their widgets follow the list: a row to swipe that never pushes tasks down. */}
+          {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
           <InlineWidgets />
           {/* Their list comes first on a small screen; what agents did sits below it. */}
           <ConnectorHealth />
