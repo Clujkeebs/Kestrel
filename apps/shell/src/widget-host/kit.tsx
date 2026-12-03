@@ -296,6 +296,17 @@ function fieldValue(f: FieldDef, raw: unknown) {
   return raw === undefined || raw === "" ? "—" : String(raw);
 }
 
+/** "No", "no", false and "" are the same answer: an agent and the form may write it differently. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => {
+    if (v === true) return "yes";
+    if (v === false || v === null || v === undefined) return "no";
+    const t = String(v).trim().toLowerCase();
+    return t === "true" ? "yes" : t === "false" || t === "" ? "no" : t;
+  };
+  return norm(a) === norm(b);
+}
+
 /**
  * A complete tracker (inventory, expenses, clients, habits, orders…): an add form built
  * from `fields`, totals, filter tabs and a list where select fields can be changed in place.
@@ -380,13 +391,17 @@ export function Tracker({
   const lateCount = rows.filter(isLate).length;
   const shown = useMemo(
     () =>
-      filter === "Late" ? rows.filter(isLate) : filterField && filter !== "All" ? rows.filter((x) => x[filterField.key] === filter) : rows,
+      filter === "Late"
+        ? rows.filter(isLate)
+        : filterField && filter !== "All"
+          ? rows.filter((x) => sameValue(x[filterField.key], filter))
+          : rows,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, filter, filterField, today],
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
-    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => x[k] === v));
+    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)));
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
       const s = picked.reduce((a, x) => a + num(x[t.sum!]), 0);

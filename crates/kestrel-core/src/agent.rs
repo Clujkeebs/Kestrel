@@ -447,13 +447,52 @@ fn fit_entry(
                     ))
                 }
             }
+        } else if ty == "checkbox" {
+            match v.to_lowercase().as_str() {
+                "yes" | "true" | "y" | "done" | "paid" | "x" => {
+                    obj.insert(k.clone(), json!(true));
+                }
+                "no" | "false" | "n" | "unpaid" | "not yet" => {
+                    obj.insert(k.clone(), json!(false));
+                }
+                _ => {}
+            }
         } else if ty == "date" || date_named(k) {
-            let d = crate::tasks::resolve_due(&v, today)
-                .ok()
-                .filter(|d| !d.is_empty())
-                .or_else(|| loose_date(&v, today));
-            if let Some(d) = d {
+            let whole = |t: &str| {
+                crate::tasks::resolve_due(t, today)
+                    .ok()
+                    .filter(|d| !d.is_empty())
+                    .or_else(|| loose_date(t, today))
+            };
+            if let Some(d) = whole(&v) {
                 obj.insert(k.clone(), json!(d));
+                continue;
+            }
+            // "Tuesday Dec 8 at 2:00 PM — bath and tidy": the date goes in the date field and
+            // the rest is kept in the notes, so nothing they said is lost.
+            let words: Vec<&str> = v.split_whitespace().collect();
+            let found = (1..words.len().min(5))
+                .rev()
+                .find_map(|n| whole(&words[..n].join(" ")).map(|d| (d, n)));
+            if let Some((d, n)) = found {
+                let rest = words[n..]
+                    .join(" ")
+                    .trim_start_matches(|c: char| ",;—–-".contains(c) || c.is_whitespace())
+                    .trim_start_matches("at ")
+                    .to_string();
+                obj.insert(k.clone(), json!(d));
+                let notes = ["notes", "note", "details"]
+                    .into_iter()
+                    .find(|n| meta.iter().any(|m| m.0 == *n) || obj.contains_key(*n));
+                if let (false, Some(nk)) = (rest.is_empty(), notes) {
+                    let prev = obj.get(nk).and_then(Value::as_str).unwrap_or("").trim();
+                    let line = if prev.is_empty() {
+                        rest
+                    } else {
+                        format!("{prev}; {rest}")
+                    };
+                    obj.insert(nk.to_string(), json!(line));
+                }
             }
         }
     }
@@ -3838,6 +3877,31 @@ mod tests {
             Risk::High,
             "removing an entry always asks"
         );
+    }
+
+    #[test]
+    fn a_date_with_extra_words_lands_in_the_date_field() {
+        let meta = vec![
+            ("next".to_string(), "date".to_string(), vec![]),
+            ("notes".to_string(), String::new(), vec![]),
+            ("deposit".to_string(), "checkbox".to_string(), vec![]),
+        ];
+        let mut o = serde_json::Map::new();
+        o.insert(
+            "next".into(),
+            json!("Tuesday Dec 8 at 2:00 PM — bath and tidy"),
+        );
+        o.insert("notes".into(), json!("Sensitive skin"));
+        o.insert("deposit".into(), json!("No"));
+        fit_entry(
+            &mut o,
+            &meta,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(o["next"], "2026-12-08");
+        assert_eq!(o["notes"], "Sensitive skin; 2:00 PM — bath and tidy");
+        assert_eq!(o["deposit"], false);
     }
 
     #[test]

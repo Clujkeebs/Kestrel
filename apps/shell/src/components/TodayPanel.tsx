@@ -480,6 +480,8 @@ export function TodayPanel() {
               </ul>
             </div>
           ))}
+          {/* Their apps stay one tap away under the list, not only while it's empty. */}
+          {loaded && host && tasks.length > 0 && <BuiltForYou />}
           {/* On a phone their widgets follow the list: a row to swipe that never pushes tasks down. */}
           <InlineWidgets />
           {/* Their list comes first on a small screen; what agents did sits below it. */}
@@ -507,7 +509,7 @@ export function TodayPanel() {
   );
 }
 
-/** An empty list right after setup: point at what was just built, not at nothing. */
+/** The apps they built, one tap away (and what an empty list right after setup points at). */
 function BuiltForYou() {
   const apps = useForge((s) => s.apps);
   useEffect(() => {
@@ -515,7 +517,7 @@ function BuiltForYou() {
   }, []);
   if (apps.length === 0) return null;
   return (
-    <div className="mx-1 mt-1 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
+    <div className="mx-1 mt-3 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
       <p className="text-[12px] font-medium text-mute">Your apps</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {apps.slice(0, 6).map((a) => (
