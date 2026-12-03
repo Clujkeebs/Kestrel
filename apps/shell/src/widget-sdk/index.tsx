@@ -78,3 +78,8 @@ export function useAppStorage<T>(_key: string, initial: T): [T, (next: T | ((pre
 export function useAppData<T>(_app: string, _key: string, fallback: T): T {
   return fallback;
 }
+
+/** API parity with the sandbox SDK: an app's own totals (none for built-in widgets). */
+export function useAppTotals(_app: string): Record<string, string> {
+  return {};
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { AppProps } from "../apps/types";
 import { AlarmClock, Copy, Link2, Mail, Pause, Play, Plus, Server, Trash2, Zap } from "lucide-react";
 import type { GhostRecipe, MailStatus, Routine, RoutineKind, RoutineRunner } from "@kestrel/protocols";
 import { ghost, hasHost, inServer, mail, mcp, onRoutine, routines, usageMonth, type ModelUsage } from "../lib/host";
@@ -529,7 +530,7 @@ function NewRoutine({
 }
 
 /** Routines — scheduled work that keeps going without you. */
-export function RoutinesWindow() {
+export function RoutinesWindow({ props = {} }: Partial<AppProps> = {}) {
   const realm = useActiveRealm();
   const [items, setItems] = useState<Routine[]>([]);
   // Routines live in their own space; say how many wait in the others, with a way there.
@@ -564,6 +565,12 @@ export function RoutinesWindow() {
   const [preset, setPreset] = useState<Preset | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Opened from a routine's result on Today: show that routine's whole report.
+  const show = typeof props.show === "string" ? props.show : "";
+  useEffect(() => {
+    const r = show && items.find((x) => x.name === show);
+    if (r) setOpen(r.id);
+  }, [show, props.showAt, items]);
   // Started with Run now: id → the last run time it had, until a newer run is recorded.
   const [running, setRunning] = useState<Record<string, number>>({});
   const desktop = hasHost();

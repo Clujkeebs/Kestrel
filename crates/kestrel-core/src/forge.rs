@@ -193,6 +193,36 @@ impl RealmStore {
                 *value = filled;
             }
         }
+        // The app's own totals ("Owed", "Late"), worked out here once, so a widget or an agent
+        // quoting one shows exactly what the app shows. Read-only: never stored.
+        let main = source
+            .find("storageKey")
+            .and_then(|at| {
+                let rest = &source[at..];
+                let q = rest.find(['"', '\''])?;
+                let quote = rest[q..].chars().next()?;
+                let after = &rest[q + 1..];
+                Some(after[..after.find(quote)?].to_string())
+            })
+            .filter(|k| v.contains_key(k))
+            .or_else(|| {
+                v.iter()
+                    .find(|(_, x)| x.trim_start().starts_with('['))
+                    .map(|(k, _)| k.clone())
+            });
+        if let Some(rows) = main.and_then(|k| v.get(&k).cloned()) {
+            let t = crate::appcalc::totals(&source, &rows, chrono::Local::now().date_naive());
+            if !t.is_empty() {
+                let obj: serde_json::Map<String, serde_json::Value> = t
+                    .into_iter()
+                    .map(|(k, x)| (k, serde_json::Value::String(x)))
+                    .collect();
+                v.insert(
+                    "__totals".into(),
+                    serde_json::Value::Object(obj).to_string(),
+                );
+            }
+        }
         Ok(v)
     }
 

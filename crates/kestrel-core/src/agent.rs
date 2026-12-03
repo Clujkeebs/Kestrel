@@ -706,6 +706,12 @@ fn app_data_tool_on(
             }
             let mut out = format!("{} — saved data:\n{fields}", app.title);
             for (k, v) in &data {
+                if k == "__totals" {
+                    out.push_str(&format!(
+                        "The app's own totals, as shown at its top (quote these exact numbers; never add them up yourself): {v}\n"
+                    ));
+                    continue;
+                }
                 let shown: String = v.chars().take(6000).collect();
                 let count = serde_json::from_str::<Value>(v)
                     .ok()
@@ -1269,11 +1275,11 @@ fn risk_of(name: &str) -> Risk {
 /// The contract generated widgets must follow — enforced by kestrel-core::mutator and the iframe sandbox.
 const WIDGET_CONTRACT: &str = "Create or replace a small live desktop widget. Write its text in text-ink / text-mute; the accent (text-accent, bg-accent) is only for one small thing (a dot, a count, something late), never whole sentences. It appears on their desktop immediately; they can revert it in one click, so just build it — don't ask first. Calling again with the same name updates it.
 A widget must show something real: live data from one of their apps via useAppData (read_app first to learn the app's name and storage key), or the time, a date, a countdown to a day they named. Never build one that says \"open the app for the list\".
-Example — a desktop total for an app whose Tracker uses storageKey \"cards\": `const rows = useAppData(\"CardInventory\", \"cards\", []); const profit = rows.reduce((n, r) => n + (Number(r.price) || 0) - (Number(r.paid) || 0), 0);` — it stays live as the app changes.
+A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useAppTotals(appName) and show that exact string — `const t = useAppTotals(\"Jobs\"); <Stat label=\"Owed\" value={t.Owed ?? \"$0.00\"} />` — never add rows up yourself, or the widget and the app disagree. If the app has no such total yet, add it to the app's totals first (create_app with the same name), then read it. Only for something the app doesn't total, read rows: `const rows = useAppData(\"CardInventory\", \"cards\", []);` (paid, quoted or cancelled rows owe nothing: their owed/balance field reads 0). Every widget has a title naming what it shows (\"Owed\", \"Jobs today\") and money reads like $1,990.00 (use money(n)).
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(). Always use these for \"due this week\", \"overdue\" and countdowns — never compare date strings yourself.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(). Always use these for \"due this week\", \"overdue\" and countdowns — never compare date strings yourself.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -3824,6 +3830,22 @@ pub async fn run(
                 events.text(note);
                 text.push_str(note);
             }
+            // "Let me check the Jobs app data." and nothing else: it stopped before looking.
+            // Send it back once to do the reading and answer.
+            if !did_tools
+                && !nudged
+                && !specs.is_empty()
+                && step + 1 < MAX_STEPS
+                && stops_midway(&turn.text)
+                && turn.text.trim().len() < 400
+            {
+                nudged = true;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] You said you'd check but didn't. Do it now with your tools (read_app, recall…), then answer in full. Don't repeat the line you already wrote.",
+                ));
+                continue;
+            }
             // A recap of what an earlier reply really did ("It's already live — I built it in
             // the previous step") is not a claim about this one.
             let recap = recaps_earlier(&turn.text)
@@ -3969,6 +3991,39 @@ pub async fn run(
                 results.push((
                     call.id.clone(),
                     "Not done: this routine only asks for a list. Report what you found — change nothing (no app edits, widgets or files). Anything that needs changing goes under \"Needs you\".".into(),
+                    true,
+                ));
+                continue;
+            }
+            // A plain question in chat ("Who still owes me money?") is answered, not acted on:
+            // reading it changed a record once.
+            if !ctx.unattended
+                && latest_ask.trim_end().ends_with('?')
+                && list_only_ask(&latest_ask)
+                && changes_their_stuff(&call.name)
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not done: they only asked a question. Answer it from what you read; change nothing. If something looks wrong, say what and offer to fix it.".into(),
+                    true,
+                ));
+                continue;
+            }
+            // Nobody's watching: records they keep and their to-do list are theirs. A routine or
+            // a run on its own adds what it found (a new row, a task, a draft) but never edits or
+            // removes an existing entry, ticks off their tasks or builds a new app.
+            if ctx.unattended
+                && matches!(
+                    call.name.as_str(),
+                    "update_app_item" | "remove_app_item" | "complete_task" | "create_app"
+                )
+            {
+                results.push((
+                    call.id.clone(),
+                    format!(
+                        "Not done: \"{}\" waits for them while nobody's watching. Don't retry — put it under Needs you in one line (what, and why).",
+                        summary(call)
+                    ),
                     true,
                 ));
                 continue;

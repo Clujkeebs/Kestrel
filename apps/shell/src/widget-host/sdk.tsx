@@ -117,6 +117,15 @@ export function useAppData<T>(app: string, key: string, fallback: T): T {
   );
 }
 
+/**
+ * An app's own totals, exactly as the app shows them at its top: `useAppTotals("Jobs").Owed`
+ * → "$1,140.00". Use these for any total an app already shows, so the widget never disagrees.
+ */
+export function useAppTotals(app: string): Record<string, string> {
+  return useAppData<Record<string, string>>(app, "__totals", EMPTY_TOTALS);
+}
+const EMPTY_TOTALS: Record<string, string> = {};
+
 /** New data from outside (an agent changed it): swap the snapshot, re-render readers. */
 export function replaceStorage(data: Record<string, string>) {
   const next: Record<string, unknown> = {};

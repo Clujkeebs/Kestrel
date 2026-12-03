@@ -204,7 +204,7 @@ export function InitiativeCard() {
               <button
                 key={r.id}
                 className="block w-full rounded-[6px] py-1 text-left hover:bg-white/[0.03]"
-                onClick={() => openApp("routines")}
+                onClick={() => openApp("routines", { show: r.name, showAt: Date.now() })}
               >
                 <span className="text-[13px] text-ink">{r.name}</span>
                 <span className="ml-1.5 text-[11.5px] text-faint">

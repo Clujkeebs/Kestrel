@@ -320,6 +320,25 @@ export type TotalDef = {
   tone?: "accent" | "good" | "bad";
 };
 
+/** A field where blank means none: a deposit, an amount paid, a discount, a tip. */
+function zeroWhenBlank(f: { key: string; label: string }): boolean {
+  return /deposit|paid|discount|tip|credit|adjust|extra|refund/i.test(`${f.key} ${f.label}`);
+}
+
+/** A worked-out field meaning money still owed. */
+export function isOwedKey(text: string): boolean {
+  return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
+}
+
+/** A row nobody owes anything on: marked paid, only quoted, or called off. */
+export function owesNothing(row: Record<string, unknown>): boolean {
+  return Object.entries(row).some(([k, v]) =>
+    typeof v === "string"
+      ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|lead)$/i.test(v.trim())
+      : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
+  );
+}
+
 /** "entry" → "entries", "box" → "boxes", "card" → "cards". */
 function plural(w: string): string {
   if (/[^aeiou]y$/i.test(w)) return w.slice(0, -1) + "ies";
@@ -409,7 +428,8 @@ export function Tracker({
         /* a compute that throws on blanks still told us what it read */
       }
     }
-    return fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number") && used.has(f.key));
+    // A blank deposit, discount or amount paid means none: only the real inputs are needed.
+    return fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number") && used.has(f.key) && !zeroWhenBlank(f));
   }, [fields]);
   const missingIn = (row: Record<string, unknown>) =>
     fields.find((f) => !f.compute && f.required && (row[f.key] === "" || row[f.key] === undefined)) ??
@@ -425,8 +445,15 @@ export function Tracker({
     () =>
       list.items.map((x) => {
         const r: Record<string, unknown> = { ...x };
+        const settled = owesNothing(x);
         for (const f of fields) {
           if (!f.compute) continue;
+          // Paid, only quoted, or called off: nothing owed on it, whatever the arithmetic says
+          // (the same rule Kestrel applies to the stored rows, so widgets and agents agree).
+          if (settled && isOwedKey(`${f.key} ${f.label}`)) {
+            r[f.key] = 0;
+            continue;
+          }
           try {
             // A sum that needs a number nobody entered yet (profit before a sale price) is
             // blank, not "0 minus what you paid".
@@ -435,7 +462,7 @@ export function Tracker({
               get: (t, k: string) => {
                 const def = fields.find((d) => d.key === k);
                 if (def && (def.type === "money" || def.type === "number")) {
-                  if (t[k] === undefined || t[k] === null || String(t[k]).trim() === "") missing = true;
+                  if (!zeroWhenBlank(def) && (t[k] === undefined || t[k] === null || String(t[k]).trim() === "")) missing = true;
                   return num0(t[k]);
                 }
                 return t[k];

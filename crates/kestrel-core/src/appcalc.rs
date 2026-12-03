@@ -284,7 +284,17 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
         let Some(obj) = row.as_object_mut() else {
             continue;
         };
+        let nothing_owed = owes_nothing(obj);
         for c in &calcs {
+            // Paid (or only quoted, or cancelled): nothing is owed on it, whatever the
+            // arithmetic says, so every total, widget and agent reads the same $0.
+            if nothing_owed && is_owed_key(&c.key) {
+                if obj.get(&c.key) != Some(&Value::from(0)) {
+                    obj.insert(c.key.clone(), Value::from(0));
+                    changed = true;
+                }
+                continue;
+            }
             if let Some(v) = value_of(c, obj) {
                 if obj.get(&c.key) != Some(&v) {
                     obj.insert(c.key.clone(), v);
@@ -294,6 +304,253 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
         }
     }
     changed.then(|| serde_json::to_string(&rows).ok()).flatten()
+}
+
+/// The top-level `{…}` objects inside the `[…]` that follows `word` (`totals={[{…},{…}]}`).
+fn objects_after(source: &str, word: &str) -> Vec<String> {
+    let Some(at) = source.find(word) else {
+        return Vec::new();
+    };
+    let rest = &source[at + word.len()..];
+    let Some(open) = rest.find('[') else {
+        return Vec::new();
+    };
+    if !rest[..open]
+        .chars()
+        .all(|c| c.is_whitespace() || matches!(c, '=' | ':' | '{'))
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = None;
+    for (i, c) in rest[open + 1..].char_indices() {
+        match c {
+            '{' => {
+                if depth == 0 {
+                    start = Some(i);
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(st) = start.take() {
+                        out.push(rest[open + 1 + st..open + 1 + i + 1].to_string());
+                    }
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `where: { status: "Unpaid", paid: false }` as pairs.
+fn where_pairs(obj: &str) -> Vec<(String, Value)> {
+    let Some(at) = obj.find("where") else {
+        return Vec::new();
+    };
+    let rest = &obj[at + 5..];
+    let (Some(o), Some(c)) = (rest.find('{'), rest.find('}')) else {
+        return Vec::new();
+    };
+    if c < o {
+        return Vec::new();
+    }
+    rest[o + 1..c]
+        .split(',')
+        .filter_map(|pair| {
+            let (k, v) = pair.split_once(':')?;
+            let k = k.trim().trim_matches(['"', '\'']).to_string();
+            let v = v.trim();
+            let v = match v {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => Value::String(v.trim_matches(['"', '\'']).to_string()),
+            };
+            (!k.is_empty()).then_some((k, v))
+        })
+        .collect()
+}
+
+fn same_value(a: Option<&Value>, b: &Value) -> bool {
+    let norm = |v: Option<&Value>| match v {
+        None | Some(Value::Null) => "no".to_string(),
+        Some(Value::Bool(true)) => "yes".to_string(),
+        Some(Value::Bool(false)) => "no".to_string(),
+        Some(Value::String(t)) => match t.trim().to_lowercase().as_str() {
+            "true" => "yes".to_string(),
+            "false" | "" => "no".to_string(),
+            o => o.to_string(),
+        },
+        Some(o) => o.to_string(),
+    };
+    norm(a) == norm(Some(b))
+}
+
+fn money(v: f64) -> String {
+    let neg = v < 0.0;
+    let cents = (v.abs() * 100.0).round() as i64;
+    let whole = (cents / 100).to_string();
+    let mut grouped = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    format!(
+        "{}${grouped}.{:02}",
+        if neg { "-" } else { "" },
+        cents % 100
+    )
+}
+
+/// The totals an app shows at its top (`totals={[{label:"Owed", sum:"balance", where:{…}}]}`),
+/// worked out from its rows the way the app does — so a widget or an agent quoting "Owed"
+/// shows the app's own number. `(label, shown value)`.
+pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(String, String)> {
+    let defs = objects_after(source, "totals");
+    if defs.is_empty() {
+        return Vec::new();
+    }
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(rows_json) else {
+        return Vec::new();
+    };
+    let rows: Vec<&serde_json::Map<String, Value>> =
+        rows.iter().filter_map(Value::as_object).collect();
+    // A due-type date field, for "Late" totals.
+    let fields = objects_after(source, "fields");
+    let due_key = fields.iter().find_map(|f| {
+        let key = quoted_after(f, "key")?;
+        let label = quoted_after(f, "label").unwrap_or_default();
+        let text = format!("{key} {label}").to_lowercase();
+        (f.contains("\"date\"") || f.contains("'date'"))
+            .then_some(())
+            .filter(|_| {
+                ["due", "deadline", "ship", "until", "expires"]
+                    .iter()
+                    .any(|w| text.contains(w))
+            })
+            .map(|_| key)
+    });
+    let money_keys: Vec<String> = fields
+        .iter()
+        .filter(|f| f.contains("money"))
+        .filter_map(|f| quoted_after(f, "key"))
+        .collect();
+    let today = today.format("%Y-%m-%d").to_string();
+    let finished = |r: &serde_json::Map<String, Value>| {
+        r.values().any(|v| {
+            v.as_str().is_some_and(|t| {
+                matches!(
+                    t.trim().to_lowercase().as_str(),
+                    "paid"
+                        | "done"
+                        | "shipped"
+                        | "closed"
+                        | "complete"
+                        | "completed"
+                        | "cancelled"
+                        | "canceled"
+                        | "delivered"
+                        | "archived"
+                        | "sold out"
+                        | "returned"
+                )
+            })
+        })
+    };
+    let mut out = Vec::new();
+    for d in defs {
+        let Some(label) = quoted_after(&d, "label") else {
+            continue;
+        };
+        let wh = where_pairs(&d);
+        let late_only = {
+            let l = label.to_lowercase();
+            l.contains("late") || l.contains("overdue") || l.contains("past due")
+        };
+        if late_only && due_key.is_none() {
+            continue;
+        }
+        let picked: Vec<_> = rows
+            .iter()
+            .filter(|r| wh.iter().all(|(k, v)| same_value(r.get(k), v)))
+            .filter(|r| {
+                !late_only || {
+                    let d = r
+                        .get(due_key.as_deref().unwrap_or(""))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    d.len() >= 10 && d[..10] < *today && !finished(r)
+                }
+            })
+            .collect();
+        let shown = match quoted_after(&d, "sum") {
+            Some(f) => {
+                let s: f64 = picked.iter().filter_map(|r| number(r.get(&f))).sum();
+                if money_keys.contains(&f) || is_owed_key(&f) {
+                    money(s)
+                } else {
+                    let v = (s * 100.0).round() / 100.0;
+                    if v.fract() == 0.0 {
+                        format!("{}", v as i64)
+                    } else {
+                        v.to_string()
+                    }
+                }
+            }
+            None => picked.len().to_string(),
+        };
+        out.push((label, shown));
+    }
+    out
+}
+
+/// A worked-out field that means money still owed (balance, owed, outstanding, remaining).
+pub fn is_owed_key(key: &str) -> bool {
+    let k = key.to_lowercase();
+    [
+        "owed",
+        "owing",
+        "balance",
+        "outstanding",
+        "remaining",
+        "amountdue",
+        "due_amount",
+        "unpaid",
+    ]
+    .iter()
+    .any(|w| k.contains(w))
+}
+
+/// A row nobody owes anything on: marked paid, or only a quote, or called off.
+pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
+    row.iter().any(|(k, v)| match v {
+        Value::String(t) => matches!(
+            t.trim().to_lowercase().as_str(),
+            "paid"
+                | "paid in full"
+                | "fully paid"
+                | "cancelled"
+                | "canceled"
+                | "declined"
+                | "quote"
+                | "quoted"
+                | "estimate"
+                | "quote sent"
+                | "not booked"
+                | "lead"
+        ),
+        Value::Bool(true) => {
+            let k = k.to_lowercase();
+            k.contains("paid") && !k.contains("deposit") && !k.contains("part")
+        }
+        _ => false,
+    })
 }
 
 /// Dropdown fields and their choices (`{key:"status", type:"select", options:["Ordered","Ready"]}`).
@@ -392,6 +649,28 @@ mod tests {
         assert_eq!(out[0]["profit"], "");
         // Not arithmetic: left alone.
         assert!(out[0].get("tag").is_none());
+    }
+
+    #[test]
+    fn totals_match_the_app() {
+        let src = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"due",label:"Due date",type:"date"},{key:"price",type:"money"},{key:"status",type:"select",options:["Sent","Paid"]}]} totals={[{ label: "Owed", sum: "price", where: { status: "Sent" }, tone: "bad" }, { label: "Late", sum: "price", where: { status: "Sent" } }, { label: "Jobs", count: true }]} />"#;
+        let rows = r#"[{"name":"A","due":"2026-11-01","price":1200,"status":"Sent"},{"name":"B","due":"2026-12-30","price":320.5,"status":"Sent"},{"name":"C","due":"2026-11-01","price":99,"status":"Paid"}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let t = totals(src, rows, today);
+        assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
+        assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
+        assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn paid_or_quoted_rows_owe_nothing() {
+        let rows = r#"[{"name":"Linda","price":480,"paid":300,"status":"Paid"},{"name":"Dave","price":640,"status":"Quote"},{"name":"Tom","price":320,"status":"Booked"}]"#;
+        let out: Value = serde_json::from_str(&fill(SRC, rows).unwrap()).unwrap();
+        assert_eq!(out[0]["owed"], 0);
+        assert_eq!(out[1]["owed"], 0);
+        assert_eq!(out[2]["owed"], 320);
+        assert!(!is_owed_key("depositPaid"));
+        assert!(is_owed_key("balanceOwed"));
     }
 
     #[test]
