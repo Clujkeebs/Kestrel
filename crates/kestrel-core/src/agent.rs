@@ -817,6 +817,11 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             .to_string()
     };
     Some(match call.name.as_str() {
+        "add_task" if output.contains("already on their list") => output
+            .split(" is already on their list")
+            .next()
+            .map(|t| format!("{t} is already on your list, so I didn't add a second one."))
+            .unwrap_or_default(),
         "add_task" => {
             let due = crate::tasks::resolve_due(&s("due"), today).unwrap_or_default();
             let when = chrono::NaiveDate::parse_from_str(&due, "%Y-%m-%d")
@@ -1426,18 +1431,73 @@ pub fn tool_specs() -> Vec<ToolSpec> {
 /// `Some(reason)` when a call would rebuild an app or widget that already exists, or schedule a
 /// routine again, though the latest message asks for no building or change at all.
 fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    let ask = latest_ask.to_lowercase();
+    let words: Vec<&str> = ask
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let said = |cues: &[&str]| {
+        cues.iter().any(|w| {
+            if w.len() <= 4 && !w.contains(' ') {
+                words.contains(w)
+            } else {
+                ask.contains(w)
+            }
+        })
+    };
+    // The look changes only when they talk about the look (or approve a setup).
+    if call.name == "set_appearance" {
+        const LOOK: &[&str] = &[
+            "look",
+            "color",
+            "colour",
+            "theme",
+            "background",
+            "dark",
+            "light",
+            "cream",
+            "white",
+            "accent",
+            "font",
+            "text size",
+            "bigger",
+            "smaller",
+            "wallpaper",
+            "dock",
+            "pin",
+            "chat",
+            "rounder",
+            "corner",
+            "density",
+            "style",
+            "build",
+            "set up",
+            "setup",
+            "yes",
+            "go",
+            "do it",
+            "sure",
+            "ok",
+            "okay",
+            "redo",
+        ];
+        return (!said(LOOK)).then(|| {
+            format!(
+                "Not done: their latest message doesn't ask to change the look. Do exactly what they asked: \"{}\"",
+                latest_ask.chars().take(300).collect::<String>()
+            )
+        });
+    }
     if !matches!(
         call.name.as_str(),
         "create_app" | "create_widget" | "schedule_routine"
     ) {
         return None;
     }
-    let ask = latest_ask.to_lowercase();
     const CHANGE: &[&str] = &[
         "build",
         "make",
         "create",
-        "app",
         "widget",
         "routine",
         "schedule",
@@ -1446,7 +1506,6 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
         "weekly",
         "change",
         "update",
-        "add",
         "fix",
         "redo",
         "rebuild",
@@ -1463,18 +1522,9 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
         "sure",
         "ok",
     ];
-    let words: Vec<&str> = ask
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    // Short cues ("go", "ok", "add") as whole words, so "booking" or "good" don't count.
-    if CHANGE.iter().any(|w| {
-        if w.len() <= 4 && !w.contains(' ') {
-            words.contains(w)
-        } else {
-            ask.contains(w)
-        }
-    }) {
+    // Short cues ("go", "ok") as whole words, so "booking" or "good" don't count. Adding
+    // records ("add these clients") or naming an app isn't a request to rebuild it.
+    if said(CHANGE) {
         return None;
     }
     let (store, realm) = ctx.memory.as_ref()?;
@@ -2607,9 +2657,97 @@ pub(crate) fn about_this_chat(content: &str) -> bool {
         "setup in progress",
         "build not started",
         "not built yet",
+        "never said",
+        "didn't say",
+        "did not say",
+        "is frustrated",
+        "complained",
     ]
     .iter()
     .any(|w| c.contains(w))
+}
+
+/// A memory the person never gave: most of its words appear nowhere in what they wrote or
+/// in what a tool returned (a file, a search). Weak models "answer" their own interview
+/// questions and save the guesses; this stops that deterministically.
+pub(crate) fn ungrounded_memory(content: &str, heard: &str) -> bool {
+    const SKIP: &[&str] = &[
+        "prefer",
+        "prefers",
+        "preferred",
+        "want",
+        "wants",
+        "wanted",
+        "like",
+        "likes",
+        "need",
+        "needs",
+        "would",
+        "should",
+        "could",
+        "operator",
+        "person",
+        "user",
+        "their",
+        "they",
+        "them",
+        "with",
+        "that",
+        "this",
+        "from",
+        "have",
+        "uses",
+        "every",
+        "each",
+        "also",
+        "about",
+        "into",
+        "over",
+        "more",
+        "most",
+        "very",
+        "really",
+        "business",
+        "owner",
+        "when",
+        "what",
+        "which",
+        "there",
+        "been",
+        "being",
+        "will",
+        "some",
+        "than",
+        "then",
+        "only",
+        "just",
+        "make",
+        "keep",
+        "able",
+        "things",
+    ];
+    let heard = heard.to_lowercase();
+    let stem = |w: &str| -> String {
+        for suf in ["ing", "ed", "es", "s", "ly"] {
+            if let Some(b) = w.strip_suffix(suf) {
+                if b.chars().count() >= 4 {
+                    return b.to_string();
+                }
+            }
+        }
+        w.to_string()
+    };
+    let words: Vec<String> = content
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4 && !SKIP.contains(w))
+        .map(|w| w.to_string())
+        .collect();
+    if words.len() < 3 {
+        return false;
+    }
+    let missing = words.iter().filter(|w| !heard.contains(&stem(w))).count();
+    missing >= 3 && missing * 2 >= words.len()
 }
 
 async fn handle_call(
@@ -3231,6 +3369,24 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if call.name == "remember" {
+                // Everything that wasn't the model talking: their messages, files, tool results.
+                let heard: String = messages
+                    .iter()
+                    .filter(|m| m["role"] != "assistant")
+                    .map(|m| m.to_string())
+                    .chain(results.iter().map(|r| r.1.clone()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if ungrounded_memory(s(&call.input, "content"), &heard) {
+                    results.push((
+                        call.id.clone(),
+                        "Not saved: they never told you that. Memory holds only what they said or what's in their files, in their words. If you need to know, ask them — don't guess, and don't answer your own questions.".into(),
+                        true,
+                    ));
+                    continue;
+                }
+            }
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
             if !err
@@ -3718,6 +3874,31 @@ mod tests {
         ));
         assert!(!about_this_chat("Ships orders every Monday and Thursday"));
         assert!(!about_this_chat("Prefers a soft teal look"));
+        let heard = r#"{"role":"user","content":"I groom dogs. About 40 regulars, bookings are a mess in my texts and people forget deposits. Pet notes are on paper."}"#;
+        assert!(ungrounded_memory(
+            "Prefers calendar on the home screen, dark background with soft teal accent",
+            heard
+        ));
+        assert!(!ungrounded_memory(
+            "Grooms dogs; about 40 regular clients; people forget deposits",
+            heard
+        ));
+        assert!(!ungrounded_memory("Pet notes kept on paper", heard));
+        let dup = ToolCall {
+            id: "t".into(),
+            name: "add_task".into(),
+            input: json!({ "title": "Chase Priya", "due": "2026-12-07" }),
+        };
+        let said = self_report(
+            &dup,
+            "“Chase Priya Shah for her deposit” is already on their list (id 4) — not added again.",
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            said,
+            "“Chase Priya Shah for her deposit” is already on your list, so I didn't add a second one."
+        );
     }
 
     #[test]
@@ -4076,6 +4257,19 @@ mod tests {
             "'booking' isn't 'ok'"
         );
         assert!(unasked_rebuild(&call("add_task", json!({})), ask, &c).is_none());
+        let records =
+            "Add these clients to my app: Maria Lopez, Biscuit the beagle, sensitive skin";
+        assert!(
+            unasked_rebuild(&app, records, &c).is_some(),
+            "adding records doesn't rebuild the app"
+        );
+        let look = call("set_appearance", json!({ "palette": "paper" }));
+        assert!(
+            unasked_rebuild(&look, records, &c).is_some(),
+            "look left alone"
+        );
+        assert!(unasked_rebuild(&look, "make the background cream", &c).is_none());
+        assert!(unasked_rebuild(&look, "Build it.", &c).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

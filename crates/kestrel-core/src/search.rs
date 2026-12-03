@@ -305,6 +305,23 @@ impl RealmStore {
 
     /// Entries inside their built apps whose values hold every query word.
     pub fn search_records(&self, query: &str, limit: usize) -> Vec<RecordHit> {
+        /// "dogName" / "deposit_owed" → "Dog name" / "Deposit owed".
+        fn words_of(key: &str) -> String {
+            let mut out = String::new();
+            for (i, c) in key.chars().enumerate() {
+                if c == '_' || c == '-' {
+                    out.push(' ');
+                } else if c.is_uppercase() && i > 0 {
+                    out.push(' ');
+                    out.extend(c.to_lowercase());
+                } else if i == 0 {
+                    out.extend(c.to_uppercase());
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        }
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         if words.is_empty() {
             return vec![];
@@ -374,11 +391,31 @@ impl RealmStore {
                         })
                         .or_else(|| fields.first().map(|x| x.1.clone()))
                         .unwrap_or_default();
-                    let detail = fields
+                    // What matched comes first, named ("Dog: Biscuit"); numbers always carry
+                    // their field name ("Owed: 15") and zeros are left out.
+                    let matched = |v: &str| {
+                        let v = v.to_lowercase();
+                        words.iter().any(|w| v.contains(w.as_str()))
+                    };
+                    let mut shown: Vec<&(String, String)> = fields
                         .iter()
-                        .filter(|(_, v)| *v != label)
+                        .filter(|(k, v)| {
+                            *v != label
+                                && !(obj[k.as_str()].is_number() && (v == "0" || v == "0.0"))
+                        })
+                        .collect();
+                    shown.sort_by_key(|(_, v)| !matched(v));
+                    let detail = shown
+                        .iter()
                         .take(3)
-                        .map(|(_, v)| v.chars().take(40).collect::<String>())
+                        .map(|(k, v)| {
+                            let v: String = v.chars().take(40).collect();
+                            if obj[k.as_str()].is_number() || matched(&v) {
+                                format!("{}: {v}", words_of(k))
+                            } else {
+                                v
+                            }
+                        })
                         .collect::<Vec<_>>()
                         .join(" · ");
                     out.push(RecordHit {
@@ -500,6 +537,17 @@ mod tests {
             "{o:?}"
         );
         assert!(!o.detail.contains("1796"), "{o:?}");
+        assert!(hits[0].detail.contains("Sessions left: 4"), "{hits:?}");
+        s.set_app_data(
+            "Clients",
+            "pets",
+            Some(r#"[{"id":"p1","name":"Maria Lopez","notes":"Sensitive skin","owed":0,"dogName":"Biscuit"}]"#),
+        )
+        .unwrap();
+        let m = &s.search_records("biscuit", 5)[0];
+        assert_eq!(m.label, "Maria Lopez");
+        assert!(m.detail.starts_with("Dog name: Biscuit"), "{m:?}");
+        assert!(!m.detail.contains(": 0"), "{m:?}");
     }
 
     #[test]

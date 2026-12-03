@@ -441,7 +441,7 @@ export function TodayPanel() {
         )}
 
         {/* The list fades out at the bottom instead of cutting a row in half. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 max-sm:pb-10 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 max-sm:pb-16 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
           <WaitingOnYou />
           <BudgetNotice />
           <RulesWaiting />

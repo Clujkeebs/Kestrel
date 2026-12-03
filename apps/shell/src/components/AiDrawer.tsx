@@ -72,10 +72,19 @@ const RISK_LABEL = { read: "looking", create: "adding", modify: "changing", high
 
 /** A step in plain words: links as their site, "ReadyToShip" as "Ready To Ship", "zapier" as "Zapier". */
 export function plainStep(summary: string): string {
-  return summary
-    .replace(/https?:\/\/(?:www\.)?([^/\s?#]+)[^\s]*/g, "$1")
-    .replace(/\b([A-Z][a-z]+)([A-Z][a-z]+)([A-Z][a-z]+)?\b/g, (_m, a: string, b: string, c?: string) => [a, b, c].filter(Boolean).join(" "))
-    .replace(/\b(zapier|stripe|notion|todoist|shopify|github|slack)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1));
+  return (
+    summary
+      .replace(/https?:\/\/(?:www\.)?([^/\s?#]+)[^\s]*/g, "$1")
+      .replace(/\b([A-Z][a-z]+)([A-Z][a-z]+)([A-Z][a-z]+)?\b/g, (_m, a: string, b: string, c?: string) =>
+        [a, b, c].filter(Boolean).join(" "),
+      )
+      .replace(/\b(zapier|stripe|notion|todoist|shopify|github|slack)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1))
+      // Names built from code identifiers lose their apostrophes ("TodaysBookings").
+      .replace(/\b(Today|Tomorrow|Client|Customer|Owner|Week|Month)s\b(?= [A-Z])/g, "$1's")
+      // The agent's notes call the person "the operator"; nobody should read that.
+      .replace(/,?\s*(?:per|as per|at) (?:the )?(?:operator|user)(?:'s)? request\b/gi, "")
+      .replace(/\b(?:the )?operator(?:'s)?\b/gi, (w) => (w.toLowerCase().endsWith("'s") ? "your" : "you"))
+  );
 }
 
 /** A step that failed and then worked on the next try (same tool) shows once, as done; so does a repeat. */
@@ -494,6 +503,27 @@ export function AiDrawer() {
   const [custom, setCustom] = useState("");
   const [draft, setDraft] = useState("");
   const [queued, setQueued] = useState<string | null>(null);
+  // A message waiting for the reply survives a reload: it comes back in the box, unsent.
+  const queueKey = `kestrel:queued:${realm.slug}`;
+  useEffect(() => {
+    try {
+      const left = localStorage.getItem(queueKey);
+      if (left) {
+        localStorage.removeItem(queueKey);
+        setDraft((d) => d || left);
+      }
+    } catch {
+      /* nothing to bring back */
+    }
+  }, [queueKey]);
+  useEffect(() => {
+    try {
+      if (queued) localStorage.setItem(queueKey, queued);
+      else localStorage.removeItem(queueKey);
+    } catch {
+      /* storage blocked: the queue still works until a reload */
+    }
+  }, [queued, queueKey]);
   useEffect(() => {
     if (!streaming && queued) {
       const q = queued;

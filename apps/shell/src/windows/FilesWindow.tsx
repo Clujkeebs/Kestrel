@@ -342,12 +342,12 @@ function FileBrowser({ windowId, props }: AppProps) {
             <ArrowUp className="size-4" />
           </button>
           <nav aria-label="Path" className="flex min-w-[5.5rem] flex-1 items-center gap-0.5 overflow-hidden text-[12.5px]">
-            {/* A phone shows the last two folders in full ("… / Kestrel / Drafts"), not "H/ K/ D". */}
-            {crumbs.length > 2 && <span className="hidden shrink-0 px-1 text-faint max-sm:inline">…</span>}
+            {/* A phone shows the folder you're in, in full ("… / Context"); Up goes back. */}
+            {crumbs.length > 1 && <span className="hidden shrink-0 px-1 text-faint max-sm:inline">…</span>}
             {crumbs.map((c, i) => (
               <span
                 key={c.path}
-                className={`flex items-center gap-0.5 ${i === crumbs.length - 1 ? "min-w-[2.5rem] shrink-0 max-w-[70%]" : "min-w-0"} ${i < crumbs.length - 2 ? "max-sm:hidden" : ""}`}
+                className={`flex items-center gap-0.5 ${i === crumbs.length - 1 ? "min-w-[2.5rem] shrink-0 max-w-[70%] max-sm:max-w-full max-sm:shrink" : "min-w-0"} ${i < crumbs.length - 1 ? "max-sm:hidden" : ""}`}
               >
                 {i > 0 && <span className="text-faint">/</span>}
                 <button

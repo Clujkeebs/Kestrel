@@ -27,7 +27,7 @@ tokens.textContent = `
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
-:root { --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 /* A desktop widget is a card, not a column one word wide. */
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
 .k-glass { background: var(--color-raised); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.08), inset 0 1px 0 rgb(var(--k-hi) / 0.06); }

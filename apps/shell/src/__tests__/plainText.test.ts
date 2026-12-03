@@ -29,6 +29,8 @@ describe("plainStep", () => {
   it("reads like words, not code", () => {
     expect(plainStep("Open https://www.pricecharting.com/search/products?q=x")).toBe("Open pricecharting.com");
     expect(plainStep("Build desktop widget ReadyToShip")).toBe("Build desktop widget Ready To Ship");
+    expect(plainStep("Build desktop widget TodaysBookings")).toBe("Build desktop widget Today's Bookings");
+    expect(plainStep("Change the look: Warm cream background per operator request")).toBe("Change the look: Warm cream background");
     expect(plainStep("Connect zapier")).toBe("Connect Zapier");
   });
 });

@@ -340,7 +340,7 @@ export function Dock() {
         size={size}
         label={title}
         // Long names ("Card Inventory") show their first word under the icon; hover has it all.
-        shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
+        shortLabel={title.length > (PHONE ? 9 : 11) ? title.split(/\s+/)[0]! : title}
         running={openNames.get(name)?.visible ?? false}
         anchorKey={key}
         tileRef={refFor(key)}
