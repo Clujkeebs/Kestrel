@@ -758,7 +758,7 @@ function About() {
   ];
   return (
     <div className="flex flex-col items-center pt-4 text-center">
-      <div className="relative mb-5 grid size-24 place-items-center rounded-[24px] bg-gradient-to-b from-[#1c1c24] to-[#0b0b0e] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08),0_20px_50px_rgb(0_0_0/0.5)]">
+      <div className="relative mb-5 grid size-24 place-items-center rounded-[24px] bg-gradient-to-b from-[var(--k-tile-hi)] to-[var(--k-tile-lo)] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08),0_20px_50px_rgb(0_0_0/0.5)]">
         <div className="absolute inset-5 rounded-full bg-accent/25 blur-xl" />
         <KestrelGlyph size={54} className="relative text-accent" />
       </div>
