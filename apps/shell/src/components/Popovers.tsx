@@ -43,7 +43,7 @@ function KernelMenu() {
         Spotlight
       </Item>
       <Item hint="F3" onSelect={() => useShell.getState().setExpose(true)}>
-        Mission Control
+        All Windows
       </Item>
       <Sep />
       <Item onSelect={resetDesktop}>Reset Desktop</Item>
@@ -131,7 +131,7 @@ function DesktopMenu() {
       <Sep />
       {anyOpen && <Item onSelect={() => useWindows.getState().showHome()}>Show Today</Item>}
       <Item hint="F3" onSelect={() => useShell.getState().setExpose(true)}>
-        Mission Control
+        All Windows
       </Item>
       <Item hint={`${MOD}/`} onSelect={() => useShell.getState().setShortcuts(true)}>
         Keyboard Shortcuts

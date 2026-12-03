@@ -3764,7 +3764,11 @@ pub async fn run(
             // It did some of the work, then stopped while saying what it would do next, or
             // before doing every kind of work that was asked: send it back to finish.
             let plan_left = crate::context::plan_missing(&approved_plan, &called);
+            // A reply that ends by asking them something waits for their answer: sending it
+            // back only makes it ask again (setup asked the same question three times).
+            let waits_for_them = turn.text.trim_end().ends_with('?');
             let unfinished = did_tools
+                && !waits_for_them
                 && (stops_midway(&turn.text)
                     || !plan_left.is_empty()
                     || (routing

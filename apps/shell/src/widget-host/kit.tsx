@@ -454,7 +454,10 @@ export function Tracker({
         const d = String(x[sortField.key] ?? "");
         return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "9999";
       };
-      return [...picked].sort((p, q) => key(p).localeCompare(key(q)));
+      // Settled entries (paid, done, picked up) sink below the open ones.
+      const settled = (x: Record<string, unknown>) =>
+        fields.some((f) => f.type === "select" && finished.test(String(x[f.key] ?? "").trim())) ? 1 : 0;
+      return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, filter, filterField, today, sortField],

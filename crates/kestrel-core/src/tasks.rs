@@ -415,6 +415,11 @@ pub fn is_setup_chore(title: &str) -> bool {
     ]
     .iter()
     .any(|w| t.contains(w))
+        // "Add your clients and invoices to the Invoices app": filling in Kestrel itself.
+        || ([" add your ", " enter your ", " fill in ", " put your ", " add all "]
+            .iter()
+            .any(|w| t.contains(w))
+            && (t.contains(" app ") || t.contains(" apps ")))
 }
 
 #[cfg(test)]
@@ -437,6 +442,7 @@ mod tests {
         for t in [
             "Import eBay and Whatnot orders from CSV export",
             "Finish signing in to Zapier",
+            "Add your clients and invoices to the Projects and Invoices apps",
             "Turn on the ship-day routine",
             "Connect your Stripe account",
             "Upload your price list to Kestrel",

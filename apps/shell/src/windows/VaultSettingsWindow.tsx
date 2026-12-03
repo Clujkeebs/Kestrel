@@ -751,7 +751,7 @@ function About() {
   const shortcuts: [string, string][] = [
     [`${MOD}K`, "Spotlight"],
     [`${MOD}J`, "AI Drawer"],
-    ["F3", "Mission Control"],
+    ["F3", "All Windows"],
     [`${MOD}1–3`, "Switch space"],
     [`${MOD}W`, "Close window"],
     [`${MOD}M`, "Minimize window"],

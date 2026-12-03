@@ -217,7 +217,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 </div>
               </div>
             ) : m.role === "assistant" ? (
-              <AssistantBubble key={m.id} m={m} />
+              <AssistantBubble key={m.id} m={m} quietMemory />
             ) : null,
           )}
           {approvals.map((a) => (

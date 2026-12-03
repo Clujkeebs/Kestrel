@@ -131,7 +131,7 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
     {
       id: "act-expose",
       group: "Actions",
-      title: "Mission Control",
+      title: "All Windows",
       sub: "See every open window",
       icon: LayoutGrid,
       hint: "F3",
@@ -612,10 +612,10 @@ function SpotlightPanel({ seed }: { seed: string }) {
           </div>
         )}
         <div className="flex h-8 items-center gap-4 border-t border-white/[0.06] bg-black/20 px-4 text-[11px] text-faint">
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 [@media(pointer:coarse)]:hidden">
             <span className="k-kbd">↑↓</span> navigate
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 [@media(pointer:coarse)]:hidden">
             <span className="k-kbd">↵</span> open
           </span>
           <span className="ml-auto">Searches apps, to-dos, docs, files and chats</span>

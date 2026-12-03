@@ -61,7 +61,7 @@ html.k-app #root { display: block !important; }
 }
 /* An app's last row is never cut off by the window's bottom edge. */
 html.k-app #root { padding-bottom: 16px; box-sizing: border-box; overflow: auto; }
-.k-found { background: color-mix(in srgb, var(--k-accent, #ff5500) 16%, transparent); border-radius: 8px; transition: background 0.6s; }
+.k-found { background: color-mix(in srgb, var(--k-accent, #ff5500) 16%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--k-accent, #ff5500) 16%, transparent); border-radius: 4px; transition: background 0.6s, box-shadow 0.6s; }
 .k-btn:hover { background-color: rgb(var(--k-hi) / .1); }
 .k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
 .k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }

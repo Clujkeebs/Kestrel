@@ -212,7 +212,12 @@ impl AgentEvents for WebEvents {
         if event.status == "done" && event.name == "propose_rule" {
             self.os.emit("kestrel:rules", ());
         }
-        if event.status == "done" && matches!(event.name.as_str(), "add_task" | "complete_task") {
+        if event.status == "done"
+            && matches!(
+                event.name.as_str(),
+                "add_task" | "complete_task" | "move_task"
+            )
+        {
             self.os.emit("kestrel:tasks", ());
         }
         if event.status == "done" && event.name == "create_realm" {

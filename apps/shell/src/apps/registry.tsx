@@ -115,7 +115,7 @@ export const APPS: Record<AppId, AppDef> = {
   },
   "mission-control": {
     id: "mission-control",
-    name: "Mission Control",
+    name: "All Windows",
     blurb: "See every window at once",
     icon: LayoutGrid,
     launch: () => useShell.getState().setExpose(!useShell.getState().exposeOpen),

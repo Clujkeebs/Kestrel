@@ -139,7 +139,12 @@ impl AgentEvents for TauriEvents {
         if event.status == "done" && event.name == "propose_rule" {
             let _ = self.app.emit("kestrel:rules", ());
         }
-        if event.status == "done" && matches!(event.name.as_str(), "add_task" | "complete_task") {
+        if event.status == "done"
+            && matches!(
+                event.name.as_str(),
+                "add_task" | "complete_task" | "move_task"
+            )
+        {
             let _ = self.app.emit("kestrel:tasks", ());
         }
         if event.status == "done" && event.name == "create_realm" {

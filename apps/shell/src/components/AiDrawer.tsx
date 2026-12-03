@@ -366,7 +366,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
   );
 }
 
-function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
+function AssistantBubbleImpl({ m, quietMemory = false }: { m: ChatMessage; quietMemory?: boolean }) {
   const [copied, setCopied] = useState(false);
   const streaming = m.status === "streaming";
   return (
@@ -405,9 +405,11 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
       )}
       {m.tools && m.tools.length > 0 && (
         <div className="mb-2 space-y-1">
-          {foldRetried(m.tools).map((t) => (
-            <ToolCard key={t.callId} t={t} />
-          ))}
+          {foldRetried(m.tools)
+            .filter((t) => !(quietMemory && (t.name === "remember" || t.name === "recall")))
+            .map((t) => (
+              <ToolCard key={t.callId} t={t} />
+            ))}
         </div>
       )}
       {m.content ? (

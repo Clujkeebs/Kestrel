@@ -427,17 +427,21 @@ impl RealmStore {
                                 && !(obj[k.as_str()].is_number() && (v == "0" || v == "0.0"))
                         })
                         .collect();
-                    shown.sort_by_key(|(k, v)| !matched(k, v));
+                    // Then where it stands (Sent / Paid), so a result says whether it's settled.
+                    let standing = |k: &str| {
+                        let k = k.to_lowercase();
+                        ["status", "stage", "state", "paid"]
+                            .iter()
+                            .any(|w| k.contains(w))
+                    };
+                    shown.sort_by_key(|(k, v)| (!matched(k, v), !standing(k)));
                     let detail = shown
                         .iter()
                         .take(3)
                         .map(|(k, v)| {
                             let v: String = v.chars().take(40).collect();
-                            if obj[k.as_str()].is_number() || matched(k, &v) {
-                                format!("{}: {v}", words_of(k))
-                            } else {
-                                v
-                            }
+                            // Every value carries its field name ("Due: Nov 15, 2026").
+                            format!("{}: {v}", words_of(k))
                         })
                         .collect::<Vec<_>>()
                         .join(" · ");

@@ -89,7 +89,7 @@ export function WindowManager() {
       {exposeOpen && (
         <>
           <div className="absolute top-[46px] z-[2147483000] -translate-x-1/2 animate-k-drop text-center" style={{ left: vp.w / 2 }}>
-            <div className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Mission Control</div>
+            <div className="text-[13px] font-semibold tracking-[-0.01em] text-ink">All Windows</div>
             <div className="mt-0.5 text-[11px] text-faint">
               {visible.length
                 ? `${visible.length} window${visible.length === 1 ? "" : "s"} · click one to focus · Esc to leave`
