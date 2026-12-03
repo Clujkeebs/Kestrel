@@ -221,7 +221,10 @@ export function InitiativeCard() {
                     )
                       // A list reads as "a · b · c" on one line, not run together.
                       .replace(/:?\s*\n\s*(?:[-*•]|\d+[.)])\s+/g, (m) => (m.trimStart().startsWith(":") ? ": " : " · "))
-                      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ""),
+                      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+                      // A list already flattened onto one line ("…: - Maya — $120 - Ethan…").
+                      .replace(/:\s+[-*•]\s+/g, ": ")
+                      .replace(/\s+[-*•]\s+(?=\S)/g, " · "),
                   )}
                 </span>
               </button>

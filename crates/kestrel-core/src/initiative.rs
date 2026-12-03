@@ -366,9 +366,33 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
         .flat_map(|e| e.done.into_iter().chain(e.needs))
         .take(30)
         .collect();
-    let routines: Vec<String> = store
-        .routines(None)
-        .unwrap_or_default()
+    let all_routines = store.routines(None).unwrap_or_default();
+    // Every routine with its schedule and job, so a run never asks for one that exists
+    // under another name ("Bill check" is the weekly bill reminder).
+    let routine_list: Vec<String> = all_routines
+        .iter()
+        .take(12)
+        .map(|r| {
+            let job: String = if r.kind == "prompt" {
+                r.target
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(160)
+                    .collect()
+            } else {
+                format!("recipe {}", r.target)
+            };
+            format!(
+                "- {} ({}{}): {job}",
+                r.name,
+                crate::routines::describe_schedule(&r.schedule),
+                if r.enabled { "" } else { ", off" }
+            )
+        })
+        .collect();
+    let routines: Vec<String> = all_routines
         .into_iter()
         .filter(|r| !r.last_output.is_empty())
         .take(6)
@@ -399,7 +423,7 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
          Before writing a draft or adding a task, check my open tasks and Kestrel/Drafts: if one is already about the same person or thing, leave it exactly as it is (a run on its own never rewrites a draft) and don't make another. Never tick off a task unless what it asks for is really done. Facts I gave in chat or memory are known: never call them missing or leave them as blanks.\n\
          Only report what you did in THIS run, exactly as your tool calls did it: something already set up (see \"Already set up\") or done before this run (like a look applied during setup) is not new work, never list what you chose not to do, and a write that failed isn't done, and never ask me to set up a routine or app that's already listed there.\n\
          3. Do them now, fully, with your tools. Don't ask me questions — choose sensibly and note the choice. Never send, post, buy, delete or sign in: if a step needs that, stop there and list it under Needs you.\n\
-         Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you — you can't change routines yourself here.\n\
+         Also look after my Kestrel itself: if a routine above failed or keeps needing me, or a routine would clearly save me time (a ship-day reminder, a weekly check), say exactly what to change or set up under Needs you (in Routines, or by asking in chat) — but first check \"My routines\": never suggest one that already does that job.\n\
          4. End with exactly this report, short, in plain words:\n\
          ## Done for you\n- what you did — where it is (file, app or task)\n\
          ## Needs you\n- only decisions or steps that truly need me (or \"- nothing\")\n",
@@ -468,6 +492,11 @@ fn prompt(store: &RealmStore, context_files: &[String], mail: bool) -> String {
             "\nFiles in Context/: {}\n",
             context_files.join(", ")
         ));
+    }
+    if !routine_list.is_empty() {
+        p.push_str("\nMy routines (all of them; one may already do what you'd suggest under another name):\n");
+        p.push_str(&routine_list.join("\n"));
+        p.push('\n');
     }
     if !routines.is_empty() {
         p.push_str("\nWhat my routines reported lately (use it, don't redo it):\n");

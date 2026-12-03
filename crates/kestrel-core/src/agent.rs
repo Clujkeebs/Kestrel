@@ -583,8 +583,8 @@ fn date_named(key: &str) -> bool {
 fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     // Who before what: "Bean There Café", not "Croissants", names an order.
     [
-        "name", "client", "customer", "cafe", "café", "business", "company", "buyer", "card",
-        "title", "item", "product",
+        "name", "client", "customer", "student", "patient", "member", "guest", "family", "pet",
+        "cafe", "café", "business", "company", "buyer", "card", "title", "item", "product",
     ]
     .iter()
     .find_map(|k| {
@@ -864,6 +864,20 @@ fn app_data_tool_on(
                         }
                     }
                     name = entry_name(obj);
+                    // A person with several rows (lessons, visits) needs the date to know
+                    // which one changed: "Sofia Ramirez (Tue Dec 1)".
+                    if let Some(d) = obj
+                        .iter()
+                        .find(|(k, v)| {
+                            k.to_lowercase().contains("date")
+                                && !changes.contains_key(k.as_str())
+                                && v.as_str().is_some_and(|t| t.len() >= 10)
+                        })
+                        .and_then(|(_, v)| v.as_str())
+                        .and_then(|t| chrono::NaiveDate::parse_from_str(&t[..10], "%Y-%m-%d").ok())
+                    {
+                        name = name.map(|n| format!("{n} ({})", crate::tasks::day_label(d, today)));
+                    }
                 }
                 // Says what changed ("Mew ex in Card Inventory: status Sold, price 55").
                 match name {
@@ -4049,6 +4063,21 @@ pub async fn run(
                 text.push_str(&note);
                 return Ok((text, total));
             }
+        }
+        // It asked them something and only noted or looked things up alongside ("What eats
+        // your week?" + remember): the question stands, so wait for their answer instead of
+        // going on to ask again (setup asked the same question three times in one reply).
+        if turn.text.trim_end().ends_with('?')
+            && !turn.calls.is_empty()
+            && turn.calls.iter().all(|c| {
+                matches!(
+                    c.name.as_str(),
+                    "remember" | "recall" | "read_file" | "list_files" | "search_files"
+                )
+            })
+            && results.iter().all(|(_, _, err)| !err)
+        {
+            return Ok((text, total));
         }
         let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
         messages.extend(tool_results(p, &results, &names));

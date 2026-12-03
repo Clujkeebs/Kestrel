@@ -9,6 +9,12 @@ describe("routineGist", () => {
       ),
     ).toBe("Look in the Clients app and list every client who still owes money");
     expect(routineGist("Act as my Bookkeeper. Review my week.")).toBe("Review my week");
+    expect(routineGist("Remind the operator every Sunday at 7:00 PM to plan next week's tutoring lessons.")).toBe(
+      "Reminder to plan next week's tutoring lessons",
+    );
+    expect(routineGist("Read the Lessons app and find all lessons where Paid is unchecked. Then draft.")).toBe(
+      "Find in the Lessons app: lessons where Paid is unchecked",
+    );
   });
 });
 

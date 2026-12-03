@@ -99,7 +99,10 @@ function parseBlocks(src: string): Block[] {
     while (i < lines.length && lines[i]!.trim() && !/^(#{1,4}\s|```|>\s?|\s*[-*+]\s+|\s*\d+[.)]\s+|(-{3,}|\*{3,})\s*$)/.test(lines[i]!)) {
       body.push(lines[i++]!);
     }
-    out.push({ t: "p", text: body.join(" ") });
+    // Short lines written one under another ("Maya — $120 owed" / "Ethan — paid") stay on
+    // their own lines; a sentence wrapped across lines still reads as one paragraph.
+    const listy = body.length > 1 && body.every((l) => l.trim().length <= 90 && !/[,;]$/.test(l.trim()));
+    out.push({ t: "p", text: body.join(listy ? "\n" : " ") });
   }
   return out;
 }
@@ -234,7 +237,12 @@ export function Markdown({ source }: { source: string }) {
               </p>
             ) : (
               <p key={k} className="my-3">
-                {inline(b.text, k)}
+                {b.text.split("\n").map((line, j) => (
+                  <Fragment key={j}>
+                    {j > 0 && <br />}
+                    {inline(line, `${k}-${j}`)}
+                  </Fragment>
+                ))}
               </p>
             );
           }

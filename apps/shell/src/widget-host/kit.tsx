@@ -390,6 +390,34 @@ export function Tracker({
   const [error, setError] = useState("");
   const filterField = fields.find((f) => f.key === filterBy && f.options?.length);
   const main = fields.find((f) => !f.type || f.type === "text") ?? fields[0]!;
+  // Numbers a worked-out field is made from (hours and rate for an amount) must be filled in,
+  // or the row saves with no amount and every total quietly leaves it out.
+  const needed = useMemo(() => {
+    const used = new Set<string>();
+    for (const f of fields) {
+      if (!f.compute) continue;
+      try {
+        f.compute(
+          new Proxy({} as Record<string, unknown>, {
+            get: (_t, k: string) => {
+              used.add(k);
+              return 0;
+            },
+          }),
+        );
+      } catch {
+        /* a compute that throws on blanks still told us what it read */
+      }
+    }
+    return fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number") && used.has(f.key));
+  }, [fields]);
+  const missingIn = (row: Record<string, unknown>) =>
+    fields.find((f) => !f.compute && f.required && (row[f.key] === "" || row[f.key] === undefined)) ??
+    needed.find((f) => row[f.key] === "" || row[f.key] === undefined || row[f.key] === null);
+  const neededFor = (f: FieldDef) => {
+    const by = fields.find((c) => c.compute && needed.includes(f));
+    return by ? ` — ${rowLabel(by).toLowerCase()} is worked out from it` : "";
+  };
 
   const num0 = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
@@ -440,7 +468,9 @@ export function Tracker({
     dueField ??
     fields.find(
       (f) => f.type === "date" && /shoot|event|wedding|appoint|session|start|book|visit|class|date of/i.test(`${f.key} ${f.label}`),
-    );
+    ) ??
+    // Any other dated list (lessons, visits logged) still reads in date order, never in typing order.
+    fields.find((f) => f.type === "date");
   const shown = useMemo(
     () => {
       const picked =
@@ -456,7 +486,15 @@ export function Tracker({
       };
       // Settled entries (paid, done, picked up) sink below the open ones.
       const settled = (x: Record<string, unknown>) =>
-        fields.some((f) => f.type === "select" && finished.test(String(x[f.key] ?? "").trim())) ? 1 : 0;
+        fields.some(
+          (f) =>
+            (f.type === "select" && finished.test(String(x[f.key] ?? "").trim())) ||
+            (f.type === "checkbox" &&
+              /paid|done|complete|shipped|delivered|closed/i.test(`${f.key} ${f.label}`) &&
+              sameValue(x[f.key], true)),
+        )
+          ? 1
+          : 0;
       return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,8 +515,8 @@ export function Tracker({
   const narrow = typeof window !== "undefined" && window.innerWidth < 640;
   const [adding, setAdding] = useState(() => !narrow || list.items.length === 0);
   const add = () => {
-    const missing = fields.find((f) => f.required && (draft[f.key] === "" || draft[f.key] === undefined));
-    if (missing) return setError(`Add the ${missing.label.toLowerCase()} first.`);
+    const missing = missingIn(draft);
+    if (missing) return setError(`Add the ${rowLabel(missing).toLowerCase()} first${neededFor(missing)}.`);
     const clean = Object.fromEntries(
       fields.map((f) => [f.key, f.type === "money" || f.type === "number" ? (draft[f.key] === "" ? "" : num(draft[f.key])) : draft[f.key]]),
     );
@@ -493,6 +531,8 @@ export function Tracker({
   const [edit, setEdit] = useState<Record<string, unknown>>({});
   const save = () => {
     if (!editing) return;
+    const missing = missingIn(edit);
+    if (missing) return setError(`Add the ${rowLabel(missing).toLowerCase()} first${neededFor(missing)}.`);
     const clean = Object.fromEntries(
       fields
         .filter((f) => !f.compute)
@@ -507,6 +547,7 @@ export function Tracker({
     );
     list.update(editing, clean);
     setEditing(null);
+    setError("");
   };
 
   const control = (f: FieldDef, value: unknown, set: (v: unknown) => void, onEnter: () => void = add) => {
@@ -527,11 +568,23 @@ export function Tracker({
     );
   };
 
+  // An app that tracks money and whether it's paid always shows what's still unpaid,
+  // even when it was built without totals.
+  const shownTotals = useMemo((): TotalDef[] => {
+    if (totals.length > 0) return totals;
+    const amount =
+      fields.find((f) => f.type === "money" && f.compute) ??
+      fields.find((f) => f.type === "money" && /amount|total|price|fee|owed|due/i.test(`${f.key} ${f.label}`));
+    const paidBox = fields.find((f) => f.type === "checkbox" && /paid/i.test(`${f.key} ${f.label}`));
+    if (!amount || !paidBox) return [];
+    return [{ label: "Unpaid", sum: amount.key, where: { [paidBox.key]: false }, tone: "accent" }];
+  }, [totals, fields]);
+
   return (
     <App title={title} subtitle={subtitle} actions={actions}>
-      {totals.length > 0 && (
+      {shownTotals.length > 0 && (
         <Stats>
-          {totals.map((t) => (
+          {shownTotals.map((t) => (
             <Stat key={t.label} label={t.label} value={totalValue(t)} tone={t.tone} />
           ))}
         </Stats>
@@ -593,10 +646,17 @@ export function Tracker({
                     <Button variant="primary" onClick={save}>
                       Save
                     </Button>
-                    <Button variant="ghost" onClick={() => setEditing(null)}>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setEditing(null);
+                        setError("");
+                      }}
+                    >
                       Cancel
                     </Button>
                   </Row>
+                  {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
                 </li>
               ) : (
                 <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
@@ -607,7 +667,9 @@ export function Tracker({
                     </div>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
                       {fields
-                        .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)
+                        .filter(
+                          (f) => f !== main && f.type !== "select" && f.type !== "checkbox" && x[f.key] !== "" && x[f.key] !== undefined,
+                        )
                         .map((f) => (
                           <span key={f.key}>
                             <span className="text-faint">{rowLabel(f)}</span> {fieldValue(f, x[f.key])}
@@ -628,6 +690,24 @@ export function Tracker({
                         />
                       </div>
                     ))}
+                  {fields
+                    .filter((f) => f.type === "checkbox")
+                    .map((f) => {
+                      const on = x[f.key] === true || sameValue(x[f.key], true);
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => list.update(x.id, { [f.key]: !on })}
+                          className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                            on ? "bg-accent/15 text-accent" : "bg-white/[0.06] text-mute hover:text-ink"
+                          }`}
+                        >
+                          {on ? rowLabel(f) : `Not ${rowLabel(f).toLowerCase()}`}
+                        </button>
+                      );
+                    })}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
                     <Button
                       variant="ghost"

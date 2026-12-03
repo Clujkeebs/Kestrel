@@ -336,6 +336,12 @@ impl RealmStore {
             "name",
             "client",
             "customer",
+            "student",
+            "patient",
+            "member",
+            "guest",
+            "family",
+            "pet",
             "cafe",
             "café",
             "business",
@@ -418,6 +424,25 @@ impl RealmStore {
                                 .find(|(fk, _)| {
                                     fk.eq_ignore_ascii_case(k)
                                         || fk.to_lowercase().ends_with(&format!("{k}name"))
+                                })
+                                .map(|x| x.1.clone())
+                        })
+                        // Else the first word-like value: a lesson reads "Ethan Brooks", not
+                        // "$112.50" or "Dec 3, 2026".
+                        .or_else(|| {
+                            fields
+                                .iter()
+                                .find(|(_, v)| {
+                                    v.chars().any(char::is_alphabetic)
+                                        && chrono::NaiveDate::parse_from_str(
+                                            v.get(..10).unwrap_or(v),
+                                            "%Y-%m-%d",
+                                        )
+                                        .is_err()
+                                        && !matches!(
+                                            v.to_lowercase().as_str(),
+                                            "yes" | "no" | "true" | "false"
+                                        )
                                 })
                                 .map(|x| x.1.clone())
                         })

@@ -58,6 +58,15 @@ export function routineGist(prompt: string): string {
     .replace(/^(?:every|each|on)\s[^,]{1,40},\s*/i, "")
     .replace(/\s*\([^)]*\)?/g, "")
     .replace(/[.!?]$/, "")
+    // Written to the agent ("Remind the operator…", "Read the Lessons app and find…"): read as theirs.
+    .replace(/^remind (?:the operator|the user|me)\s+(?:every [^,]+?\s+)?(?:at [0-9: ]+(?:AM|PM)?\s+)?to\s+/i, "Reminder to ")
+    .replace(/\bthe (?:operator|user)'s\b/gi, "your")
+    .replace(/\bthe (?:operator|user)\b/gi, "you")
+    .replace(
+      /^read the (.+? app) and (find|list|check)/i,
+      (_m, app: string, verb: string) => `${verb.charAt(0).toUpperCase()}${verb.slice(1)} in the ${app}:`,
+    )
+    .replace(/: all /, ": ")
     .trim();
   if (first.length > 90) first = `${first.slice(0, 90).replace(/\s+\S*$/, "")}…`;
   return first.charAt(0).toUpperCase() + first.slice(1);
