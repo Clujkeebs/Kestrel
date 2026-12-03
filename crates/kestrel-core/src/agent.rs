@@ -820,7 +820,7 @@ fn app_data_tool_on(
                             Value::Number(n) => {
                                 format!("{k} {}", crate::search::money_or_plain(key, n.as_f64()?))
                             }
-                            Value::Null => format!("{k} cleared"),
+                            Value::Null => return None,
                             other => format!("{k} {other}"),
                         })
                     })
@@ -869,6 +869,15 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             .to_string()
     };
     Some(match call.name.as_str() {
+        "add_task" if output.contains("so it was moved to") => {
+            output
+                .split(" instead of added again")
+                .next()
+                .unwrap_or(output)
+                .replace("their list", "your list")
+                .to_string()
+                + "."
+        }
         "add_task" if output.contains("already on their list") => output
             .split(" is already on their list")
             .next()
@@ -2406,10 +2415,23 @@ async fn execute(
                 .memory
                 .clone()
                 .ok_or_else(|| "The mutation engine isn't available here.".to_string())?;
+            if call.name == "create_widget"
+                && ctx.unattended
+                && store
+                    .widgets()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|w| w.name == s(i, "name"))
+            {
+                return Err(format!(
+                    "Needs you: {} is already on their desktop and stays live by itself. Don't rebuild it in a routine; list any change under Needs you.",
+                    spaced(s(i, "name"))
+                ));
+            }
             if call.name == "create_widget" {
                 store
                     .apply_widget(s(i, "name"), s(i, "source"), &format!("agent: {}", s(i, "name")))
-                    .map(|w| format!("Widget {} is live on the desktop (version {}). They can revert it from the menu bar.", w.name, w.version))
+                    .map(|w| format!("The {} widget is on the desktop{}. They can revert it from the menu bar.", spaced(&w.name), if w.version > 1 { " (updated)" } else { "" }))
                     .map_err(|e| e.to_string())
             } else {
                 store
@@ -2456,7 +2478,7 @@ async fn execute(
                 .save_routine(&crate::routines::RoutineDraft {
                     id: existing.map(|r| r.id),
                     realm_id: realm,
-                    name: s(i, "name").into(),
+                    name: routine_name(s(i, "name")),
                     kind: s(i, "kind").into(),
                     target: s(i, "target").into(),
                     inputs,
@@ -2617,6 +2639,14 @@ async fn execute(
                                 // One chase per person, whatever day it lands on.
                                 || crate::tasks::same_followup(&t.title, &title))
                     }) {
+                        if !due.is_empty() && !t.due.is_empty() && due != t.due {
+                            if let Ok(m) = store.edit_task(&t.id, None, Some(&due)) {
+                                return Ok(format!(
+                                    "“{}” was already on their list, so it was moved to {} instead of added again. This one is handled: don't call add_task for it again.",
+                                    m.title, m.due
+                                ));
+                            }
+                        }
                         return Ok(format!(
                             "“{}” is already on their list (id {}) — not added again. This one is handled: don't call add_task for it again and don't say it failed.",
                             t.title, t.id
@@ -2869,7 +2899,10 @@ pub(crate) fn about_them(t: &str) -> String {
 /// A look change's note as they'll read it in Settings → Appearance: "Operator wants cream
 /// background" → "Cream background".
 pub(crate) fn look_note(note: &str) -> String {
-    let t = about_them(note);
+    // The why ("because dark is hard on Dev's eyes") is theirs to know; the note says what.
+    let what = note.split(" because ").next().unwrap_or(note);
+    let what = what.split(" so ").next().unwrap_or(what);
+    let t = about_them(what);
     let t = ["Wants ", "Prefers ", "Asked for ", "Requested "]
         .iter()
         .find_map(|p| t.strip_prefix(p))
@@ -3607,6 +3640,14 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if ctx.unattended && list_only_ask(&latest_ask) && changes_their_stuff(&call.name) {
+                results.push((
+                    call.id.clone(),
+                    "Not done: this routine only asks for a list. Report what you found — change nothing (no app edits, widgets or files). Anything that needs changing goes under \"Needs you\".".into(),
+                    true,
+                ));
+                continue;
+            }
             if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
                 if prepared.contains(&call.id) {
                     events.tool(ToolEvent {
@@ -3891,6 +3932,87 @@ fn claims_task_added(text: &str) -> bool {
                 .iter()
                 .any(|w| l.contains(w))
     })
+}
+
+/// A routine's name as a title, not its schedule or instructions: "Every Friday at 4pm list
+/// who hasn't paid" → "List who hasn't paid".
+pub(crate) fn routine_name(name: &str) -> String {
+    let mut t = name.trim().to_string();
+    let lower = t.to_lowercase();
+    if lower.starts_with("every ") || lower.starts_with("each ") || lower.starts_with("on ") {
+        // Drop the schedule: up to the first comma, or past "at <time>"/the day word.
+        let cut = t.find(',').map(|c| c + 1).or_else(|| {
+            let words: Vec<&str> = t.split_whitespace().collect();
+            let mut k = 2.min(words.len());
+            if words.get(k).is_some_and(|w| w.eq_ignore_ascii_case("at")) {
+                k += 2;
+            }
+            if words
+                .get(k)
+                .is_some_and(|w| ["am", "pm"].contains(&w.to_lowercase().as_str()))
+            {
+                k += 1;
+            }
+            (k < words.len()).then(|| t.find(words[k]).unwrap_or(0))
+        });
+        if let Some(c) = cut {
+            t = t[c..].trim().to_string();
+        }
+    }
+    let t = t
+        .split(['(', '.', ';'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let t = if t.chars().count() > 48 {
+        let cut: String = t.chars().take(48).collect();
+        cut.rsplit_once(' ').map(|x| x.0.to_string()).unwrap_or(cut)
+    } else {
+        t
+    };
+    let mut c = t.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => name.trim().to_string(),
+    }
+}
+
+/// A routine that only asks to see something: "list who hasn't paid", "summarize my week".
+pub(crate) fn list_only_ask(ask: &str) -> bool {
+    let a = ask.to_lowercase();
+    let reads = [
+        "list", "show", "summar", "tell me", "report", "what's", "what is", "who ", "how many",
+        "check", "review", "look at",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    let writes = [
+        "add ", "update", "mark", "change", "build", "create", "make ", "write", "draft", "save",
+        "task", "remind", "remove", "delete", "move", "import", "log ", "record", "fix", "set ",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    reads && !writes
+}
+
+/// Tools that change their apps, widgets or files.
+fn changes_their_stuff(name: &str) -> bool {
+    matches!(
+        name,
+        "add_to_app"
+            | "update_app_item"
+            | "remove_app_item"
+            | "import_into_app"
+            | "create_widget"
+            | "remove_widget"
+            | "create_app"
+            | "write_file"
+            | "move_to_trash"
+            | "add_task"
+            | "complete_task"
+            | "set_appearance"
+    )
 }
 
 /// "Draft a text to Linda" / "write a reply to Tom": the answer is the words in the chat,
@@ -4202,6 +4324,19 @@ mod tests {
             "Their accent color preference is cream"
         );
         assert_eq!(spaced("DueThisWeek"), "Due This Week");
+        assert!(list_only_ask("Every Friday at 4pm list who hasn't paid"));
+        assert_eq!(
+            routine_name("Every Friday at 4pm list who hasn't paid"),
+            "List who hasn't paid"
+        );
+        assert_eq!(
+            routine_name("Every Monday, chase late invoices (amount and days late)"),
+            "Chase late invoices"
+        );
+        assert_eq!(routine_name("Weekly invoice check"), "Weekly invoice check");
+        assert!(!list_only_ask(
+            "Every Monday list who hasn't paid and add a task for each"
+        ));
         assert_eq!(
             look_note("Operator wants cream background"),
             "Cream background"

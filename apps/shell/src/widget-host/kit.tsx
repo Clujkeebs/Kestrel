@@ -465,7 +465,28 @@ export function Tracker({
     if (narrow) setAdding(false);
   };
 
-  const control = (f: FieldDef, value: unknown, set: (v: unknown) => void) => {
+  // Editing a row in place: the same fields as adding, saved over that row.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [edit, setEdit] = useState<Record<string, unknown>>({});
+  const save = () => {
+    if (!editing) return;
+    const clean = Object.fromEntries(
+      fields
+        .filter((f) => !f.compute)
+        .map((f) => [
+          f.key,
+          f.type === "money" || f.type === "number"
+            ? edit[f.key] === "" || edit[f.key] === undefined
+              ? ""
+              : num(edit[f.key])
+            : edit[f.key],
+        ]),
+    );
+    list.update(editing, clean);
+    setEditing(null);
+  };
+
+  const control = (f: FieldDef, value: unknown, set: (v: unknown) => void, onEnter: () => void = add) => {
     if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} onChange={set} />;
     if (f.type === "checkbox")
       return <input type="checkbox" className="size-5" checked={!!value} onChange={(e) => set(e.target.checked)} />;
@@ -478,7 +499,7 @@ export function Tracker({
         placeholder={f.placeholder ?? (f.type === "money" ? "0.00" : "")}
         value={String(value ?? "")}
         onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && add()}
+        onKeyDown={(e) => e.key === "Enter" && onEnter()}
       />
     );
   };
@@ -535,41 +556,71 @@ export function Tracker({
           />
         ) : (
           <ul className="divide-y divide-white/[0.06]">
-            {shown.map((x) => (
-              <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
-                <div className="min-w-[160px] flex-1">
-                  <div className="flex items-center gap-2 text-[14px] text-ink">
-                    {fieldValue(main, x[main.key])}
-                    {isLate(x) && <span className="rounded-full bg-danger/15 px-2 py-px text-[11px] font-medium text-danger">Late</span>}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
+            {shown.map((x) =>
+              editing === x.id ? (
+                <li key={x.id} className="py-2.5" aria-label={`Edit ${String(x[main.key] ?? itemName)}`}>
+                  <Row>
                     {fields
-                      .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)
+                      .filter((f) => !f.compute)
                       .map((f) => (
-                        <span key={f.key}>
-                          <span className="text-faint">{f.label}</span> {fieldValue(f, x[f.key])}
-                        </span>
+                        <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
+                          {control(f, edit[f.key], (v) => setEdit((d) => ({ ...d, [f.key]: v })), save)}
+                        </Field>
                       ))}
-                  </div>
-                </div>
-                {fields
-                  .filter((f) => f.type === "select")
-                  .map((f) => (
-                    <div key={f.key} className="w-[130px]">
-                      <Select
-                        options={f.options ?? []}
-                        value={String(x[f.key] ?? "")}
-                        // Not set yet shows as not set, never as the first choice.
-                        placeholder={String(x[f.key] ?? "") === "" ? "—" : undefined}
-                        onChange={(v) => list.update(x.id, { [f.key]: v })}
-                      />
+                    <Button variant="primary" onClick={save}>
+                      Save
+                    </Button>
+                    <Button variant="ghost" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                  </Row>
+                </li>
+              ) : (
+                <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
+                  <div className="min-w-[160px] flex-1">
+                    <div className="flex items-center gap-2 text-[14px] text-ink">
+                      {fieldValue(main, x[main.key])}
+                      {isLate(x) && <span className="rounded-full bg-danger/15 px-2 py-px text-[11px] font-medium text-danger">Late</span>}
                     </div>
-                  ))}
-                <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
-                  Remove
-                </Button>
-              </li>
-            ))}
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
+                      {fields
+                        .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)
+                        .map((f) => (
+                          <span key={f.key}>
+                            <span className="text-faint">{f.label}</span> {fieldValue(f, x[f.key])}
+                          </span>
+                        ))}
+                    </div>
+                  </div>
+                  {fields
+                    .filter((f) => f.type === "select")
+                    .map((f) => (
+                      <div key={f.key} className="w-[130px]">
+                        <Select
+                          options={f.options ?? []}
+                          value={String(x[f.key] ?? "")}
+                          // Not set yet shows as not set, never as the first choice.
+                          placeholder={String(x[f.key] ?? "") === "" ? "—" : undefined}
+                          onChange={(v) => list.update(x.id, { [f.key]: v })}
+                        />
+                      </div>
+                    ))}
+                  <Button
+                    variant="ghost"
+                    aria-label="Edit"
+                    onClick={() => {
+                      setEdit({ ...list.items.find((i) => i.id === x.id) });
+                      setEditing(x.id);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
+                    Remove
+                  </Button>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </Section>

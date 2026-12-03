@@ -681,8 +681,9 @@ mod quick_task_tests {
                 None,
             )
             .unwrap();
-        assert!(reply.contains("already on your list"), "{reply}");
+        assert!(reply.contains("moved it to Fri"), "{reply}");
         assert_eq!(s.tasks(0).unwrap().len(), 1);
+        assert!(!s.tasks(0).unwrap()[0].due.is_empty());
         let reply = s
             .quick_add_task(&r, "Remind me Friday to get after Sam about the van", None)
             .unwrap();
@@ -720,11 +721,21 @@ impl RealmStore {
                     || same_task(&t.title, &title)
                     || same_followup(&t.title, &title))
         }) {
-            format!(
-                "“{}” is already on your list{}, so I didn't add a second one.",
-                t.title,
-                fmt_due(&t.due)
-            )
+            if !due.is_empty() && due != t.due {
+                // Same chase, new day: move the one they have.
+                let moved = self.edit_task(&t.id, None, Some(&due)).ok()?;
+                format!(
+                    "“{}” was already on your list, so I moved it{} instead of adding a second one.",
+                    moved.title,
+                    fmt_due(&moved.due).replace(" — due", " to")
+                )
+            } else {
+                format!(
+                    "“{}” is already on your list{}, so I didn't add a second one.",
+                    t.title,
+                    fmt_due(&t.due)
+                )
+            }
         } else {
             let t = self.add_task(realm_id, &title, &due, "", "you").ok()?;
             format!("Added “{}” to your tasks{}.", t.title, fmt_due(&t.due))

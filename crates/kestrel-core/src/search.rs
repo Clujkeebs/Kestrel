@@ -361,7 +361,15 @@ impl RealmStore {
                         })
                         .filter_map(|(k, v)| match v {
                             serde_json::Value::String(s) if !s.trim().is_empty() => {
-                                Some((k.clone(), s.trim().to_string()))
+                                let t = s.trim();
+                                // "2026-09-01" → "Sep 1, 2026", as everywhere else in Kestrel.
+                                let t = chrono::NaiveDate::parse_from_str(
+                                    t.get(..10).unwrap_or(t),
+                                    "%Y-%m-%d",
+                                )
+                                .map(|d| d.format("%b %-d, %Y").to_string())
+                                .unwrap_or_else(|_| t.to_string());
+                                Some((k.clone(), t))
                             }
                             // Long numbers are stamps and ids, not something they typed.
                             serde_json::Value::Number(n) if n.to_string().len() < 10 => {
@@ -469,7 +477,8 @@ pub(crate) fn is_money_key(key: &str) -> bool {
     let k = key.to_lowercase();
     [
         "owed", "owe", "price", "amount", "cost", "total", "rate", "balance", "fee", "paid",
-        "deposit", "revenue", "income", "spent", "budget", "profit",
+        "deposit", "revenue", "income", "spent", "budget", "profit", "retainer", "charge",
+        "salary", "wage",
     ]
     .iter()
     .any(|w| k.contains(w))

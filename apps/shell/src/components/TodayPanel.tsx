@@ -350,6 +350,7 @@ export function TodayPanel() {
 
   // One tap clears everything Kestrel put on the list that they haven't done.
   const fromKestrel = tasks.filter((t) => t.source === "agent" && !t.doneAt);
+  const [confirmClear, setConfirmClear] = useState(false);
   const clearKestrels = async () => {
     const ids = new Set(fromKestrel.map((t) => t.id));
     setTasks((l) => l.filter((x) => !ids.has(x.id)));
@@ -391,15 +392,33 @@ export function TodayPanel() {
                 ? "Nothing on your list."
                 : `${open} thing${open === 1 ? "" : "s"} on your list${groups[0]?.key === "late" ? `, ${groups[0].items.length} overdue` : ""}.`}
           {fromKestrel.length >= 2 && " "}
-          {fromKestrel.length >= 2 && (
-            <button
-              className="relative ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
-              onClick={() => void clearKestrels()}
-              data-testid="clear-kestrel-tasks"
-            >
-              Clear the {fromKestrel.length} Kestrel added
-            </button>
-          )}
+          {fromKestrel.length >= 2 &&
+            (confirmClear ? (
+              <span className="ml-2 text-[12.5px] text-mute" role="group" aria-label="Confirm clearing">
+                Remove the {fromKestrel.length} tasks Kestrel added?{" "}
+                <button
+                  className="ml-1 font-medium text-danger hover:underline"
+                  onClick={() => {
+                    setConfirmClear(false);
+                    void clearKestrels();
+                  }}
+                  data-testid="clear-kestrel-confirm"
+                >
+                  Remove
+                </button>
+                <button className="ml-2 text-faint hover:text-ink hover:underline" onClick={() => setConfirmClear(false)}>
+                  Keep
+                </button>
+              </span>
+            ) : (
+              <button
+                className="relative ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
+                onClick={() => setConfirmClear(true)}
+                data-testid="clear-kestrel-tasks"
+              >
+                Clear the {fromKestrel.length} Kestrel added
+              </button>
+            ))}
         </p>
       </header>
 
