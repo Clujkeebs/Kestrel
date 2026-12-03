@@ -365,7 +365,7 @@ impl RealmStore {
                             }
                             // Long numbers are stamps and ids, not something they typed.
                             serde_json::Value::Number(n) if n.to_string().len() < 10 => {
-                                Some((k.clone(), n.to_string()))
+                                Some((k.clone(), money_or_plain(k, n.as_f64().unwrap_or(0.0))))
                             }
                             _ => None,
                         })
@@ -461,6 +461,35 @@ impl RealmStore {
                 })
                 .collect(),
         })
+    }
+}
+
+/// A field that holds money ("owed", "price", "ratePerClean").
+pub(crate) fn is_money_key(key: &str) -> bool {
+    let k = key.to_lowercase();
+    [
+        "owed", "owe", "price", "amount", "cost", "total", "rate", "balance", "fee", "paid",
+        "deposit", "revenue", "income", "spent", "budget", "profit",
+    ]
+    .iter()
+    .any(|w| k.contains(w))
+        && !["date", "since", "status", "_at", "on"]
+            .iter()
+            .any(|w| k.ends_with(w))
+}
+
+/// 90 in an "owed" field → "$90"; 4 in "sessionsLeft" → "4".
+pub(crate) fn money_or_plain(key: &str, n: f64) -> String {
+    if is_money_key(key) {
+        if n.fract() == 0.0 {
+            format!("${}", n as i64)
+        } else {
+            format!("${n:.2}")
+        }
+    } else if n.fract() == 0.0 {
+        format!("{}", n as i64)
+    } else {
+        format!("{n}")
     }
 }
 

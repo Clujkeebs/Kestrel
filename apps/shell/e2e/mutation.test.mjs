@@ -23,7 +23,7 @@ test("/mutate builds a live sandboxed widget, it talks back through the SDK, and
   await page.keyboard.press("Control+k");
   await page.keyboard.type("/mutate today's eBay profit");
   await page.keyboard.press("Enter");
-  const frame = page.frameLocator('iframe[title="ProfitToday widget"]');
+  const frame = page.frameLocator('iframe[title="Profit Today widget"]');
   await frame.getByText("$128.40").waitFor({ timeout: 8000 });
   assert.match(await frame.locator("body").innerText(), /eBay Resell/, "SDK delivered realm state into the sandbox");
 
@@ -43,7 +43,7 @@ test("/mutate builds a live sandboxed widget, it talks back through the SDK, and
   await page.getByTestId("revert-confirm").getByText("Undo adding ProfitToday?").waitFor();
   await page.getByTestId("revert-confirm").getByRole("button", { name: "Undo", exact: true }).click();
   await page.waitForTimeout(400);
-  assert.equal(await page.locator('iframe[title="ProfitToday widget"]').count(), 0, "reverted");
+  assert.equal(await page.locator('iframe[title="Profit Today widget"]').count(), 0, "reverted");
   assert.equal(await page.locator("[role=status]").filter({ hasText: "Undid adding ProfitToday" }).count(), 1);
   assert.equal(await page.getByRole("button", { name: "Undo the last widget change" }).count(), 0, "nothing left to revert");
   assert.deepEqual(errors, []);

@@ -4,9 +4,15 @@ export const DOCK_RESERVE = 104;
 export const EDGE = 8;
 
 /** Where the Today panel ends (it sits on the left: 16 or 24px in, up to 400 wide). */
+/** Today's width beside widgets: as wide as leaves one widget column (~300px), 400–560px. */
+export function todayWidth(vw: number): number {
+  const left = vw >= 640 ? 24 : 16;
+  return Math.min(vw - 32, Math.max(400, Math.min(560, vw - left - 16 - 300 - 24)));
+}
+
 export function todayRight(vw: number): number {
   const left = vw >= 640 ? 24 : 16;
-  return left + Math.min(400, vw - 32) + 16;
+  return left + todayWidth(vw) + 16;
 }
 
 /** Widgets need this much free wallpaper beside Today; with less, they live in Today's list. */

@@ -16,6 +16,7 @@ import { useShell } from "../stores/shellStore";
 import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame, WidgetState } from "../widget-host/protocol";
 import { forge, onAppData, widgetHostUrl } from "../lib/host";
+import { spaced } from "../lib/plainName";
 
 const APP_NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
 
@@ -188,7 +189,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   return (
     <iframe
       ref={frame}
-      title={`${widget.name} widget`}
+      title={`${spaced(widget.name)} widget`}
       src={WIDGET_HOST_URL()}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"

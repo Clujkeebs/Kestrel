@@ -331,6 +331,12 @@ function fieldValue(f: FieldDef, raw: unknown) {
 }
 
 /** "No", "no", false and "" are the same answer: an agent and the form may write it differently. */
+/** A new entry starts open: "Unpaid", not "Paid"; "To do", not "Done" — whatever order the options are in. */
+export function openOption(options: string[] | undefined): string {
+  const done = /^(paid|done|complete[d]?|sold|shipped|closed|delivered|finished|cancel+ed|archived|yes)$/i;
+  return options?.find((o) => !done.test(o.trim())) ?? options?.[0] ?? "";
+}
+
 export function sameValue(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => {
     if (v === true) return "yes";
@@ -370,7 +376,7 @@ export function Tracker({
     Object.fromEntries(
       fields.map((f) => [
         f.key,
-        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? (f.options?.[0] ?? "") : ""),
+        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? openOption(f.options) : ""),
       ]),
     );
   const [draft, setDraft] = useState<Record<string, unknown>>(blank);

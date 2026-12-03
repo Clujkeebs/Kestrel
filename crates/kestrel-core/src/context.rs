@@ -381,6 +381,9 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
     {
         return false;
     }
+    if closes_task(&lower) && !called.iter().any(|c| c == "complete_task") {
+        return false;
+    }
     route(&[ask])
         .iter()
         .filter(|g| ACTIONS.contains(g) || (**g == "appdata" && data_act))
@@ -476,12 +479,32 @@ pub fn plan_missing(plan: &str, called: &[String]) -> Vec<&'static str> {
 }
 
 /// What `request_covered` found missing, in words the model can act on.
+/// "close her task", "tick it off", "mark the task done": a to-do to finish.
+fn closes_task(lower: &str) -> bool {
+    lower.contains("task")
+        && [
+            "close",
+            "tick",
+            "check off",
+            "cross off",
+            "mark it done",
+            "mark the task done",
+            "complete",
+            "finish",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
+}
+
 pub fn missing_work(ask: &str, called: &[String]) -> Vec<&'static str> {
     let lower = ask.to_lowercase();
     let has = |names: &[&str]| called.iter().any(|c| names.contains(&c.as_str()));
     let mut out = Vec::new();
     if (lower.contains("ship by") || lower.contains("ships by")) && !has(&["add_task"]) {
         out.push("a task \"Ship <item>\" due on the ship-by date (add_task)");
+    }
+    if closes_task(&lower) && !has(&["complete_task"]) {
+        out.push("ticking off their task (complete_task; list_tasks for the id)");
     }
     let writes = [
         "add_to_app",
@@ -643,6 +666,13 @@ mod tests {
         assert_eq!(missing_work(sold, &called(&["update_app_item"])).len(), 1);
         assert_eq!(missing_work(sold, &called(&["read_app"])).len(), 2);
         assert!(missing_work(sold, &called(&["update_app_item", "add_task"])).is_empty());
+        let paid = "Priya paid. Mark her paid and close her task";
+        assert!(!request_covered(paid, &called(&["update_app_item"])));
+        assert_eq!(missing_work(paid, &called(&["update_app_item"])).len(), 1);
+        assert!(request_covered(
+            paid,
+            &called(&["update_app_item", "complete_task"])
+        ));
         // What the app is for, not data to add: done once it's built.
         assert!(request_covered(
             "Build me a small app to log my car mileage: date, miles, purpose.",

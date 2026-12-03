@@ -810,12 +810,19 @@ fn app_data_tool_on(
                 let said: Vec<String> = changes
                     .iter()
                     .filter(|(k, _)| k.as_str() != "id")
-                    .map(|(k, v)| {
-                        let k = field_label(k, &labels);
-                        match v {
+                    .filter_map(|(key, v)| {
+                        let k = field_label(key, &labels);
+                        Some(match v {
+                            Value::String(t) if t.trim().is_empty() => return None,
                             Value::String(t) => format!("{k} {t}"),
+                            Value::Bool(true) => format!("{k}: yes"),
+                            Value::Bool(false) => format!("{k}: no"),
+                            Value::Number(n) => {
+                                format!("{k} {}", crate::search::money_or_plain(key, n.as_f64()?))
+                            }
+                            Value::Null => format!("{k} cleared"),
                             other => format!("{k} {other}"),
-                        }
+                        })
                     })
                     .collect();
                 if let Some(obj) = row.as_object_mut() {
@@ -829,7 +836,13 @@ fn app_data_tool_on(
                 // Says what changed ("Mew ex in Card Inventory: status Sold, price 55").
                 match name {
                     Some(n) if !said.is_empty() => {
-                        format!("Updated {n} in {}: {}.", app.title, said.join(", "))
+                        let said = said.join(", ");
+                        let mut c = said.chars();
+                        let said: String = match c.next() {
+                            Some(f) => f.to_uppercase().chain(c).collect(),
+                            None => said,
+                        };
+                        format!("Updated {n} in {}: {said}.", app.title)
                     }
                     _ => format!("Updated the entry in {}.", app.title),
                 }
@@ -886,11 +899,11 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
             let stem = name.rsplit_once('.').map(|x| x.0).unwrap_or(name);
             match (verb, dir.ends_with("Drafts")) {
-                ("Updated", true) => format!(
-                    "Updated your draft “{stem}” (it replaces the earlier one). It's below."
-                ),
+                ("Updated", true) => {
+                    format!("Updated your draft “{stem}” (it replaces the earlier one).")
+                }
                 (_, true) => {
-                    format!("Drafted “{stem}”. It's below, and in Files → Kestrel → Drafts.")
+                    format!("Drafted “{stem}” — it's in Files → Kestrel → Drafts.")
                 }
                 ("Updated", false) => format!("Updated {name}."),
                 _ if dir.is_empty() => format!("Saved {name} in your home folder."),
@@ -1561,11 +1574,6 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
         "sure",
         "ok",
     ];
-    // Short cues ("go", "ok") as whole words, so "booking" or "good" don't count. Adding
-    // records ("add these clients") or naming an app isn't a request to rebuild it.
-    if said(CHANGE) {
-        return None;
-    }
     let (store, realm) = ctx.memory.as_ref()?;
     let name = s(&call.input, "name");
     let exists = match call.name.as_str() {
@@ -1577,6 +1585,57 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
             .any(|w| w.name == name),
         _ => !store.routines(Some(realm)).unwrap_or_default().is_empty(),
     };
+    // Does the ask name this widget or app ("the who owes me widget", "Clients app")?
+    let named = {
+        let title = s(&call.input, "title");
+        let words: Vec<String> = spaced(name)
+            .split_whitespace()
+            .chain(title.split_whitespace())
+            .map(str::to_lowercase)
+            .filter(|w| w.len() >= 4)
+            .collect();
+        said(&["widget", "app ", " app"]) || words.iter().any(|w| ask.contains(w.as_str()))
+    };
+    if exists && call.name != "schedule_routine" && !named {
+        // "make it white" is about the look; "every Friday at 5…" is about a routine. Neither
+        // is a request to rebuild a widget or app that's already there.
+        const LOOK_ONLY: &[&str] = &[
+            "white",
+            "cream",
+            "dark",
+            "light",
+            "theme",
+            "color",
+            "colour",
+            "background",
+            "accent",
+            "font",
+            "wallpaper",
+            "hard on my eyes",
+            "look",
+        ];
+        const ROUTINE_ONLY: &[&str] = &[
+            "every ",
+            "routine",
+            "schedule",
+            "daily",
+            "weekly",
+            "each week",
+            "each day",
+            "remind me",
+        ];
+        if said(LOOK_ONLY) || said(ROUTINE_ONLY) {
+            return Some(format!(
+                "Not done: {name} is already set up and they didn't ask to change it. Do only what they asked: \"{}\"",
+                latest_ask.chars().take(300).collect::<String>()
+            ));
+        }
+    }
+    // Short cues ("go", "ok") as whole words, so "booking" or "good" don't count. Adding
+    // records ("add these clients") or naming an app isn't a request to rebuild it.
+    if said(CHANGE) {
+        return None;
+    }
     exists.then(|| {
         format!(
             "Not done: {name} is already set up and their latest message doesn't ask to build or change anything. Don't rebuild. Do exactly what they asked: \"{}\" — if it's writing, write it in your reply.",
@@ -1793,7 +1852,7 @@ fn summary(c: &ToolCall) -> String {
             "" => "Change the look of Kestrel".to_string(),
             n => format!(
                 "Change the look: {}",
-                about_them(n).chars().take(80).collect::<String>()
+                look_note(n).chars().take(80).collect::<String>()
             ),
         },
         other => match crate::mcp::split_tool_name(other) {
@@ -2333,10 +2392,10 @@ async fn execute(
                 .ok_or_else(|| "Appearance changes aren't available here.".to_string())?;
             let patch = i.get("patch").cloned().unwrap_or(Value::Null);
             store
-                .set_appearance(&patch, s(i, "note"))
+                .set_appearance(&patch, &look_note(s(i, "note")))
                 .map(|a| {
                     format!(
-                        "Done: the new look is live (palette {}, accent {}, font {}, chat {}). The operator can undo it in Settings → Appearance.",
+                        "Done: the new look is live (palette {}, accent {}, font {}, chat {}). They can undo it in Settings → Appearance.",
                         a.palette, a.accent, a.font, a.chat
                     )
                 })
@@ -2559,7 +2618,7 @@ async fn execute(
                                 || crate::tasks::same_followup(&t.title, &title))
                     }) {
                         return Ok(format!(
-                            "“{}” is already on their list (id {}) — not added again.",
+                            "“{}” is already on their list (id {}) — not added again. This one is handled: don't call add_task for it again and don't say it failed.",
                             t.title, t.id
                         ));
                     }
@@ -2674,6 +2733,40 @@ fn file_name(path: &str) -> &str {
 }
 
 /// Words that describe the conversation or the agent's own progress, not the person.
+/// A task that's really the assistant's next interview question about them, phrased in the
+/// third person ("Ask Maya what eats their time each week", "Follow up with the user").
+pub(crate) fn note_to_self_task(title: &str) -> bool {
+    let t = title.to_lowercase();
+    (t.starts_with("ask ")
+        && [
+            "their time",
+            "their week",
+            "their business",
+            "their work",
+            "their day",
+            "their look",
+            "what eats",
+            "setup",
+            "set up",
+            "kestrel",
+            "preference",
+            "how they",
+            "what they",
+            "which they",
+        ]
+        .iter()
+        .any(|w| t.contains(w)))
+        || [
+            "the user",
+            "the operator",
+            "setup question",
+            "finish setup",
+            "set up kestrel",
+        ]
+        .iter()
+        .any(|w| t.contains(w))
+}
+
 pub(crate) fn about_this_chat(content: &str) -> bool {
     let c = content.to_lowercase();
     [
@@ -2704,14 +2797,21 @@ pub(crate) fn about_this_chat(content: &str) -> bool {
         "did not say",
         "is frustrated",
         "complained",
+        "setup question",
+        "question 1 of",
+        "question 2 of",
+        "question 3 of",
+        "question 4 of",
+        "of 4 pending",
+        "still to ask",
+        "to be asked",
+        "ask them",
+        "ask the user",
     ]
     .iter()
     .any(|w| c.contains(w))
 }
 
-/// A memory the person never gave: most of its words appear nowhere in what they wrote or
-/// in what a tool returned (a file, a search). Weak models "answer" their own interview
-/// questions and save the guesses; this stops that deterministically.
 /// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
 pub(crate) fn spaced(name: &str) -> String {
     let mut out = String::new();
@@ -2766,6 +2866,23 @@ pub(crate) fn about_them(t: &str) -> String {
         .to_string()
 }
 
+/// A look change's note as they'll read it in Settings → Appearance: "Operator wants cream
+/// background" → "Cream background".
+pub(crate) fn look_note(note: &str) -> String {
+    let t = about_them(note);
+    let t = ["Wants ", "Prefers ", "Asked for ", "Requested "]
+        .iter()
+        .find_map(|p| t.strip_prefix(p))
+        .unwrap_or(&t)
+        .trim_start_matches("a ")
+        .trim_start_matches("an ");
+    let mut c = t.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
 /// A memory about colors or the theme saved while they were asking for a new look: the
 /// model is noting the wish instead of doing it.
 pub(crate) fn look_wish_as_memory(content: &str, ask: &str) -> bool {
@@ -2794,6 +2911,9 @@ pub(crate) fn look_wish_as_memory(content: &str, ask: &str) -> bool {
         && asks.iter().any(|w| a.contains(w))
 }
 
+/// A memory the person never gave: most of its words appear nowhere in what they wrote or
+/// in what a tool returned (a file, a search). Weak models "answer" their own interview
+/// questions and save the guesses; this stops that deterministically.
 pub(crate) fn ungrounded_memory(content: &str, heard: &str) -> bool {
     const SKIP: &[&str] = &[
         "prefer",
@@ -2902,6 +3022,13 @@ async fn handle_call(
         let msg = "The tool input wasn't valid JSON — please retry the call.".to_string();
         events.tool(ev("error", Some(msg.clone())));
         return (msg, true);
+    }
+    // A to-do for the assistant itself ("Ask Maya what eats their time"): their list is theirs.
+    if call.name == "add_task" && note_to_self_task(s(&call.input, "title")) {
+        return (
+            "Not added: that's your own question for them, not their to-do. Ask it in your reply instead, once.".into(),
+            false,
+        );
     }
     // A memory about this chat itself ("still awaiting their answer") isn't a fact about them:
     // it's dropped quietly, with no step in the chat, and the model is told why.
@@ -4057,6 +4184,13 @@ mod tests {
             "User hasn't answered the look question yet"
         ));
         assert!(!about_this_chat("Ships orders every Monday and Thursday"));
+        assert!(about_this_chat(
+            "Setup question 1 of 4 pending: what eats their time each week"
+        ));
+        assert!(note_to_self_task("Ask Maya what eats their time each week"));
+        assert!(!note_to_self_task("Ask Priya for the $90"));
+        assert!(!note_to_self_task("Ask Priya about their dog's meds"));
+        assert!(!note_to_self_task("Ask the vet about Biscuit's shots"));
         assert!(!about_this_chat("Prefers a soft teal look"));
         let heard = r#"{"role":"user","content":"I groom dogs. About 40 regulars, bookings are a mess in my texts and people forget deposits. Pet notes are on paper."}"#;
         assert_eq!(
@@ -4068,6 +4202,10 @@ mod tests {
             "Their accent color preference is cream"
         );
         assert_eq!(spaced("DueThisWeek"), "Due This Week");
+        assert_eq!(
+            look_note("Operator wants cream background"),
+            "Cream background"
+        );
         assert_eq!(spaced("total_owed"), "total owed");
         assert!(look_wish_as_memory(
             "Operator's accent color preference is cream",
@@ -4472,6 +4610,22 @@ mod tests {
         );
         assert!(unasked_rebuild(&look, "make the background cream", &c).is_none());
         assert!(unasked_rebuild(&look, "Build it.", &c).is_none());
+        assert!(
+            unasked_rebuild(&app, "make it white, the dark is hard on my eyes", &c).is_some(),
+            "a look request doesn't rebuild an app"
+        );
+        assert!(
+            unasked_rebuild(
+                &app,
+                "Every Friday at 5pm make me a list of who still owes money",
+                &c
+            )
+            .is_some(),
+            "a routine request doesn't rebuild an app"
+        );
+        assert!(
+            unasked_rebuild(&app, "make the Appointments app show phone numbers", &c).is_none()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -5,15 +5,7 @@ import { diffLines } from "../lib/diff";
 import { hasHost, mutations } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useMutations } from "../stores/mutationStore";
-
-/** "DueThisWeek" → "Due This Week": widgets keep code names; people read words. */
-export function spaced(name: string): string {
-  return name
-    .replace(/[_-]+/g, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+import { spaced } from "../lib/plainName";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -114,7 +106,7 @@ export function WidgetHistoryPane() {
                   </span>
                   <span className="truncate text-[11px] text-mute">
                     {m.status === "reverted" ? "reverted · " : ""}
-                    {m.prompt || "—"} · {relativeTime(m.createdAt)}
+                    {m.prompt.startsWith("agent: ") ? "by Kestrel" : m.prompt || "—"} · {relativeTime(m.createdAt)}
                   </span>
                 </button>
               </li>

@@ -12,6 +12,7 @@ import { useVault } from "../stores/vaultStore";
 import { canRevert, useMutations } from "../stores/mutationStore";
 import { selectFocusedId, useWindows } from "../stores/windowStore";
 import { KestrelGlyph } from "./KestrelGlyph";
+import { spaced } from "../lib/plainName";
 
 function anchor(e: MouseEvent<HTMLElement>, align: "left" | "right" | "center" = "left") {
   const r = e.currentTarget.getBoundingClientRect();
@@ -201,7 +202,7 @@ function RevertButton() {
   return (
     <button
       aria-label="Undo the last widget change"
-      title={`Undo the last widget change (${last.action} ${last.widget})`}
+      title={`Undo the last widget change (${last.action} ${spaced(last.widget)})`}
       onClick={() => setAsking(true)}
       className="flex h-[22px] items-center gap-1 rounded-[6px] px-1.5 text-[11px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
     >

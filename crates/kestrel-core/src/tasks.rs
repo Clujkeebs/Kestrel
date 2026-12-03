@@ -667,6 +667,27 @@ mod quick_task_tests {
         assert!(q("What's on my list").is_none());
         assert!(q("Remind me to ship Monday or Tuesday").is_none());
     }
+
+    #[test]
+    fn a_quick_chase_for_someone_already_chased_adds_nothing() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        let r = s.list().unwrap()[0].id.clone();
+        s.add_task(&r, "Chase Priya for the $90 she owes", "", "", "agent")
+            .unwrap();
+        let reply = s
+            .quick_add_task(
+                &r,
+                "Remind me Friday to get after Priya about the money",
+                None,
+            )
+            .unwrap();
+        assert!(reply.contains("already on your list"), "{reply}");
+        assert_eq!(s.tasks(0).unwrap().len(), 1);
+        let reply = s
+            .quick_add_task(&r, "Remind me Friday to get after Sam about the van", None)
+            .unwrap();
+        assert!(reply.contains("“Get after Sam about the van”"), "{reply}");
+    }
 }
 
 impl RealmStore {
@@ -684,11 +705,30 @@ impl RealmStore {
             .and_then(day_from)
             .unwrap_or_else(|| chrono::Local::now().date_naive());
         let due = resolve_due(&due, today).ok()?;
-        let t = self.add_task(realm_id, &title, &due, "", "you").ok()?;
-        let when = chrono::NaiveDate::parse_from_str(&t.due, "%Y-%m-%d")
-            .map(|d| format!(" — due {}", d.format("%a %b %-d")))
-            .unwrap_or_default();
-        let reply = format!("Added “{}” to your tasks{when}.", t.title);
+        let title = tidy_title(&title);
+        let fmt_due = |d: &str| {
+            chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                .map(|d| format!(" — due {}", d.format("%a %b %-d")))
+                .unwrap_or_default()
+        };
+        // Already on the list (the same chase in other words included): say so, add nothing.
+        let open = self.tasks(0).ok()?;
+        let reply = if let Some(t) = open.iter().find(|t| {
+            t.done_at.is_none()
+                && t.realm_id == realm_id
+                && (t.title.eq_ignore_ascii_case(&title)
+                    || same_task(&t.title, &title)
+                    || same_followup(&t.title, &title))
+        }) {
+            format!(
+                "“{}” is already on your list{}, so I didn't add a second one.",
+                t.title,
+                fmt_due(&t.due)
+            )
+        } else {
+            let t = self.add_task(realm_id, &title, &due, "", "you").ok()?;
+            format!("Added “{}” to your tasks{}.", t.title, fmt_due(&t.due))
+        };
         self.append_user(realm_id, ask).ok()?;
         self.append_reply(
             realm_id,

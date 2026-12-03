@@ -53,8 +53,14 @@ export function routineGist(prompt: string): string {
     .replace(/\[[^\]]*\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  const first = t.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? t;
-  return first.length > 110 ? `${first.slice(0, 107).trimEnd()}…` : first;
+  let first = (t.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? t)
+    // The schedule shows beside it: "Every Friday at 5pm, look in…" → "Look in…".
+    .replace(/^(?:every|each|on)\s[^,]{1,40},\s*/i, "")
+    .replace(/\s*\([^)]*\)?/g, "")
+    .replace(/[.!?]$/, "")
+    .trim();
+  if (first.length > 90) first = `${first.slice(0, 90).replace(/\s+\S*$/, "")}…`;
+  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 export function hookUrl(r: Routine): string | null {

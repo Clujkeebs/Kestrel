@@ -15,6 +15,7 @@ import { WaitingOnYou } from "./WaitingOnYou";
 import { BudgetNotice } from "./BudgetNotice";
 import { RulesWaiting } from "./RulesWaiting";
 import { openApp } from "../lib/actions";
+import { todayWidth } from "../lib/layout";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -190,6 +191,12 @@ export function TodayPanel() {
   const host = hasHost();
   // With no widgets beside it, Today can use the room (iPad portrait was half empty).
   const hasWidgets = useMutations((s) => s.widgets.length > 0);
+  const [vw, setVw] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const on = () => setVw(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
 
   // Deletes still showing their Undo (see `remove`): hidden from every reload meanwhile.
   const pending = useRef(new Map<string, number>());
@@ -364,8 +371,9 @@ export function TodayPanel() {
       aria-label="Today"
       data-testid="today"
       className={`pointer-events-auto absolute top-[44px] bottom-[104px] left-4 flex animate-k-fade flex-col sm:left-6 ${
-        hasWidgets ? "w-[min(400px,calc(100vw-32px))]" : "w-[min(600px,calc(100vw-32px))]"
+        hasWidgets ? "" : "w-[min(600px,calc(100vw-32px))]"
       }`}
+      style={hasWidgets ? { width: todayWidth(vw) } : undefined}
     >
       <header className="shrink-0 px-1 pt-3 pb-4 max-sm:pt-1 max-sm:pb-3">
         <p className="text-[13px] font-medium text-mute">
