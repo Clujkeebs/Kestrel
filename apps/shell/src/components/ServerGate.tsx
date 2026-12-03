@@ -173,6 +173,13 @@ function SignIn({ onDone }: { onDone: () => void }) {
             </button>
           </p>
         )}
+        {info?.site && (
+          <p className="mt-2 text-center text-[12px]">
+            <a href={info.site} className="text-faint underline-offset-2 hover:text-ink hover:underline" data-testid="what-is-kestrel">
+              New to Kestrel? See what it does
+            </a>
+          </p>
+        )}
       </form>
     </div>
   );
