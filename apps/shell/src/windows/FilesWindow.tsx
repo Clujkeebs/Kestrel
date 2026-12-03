@@ -341,7 +341,7 @@ function FileBrowser({ windowId, props }: AppProps) {
           >
             <ArrowUp className="size-4" />
           </button>
-          <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[12.5px]">
+          <nav aria-label="Path" className="flex min-w-[5.5rem] flex-1 items-center gap-0.5 overflow-hidden text-[12.5px]">
             {/* A phone shows the last two folders in full ("… / Kestrel / Drafts"), not "H/ K/ D". */}
             {crumbs.length > 2 && <span className="hidden shrink-0 px-1 text-faint max-sm:inline">…</span>}
             {crumbs.map((c, i) => (
@@ -359,7 +359,7 @@ function FileBrowser({ windowId, props }: AppProps) {
               </span>
             ))}
           </nav>
-          <div className="relative w-[150px] max-sm:w-[104px]">
+          <div className="relative w-[150px] max-sm:w-[84px] max-sm:min-w-[64px] max-sm:shrink">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint" />
             <input
               value={filter}
@@ -410,7 +410,7 @@ function FileBrowser({ windowId, props }: AppProps) {
         )}
 
         <div className="relative flex min-h-0 flex-1">
-          <div ref={listRef} role="listbox" aria-label="Files" className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <div ref={listRef} role="listbox" aria-label="Files" className="@container min-h-0 flex-1 overflow-y-auto p-1.5">
             {visible.map((e) => {
               const Icon = iconFor(e);
               const isSel = e.path === selected;
@@ -423,7 +423,7 @@ function FileBrowser({ windowId, props }: AppProps) {
                   // On a touch screen (iPad) one tap opens a folder; a file is selected to preview.
                   onClick={() => (e.isDir && window.matchMedia?.("(pointer: coarse)").matches ? open(e) : setSelected(e.path))}
                   onDoubleClick={() => open(e)}
-                  className={`group/row grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px_28px] items-center max-sm:grid-cols-[minmax(0,1fr)_64px_40px] max-sm:gap-2 gap-3 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-[46px] [@media(pointer:coarse)]:text-[14px] ${
+                  className={`group/row grid h-[30px] grid-cols-[minmax(0,1fr)_110px_70px_28px] items-center @max-[520px]:grid-cols-[minmax(0,1fr)_64px_28px] max-sm:grid-cols-[minmax(0,1fr)_64px_40px] max-sm:gap-2 gap-3 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-[46px] [@media(pointer:coarse)]:text-[14px] ${
                     isSel ? "bg-accent/15 text-ink" : "text-ink/85 hover:bg-white/[0.035]"
                   } ${e.hidden ? "opacity-60" : ""}`}
                 >
@@ -452,7 +452,7 @@ function FileBrowser({ windowId, props }: AppProps) {
                   </span>
                   <span className="truncate text-[11.5px] text-faint tabular-nums">{e.modifiedMs ? relativeTime(e.modifiedMs) : ""}</span>
                   {/* A phone keeps the room for the name: size is in the details below. */}
-                  <span className="text-right text-[11.5px] text-faint tabular-nums max-sm:hidden">
+                  <span className="text-right text-[11.5px] text-faint tabular-nums @max-[520px]:hidden max-sm:hidden">
                     {e.isDir ? "—" : humanSize(e.size)}
                   </span>
                   {/* Rename, trash and more for this item without opening it (folders too). */}
@@ -518,7 +518,7 @@ function FileBrowser({ windowId, props }: AppProps) {
                   </button>
                 </div>
                 {/* One row that scrolls sideways on a phone: buttons never wrap or run off. */}
-                <div className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0 [&>*]:whitespace-nowrap">
+                <div className="mt-2.5 flex flex-wrap gap-1.5 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
                   {sel.isDir && (
                     <button className="k-btn k-btn-accent !h-7 !text-[11.5px]" onClick={() => open(sel)}>
                       Open folder

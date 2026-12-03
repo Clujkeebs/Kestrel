@@ -39,7 +39,7 @@ test("Routines: schedule a recipe, run it now, see the result; risky ones wait f
   await w.getByRole("button", { name: "Save routine" }).click();
   const list = w.getByRole("list", { name: "Routines" });
   await list.getByText("Morning comps").waitFor();
-  assert.match(await list.innerText(), /daily at 07:30 · Web routine ebay_sold_prices/i);
+  assert.match(await list.innerText(), /daily at 7:30 AM · Web routine ebay_sold_prices/i);
   assert.match(await w.getByTestId("routine-status-Morning comps").innerText(), /not run yet/);
 
   await w.getByRole("button", { name: "Run Morning comps now" }).click();

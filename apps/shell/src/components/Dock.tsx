@@ -23,7 +23,9 @@ function dockMenu(id: AppId): MenuItem[] {
     .filter((w) => w.appId === id && !w.closing)
     .sort((a, b) => a.openedAt - b.openedAt);
   const top = wins.reduce<string | null>((best, w) => (!best || w.z > store.windows[best]!.z ? w.id : best), null);
-  const items: MenuItem[] = wins.map((w) => ({
+  // One window of a one-window app is just "Show <app>" below: no list of one.
+  const listed = app.singleton && wins.length === 1 ? [] : wins;
+  const items: MenuItem[] = listed.map((w) => ({
     label: `${w.title || app.name}${w.minimized ? " (minimized)" : ""}`,
     checked: w.id === top && !w.minimized,
     run: () => useWindows.getState().focus(w.id),
@@ -184,7 +186,7 @@ function Tile({
           const r = e.currentTarget.getBoundingClientRect();
           onMenu({ x: r.left + r.width / 2, y: r.top - 10 });
         }}
-        className="relative grid place-items-center rounded-[28%] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
+        className="relative grid place-items-center rounded-[28%] before:absolute before:-inset-[6px] before:content-[''] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
         // Magnify with a transform (no layout, no re-blur of the dock), growing upward.
         style={{ width: BASE, height: BASE, transform: size === BASE ? undefined : `scale(${size / BASE})`, transformOrigin: "50% 100%" }}
       >

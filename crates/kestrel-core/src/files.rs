@@ -266,13 +266,18 @@ impl Files {
 
     /// Create a NEW text file (never overwrites), making missing folders inside the root.
     pub fn write_new(&self, path: &str, content: &str) -> Result<String, FileError> {
+        self.write_agent(path, content, true).map(|w| w.0)
+    }
+
+    /// [`Files::write_new`] that also says whether an earlier draft was replaced.
+    pub fn write_new_noting(&self, path: &str, content: &str) -> Result<(String, bool), FileError> {
         self.write_agent(path, content, true)
     }
 
     /// Like [`Files::write_new`], but never replaces anything: a run nobody is watching leaves a
     /// draft that's already there (maybe one they asked for in chat) exactly as it is.
     pub fn write_keep(&self, path: &str, content: &str) -> Result<String, FileError> {
-        self.write_agent(path, content, false)
+        self.write_agent(path, content, false).map(|w| w.0)
     }
 
     fn write_agent(
@@ -280,7 +285,7 @@ impl Files {
         path: &str,
         content: &str,
         may_replace: bool,
-    ) -> Result<String, FileError> {
+    ) -> Result<(String, bool), FileError> {
         if content.len() > 1024 * 1024 {
             return Err(FileError::Invalid(
                 "Files written by agents are limited to 1 MB.".into(),
@@ -359,7 +364,7 @@ impl Files {
                 }
             })?;
         std::io::Write::write_all(&mut f, content.as_bytes())?;
-        Ok(target.display().to_string())
+        Ok((target.display().to_string(), replace))
     }
 
     /// [`Files::upload`] for bytes sent as base64 (the shell's IPC is JSON).

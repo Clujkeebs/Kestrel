@@ -173,7 +173,7 @@ export function InitiativeCard() {
           aria-checked={st.enabled}
           aria-label="Kestrel works on its own"
           onClick={() => void act(() => initiative.set(!st.enabled))}
-          className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors ${st.enabled ? "bg-accent" : "bg-white/15"}`}
+          className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] ${st.enabled ? "bg-accent" : "bg-white/15"}`}
         >
           <span
             className={`absolute top-[2px] size-[14px] rounded-full bg-white transition-[left] ${st.enabled ? "left-[14px]" : "left-[2px]"}`}

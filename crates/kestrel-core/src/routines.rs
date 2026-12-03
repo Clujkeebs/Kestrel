@@ -195,11 +195,22 @@ fn next_on(mask: u8, h: u32, m: u32, after: i64, zone: crate::clock::Zone) -> i6
     after + 7 * 86_400_000
 }
 
+/// 7:30 → "7:30 AM", 21:00 → "9:00 PM": the way people read a clock.
+fn clock(h: u32, m: u32) -> String {
+    let (h12, ap) = match h {
+        0 => (12, "AM"),
+        1..=11 => (h, "AM"),
+        12 => (12, "PM"),
+        _ => (h - 12, "PM"),
+    };
+    format!("{h12}:{m:02} {ap}")
+}
+
 pub fn describe_schedule(s: &str) -> String {
     match parse_schedule(s) {
         Ok(Schedule::Every(m)) if m % 60 == 0 => format!("every {} h", m / 60),
         Ok(Schedule::Every(m)) => format!("every {m} min"),
-        Ok(Schedule::Daily(h, m)) => format!("daily at {h:02}:{m:02}"),
+        Ok(Schedule::Daily(h, m)) => format!("daily at {}", clock(h, m)),
         Ok(Schedule::Days(mask, h, m)) => {
             let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
             let days: Vec<&str> = (0..7)
@@ -211,7 +222,7 @@ pub fn describe_schedule(s: &str) -> String {
             } else {
                 days.join(", ")
             };
-            format!("{days} at {h:02}:{m:02}")
+            format!("{days} at {}", clock(h, m))
         }
         Ok(Schedule::OnEmail) => "when a matching email arrives".to_string(),
         Ok(Schedule::OnWebhook) => "when its web address is called".to_string(),
@@ -1159,16 +1170,19 @@ mod tests {
             "08:00"
         );
         assert_eq!(describe_schedule("every:120"), "every 2 h");
-        assert_eq!(describe_schedule("daily:07:30"), "daily at 07:30");
+        assert_eq!(describe_schedule("daily:07:30"), "daily at 7:30 AM");
         // Days of the week.
         assert_eq!(
             parse_schedule("days:mon,fri:09:15").unwrap(),
             Schedule::Days(0b10001, 9, 15)
         );
-        assert_eq!(describe_schedule("days:mon,fri:09:15"), "Mon, Fri at 09:15");
+        assert_eq!(
+            describe_schedule("days:mon,fri:09:15"),
+            "Mon, Fri at 9:15 AM"
+        );
         assert_eq!(
             describe_schedule("days:mon,tue,wed,thu,fri:08:00"),
-            "weekdays at 08:00"
+            "weekdays at 8:00 AM"
         );
         assert!(parse_schedule("days:funday:09:00").is_err());
         let n = next_after(Schedule::Days(1 << 4, 9, 0), now);

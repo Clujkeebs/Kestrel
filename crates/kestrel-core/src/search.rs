@@ -54,12 +54,22 @@ pub struct MemoryHit {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordHit {
+    pub app: String,
+    pub app_title: String,
+    pub label: String,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub files: Vec<FileHit>,
     pub messages: Vec<MessageHit>,
     pub memories: Vec<MemoryHit>,
+    pub records: Vec<RecordHit>,
     /// False while the first file index is still being built.
     pub files_ready: bool,
 }
@@ -293,6 +303,72 @@ impl RealmStore {
         Ok(v)
     }
 
+    /// Entries inside their built apps whose values hold every query word.
+    pub fn search_records(&self, query: &str, limit: usize) -> Vec<RecordHit> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        if words.is_empty() {
+            return vec![];
+        }
+        const LABEL_KEYS: &[&str] = &["name", "client", "title", "item", "customer", "person"];
+        let mut out = Vec::new();
+        for app in self.apps().unwrap_or_default() {
+            for v in self.app_data(&app.name).unwrap_or_default().values() {
+                let Ok(serde_json::Value::Array(rows)) = serde_json::from_str(v) else {
+                    continue;
+                };
+                for row in rows {
+                    let Some(obj) = row.as_object() else { continue };
+                    let fields: Vec<(String, String)> = obj
+                        .iter()
+                        .filter(|(k, _)| !k.starts_with('_') && k.as_str() != "id")
+                        .filter_map(|(k, v)| match v {
+                            serde_json::Value::String(s) if !s.trim().is_empty() => {
+                                Some((k.clone(), s.trim().to_string()))
+                            }
+                            serde_json::Value::Number(n) => Some((k.clone(), n.to_string())),
+                            _ => None,
+                        })
+                        .collect();
+                    let hay = fields
+                        .iter()
+                        .map(|(_, v)| v.to_lowercase())
+                        .collect::<Vec<_>>()
+                        .join(" \u{1f} ");
+                    if !words.iter().all(|w| hay.contains(w.as_str())) {
+                        continue;
+                    }
+                    let label = LABEL_KEYS
+                        .iter()
+                        .find_map(|k| {
+                            fields
+                                .iter()
+                                .find(|(fk, _)| fk.eq_ignore_ascii_case(k))
+                                .map(|x| x.1.clone())
+                        })
+                        .or_else(|| fields.first().map(|x| x.1.clone()))
+                        .unwrap_or_default();
+                    let detail = fields
+                        .iter()
+                        .filter(|(_, v)| *v != label)
+                        .take(3)
+                        .map(|(_, v)| v.chars().take(40).collect::<String>())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    out.push(RecordHit {
+                        app: app.name.clone(),
+                        app_title: app.title.clone(),
+                        label: label.chars().take(80).collect(),
+                        detail,
+                    });
+                    if out.len() >= limit {
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn search_all(
         &self,
         realm_id: &str,
@@ -310,6 +386,7 @@ impl RealmStore {
             files: files.map(|f| f.search(q, 6)).unwrap_or_default(),
             files_ready: files.is_some_and(FileIndex::is_ready),
             messages: self.search_messages(realm_id, q, 4)?,
+            records: self.search_records(q, 5),
             memories: self
                 .recall(realm_id, q, 3)?
                 .into_iter()
@@ -358,6 +435,31 @@ mod tests {
             .search_messages("realm_ebay", "patagonia", 5)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn records_in_built_apps_are_found() {
+        let s = RealmStore::in_memory().unwrap();
+        s.save_app(
+            "Clients",
+            "Clients",
+            "",
+            "export default function C() { return null; }",
+            "",
+        )
+        .unwrap();
+        s.set_app_data(
+            "Clients",
+            "clients",
+            Some(r#"[{"id":"a1","name":"Marcus Bell","sessionsLeft":4,"owed":"$200"},{"id":"a2","name":"Priya Shah"}]"#),
+        )
+        .unwrap();
+        let hits = s.search_records("marcus", 5);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].label, "Marcus Bell");
+        assert_eq!(hits[0].app_title, "Clients");
+        assert!(hits[0].detail.contains("$200"), "{hits:?}");
+        assert!(s.search_records("nobody", 5).is_empty());
     }
 
     #[test]

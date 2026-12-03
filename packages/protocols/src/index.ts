@@ -811,6 +811,8 @@ export interface SearchResults {
   files: { path: string; name: string; parent: string; isDir: boolean }[];
   messages: { id: number; role: "user" | "assistant"; snippet: string; at: number }[];
   memories: { id: number; kind: MemoryKind; content: string }[];
+  /** Entries inside their built apps ("Marcus Bell" in Clients). */
+  records?: { app: string; appTitle: string; label: string; detail: string }[];
   filesReady: boolean;
 }
 

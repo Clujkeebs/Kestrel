@@ -95,7 +95,7 @@ export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
 /** "Wrote Kestrel/Drafts/x.md." → the file, to open from the step. */
 function writtenFile(t: ToolEvent): string | null {
   if (t.name !== "write_file" || t.status !== "done") return null;
-  const m = /^Wrote (.+?)\.?$/.exec((t.output ?? "").trim());
+  const m = /^(?:Wrote|Updated) (.+?)\.?$/.exec((t.output ?? "").trim());
   return m?.[1] && !m[1].startsWith("/") ? m[1] : null;
 }
 

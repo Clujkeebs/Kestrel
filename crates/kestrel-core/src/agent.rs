@@ -800,7 +800,25 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             .unwrap_or(output)
             .to_string(),
         "remember" => format!("Saved to memory: {}", s("content")),
-        "write_file" => format!("{}.", output.trim_end_matches('.')),
+        "write_file" => {
+            let (verb, path) = output
+                .trim_end_matches('.')
+                .split_once(' ')
+                .unwrap_or(("Wrote", output));
+            let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+            let stem = name.rsplit_once('.').map(|x| x.0).unwrap_or(name);
+            match (verb, dir.ends_with("Drafts")) {
+                ("Updated", true) => format!(
+                    "Updated your draft “{stem}” (it replaces the earlier one). It's below."
+                ),
+                (_, true) => {
+                    format!("Drafted “{stem}”. It's below, and in Files → Kestrel → Drafts.")
+                }
+                ("Updated", false) => format!("Updated {name}."),
+                _ if dir.is_empty() => format!("Saved {name} in your home folder."),
+                _ => format!("Saved {name} in {}.", dir.replace('/', " → ")),
+            }
+        }
         "set_appearance" => {
             "Changed the look. Undo it any time in Settings → Appearance.".to_string()
         }
@@ -1507,6 +1525,9 @@ fn summary(c: &ToolCall) -> String {
             if due.is_empty() {
                 format!("Add task: {}", s(i, "title"))
             } else {
+                let due = chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d")
+                    .map(|d| d.format("%a %b %-d").to_string())
+                    .unwrap_or_else(|_| due.to_string());
                 format!("Add task: {} (due {due})", s(i, "title"))
             }
         }
@@ -1733,8 +1754,14 @@ async fn execute(
             .map(|p| format!("Wrote {}", home(&p)))
             .map_err(|e| e.to_string()),
         "write_file" => files()?
-            .write_new(s(i, "path"), s(i, "content"))
-            .map(|p| format!("Wrote {}", home(&p)))
+            .write_new_noting(s(i, "path"), s(i, "content"))
+            .map(|(p, replaced)| {
+                if replaced {
+                    format!("Updated {}", home(&p))
+                } else {
+                    format!("Wrote {}", home(&p))
+                }
+            })
             .map_err(|e| e.to_string()),
         "move_to_trash" => files()?
             .trash(s(i, "path"))
@@ -2341,7 +2368,11 @@ async fn execute(
                         t.done_at.is_none()
                             && (norm(&t.title) == want
                                 || crate::tasks::same_task(&t.title, s(i, "title")))
-                            && (t.due == due || t.due.is_empty() || due.is_empty())
+                            && (t.due == due
+                                || t.due.is_empty()
+                                || due.is_empty()
+                                // One chase per person, whatever day it lands on.
+                                || crate::tasks::same_followup(&t.title, s(i, "title")))
                     }) {
                         return Ok(format!(
                             "“{}” is already on their list (id {}) — not added again.",
@@ -3934,7 +3965,7 @@ mod tests {
         )
         .await;
         assert!(!err, "{out}");
-        assert!(out.contains("daily at 07:00"), "{out}");
+        assert!(out.contains("daily at 7:00 AM"), "{out}");
         let store = c.memory.as_ref().unwrap().0.clone();
         let r = store.routines(Some("realm_ebay")).unwrap();
         assert_eq!(

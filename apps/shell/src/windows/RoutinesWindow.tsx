@@ -15,6 +15,12 @@ const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+/** "07:30" → "7:30 AM", "21:00" → "9:00 PM". */
+function clock(h: string, m: string): string {
+  const n = Number(h);
+  return `${n % 12 === 0 ? 12 : n % 12}:${m} ${n < 12 ? "AM" : "PM"}`;
+}
+
 export function describeSchedule(s: string): string {
   const every = /^every:(\d+)$/.exec(s);
   if (every) {
@@ -22,7 +28,7 @@ export function describeSchedule(s: string): string {
     return m % 60 === 0 ? `every ${m / 60} h` : `every ${m} min`;
   }
   const daily = /^daily:(\d\d):(\d\d)$/.exec(s);
-  if (daily) return `daily at ${daily[1]}:${daily[2]}`;
+  if (daily) return `daily at ${clock(daily[1]!, daily[2]!)}`;
   const days = /^days:([a-z,]+):(\d\d):(\d\d)$/.exec(s);
   if (days) {
     const list = (days[1] ?? "").split(",");
@@ -32,7 +38,7 @@ export function describeSchedule(s: string): string {
         : WEEKDAYS.filter((d) => list.includes(d))
             .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
             .join(", ");
-    return `${label} at ${days[2]}:${days[3]}`;
+    return `${label} at ${clock(days[2]!, days[3]!)}`;
   }
   if (s === "on:email") return "when a matching email arrives";
   if (s === "on:webhook") return "when its web address is called";

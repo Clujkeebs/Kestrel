@@ -21,5 +21,8 @@ export function fuzzyScore(query: string, target: string): number {
     score += 10 + run * 6 + (boundary ? 14 : 0) - (found - ti) * 0.6;
     ti = found + 1;
   }
+  // Letters scattered across a long line ("marcus" in "import a seed share backup") aren't a
+  // match: a longer query needs runs or word starts to count.
+  if (q.length >= 4 && score < q.length * 18) return -1;
   return score;
 }

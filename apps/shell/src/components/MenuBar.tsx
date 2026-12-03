@@ -164,7 +164,16 @@ function RevertButton() {
     const t = window.setTimeout(() => setAsking(false), 6000);
     return () => window.clearTimeout(t);
   }, [asking]);
-  if (!show || !last) return null;
+  // It sits in the menu bar for a while after a widget change, not for good: Settings →
+  // Widget history keeps every change after that.
+  const [, tick] = useState(0);
+  const left = last ? last.createdAt + 10 * 60_000 - Date.now() : 0;
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(() => tick((n) => n + 1), left + 50);
+    return () => window.clearTimeout(t);
+  }, [left]);
+  if (!show || !last || left <= 0) return null;
   const what = `${last.action === "removed" ? "removing" : last.action === "created" ? "adding" : "changing"} ${last.widget}`;
   if (asking)
     return (

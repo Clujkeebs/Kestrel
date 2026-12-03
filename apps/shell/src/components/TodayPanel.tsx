@@ -58,7 +58,7 @@ export function groupTasks(tasks: Task[], now: Date): Group[] {
   const labels: [string, string][] = [
     ["late", "Overdue"],
     ["today", "Today"],
-    ["soon", "This week"],
+    ["soon", "Next 7 days"],
     ["later", "Later"],
     ["done", "Done"],
   ];
@@ -150,7 +150,7 @@ function TaskRow({
             )}
             {draft && (
               <button
-                className="font-medium text-accent hover:underline"
+                className="relative font-medium text-accent hover:underline before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
                 onClick={() => {
                   const at = draft.lastIndexOf("/");
                   openApp("files", { dir: draft.slice(0, at), select: draft.slice(at + 1) });
@@ -385,7 +385,7 @@ export function TodayPanel() {
           {fromKestrel.length >= 2 && " "}
           {fromKestrel.length >= 2 && (
             <button
-              className="ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline"
+              className="relative ml-2 text-[12.5px] text-faint underline-offset-2 hover:text-ink hover:underline before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
               onClick={() => void clearKestrels()}
               data-testid="clear-kestrel-tasks"
             >

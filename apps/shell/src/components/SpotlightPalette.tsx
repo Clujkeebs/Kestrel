@@ -19,6 +19,7 @@ import {
   UsersRound,
   Wand2,
   ListTodo,
+  AppWindow,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { APPS } from "../apps/registry";
@@ -43,7 +44,7 @@ import type { SearchResults, Task } from "@kestrel/protocols";
 
 interface Result {
   id: string;
-  group: "Command" | "Apps" | "Spaces" | "Actions" | "Tasks" | "Docs" | "Files" | "Chats" | "Memory";
+  group: "Command" | "Apps" | "Spaces" | "Actions" | "Tasks" | "Docs" | "Files" | "Chats" | "Memory" | "In your apps";
   title: string;
   sub?: string;
   icon: LucideIcon | ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -400,6 +401,15 @@ function remoteResults(r: SearchResults): Result[] {
       icon: f.isDir ? Folder : File,
       run: () => openApp("files", f.isDir ? { dir: f.path } : { dir: f.parent, select: f.path }),
     });
+  for (const rec of r.records ?? [])
+    out.push({
+      id: `rec-${rec.app}-${rec.label}-${rec.detail}`,
+      group: "In your apps",
+      title: rec.label,
+      sub: [rec.appTitle, rec.detail].filter(Boolean).join(" · "),
+      icon: AppWindow,
+      run: () => openForged(rec.app),
+    });
   for (const m of r.messages)
     out.push({
       id: `chat-${m.id}`,
@@ -473,7 +483,10 @@ function SpotlightPanel({ seed }: { seed: string }) {
   }, []);
   const results = useMemo(() => {
     const local = spotlightOpen ? buildResults(query, tasks) : [];
-    return remote.q === query.trim() ? [...local, ...remote.items] : local;
+    if (remote.q !== query.trim()) return local;
+    // A person or entry in their own apps is what they're most likely after.
+    const recs = remote.items.filter((r) => r.group === "In your apps");
+    return [...recs, ...local, ...remote.items.filter((r) => r.group !== "In your apps")];
   }, [query, spotlightOpen, remote, tasks]);
 
   useEffect(() => {
@@ -536,7 +549,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
                 setSpotlight(false);
               }
             }}
-            placeholder="Search apps, spaces, files and chats"
+            placeholder="Search apps, to-dos, docs, files and chats"
             spellCheck={false}
             aria-label="Spotlight query"
             className="h-full flex-1 bg-transparent text-[17px] font-[450] tracking-[-0.01em] text-ink outline-none placeholder:text-faint"

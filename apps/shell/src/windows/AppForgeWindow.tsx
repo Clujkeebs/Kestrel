@@ -116,7 +116,7 @@ export function AppForgeWindow() {
                 <div className="min-w-[160px] flex-1">
                   <div className="text-[13px] text-ink">{a.title}</div>
                   <div className="truncate text-[11px] text-faint">
-                    {a.blurb || a.name} · v{a.version} · {relativeTime(a.updatedAt)}
+                    {a.blurb || a.title} · {a.version > 1 ? "changed" : "built"} {relativeTime(a.updatedAt)}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1.5 max-sm:w-full max-sm:pl-11">
