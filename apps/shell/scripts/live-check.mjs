@@ -46,9 +46,13 @@ const ob = p.getByTestId("onboarding");
 const idle = async (ms) => {
   const t = Date.now();
   await p.waitForTimeout(3000);
+  // Done means no spinner for 8 s straight: an agent pauses briefly between steps.
+  let quietSince = 0;
   while (Date.now() - t < ms) {
-    if (!(await ob.locator(".animate-spin").count())) return;
-    await p.waitForTimeout(1500);
+    if (await ob.locator(".animate-spin").count()) quietSince = 0;
+    else if (!quietSince) quietSince = Date.now();
+    else if (Date.now() - quietSince >= 8000) return;
+    await p.waitForTimeout(1000);
   }
   throw new Error("still working after " + ms / 1000 + "s");
 };
@@ -86,12 +90,13 @@ await step("server really has what the guide said", async () => {
       apps: ((await ipc("forge_list")) ?? []).map((a) => a.title),
       team: ((await ipc("team_list")) ?? []).map((a) => a.name),
       rules: ((await ipc("rules_list")) ?? []).map((r) => r.title),
+      routines: ((await ipc("routine_list")) ?? []).map((r) => r.name ?? r.title ?? "routine"),
       memory: ((await ipc("memory_list", { realmId: rid })) ?? []).length,
       look: JSON.stringify(await ipc("appearance_get")).slice(0, 160),
     };
   });
   console.log("SERVER STATE:", JSON.stringify(got));
-  const n = got.widgets.length + got.apps.length + got.team.length + got.rules.length;
+  const n = got.widgets.length + got.apps.length + got.team.length + got.rules.length + got.routines.length;
   if (n < 2) throw new Error("server has almost nothing: " + JSON.stringify(got));
 });
 await step("desktop shows what it built", async () => {

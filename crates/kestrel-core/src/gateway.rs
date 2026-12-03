@@ -1040,6 +1040,14 @@ mod tests {
                         break;
                     }
                 }
+                // 0 = a model that takes the request and never says anything.
+                if status == 0 {
+                    tokio::spawn(async move {
+                        let _held = sock;
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    });
+                    continue;
+                }
                 let ctype = if status == 200 {
                     "text/event-stream"
                 } else {
@@ -1094,6 +1102,29 @@ mod tests {
         assert_eq!(turn.text, "Hi there");
         assert_eq!(used, Provider::KILO_FREE_FALLBACKS[1]);
         assert_eq!(srv.await.unwrap()[0], Provider::KILO_FREE_TOOL_MODEL);
+    }
+
+    #[tokio::test]
+    async fn a_silent_free_model_hands_over_instead_of_hanging() {
+        let (base, srv) = serve_seq(vec![(0, ""), (200, OK_SSE)]).await;
+        let mut out = String::new();
+        let started = std::time::Instant::now();
+        let (turn, used) = gw(&base)
+            .turn_resilient(
+                Provider::Kilo,
+                Provider::KILO_FREE_TOOL_MODEL,
+                "sys",
+                &[json!({ "role": "user", "content": "hi" })],
+                &[],
+                &anon(),
+                &mut |d: &str| out.push_str(d),
+            )
+            .await
+            .unwrap();
+        assert_eq!(turn.text, "Hi there");
+        assert_eq!(used, Provider::KILO_FREE_FALLBACKS[1]);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        srv.await.unwrap();
     }
 
     #[tokio::test]

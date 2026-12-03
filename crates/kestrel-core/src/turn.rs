@@ -215,6 +215,13 @@ pub fn tool_results(
     }
 }
 
+/// How long a keyless free model may stay completely silent before the next free one takes over.
+const FREE_SILENCE: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(400)
+} else {
+    std::time::Duration::from_secs(75)
+};
+
 impl Gateway {
     /// [`Gateway::turn`] that rides out a busy provider. Transient failures (429, 5xx, a
     /// dropped connection) are retried before any text is shown; on Kilo's free tier a busy
@@ -238,16 +245,32 @@ impl Gateway {
         let mut busy: Option<GatewayError> = None;
         loop {
             let mut emitted = false;
+            // Anything at all from the model (text or a tool starting) means it's alive.
+            let alive = std::sync::atomic::AtomicBool::new(false);
             let res = {
                 let mut sink = |d: &str| {
+                    alive.store(true, std::sync::atomic::Ordering::Relaxed);
                     // A tool-start mark isn't text the person saw: a retry stays possible.
                     if parse_tool_mark(d).is_none() {
                         emitted = true;
                     }
                     on_delta(d);
                 };
-                self.turn(p, &current, system, messages, tools, cred, &mut sink)
-                    .await
+                let fut = self.turn(p, &current, system, messages, tools, cred, &mut sink);
+                // A free model that sends nothing for a long time hands over to the next
+                // free one instead of leaving the person watching a spinner.
+                let silent = async {
+                    tokio::time::sleep(FREE_SILENCE).await;
+                    if next >= chain.len() || alive.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::future::pending::<()>().await;
+                    }
+                };
+                tokio::select! {
+                    r = fut => r,
+                    _ = silent => Err(GatewayError::FreeBusy(
+                        "The free model didn't start answering in time.".into(),
+                    )),
+                }
             };
             let e = match res {
                 Ok(t) => return Ok((t, current)),
