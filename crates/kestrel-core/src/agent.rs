@@ -2605,7 +2605,39 @@ async fn execute(
                     }
                 }
             }
-            let out = app_data_tool_on(&store, &call.name, i, ctx.today())?;
+            // Dropdown values are one of the app's own choices (a "Paid" status in an app that
+            // only has Ordered…Picked up would show as the first choice and disagree with search).
+            let mut checked = i.clone();
+            if call.name != "read_app" {
+                if let Some(app) = find_app(&store, s(i, "app")) {
+                    let choices = crate::appcalc::select_options(&app.source);
+                    let mut rows: Vec<&mut serde_json::Map<String, Value>> = Vec::new();
+                    let obj = checked.as_object_mut().expect("tool input is an object");
+                    for (k, v) in obj.iter_mut() {
+                        match (k.as_str(), v) {
+                            ("changes" | "item", Value::Object(o)) => rows.push(o),
+                            ("items", Value::Array(list)) => {
+                                rows.extend(list.iter_mut().filter_map(Value::as_object_mut))
+                            }
+                            _ => {}
+                        }
+                    }
+                    for row in rows {
+                        for (k, v) in row.iter_mut() {
+                            match crate::appcalc::check_choice(&choices, k, v) {
+                                Ok(Some(fixed)) => *v = Value::String(fixed),
+                                Ok(None) => {}
+                                Err(why) => {
+                                    return Err(format!(
+                                        "Not saved: {why}. Use one of those, or put it in another field (paid in full: set the amount paid). Nothing was changed."
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
             Ok(
                 match (call.name == "read_app")
                     .then(|| date_ages(&out, ctx.today()))

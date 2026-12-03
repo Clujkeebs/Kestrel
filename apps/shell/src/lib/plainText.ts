@@ -18,6 +18,16 @@ export function plainText(md: string): string {
 }
 
 /** Kestrel's own history note ("[Done in this reply: …]") that a model sometimes copies into its answer. */
+/** Notes about its own bookkeeping ("Save that as the lasting fact before I ask anything else",
+ * "It's saved. I'm waiting on your answer") aren't for them. */
+export function isMetaNote(sentence: string): boolean {
+  const s = sentence.trim();
+  if (/^(it's|it is|that's) saved\.?$/i.test(s)) return true;
+  if (/\b(i'm|i am) (still )?waiting (on|for) your (answer|reply)\b/i.test(s)) return true;
+  if (/\bbefore i ask anything else\b/i.test(s)) return true;
+  return /^(save|saving|saved|i've saved|i saved|noted|noting)\b/i.test(s) && /\b(lasting fact|to memory|in memory|as a fact)\b/i.test(s);
+}
+
 export function withoutDoneNote(text: string): string {
   const cleaned = text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "");
   // A paragraph said again word for word (a summary written twice) shows once.
@@ -27,6 +37,7 @@ export function withoutDoneNote(text: string): string {
   const once = (line: string) => {
     const parts = line.split(/(?<=[.!?]) /);
     const kept = parts.filter((s) => {
+      if (isMetaNote(s)) return false;
       if (!s.trimEnd().endsWith("?")) return true;
       const q = s
         .toLowerCase()

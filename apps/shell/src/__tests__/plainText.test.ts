@@ -70,3 +70,14 @@ describe("plainChat", () => {
     expect(plainChat("Done.\n---\nIt's saved at Kestrel/Drafts/bean.txt")).toBe("Done. · It's saved at bean.txt");
   });
 });
+
+describe("isMetaNote", () => {
+  it("drops notes about its own bookkeeping, keeps real sentences", async () => {
+    const { isMetaNote, withoutDoneNote } = await import("../lib/plainText");
+    expect(isMetaNote("Save that as the lasting fact before I ask anything else.")).toBe(true);
+    expect(isMetaNote("It's saved.")).toBe(true);
+    expect(isMetaNote("I'm waiting on your answer to the question above.")).toBe(true);
+    expect(isMetaNote("Saved the Orders app with your three orders.")).toBe(false);
+    expect(withoutDoneNote("Got it. It's saved. What look do you want?")).toBe("Got it. What look do you want?");
+  });
+});

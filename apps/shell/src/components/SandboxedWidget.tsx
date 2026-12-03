@@ -152,7 +152,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     window.addEventListener("message", onMsg);
     // Apps the widget reads stay live: an agent or the app itself changed the data.
     let offData: (() => void) | undefined;
-    void onAppData(() => reads.current.forEach(sendApp)).then((u) => (offData = u));
+    // One argument only: forEach would pass the app again as `as`, losing the name the widget asked with.
+    void onAppData(() => reads.current.forEach((app) => sendApp(app))).then((u) => (offData = u));
     const t = window.setTimeout(() => setReady((r) => (r ? r : (setError("The widget didn't start in time."), false))), READY_TIMEOUT);
     return () => {
       window.removeEventListener("message", onMsg);

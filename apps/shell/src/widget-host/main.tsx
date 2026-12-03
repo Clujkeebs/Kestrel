@@ -154,7 +154,14 @@ function findRow(text: string, tries = 10) {
     if (tries > 0) window.setTimeout(() => findRow(text, tries - 1), 150);
     return;
   }
-  hit.scrollIntoView({ block: "center" });
+  // Scroll only inside the app: scrollIntoView can also move the window around the frame.
+  let box: HTMLElement | null = hit.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  const scroller = box ?? (document.scrollingElement as HTMLElement | null);
+  if (scroller) {
+    const top = hit.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 2 + hit.offsetHeight / 2);
+  }
   hit.classList.add("k-found");
   window.setTimeout(() => hit.classList.remove("k-found"), 2400);
 }

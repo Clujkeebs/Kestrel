@@ -296,11 +296,91 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
     changed.then(|| serde_json::to_string(&rows).ok()).flatten()
 }
 
+/// Dropdown fields and their choices (`{key:"status", type:"select", options:["Ordered","Ready"]}`).
+pub fn select_options(source: &str) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for (at, _) in source.match_indices("options") {
+        let before = &source[..at];
+        let obj = &before[before.rfind('{').map_or(0, |i| i + 1)..];
+        let Some(key) = quoted_after(obj, "key") else {
+            continue;
+        };
+        let rest = &source[at + "options".len()..];
+        let Some(open) = rest.find('[') else { continue };
+        // "options:" must be followed by the list itself.
+        if !rest[..open]
+            .chars()
+            .all(|c| c.is_whitespace() || c == ':' || c == '"' || c == '\'')
+        {
+            continue;
+        }
+        let Some(close) = rest[open..].find(']') else {
+            continue;
+        };
+        let list = &rest[open + 1..open + close];
+        if list.contains('{') {
+            continue;
+        }
+        let mut opts = Vec::new();
+        let mut cur = list;
+        while let Some(q) = cur.find(['"', '\'']) {
+            let quote = cur[q..].chars().next().unwrap_or('"');
+            let after = &cur[q + 1..];
+            let Some(end) = after.find(quote) else { break };
+            opts.push(after[..end].to_string());
+            cur = &after[end + 1..];
+        }
+        if !opts.is_empty() && !out.iter().any(|(k, _)| *k == key) {
+            out.push((key, opts));
+        }
+    }
+    out
+}
+
+/// A dropdown value checked against the app's choices: the choice as the app spells it, or
+/// an error naming the choices.
+pub fn check_choice(
+    choices: &[(String, Vec<String>)],
+    key: &str,
+    value: &Value,
+) -> Result<Option<String>, String> {
+    let Some((_, opts)) = choices.iter().find(|(k, _)| k == key) else {
+        return Ok(None);
+    };
+    let Some(v) = value.as_str() else {
+        return Ok(None);
+    };
+    if v.trim().is_empty() {
+        return Ok(None);
+    }
+    match opts.iter().find(|o| o.eq_ignore_ascii_case(v.trim())) {
+        Some(o) if o == v => Ok(None),
+        Some(o) => Ok(Some(o.clone())),
+        None => Err(format!(
+            "{key} can only be one of: {}. \"{v}\" isn't one of them",
+            opts.join(", ")
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn dropdown_values_must_be_one_of_the_choices() {
+        let src = r#"fields={[{key:"status",type:"select",options:["Ordered","Baking","Ready","Picked up"]},{key:"name"}]}"#;
+        let c = select_options(src);
+        assert_eq!(c[0].0, "status");
+        assert!(check_choice(&c, "status", &Value::from("Paid")).is_err());
+        assert_eq!(
+            check_choice(&c, "status", &Value::from("ready")).unwrap(),
+            Some("Ready".into())
+        );
+        assert_eq!(check_choice(&c, "name", &Value::from("x")).unwrap(), None);
+    }
 
     #[test]
     fn stale_worked_out_values_are_refilled() {

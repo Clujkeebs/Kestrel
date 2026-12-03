@@ -227,7 +227,7 @@ impl AgentEvents for WebEvents {
         if event.status == "done"
             && matches!(
                 event.name.as_str(),
-                "add_to_app" | "update_app_item" | "remove_app_item"
+                "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
             )
         {
             self.os.emit("kestrel:app-data", ());

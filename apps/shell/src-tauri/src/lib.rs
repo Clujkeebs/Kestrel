@@ -151,7 +151,7 @@ impl AgentEvents for TauriEvents {
         if event.status == "done"
             && matches!(
                 event.name.as_str(),
-                "add_to_app" | "update_app_item" | "remove_app_item"
+                "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
             )
         {
             let _ = self.app.emit("kestrel:app-data", ());

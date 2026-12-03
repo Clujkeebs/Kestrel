@@ -384,9 +384,18 @@ impl RealmStore {
                             _ => None,
                         })
                         .collect();
+                    // "owed" finds every entry with something owed: a field's name counts when it
+                    // holds a value (zeros are nothing).
+                    let named = |k: &str, v: &str| !(obj[k].is_number() && (v == "0" || v == "$0"));
                     let hay = fields
                         .iter()
-                        .map(|(_, v)| fold(v))
+                        .map(|(k, v)| {
+                            if named(k, v) {
+                                format!("{} {}", fold(&words_of(k)), fold(v))
+                            } else {
+                                fold(v)
+                            }
+                        })
                         .collect::<Vec<_>>()
                         .join(" \u{1f} ");
                     if !words.iter().all(|w| hay.contains(w.as_str())) {
@@ -407,8 +416,8 @@ impl RealmStore {
                         .unwrap_or_default();
                     // What matched comes first, named ("Dog: Biscuit"); numbers always carry
                     // their field name ("Owed: 15") and zeros are left out.
-                    let matched = |v: &str| {
-                        let v = fold(v);
+                    let matched = |k: &str, v: &str| {
+                        let v = format!("{} {}", fold(&words_of(k)), fold(v));
                         words.iter().any(|w| v.contains(w.as_str()))
                     };
                     let mut shown: Vec<&(String, String)> = fields
@@ -418,13 +427,13 @@ impl RealmStore {
                                 && !(obj[k.as_str()].is_number() && (v == "0" || v == "0.0"))
                         })
                         .collect();
-                    shown.sort_by_key(|(_, v)| !matched(v));
+                    shown.sort_by_key(|(k, v)| !matched(k, v));
                     let detail = shown
                         .iter()
                         .take(3)
                         .map(|(k, v)| {
                             let v: String = v.chars().take(40).collect();
-                            if obj[k.as_str()].is_number() || matched(&v) {
+                            if obj[k.as_str()].is_number() || matched(k, &v) {
                                 format!("{}: {v}", words_of(k))
                             } else {
                                 v
@@ -599,6 +608,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.search_records("3500", 5).len(), 1);
+        // A field's name finds the entries that hold it.
+        assert_eq!(s.search_records("balance owed", 5).len(), 1);
         assert_eq!(s.search_records("3,500", 5).len(), 1);
         s.set_app_data("Clients", "balances", None).unwrap();
         s.set_app_data(

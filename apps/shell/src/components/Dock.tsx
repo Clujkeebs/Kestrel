@@ -362,7 +362,7 @@ export function Dock() {
         size={size}
         label={title}
         // Long names ("Card Inventory") show their first word under the icon; hover has it all.
-        shortLabel={title.length > (PHONE ? 9 : 11) ? title.split(/\s+/)[0]! : title}
+        shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
         running={openNames.get(name)?.visible ?? false}
         anchorKey={key}
         tileRef={refFor(key)}
@@ -385,7 +385,7 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[16px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[6px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[16px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile
