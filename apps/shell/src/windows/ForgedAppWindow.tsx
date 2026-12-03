@@ -79,6 +79,13 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
     if (ready) frame.current?.contentWindow?.postMessage({ type: "state", state }, "*");
   }, [ready, state]);
 
+  // Opened from Spotlight on one entry: show that row.
+  const find = typeof props.find === "string" ? props.find : "";
+  const findAt = props.findAt;
+  useEffect(() => {
+    if (ready && find) frame.current?.contentWindow?.postMessage({ type: "find", text: find }, "*");
+  }, [ready, find, findAt]);
+
   // An agent changed this app's data ("mark the Charizard sold"): show it without a reload.
   useEffect(() => {
     if (!ready) return;

@@ -39,7 +39,8 @@ export function dueLabel(due: string, now: Date): { text: string; late: boolean 
   const days = Math.round((date.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   if (days < 0) return { text: days === -1 ? "Yesterday" : `${-days} days late`, late: true };
   if (days < 7) return { text: date.toLocaleDateString(undefined, { weekday: "short" }), late: false };
-  return { text: date.toLocaleDateString(undefined, { month: "short", day: "numeric" }), late: false };
+  const year = date.getFullYear() !== now.getFullYear() ? "numeric" : undefined;
+  return { text: date.toLocaleDateString(undefined, { month: "short", day: "numeric", year }), late: false };
 }
 
 type Group = { key: string; label: string; items: Task[] };

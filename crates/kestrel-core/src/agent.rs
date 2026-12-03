@@ -886,7 +886,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
         "add_task" => {
             let due = crate::tasks::resolve_due(&s("due"), today).unwrap_or_default();
             let when = chrono::NaiveDate::parse_from_str(&due, "%Y-%m-%d")
-                .map(|d| format!(" — due {}", d.format("%a %b %-d")))
+                .map(|d| format!(" — due {}", crate::tasks::day_label(d, today)))
                 .unwrap_or_default();
             format!("Added “{}” to your tasks{when}.", s("title"))
         }
@@ -1798,7 +1798,7 @@ fn summary(c: &ToolCall) -> String {
                 format!("Add task: {}", s(i, "title"))
             } else {
                 let due = chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d")
-                    .map(|d| d.format("%a %b %-d").to_string())
+                    .map(|d| crate::tasks::day_label(d, chrono::Local::now().date_naive()))
                     .unwrap_or_else(|_| due.to_string());
                 format!("Add task: {} (due {due})", s(i, "title"))
             }
@@ -2741,7 +2741,7 @@ async fn execute(
                         .due
                         .get(..10)
                         .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-                        .map(|d| format!(" to {}", d.format("%a %b %-d")))
+                        .map(|d| format!(" to {}", crate::tasks::day_label(d, ctx.today())))
                         .unwrap_or_default();
                     Ok(if due.is_some() {
                         format!("Moved “{}”{when}.", moved.title)

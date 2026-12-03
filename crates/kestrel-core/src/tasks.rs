@@ -63,6 +63,16 @@ pub fn day_from(local_day: &str) -> Option<chrono::NaiveDate> {
 /// Turn what a model wrote for a due date into YYYY-MM-DD, doing the calendar math in code
 /// (smaller models get it wrong): "", a date, "today", "tomorrow", "friday" / "fri" /
 /// "next friday" (the next one after today), "in 3 days", "in 2 weeks", "next week".
+/// "Tue Dec 8", with the year when it isn't this year ("Tue Jan 5, 2027").
+pub fn day_label(d: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    if d.year() == today.year() {
+        d.format("%a %b %-d").to_string()
+    } else {
+        d.format("%a %b %-d, %Y").to_string()
+    }
+}
+
 pub fn resolve_due(raw: &str, today: chrono::NaiveDate) -> Result<String, RealmError> {
     use chrono::{Datelike, Duration, Weekday};
     let t = raw.trim().to_lowercase();
@@ -410,6 +420,19 @@ pub fn is_setup_chore(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn day_label_adds_the_year_only_when_it_differs() {
+        let d = |s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        assert_eq!(
+            super::day_label(d("2026-12-08"), d("2026-12-03")),
+            "Tue Dec 8"
+        );
+        assert_eq!(
+            super::day_label(d("2027-01-05"), d("2026-12-03")),
+            "Tue Jan 5, 2027"
+        );
+    }
+
+    #[test]
     fn setup_chores_are_not_their_work() {
         for t in [
             "Import eBay and Whatnot orders from CSV export",
@@ -709,7 +732,7 @@ impl RealmStore {
         let title = tidy_title(&title);
         let fmt_due = |d: &str| {
             chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
-                .map(|d| format!(" — due {}", d.format("%a %b %-d")))
+                .map(|d| format!(" — due {}", day_label(d, today)))
                 .unwrap_or_default()
         };
         // Already on the list (the same chase in other words included): say so, add nothing.

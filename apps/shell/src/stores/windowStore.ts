@@ -91,6 +91,7 @@ interface WindowState {
   setMode: (id: string, mode: WinMode) => void;
   toggleMaximize: (id: string) => void;
   setTitle: (id: string, title: string) => void;
+  setProps: (id: string, props: Record<string, unknown>) => void;
   closeAll: () => void;
   markSeeded: () => void;
   /** Re-fit every window to the current window area (after a pinned chat or the dock changes). */
@@ -261,6 +262,12 @@ export const useWindows = create<WindowState>()(
         set((s) => {
           const w = s.windows[id];
           return w && w.title !== title ? { windows: { ...s.windows, [id]: { ...w, title } } } : s;
+        }),
+
+      setProps: (id, props) =>
+        set((s) => {
+          const w = s.windows[id];
+          return w ? { windows: { ...s.windows, [id]: { ...w, props } } } : s;
         }),
 
       closeAll: () => Object.keys(get().windows).forEach((id) => get().close(id)),

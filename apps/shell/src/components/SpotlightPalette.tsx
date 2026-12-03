@@ -415,7 +415,7 @@ function remoteResults(r: SearchResults): Result[] {
       title: rec.label,
       sub: [rec.appTitle, rec.detail].filter(Boolean).join(" · "),
       icon: AppWindow,
-      run: () => openForged(rec.app),
+      run: () => openForged(rec.app, rec.label),
     });
   for (const m of r.messages)
     out.push({

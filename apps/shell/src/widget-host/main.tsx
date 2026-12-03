@@ -61,6 +61,7 @@ html.k-app #root { display: block !important; }
 }
 /* An app's last row is never cut off by the window's bottom edge. */
 html.k-app #root { padding-bottom: 16px; box-sizing: border-box; overflow: auto; }
+.k-found { background: color-mix(in srgb, var(--k-accent, #ff5500) 16%, transparent); border-radius: 8px; transition: background 0.6s; }
 .k-btn:hover { background-color: rgb(var(--k-hi) / .1); }
 .k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
 .k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }
@@ -127,6 +128,21 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
   }
 }
 
+/** Scroll to the first list row that mentions `text` and mark it briefly (rendering can lag a frame). */
+function findRow(text: string, tries = 10) {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return;
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("li, tr"));
+  const hit = rows.find((r) => (r.textContent ?? "").toLowerCase().includes(needle));
+  if (!hit) {
+    if (tries > 0) window.setTimeout(() => findRow(text, tries - 1), 150);
+    return;
+  }
+  hit.scrollIntoView({ block: "center" });
+  hit.classList.add("k-found");
+  window.setTimeout(() => hit.classList.remove("k-found"), 2400);
+}
+
 const rootEl = document.getElementById("root")!;
 let started = false;
 
@@ -136,6 +152,7 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
   if (msg.type === "state") return setState(msg.state);
   if (msg.type === "data") return replaceStorage(msg.data ?? {});
   if (msg.type === "appData") return receiveAppData(msg.app, msg.data ?? {});
+  if (msg.type === "find") return findRow(String(msg.text ?? ""));
   if (msg.type !== "init" || started) return;
   started = true;
   const isApp = msg.mode === "app";

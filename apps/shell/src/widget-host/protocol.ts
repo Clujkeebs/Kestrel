@@ -25,7 +25,9 @@ export type ToFrame =
   /** App storage changed outside the frame (an agent edited the app's data): the new snapshot. */
   | { type: "data"; data: Record<string, string> }
   /** A widget asked to read one of your apps' data (read-only): that app's snapshot. */
-  | { type: "appData"; app: string; data: Record<string, string> };
+  | { type: "appData"; app: string; data: Record<string, string> }
+  /** Spotlight opened this app on one entry: scroll to it and mark it for a moment. */
+  | { type: "find"; text: string };
 
 export type FromFrame =
   | { type: "ready" }

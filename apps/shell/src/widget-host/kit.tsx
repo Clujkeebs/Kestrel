@@ -19,11 +19,17 @@ export function money(n: unknown, currency = "USD"): string {
   }
 }
 
+/** "Deposit ($)" next to "$1,000.00" says the unit twice: the row shows "Deposit". */
+export function rowLabel(f: { label: string; type?: string }): string {
+  return f.type === "money" ? f.label.replace(/\s*\((\$|usd|eur|gbp|€|£)\)\s*$/i, "") : f.label;
+}
+
 export function shortDate(d: unknown): string {
   if (d === null || d === undefined || d === "") return "—";
   const date = typeof d === "number" ? new Date(d) : new Date(String(d).length === 10 ? `${d}T12:00:00` : String(d));
   if (Number.isNaN(date.getTime())) return String(d);
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const year = date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
 }
 
 export function today(): string {
@@ -587,7 +593,7 @@ export function Tracker({
                         .filter((f) => f !== main && f.type !== "select" && x[f.key] !== "" && x[f.key] !== undefined)
                         .map((f) => (
                           <span key={f.key}>
-                            <span className="text-faint">{f.label}</span> {fieldValue(f, x[f.key])}
+                            <span className="text-faint">{rowLabel(f)}</span> {fieldValue(f, x[f.key])}
                           </span>
                         ))}
                     </div>

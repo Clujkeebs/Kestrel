@@ -24,14 +24,16 @@ export const useForge = create<ForgeState>()((set) => ({
 }));
 
 /** Open (or focus) a forged app's window. */
-export function openForged(name: string) {
+export function openForged(name: string, find?: string) {
   const app = useForge.getState().apps.find((a) => a.name === name);
   const wins = useWindows.getState();
   const existing = Object.values(wins.windows).find((w) => w.appId === "forged" && w.props.name === name);
   useShell.getState().setExpose(false);
   if (existing) {
+    if (find) wins.setProps(existing.id, { ...existing.props, find, findAt: Date.now() });
     wins.focus(existing.id);
     return existing.id;
   }
-  return wins.open("forged", { title: app?.title ?? name, size: { w: 640, h: 480 }, singleton: false, props: { name } });
+  const props = find ? { name, find, findAt: Date.now() } : { name };
+  return wins.open("forged", { title: app?.title ?? name, size: { w: 640, h: 480 }, singleton: false, props });
 }
