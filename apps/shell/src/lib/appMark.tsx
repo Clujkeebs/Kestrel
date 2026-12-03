@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 
 /** Solid, calm tile colors (no gradients): one per app, picked from its name so it never changes. */
-const COLORS = ["#C2410C", "#15803D", "#0F766E", "#B91C1C", "#A16207", "#BE123C", "#4D7C0F", "#57534E"];
+/** Built apps wear their own look's color (the one accent), each a different depth of it. */
+const DEPTHS = [82, 64, 92, 72, 56, 76];
 
 const GLYPHS: [RegExp, LucideIcon][] = [
   [/inventor|stock|items?\b|products?/i, Package],
@@ -45,7 +46,7 @@ function hash(s: string): number {
 /** An app you built gets its own mark: a glyph that fits its name (or its initials) on its own color. */
 export function AppMark({ name, title, size }: { name: string; title: string; size: number }) {
   const Icon = GLYPHS.find(([re]) => re.test(`${title} ${name}`))?.[1];
-  const bg = COLORS[hash(name) % COLORS.length];
+  const bg = `color-mix(in oklab, var(--k-accent) ${DEPTHS[hash(name) % DEPTHS.length]}%, #141418)`;
   return (
     <span
       aria-hidden
