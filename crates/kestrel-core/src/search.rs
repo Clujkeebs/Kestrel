@@ -322,7 +322,13 @@ impl RealmStore {
             }
             out
         }
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        // "3500" finds "$3,500" and "3,500" finds 3500: commas never decide a match.
+        let fold = |s: &str| s.to_lowercase().replace(',', "");
+        let words: Vec<String> = query
+            .split_whitespace()
+            .map(fold)
+            .filter(|w| !w.is_empty())
+            .collect();
         if words.is_empty() {
             return vec![];
         }
@@ -380,7 +386,7 @@ impl RealmStore {
                         .collect();
                     let hay = fields
                         .iter()
-                        .map(|(_, v)| v.to_lowercase())
+                        .map(|(_, v)| fold(v))
                         .collect::<Vec<_>>()
                         .join(" \u{1f} ");
                     if !words.iter().all(|w| hay.contains(w.as_str())) {
@@ -402,7 +408,7 @@ impl RealmStore {
                     // What matched comes first, named ("Dog: Biscuit"); numbers always carry
                     // their field name ("Owed: 15") and zeros are left out.
                     let matched = |v: &str| {
-                        let v = v.to_lowercase();
+                        let v = fold(v);
                         words.iter().any(|w| v.contains(w.as_str()))
                     };
                     let mut shown: Vec<&(String, String)> = fields
@@ -586,6 +592,15 @@ mod tests {
         assert_eq!(hits[0].app_title, "Clients");
         assert!(hits[0].detail.contains("$200"), "{hits:?}");
         assert!(s.search_records("nobody", 5).is_empty());
+        s.set_app_data(
+            "Clients",
+            "balances",
+            Some(r#"[{"id":"b1","name":"Lee wedding","balanceOwed":3500}]"#),
+        )
+        .unwrap();
+        assert_eq!(s.search_records("3500", 5).len(), 1);
+        assert_eq!(s.search_records("3,500", 5).len(), 1);
+        s.set_app_data("Clients", "balances", None).unwrap();
         s.set_app_data(
             "Clients",
             "orders",

@@ -435,15 +435,29 @@ export function Tracker({
     return !fields.some((f) => f.type === "select" && finished.test(String(x[f.key] ?? "").trim()));
   };
   const lateCount = rows.filter(isLate).length;
+  // Booked dates (shoot, event, due) read soonest first; undated entries go last.
+  const sortField =
+    dueField ??
+    fields.find(
+      (f) => f.type === "date" && /shoot|event|wedding|appoint|session|start|book|visit|class|date of/i.test(`${f.key} ${f.label}`),
+    );
   const shown = useMemo(
-    () =>
-      filter === "Late"
-        ? rows.filter(isLate)
-        : filterField && filter !== "All"
-          ? rows.filter((x) => sameValue(x[filterField.key], filter))
-          : rows,
+    () => {
+      const picked =
+        filter === "Late"
+          ? rows.filter(isLate)
+          : filterField && filter !== "All"
+            ? rows.filter((x) => sameValue(x[filterField.key], filter))
+            : rows;
+      if (!sortField) return picked;
+      const key = (x: Record<string, unknown>) => {
+        const d = String(x[sortField.key] ?? "");
+        return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "9999";
+      };
+      return [...picked].sort((p, q) => key(p).localeCompare(key(q)));
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, filter, filterField, today],
+    [rows, filter, filterField, today, sortField],
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
@@ -611,19 +625,21 @@ export function Tracker({
                         />
                       </div>
                     ))}
-                  <Button
-                    variant="ghost"
-                    aria-label="Edit"
-                    onClick={() => {
-                      setEdit({ ...list.items.find((i) => i.id === x.id) });
-                      setEditing(x.id);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
-                    Remove
-                  </Button>
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      aria-label="Edit"
+                      onClick={() => {
+                        setEdit({ ...list.items.find((i) => i.id === x.id) });
+                        setEditing(x.id);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
+                      Remove
+                    </Button>
+                  </div>
                 </li>
               ),
             )}

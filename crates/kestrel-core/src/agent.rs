@@ -162,6 +162,30 @@ impl AgentCtx {
 }
 
 /// The app a model means by `what` (its name or title, any case, or a unique part of it).
+/// Fields an app works out itself (`compute:` in its field list, like a balance from price minus
+/// deposit): writing them does nothing, the app shows its own sum.
+pub(crate) fn computed_keys(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (at, _) in source.match_indices("compute") {
+        let before = &source[..at];
+        let obj = &before[before.rfind('{').map_or(0, |i| i + 1)..];
+        let Some(k) = obj.find("key") else { continue };
+        let rest = &obj[k + 3..];
+        let Some(q) = rest.find(['"', '\'']) else {
+            continue;
+        };
+        let quote = rest[q..].chars().next().unwrap_or('"');
+        let rest = &rest[q + 1..];
+        if let Some(end) = rest.find(quote) {
+            let key = rest[..end].to_string();
+            if !key.is_empty() && !out.contains(&key) {
+                out.push(key);
+            }
+        }
+    }
+    out
+}
+
 fn find_app(store: &crate::realms::RealmStore, what: &str) -> Option<crate::forge::ForgedApp> {
     let w = what.trim().to_lowercase();
     let apps = store.apps().ok()?;
@@ -924,8 +948,13 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             "Changed the look. Undo it any time in Settings → Appearance.".to_string()
         }
         "schedule_routine" => format!(
-            "Scheduled “{}” ({}). Pause or change it in Routines.",
-            s("name"),
+            "{} “{}” ({}). Pause or change it in Routines.",
+            if output.starts_with("Updated") {
+                "Changed your routine"
+            } else {
+                "Scheduled"
+            },
+            routine_name(&s("name")),
             crate::routines::describe_schedule(&s("schedule"))
         ),
         "propose_rule" => format!(
@@ -2555,6 +2584,26 @@ async fn execute(
             // Nobody's watching: their apps hold real numbers, so no test or sample rows.
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
+            }
+            if call.name == "update_app_item" {
+                if let Some(app) = find_app(&store, s(i, "app")) {
+                    let worked_out = computed_keys(&app.source);
+                    let written: Vec<&String> = i
+                        .get("changes")
+                        .and_then(Value::as_object)
+                        .into_iter()
+                        .flat_map(|o| o.keys())
+                        .filter(|k| worked_out.contains(k))
+                        .collect();
+                    if !written.is_empty() {
+                        let names: Vec<&str> = written.iter().map(|k| k.as_str()).collect();
+                        return Err(format!(
+                            "Not saved: {} is worked out by the app from other fields, so writing it does nothing. Change the fields it comes from instead (paid in full: set the amount paid or deposit to the full price). Nothing was changed; call it again without {}.",
+                            names.join(", "),
+                            names.join(", ")
+                        ));
+                    }
+                }
             }
             let out = app_data_tool_on(&store, &call.name, i, ctx.today())?;
             Ok(
@@ -4398,6 +4447,13 @@ fn promises_action(t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computed_fields_are_found_in_app_source() {
+        let src = r#"fields={[{key:"price",type:"money"},{key:"deposit",type:"money"},{ key: 'balance', label: "Balance owed", type: "money", compute: (r) => r.price - r.deposit }]}"#;
+        assert_eq!(computed_keys(src), vec!["balance".to_string()]);
+        assert!(computed_keys("{key:\"name\"}").is_empty());
+    }
 
     #[test]
     fn agents_read_and_change_the_data_in_apps() {

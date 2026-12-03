@@ -23,6 +23,8 @@ import {
   PawPrint,
   Car,
   Wrench,
+  Heart,
+  PartyPopper,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +35,8 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/ingredient|flour|bake|bakery|bread|pastr/i, Wheat],
   [/market|stall|fair|booth/i, Store],
   [/caf[eé]|coffee|wholesale/i, Coffee],
+  [/wedding|bride|couple|engage/i, Heart],
+  [/event|party|venue/i, PartyPopper],
   [/shoot|photo|gallery/i, Camera],
   [/salon|groom|hair|barber/i, Scissors],
   [/clean|suppl|spray|mop/i, SprayCan],
