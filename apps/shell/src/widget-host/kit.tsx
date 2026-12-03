@@ -20,6 +20,17 @@ export function money(n: unknown, currency = "USD"): string {
 }
 
 /** "Deposit ($)" next to "$1,000.00" says the unit twice: the row shows "Deposit". */
+/** "Allergy &amp; diet notes" → "Allergy & diet notes". */
+export function unescapeText(t: string): string {
+  return String(t ?? "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, "&");
+}
+
 export function rowLabel(f: { label: string; type?: string }): string {
   return f.type === "money" ? f.label.replace(/\s*\((\$|usd|eur|gbp|€|£)\)\s*$/i, "") : f.label;
 }
@@ -389,7 +400,7 @@ export function Tracker({
   storageKey,
   title,
   subtitle,
-  fields,
+  fields: rawFields,
   totals = [],
   filterBy,
   itemName = "item",
@@ -404,6 +415,8 @@ export function Tracker({
   itemName?: string;
   actions?: ReactNode;
 }) {
+  // Labels written as HTML ("Allergy &amp; diet notes") read as plain words.
+  const fields = rawFields.map((f) => (/&\w+;|&#\d+;/.test(f.label ?? "") ? { ...f, label: unescapeText(f.label) } : f));
   const list = useList(storageKey);
   const blank = () =>
     Object.fromEntries(
@@ -537,6 +550,20 @@ export function Tracker({
         )
           ? 1
           : 0;
+      // A plain "Date" on a log (shopping trips, sessions held) where nothing is ahead: newest
+      // first, so what was just added is on top. Anything booked ahead reads soonest first.
+      const isLog =
+        sortField === fields.find((f) => f.type === "date") &&
+        sortField !== dueField &&
+        !/shoot|event|wedding|appoint|session|start|book|visit|class|date of|deliver/i.test(`${sortField.key} ${sortField.label}`) &&
+        !rows.some((x) => {
+          const k = key(x);
+          return k !== "9999" && k > today;
+        });
+      if (isLog) {
+        const dated = (x: Record<string, unknown>) => (key(x) === "9999" ? "0000" : key(x));
+        return [...picked].sort((p, q) => dated(q).localeCompare(dated(p)));
+      }
       return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

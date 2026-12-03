@@ -3911,6 +3911,7 @@ pub async fn run(
                 && !specs.is_empty()
                 && !recap
                 && !drafts_in_chat(&latest_ask)
+                && !plain_question(&latest_ask)
                 && claims_action(&turn.text)
             {
                 if !nudged {
@@ -3926,7 +3927,7 @@ pub async fn run(
                     ));
                     continue;
                 }
-                let note = "\n\n_Nothing was actually done: the model answered without using its tools. Ask again, or pick another model in the side chat._";
+                let note = "\n\n_Nothing was changed. Ask again if you wanted it done._";
                 events.text(note);
                 text.push_str(note);
             }

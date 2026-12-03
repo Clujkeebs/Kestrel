@@ -88,7 +88,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
           <KestrelGlyph size={30} className="-mt-[3px] shrink-0 text-accent" />
           <div>
             <div className="text-[17px] font-semibold tracking-[-0.015em] text-ink">
-              {create ? "Create your Kestrel" : "Sign in to Kestrel"}
+              {create ? "Create your Kestrel account" : "Sign in to Kestrel"}
             </div>
             <div className="text-[12px] text-mute">
               {create

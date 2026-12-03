@@ -125,7 +125,12 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
         else {
             continue;
         };
-        let item = item.trim().to_string();
+        // The template's own "- nothing", echoed with its dash or quotes, is still nothing.
+        let item = item
+            .trim()
+            .trim_start_matches(|c: char| c.is_whitespace() || "-*•\"'“”".contains(c))
+            .trim_end_matches(|c: char| c.is_whitespace() || "\"'“”".contains(c))
+            .to_string();
         if item.is_empty() || item.eq_ignore_ascii_case("nothing") || item.starts_with("None") {
             continue;
         }
@@ -738,6 +743,9 @@ mod tests {
             parse_report("**Done for you:**\n* Built the **Leads** app\n**Needs you:**\n- nothing");
         assert_eq!((d.len(), n.len()), (1, 0));
         assert_eq!(d[0], "Built the Leads app");
+        let (_, n) =
+            parse_report("## Done for you\n- A\n## Needs you\n- - nothing\n- \"- nothing\"");
+        assert!(n.is_empty(), "{n:?}");
         // Two reports in one run: only the last counts.
         let (d, n) = parse_report(
             "## Done for you\n- A\n## Needs you\n- X\nLet me do more.\n## Done for you\n- A\n- B\n## Needs you\n- X",

@@ -138,8 +138,16 @@ test("A built app keeps its Dock tile after it closes, with a menu like every ot
   await tile.click();
   await appWin.waitFor();
   // Home has a menu too.
-  await dock.getByRole("button", { name: "Home", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Show Home" }).waitFor();
+  // The reopened window can still be animating in when the first right-click lands: give the
+  // menu a moment, and right-click once more if it didn't open.
+  const home = dock.getByRole("button", { name: "Home", exact: true });
+  await home.click({ button: "right" });
+  const showHome = page.getByRole("menuitem", { name: "Show Home" });
+  if (!(await showHome.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+    await page.keyboard.press("Escape");
+    await home.click({ button: "right" });
+  }
+  await showHome.waitFor();
   await page.keyboard.press("Escape");
   // Taken out of the Dock, it stays out once it's closed.
   await tile.click({ button: "right" });

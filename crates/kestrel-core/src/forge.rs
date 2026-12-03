@@ -70,6 +70,10 @@ impl RealmStore {
                 "App names are PascalCase letters and digits, up to 40 (e.g. HabitTracker).".into(),
             )
         })?;
+        // "Allergy &amp; diet notes" in a label string shows the escape as written; a plain
+        // "&" is valid in JSX text and in strings alike.
+        let cleaned = source.replace("&amp;", "&");
+        let source = cleaned.as_str();
         validate_source(source)
             .and_then(|_| check_syntax(source))
             .map_err(|e| {

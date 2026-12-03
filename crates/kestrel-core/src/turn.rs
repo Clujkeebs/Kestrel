@@ -243,6 +243,7 @@ impl Gateway {
         let mut next = 0usize;
         let mut attempt = 0u32;
         let mut busy: Option<GatewayError> = None;
+        let mut rounds = 0u32;
         loop {
             let mut emitted = false;
             // Anything at all from the model (text or a tool starting) means it's alive.
@@ -287,6 +288,18 @@ impl Gateway {
                 current = chain[next].to_string();
                 next += 1;
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                continue;
+            }
+            // Every free model was busy: wait a little and go round them again before telling
+            // anyone (a first message that fails with "get your own key" loses the customer).
+            if !chain.is_empty()
+                && rounds < 2
+                && (busy.is_some() || matches!(e, GatewayError::FreeBusy(_)))
+            {
+                rounds += 1;
+                tokio::time::sleep(std::time::Duration::from_secs(4 * u64::from(rounds))).await;
+                current = model.to_string();
+                next = 0;
                 continue;
             }
             if e.retryable() && attempt < 2 {

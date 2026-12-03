@@ -129,7 +129,10 @@ export const useWindows = create<WindowState>()(
           }
         }
         const { w: vw, h: vh } = viewport();
-        const k = Object.keys(s.windows).length % 6;
+        // Cascade onto the first step no open window already sits on, so a new window never
+        // lands exactly on top of another with only its edges showing behind.
+        const taken = Object.values(s.windows).filter((o) => !o.minimized && o.mode === "normal");
+        const baseX = (vw0: number, w0: number) => Math.round((vw0 - w0) / 2 - 90);
         // Big enough to use without resizing: about 70% of the screen (an app's own larger
         // size wins), never past the edges.
         const w = Math.min(Math.max(size.w, Math.round(Math.min(vw * 0.7, 1120))), vw - 48);
@@ -137,10 +140,12 @@ export const useWindows = create<WindowState>()(
         // A new window sits wholly above the dock (an app's own taller size included).
         const room = vh - MENU_H - 8 - DOCK_RESERVE;
         const fitH = Math.max(200, Math.min(h, room));
+        let k = 0;
+        while (k < 8 && taken.some((o) => Math.abs(o.x - Math.max(8, Math.min(baseX(vw, w) + k * 30, vw - w - 8))) < 6)) k++;
         const y0 = Math.round(MENU_H + Math.max(28, (vh - MENU_H - 92 - fitH) / 2 - 40) + k * 26);
         const rect = clampRect({
           // Slightly left of center and cascading, but never past the left edge of the area.
-          x: Math.max(8, Math.min(Math.round((vw - w) / 2 - 90 + k * 30), vw - w - 8)),
+          x: Math.max(8, Math.min(baseX(vw, w) + k * 30, vw - w - 8)),
           y: Math.max(MENU_H + 4, Math.min(y0, vh - DOCK_RESERVE - fitH)),
           w,
           h: fitH,

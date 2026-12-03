@@ -351,6 +351,11 @@ impl RealmStore {
             "item",
             "product",
             "ingredient",
+            "store",
+            "shop",
+            "vendor",
+            "supplier",
+            "place",
         ];
         let mut out = Vec::new();
         for app in self.apps().unwrap_or_default() {
@@ -439,6 +444,7 @@ impl RealmStore {
                                             "%Y-%m-%d",
                                         )
                                         .is_err()
+                                        && !looks_like_date(v)
                                         && !matches!(
                                             v.to_lowercase().as_str(),
                                             "yes" | "no" | "true" | "false"
@@ -569,6 +575,29 @@ pub(crate) fn money_or_plain(key: &str, n: f64) -> String {
     } else {
         format!("{n}")
     }
+}
+
+/// "Dec 1, 2026", "Tue Dec 1", "December 1": a date shown in words, not a name.
+fn looks_like_date(v: &str) -> bool {
+    let l = v.trim().to_lowercase();
+    let months = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let words: Vec<&str> = l
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.len() <= 4
+        && words.iter().any(|w| w.chars().all(|c| c.is_ascii_digit()))
+        && words
+            .iter()
+            .filter(|w| w.chars().any(char::is_alphabetic))
+            .all(|w| {
+                months.iter().any(|m| w.starts_with(m))
+                    || ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+                        .iter()
+                        .any(|d| w.starts_with(d))
+            })
 }
 
 #[cfg(test)]
