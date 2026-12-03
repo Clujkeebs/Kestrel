@@ -83,6 +83,13 @@ const MODULES: Record<string, unknown> = {
   "@kestrel/widget-sdk": sdk,
 };
 
+/** Every SDK helper is in scope even when a widget forgot to import it ("daysUntil is not defined"
+ *  broke home-screen boxes); the widget's own code runs in an inner scope so it can still redeclare them. */
+const PRELUDE = `const {${Object.keys(sdk)
+  .filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default")
+  .join(", ")}} = require("@kestrel/widget-sdk");
+const { useState, useEffect, useMemo, useRef, useCallback } = require("react");`;
+
 type Loaded = (require: (m: string) => unknown, exports: Record<string, unknown>, module: { exports: Record<string, unknown> }) => void;
 
 function load(source: string): Promise<React.ComponentType> {
@@ -109,7 +116,9 @@ function load(source: string): Promise<React.ComponentType> {
     };
     // A blob: script keeps 'unsafe-eval' out of the CSP entirely.
     const url = URL.createObjectURL(
-      new Blob([`window.__kestrelWidget(function(require, exports, module){\n${code}\n});`], { type: "text/javascript" }),
+      new Blob([`window.__kestrelWidget(function(require, exports, module){\n${PRELUDE}\n(function(){\n${code}\n})();\n});`], {
+        type: "text/javascript",
+      }),
     );
     const s = document.createElement("script");
     s.src = url;

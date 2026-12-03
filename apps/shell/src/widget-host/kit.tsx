@@ -344,6 +344,22 @@ export function offLabel(label: string): string {
   return `${label}: no`;
 }
 
+/** Ticking "Paid" fills an empty "Date paid" with today (a paid bill with no date left the
+ *  record half done); unticking leaves the date for them to clear. */
+function stampFor(
+  f: { key: string; label: string },
+  on: boolean,
+  row: Record<string, unknown>,
+  fields: { key: string; label: string; type?: string }[],
+): Record<string, string> {
+  if (!on) return {};
+  const word = `${f.key} ${f.label}`.match(/\b(paid|sent|done|completed|delivered|signed|shipped|returned)\b/i)?.[1]?.toLowerCase();
+  if (!word) return {};
+  const d = fields.find((g) => g.type === "date" && new RegExp(word, "i").test(`${g.key} ${g.label}`));
+  if (!d || (row[d.key] !== undefined && row[d.key] !== null && row[d.key] !== "")) return {};
+  return { [d.key]: today() };
+}
+
 /** A worked-out field meaning money still owed. */
 export function isOwedKey(text: string): boolean {
   return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
@@ -776,7 +792,7 @@ export function Tracker({
                           key={f.key}
                           type="button"
                           aria-pressed={on}
-                          onClick={() => list.update(x.id, { [f.key]: !on })}
+                          onClick={() => list.update(x.id, { [f.key]: !on, ...stampFor(f, !on, x, fields) })}
                           className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${
                             on ? "bg-accent/15 text-accent" : "bg-white/[0.06] text-mute hover:text-ink"
                           }`}

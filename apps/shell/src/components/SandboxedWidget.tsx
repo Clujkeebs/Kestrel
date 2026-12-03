@@ -177,12 +177,14 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   if (error) {
     return (
       <div role="alert" className="k-glass w-[280px] rounded-[14px] p-3 text-[12px]">
-        <div className="font-medium text-ink">{widget.name} hit an error</div>
+        <div className="font-medium text-ink">{spaced(widget.name)} stopped working</div>
         <div className="mt-1 line-clamp-3 font-mono text-[11px] text-faint">{error}</div>
         <div className="mt-2.5 flex gap-1.5">
           <button
             className="k-btn !h-7 !text-[11px]"
-            onClick={() => useShell.getState().askDrawer(`Fix my ${widget.name} widget. It shows this error: "${error}"`, true)}
+            onClick={() =>
+              useShell.getState().askDrawer(`Fix my ${spaced(widget.name)} widget (${widget.name}). It shows this error: "${error}"`, true)
+            }
           >
             <Sparkles className="size-3" /> Ask Kestrel to fix
           </button>

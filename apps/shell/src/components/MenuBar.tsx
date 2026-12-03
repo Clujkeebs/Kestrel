@@ -175,7 +175,7 @@ function RevertButton() {
     return () => window.clearTimeout(t);
   }, [left]);
   if (!show || !last || left <= 0) return null;
-  const what = `${last.action === "removed" ? "removing" : last.action === "created" ? "adding" : "changing"} ${last.widget}`;
+  const what = `${last.action === "removed" ? "removing" : last.action === "created" ? "adding" : "changing"} ${spaced(last.widget)}`;
   if (asking)
     return (
       <span className="flex h-[22px] animate-k-fade items-center gap-1 text-[11px]" data-testid="revert-confirm">

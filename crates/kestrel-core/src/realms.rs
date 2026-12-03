@@ -447,6 +447,9 @@ const MIGRATIONS: &[&str] = &[
     // v23: the steps a reply took (tool cards), kept with it, so a reload shows them and the
     // next turn knows what was already done.
     "ALTER TABLE realm_messages ADD COLUMN tools_json TEXT NOT NULL DEFAULT '';",
+    // v24: "Run now" remembers the scheduled run it jumped ahead of, so a test run never
+    // moves the schedule ("every other Friday" stayed on its Friday).
+    "ALTER TABLE routines ADD COLUMN resume_at INTEGER;",
 ];
 
 type RealmSeed = (

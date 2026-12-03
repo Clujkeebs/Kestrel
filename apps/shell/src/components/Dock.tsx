@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { House } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
@@ -315,9 +315,17 @@ export function Dock() {
   for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
   // Phones: every tile fits across the screen (a dock wider than the phone cut off Settings).
   const tileCount = 1 + pinned.length + DOCK_ORDER.filter(shown).length + DOCK_SYSTEM.length;
+  // The estimate misses tile padding and separators: measure, and shrink until nothing is cut off.
+  const [squeeze, setSqueeze] = useState(0);
   const BASE = PHONE
-    ? Math.max(24, Math.min(BASE_SIZE, Math.floor((window.innerWidth - 16 - 12 - 12 - 4 * (tileCount + 1)) / tileCount)))
+    ? Math.max(22, Math.min(BASE_SIZE, Math.floor((window.innerWidth - 16 - 12 - 12 - 4 * (tileCount + 1)) / tileCount)) - squeeze)
     : BASE_SIZE;
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (!PHONE || !el || squeeze > 16) return;
+    const over = el.scrollWidth - el.clientWidth;
+    if (over > 1) setSqueeze((q) => q + Math.max(1, Math.ceil(over / tileCount)));
+  }, [tileCount, squeeze]);
   const unpin = (name: string) => {
     const next = [...new Set([...hidden, name])];
     writeHidden(next);

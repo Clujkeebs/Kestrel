@@ -513,15 +513,12 @@ export function AiDrawer() {
   const [custom, setCustom] = useState("");
   const [draft, setDraft] = useState("");
   const [queued, setQueued] = useState<string | null>(null);
-  // A message waiting for the reply survives a reload: it comes back in the box, unsent.
+  // A message waiting for the reply survives a reload and still goes out once the reply is done.
   const queueKey = `kestrel:queued:${realm.slug}`;
   useEffect(() => {
     try {
       const left = localStorage.getItem(queueKey);
-      if (left) {
-        localStorage.removeItem(queueKey);
-        setDraft((d) => d || left);
-      }
+      if (left) setQueued((q) => q ?? left);
     } catch {
       /* nothing to bring back */
     }

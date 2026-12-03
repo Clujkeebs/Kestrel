@@ -94,7 +94,7 @@ test("a widget that throws is contained and offers a fix", async () => {
     sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
   });
   await page.reload();
-  const alert = page.getByRole("alert").filter({ hasText: "Broken hit an error" });
+  const alert = page.getByRole("alert").filter({ hasText: "Broken stopped working" });
   await alert.waitFor({ timeout: 8000 });
   assert.match(await alert.innerText(), /boom/);
   assert.ok(await page.locator("nav[aria-label=Dock]").isVisible(), "desktop unaffected");

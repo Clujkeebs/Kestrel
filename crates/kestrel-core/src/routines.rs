@@ -554,11 +554,22 @@ impl RealmStore {
                     )?;
                     (waiting > 1).then_some(now)
                 }
-                Ok(sched) => Some(next_after_run(sched, now, zone)),
+                Ok(sched) => {
+                    // A "Run now" keeps the run it jumped ahead of.
+                    let resume: Option<i64> = tx
+                        .query_row("SELECT resume_at FROM routines WHERE id=?1", [&r.id], |x| {
+                            x.get(0)
+                        })
+                        .unwrap_or(None);
+                    match resume {
+                        Some(at) if at > now => Some(at),
+                        _ => Some(next_after_run(sched, now, zone)),
+                    }
+                }
                 Err(_) => Some(now + 86_400_000),
             };
             tx.execute(
-                "UPDATE routines SET next_run_at=?2, updated_at=?3 WHERE id=?1",
+                "UPDATE routines SET next_run_at=?2, resume_at=NULL, updated_at=?3 WHERE id=?1",
                 params![r.id, next, now],
             )?;
         }
@@ -642,8 +653,10 @@ impl RealmStore {
 
     /// "Run now": due immediately on its own runner.
     pub fn run_routine_soon(&self, id: &str) -> Result<(), RealmError> {
+        // The scheduled run stays where it was: claim_due goes back to it after this run.
         let n = self.db().execute(
-            "UPDATE routines SET next_run_at=?2, updated_at=?2 WHERE id=?1",
+            "UPDATE routines SET resume_at=CASE WHEN next_run_at>?2 THEN next_run_at ELSE resume_at END,
+               next_run_at=?2, updated_at=?2 WHERE id=?1",
             params![id, now_ms()],
         )?;
         if n == 0 {
@@ -1027,7 +1040,7 @@ impl RoutineHost {
                     .unwrap_or_else(|| "never".into());
                 let context = format!(
                     "This is the routine \"{}\" ({}), running unattended now: {} ({}). It last ran {last}. Nobody is watching: do the task with your tools, then reply with a short report of the results (what you found, made or changed), not your steps (no \"the folder didn't exist, so I created it\"). Actions that need approval will be declined automatically — list them under \"Needs you\". Don't save memories about the run itself. \
-Today is the date of this run even if it's not the scheduled day (it may have been started by hand): date everything you add today, and never call today another day. Read the apps first: entries already made today or for this same period mean that part is done — don't add them again, and count them when you say when it last happened. Work every amount out from the entries themselves (count each one, including today's), and check your own totals before adding; if you notice an entry you just added is wrong, correct it with update_app_item. How long a bill has been unpaid counts from the day it was sent, not its due date. Refer to apps and widgets by the names they see (\"Unpaid bills\"), never code names.",
+Today is the date of this run even if it's not the scheduled day (it may have been started by hand): date everything you add today, and never call today another day. Read the apps first: entries already made today or for this same period mean that part is done — don't add them again, and count them when you say when it last happened. Work every amount out from the entries themselves (count each one, including today's), and check your own totals before adding; if you notice an entry you just added is wrong, correct it with update_app_item. Follow each record's own terms (a client billed monthly gets one bill per month, never one per visit; one billed after every visit gets one per visit) and give the real reason for anything you skip. How long a bill has been unpaid counts from the day it was sent, not its due date; a bill that's been paid needs no reminder, and every unpaid one is judged on its own. A report is plain sentences: no stray markdown, each point once, one \"Needs you\" list at most. Writing a note into your own app records (\"reminded\") needs no approval: just do it. Refer to apps and widgets by the names they see (\"Unpaid bills\"), never code names.",
                     r.name,
                     describe_schedule(&r.schedule),
                     now.format("%A %B %-d, %Y, %-I:%M %p"),
@@ -1442,9 +1455,15 @@ mod tests {
 
         // Nothing due yet; "run now" makes it due exactly once.
         assert!(s.claim_due("desktop", now_ms()).unwrap().is_empty());
+        let scheduled = s.routine(&r.id).unwrap().unwrap().next_run_at;
         s.run_routine_soon(&r.id).unwrap();
         let due = s.claim_due("desktop", now_ms() + 1).unwrap();
         assert_eq!(due.len(), 1);
+        assert_eq!(
+            s.routine(&r.id).unwrap().unwrap().next_run_at,
+            scheduled,
+            "a Run now leaves the scheduled run where it was"
+        );
         assert!(
             s.claim_due("desktop", now_ms() + 2).unwrap().is_empty(),
             "claimed routines don't double-run"

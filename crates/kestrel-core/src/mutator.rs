@@ -154,6 +154,57 @@ fn module_specifiers(source: &str) -> Option<Vec<(String, bool)>> {
 /// Static safety checks. Returns a human-readable reason on rejection.
 /// `today().getDay()` and the like: the SDK's today() is text, so a Date method on it throws.
 fn date_method_on_today(source: &str) -> Option<String> {
+    // `const now = today(); now.getFullYear()` breaks the same way as `today().getFullYear()`.
+    let mut names: Vec<String> = Vec::new();
+    for kw in ["const ", "let ", "var "] {
+        let mut r = source;
+        while let Some(at) = r.find(kw) {
+            r = &r[at + kw.len()..];
+            let name: String = r
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                .collect();
+            let tail = r[name.len()..].trim_start();
+            if !name.is_empty()
+                && tail
+                    .strip_prefix('=')
+                    .is_some_and(|t| t.trim_start().starts_with("today()"))
+            {
+                names.push(name);
+            }
+        }
+    }
+    let is_date_method = |name: &str| {
+        name.starts_with("get")
+            || name.starts_with("set")
+            || matches!(
+                name,
+                "toISOString"
+                    | "toDateString"
+                    | "toTimeString"
+                    | "toLocaleDateString"
+                    | "toLocaleTimeString"
+                    | "valueOf"
+            )
+    };
+    for n in &names {
+        let pat = format!("{n}.");
+        let mut r = source;
+        while let Some(at) = r.find(&pat) {
+            let before = r[..at].chars().next_back();
+            r = &r[at + pat.len()..];
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$' || c == '.') {
+                continue;
+            }
+            let m: String = r
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if is_date_method(&m) {
+                return Some(format!("{m}()"));
+            }
+        }
+    }
     let mut rest = source;
     while let Some(at) = rest.find("today()") {
         // Only the SDK's own today(), not someone's `isToday()`.
@@ -639,5 +690,11 @@ export default function ProfitToday() {
                 .is_none()
         );
         assert!(super::date_method_on_today("new Date(today()).getDay()").is_none());
+        assert_eq!(
+            super::date_method_on_today("const now = today();\nconst y = now.getFullYear();")
+                .as_deref(),
+            Some("getFullYear()")
+        );
+        assert!(super::date_method_on_today("const now = new Date(); now.getFullYear()").is_none());
     }
 }

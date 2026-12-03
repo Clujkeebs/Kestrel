@@ -499,6 +499,79 @@ pub fn plan_missing(plan: &str, called: &[String]) -> Vec<&'static str> {
     out
 }
 
+/// What a build reply's own summary says it set up but no tool call made: setup listed
+/// "Routines: Today's Cleans… Bill Clients… Chase Unpaid" after scheduling only one, and
+/// "Look: daylight, green accent" without changing the look.
+pub fn claimed_unbuilt(reply: &str, called: &[String]) -> Vec<&'static str> {
+    let count = |t: &str| called.iter().filter(|c| c.as_str() == t).count();
+    let built = [
+        "create_app",
+        "schedule_routine",
+        "create_widget",
+        "set_appearance",
+    ]
+    .iter()
+    .any(|t| count(t) > 0);
+    if !built {
+        return Vec::new();
+    }
+    let lower = reply.to_lowercase();
+    let lines: Vec<&str> = lower.lines().map(str::trim).collect();
+    let is_item = |l: &str| {
+        l.starts_with(['-', '*', '•']) || l.chars().next().is_some_and(|c| c.is_ascii_digit())
+    };
+    let mut routines = 0usize;
+    let mut i = 0;
+    while i < lines.len() {
+        let l = lines[i];
+        if l.contains("routine") && !l.contains("already") {
+            let head = l
+                .trim_start_matches(['-', '*', '•', '#', ' '])
+                .trim_end_matches('*');
+            let after = head.split_once(':').map(|(_, r)| r.trim()).unwrap_or("");
+            if after.trim_matches('*').trim().is_empty() {
+                // A heading: count the list under it.
+                let mut j = i + 1;
+                while j < lines.len() && is_item(lines[j]) {
+                    routines += 1;
+                    j += 1;
+                }
+                i = j;
+                continue;
+            }
+            routines += after
+                .split(['…', ';', '·', '|'])
+                .filter(|p| p.trim().len() > 3)
+                .count()
+                .max(1);
+        }
+        i += 1;
+    }
+    let mut out = Vec::new();
+    if routines > count("schedule_routine") {
+        out.push("routines your summary lists that aren't scheduled (check what's already set up, then schedule_routine once for each one still missing; or correct the summary)");
+    }
+    let look_claimed = lines.iter().any(|l| {
+        let h = l.trim_start_matches(['-', '*', '•', '#', ' ']);
+        (h.starts_with("look") || h.starts_with("theme") || h.starts_with("colors"))
+            && [
+                "daylight",
+                "paper",
+                "accent",
+                "palette",
+                "wallpaper",
+                "light",
+                "dark",
+            ]
+            .iter()
+            .any(|w| h.contains(w))
+    });
+    if look_claimed && count("set_appearance") == 0 {
+        out.push("the look your summary lists (set_appearance)");
+    }
+    out
+}
+
 /// What `request_covered` found missing, in words the model can act on.
 /// "close her task", "tick it off", "mark the task done": a to-do to finish.
 /// "Also add a task to call Rita" / "remind me to send it": a new to-do was asked for.
@@ -638,6 +711,29 @@ fn trim_to(s: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn summary_claims_match_calls() {
+        let one = vec!["create_app".to_string(), "schedule_routine".to_string()];
+        let said = "Set up:\n- Apps: Clients, Bills\n- Routines: Today's Cleans… Bill Clients every other Friday… Chase Unpaid every morning\n- Look: daylight with a fresh green accent";
+        let left = super::claimed_unbuilt(said, &one);
+        assert_eq!(left.len(), 2, "{left:?}");
+        let all = vec![
+            "create_app".to_string(),
+            "schedule_routine".to_string(),
+            "schedule_routine".to_string(),
+            "schedule_routine".to_string(),
+            "set_appearance".to_string(),
+        ];
+        assert!(super::claimed_unbuilt(said, &all).is_empty());
+        let listed =
+            "**Routines**\n- Today's Cleans at 7:00 AM\n- Bill Clients every other Fri\n\nDone.";
+        assert_eq!(super::claimed_unbuilt(listed, &one).len(), 1);
+        assert!(
+            super::claimed_unbuilt(said, &[]).is_empty(),
+            "a plain answer isn't checked"
+        );
+    }
+
     use super::*;
 
     #[test]

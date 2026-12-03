@@ -288,13 +288,95 @@ impl RealmStore {
                 "This app's storage is full (256 keys / 4 MB).".into(),
             ));
         }
+        let before: Option<String> = db
+            .query_row(
+                "SELECT value FROM forged_app_data WHERE app=?1 AND key=?2",
+                params![name, key],
+                |r| r.get(0),
+            )
+            .optional()?;
         db.execute(
             "INSERT INTO forged_app_data (app,key,value,updated_at) VALUES (?1,?2,?3,?4)
              ON CONFLICT(app,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             params![name, key, value, now_ms()],
         )?;
+        drop(db);
+        // A bill just marked paid: the reminder to chase it is done too.
+        for who in newly_paid(before.as_deref().unwrap_or("[]"), value) {
+            for t in self.tasks(0).unwrap_or_default() {
+                let l = t.title.to_lowercase();
+                if t.done_at.is_none()
+                    && l.contains(&who)
+                    && [
+                        "remind",
+                        "chase",
+                        "payment",
+                        "follow up",
+                        "invoice",
+                        "bill",
+                        "owe",
+                        "unpaid",
+                    ]
+                    .iter()
+                    .any(|w| l.contains(w))
+                {
+                    let _ = self.set_task_done(&t.id, true);
+                }
+            }
+        }
         Ok(())
     }
+}
+
+fn is_paid(row: &serde_json::Value) -> bool {
+    let Some(o) = row.as_object() else {
+        return false;
+    };
+    o.iter().any(|(k, v)| {
+        let k = k.to_lowercase();
+        (k.contains("paid") && !k.contains("unpaid") && v.as_bool() == Some(true))
+            || ((k.contains("status") || k.contains("paid"))
+                && v.as_str()
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("paid")))
+    })
+}
+
+/// Who each row that went from unpaid to paid is for ("alice brennan"), lowercased.
+fn newly_paid(before: &str, after: &str) -> Vec<String> {
+    use serde_json::Value;
+    let (Ok(Value::Array(old)), Ok(Value::Array(new))) = (
+        serde_json::from_str::<Value>(before),
+        serde_json::from_str::<Value>(after),
+    ) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in &new {
+        let id = row.get("id").and_then(Value::as_str);
+        let was = old
+            .iter()
+            .find(|r| id.is_some() && r.get("id").and_then(Value::as_str) == id);
+        if !is_paid(row) || was.is_none_or(is_paid) {
+            continue;
+        }
+        let Some(o) = row.as_object() else { continue };
+        let who = o
+            .iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                [
+                    "client", "customer", "name", "who", "family", "owner", "payer",
+                ]
+                .iter()
+                .any(|w| k.contains(w))
+            })
+            .find_map(|(_, v)| v.as_str().map(|s| s.trim().to_lowercase()))
+            .filter(|s| s.len() >= 3);
+        if let Some(w) = who {
+            out.push(w);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -302,6 +384,34 @@ mod tests {
     use super::*;
 
     const APP: &str = "import { useAppStorage } from \"@kestrel/widget-sdk\";\nexport default function Tally() { const [n, setN] = useAppStorage(\"n\", 0); return <button onClick={() => setN(n + 1)}>{n}</button>; }";
+
+    #[test]
+    fn paying_a_bill_closes_its_chase_task() {
+        let s = RealmStore::in_memory().unwrap();
+        s.save_app("Bills", "Bills", "Bills", APP, "bills").unwrap();
+        let t = s
+            .add_task(
+                "realm_ebay",
+                "Send payment reminder to Alice Brennan ($120)",
+                "",
+                "",
+                "agent",
+            )
+            .unwrap();
+        let other = s
+            .add_task("realm_ebay", "Buy mop heads", "", "", "you")
+            .unwrap();
+        let row = |paid: bool| {
+            format!(
+                "[{{\"id\":\"b1\",\"client\":\"Alice Brennan\",\"amount\":120,\"paid\":{paid}}}]"
+            )
+        };
+        s.set_app_data("Bills", "items", Some(&row(false))).unwrap();
+        assert!(s.task(&t.id).unwrap().unwrap().done_at.is_none());
+        s.set_app_data("Bills", "items", Some(&row(true))).unwrap();
+        assert!(s.task(&t.id).unwrap().unwrap().done_at.is_some());
+        assert!(s.task(&other.id).unwrap().unwrap().done_at.is_none());
+    }
 
     #[test]
     fn forge_update_undo_remove() {
