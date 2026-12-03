@@ -78,6 +78,21 @@ export function routineGist(prompt: string): string {
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
+/** "today 9:00 AM", "tomorrow 8:00 AM", "Fri 9:00 AM" this week, "Fri, Jan 1" further out. */
+export function nextRunLabel(at: number, now = Date.now()): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (t: number) => {
+    const x = new Date(t);
+    return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  };
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days <= 0) return `today ${time}`;
+  if (days === 1) return `tomorrow ${time}`;
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
 export function hookUrl(r: Routine): string | null {
   const t = r.inputs?.token;
   return r.schedule === "on:webhook" && t && inServer() ? `${location.origin}/v1/hooks/${t}` : null;
@@ -678,11 +693,10 @@ export function RoutinesWindow() {
                       ))}
                     </div>
                     <div className="truncate text-[11px] text-faint">
-                      <span className="text-mute">{describeSchedule(r.schedule)}</span> ·{" "}
+                      <span className="text-mute">{describeSchedule(r.schedule)}</span>
+                      {/* When it runs next comes before the long description, so it's never cut off. */}
+                      {r.nextRunAt && r.enabled ? <span className="text-mute"> · next {nextRunLabel(r.nextRunAt)}</span> : ""} ·{" "}
                       {r.kind === "recipe" ? `Web routine ${r.target}` : routineGist(r.target)}
-                      {r.nextRunAt && r.enabled
-                        ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`
-                        : ""}
                     </div>
                   </button>
                   <span className={`text-[11px] ${st.tone}`} data-testid={`routine-status-${r.name}`}>

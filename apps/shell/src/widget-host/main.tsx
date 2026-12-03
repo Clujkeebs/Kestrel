@@ -130,7 +130,7 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
 }
 
 /** Scroll to the first list row that mentions `text` and mark it briefly (rendering can lag a frame). */
-function findRow(text: string, tries = 10) {
+function findRow(text: string, tries = 30) {
   const needle = text.trim().toLowerCase();
   if (!needle) return;
   const has = (el: Element) => (el.textContent ?? "").toLowerCase().includes(needle);

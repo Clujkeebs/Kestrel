@@ -581,13 +581,15 @@ export function AiDrawer() {
   }, [open, realm.slug, messages.length > 0]);
   // Stuck to the bottom: new steps, an approval card or a taller composer never cover the
   // latest line. Scrolling up to read unsticks it.
+  const stuck = useRef(true);
+  const seenCount = useRef(messages.length);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    let stuck = true;
-    const onScroll = () => (stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    stuck.current = true;
+    const onScroll = () => (stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
     const follow = () => {
-      if (stuck) el.scrollTop = el.scrollHeight;
+      if (stuck.current) el.scrollTop = el.scrollHeight;
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(follow);
@@ -603,8 +605,12 @@ export function AiDrawer() {
     if (!el) return;
     // Your own message always scrolls into view; replies stick to the bottom while
     // streaming unless you scrolled up to read.
-    const last = messages[messages.length - 1];
-    if (last?.role === "user" || el.scrollHeight - el.scrollTop - el.clientHeight < 240) el.scrollTop = el.scrollHeight;
+    // Sending adds your message and the reply's empty bubble together: look past that bubble.
+    const grew = messages.length > seenCount.current;
+    const sent = grew && messages.slice(seenCount.current).some((m) => m.role === "user");
+    seenCount.current = messages.length;
+    if (sent) stuck.current = true;
+    if (sent || el.scrollHeight - el.scrollTop - el.clientHeight < 240) el.scrollTop = el.scrollHeight;
   }, [messages]);
   useEffect(() => {
     const el = inputRef.current;

@@ -32,6 +32,8 @@ import {
   Stethoscope,
   Hammer,
   Leaf,
+  Flower2,
+  Repeat2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -49,6 +51,8 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/salon|groom|hair|barber/i, Scissors],
   [/student|tutor|lesson|class|course|school/i, GraduationCap],
   [/patient|clinic|therap|health/i, Stethoscope],
+  [/flower|floral|florist|bouquet|bloom/i, Flower2],
+  [/subscri|membership|recurring|retainer/i, Repeat2],
   [/garden|lawn|plant|landscap/i, Leaf],
   [/build|construct|contractor|renovat/i, Hammer],
   [/suppl|spray|chemical/i, SprayCan],

@@ -598,6 +598,31 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
+/// A change that says whether money came in: a paid box, a payment status, an amount paid.
+fn touches_payment(key: &str, v: &Value) -> bool {
+    let k = key.to_lowercase();
+    if ["paid", "payment", "deposit", "balance", "owed", "owing"]
+        .iter()
+        .any(|w| k.contains(w))
+    {
+        return true;
+    }
+    v.as_str().is_some_and(|t| {
+        matches!(
+            t.trim().to_lowercase().as_str(),
+            "paid"
+                | "unpaid"
+                | "not paid"
+                | "partly paid"
+                | "partial"
+                | "owed"
+                | "overdue"
+                | "sent"
+                | "invoiced"
+        )
+    })
+}
+
 /// A field the way they see it: its label in the app, else "amountOwed" → "amount owed".
 fn field_label(key: &str, labels: &[(String, String)]) -> String {
     if let Some((_, l)) = labels.iter().find(|(k, _)| k == key) {
@@ -2636,6 +2661,19 @@ async fn execute(
             // Nobody's watching: their apps hold real numbers, so no test or sample rows.
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
+            }
+            // Nobody's watching: whether someone has paid is theirs to say. A routine or a run
+            // on its own never marks money paid or unpaid (one reset a month of payments, another
+            // undid what they'd said in chat): it lists the change under Needs you instead.
+            if ctx.unattended && call.name == "update_app_item" {
+                if let Some(o) = i.get("changes").and_then(Value::as_object) {
+                    if let Some((k, _)) = o.iter().find(|(k, v)| touches_payment(k, v)) {
+                        return Err(format!(
+                            "Not changed: marking \"{k}\" in {} is theirs to do while nobody's watching. Don't retry — list it under Needs you (who, and what you'd mark).",
+                            s(i, "app")
+                        ));
+                    }
+                }
             }
             if call.name == "update_app_item" {
                 if let Some(app) = find_app(&store, s(i, "app")) {
@@ -5006,6 +5044,21 @@ mod tests {
         assert!(!err, "{out}");
         assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn payment_changes_are_recognised() {
+        assert!(touches_payment("paidThisMonth", &Value::Bool(false)));
+        assert!(touches_payment("status", &Value::String("Unpaid".into())));
+        assert!(touches_payment("amountPaid", &serde_json::json!(50)));
+        assert!(!touches_payment(
+            "deliveryDay",
+            &Value::String("Fri".into())
+        ));
+        assert!(!touches_payment(
+            "status",
+            &Value::String("Delivered".into())
+        ));
     }
 
     #[tokio::test]

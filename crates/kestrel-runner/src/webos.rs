@@ -1879,6 +1879,10 @@ impl UserOs {
                     sys.push('\n');
                     sys.push_str(&line);
                 }
+                if let Some(line) = self.store.background_line() {
+                    sys.push('\n');
+                    sys.push_str(&line);
+                }
                 if let Some(line) = self.store.open_tasks_line() {
                     sys.push('\n');
                     sys.push_str(&line);

@@ -239,6 +239,60 @@ impl RealmStore {
         self.set_setting("initiative.next", &now_ms().to_string())
     }
 
+    /// What ran without them in the last two days (runs on its own, routines), so chat can
+    /// answer \"who changed this?\" instead of saying there's no record. `None` when nothing ran.
+    pub fn background_line(&self) -> Option<String> {
+        let since = now_ms() - 2 * 86_400_000;
+        let ago = |at: i64| {
+            let m = (now_ms() - at).max(0) / 60_000;
+            if m < 60 {
+                format!("{m} min ago")
+            } else if m < 48 * 60 {
+                format!("{} h ago", m / 60)
+            } else {
+                "2 days ago".to_string()
+            }
+        };
+        let mut lines: Vec<String> = Vec::new();
+        for e in self.initiative_log(6).unwrap_or_default() {
+            if e.at < since || e.done.is_empty() {
+                continue;
+            }
+            lines.push(format!(
+                "- On its own ({}): {}",
+                ago(e.at),
+                e.done.join("; ")
+            ));
+        }
+        for r in self.routines(None).unwrap_or_default() {
+            let Some(at) = r.last_run_at.filter(|t| *t >= since) else {
+                continue;
+            };
+            let gist: String = r
+                .last_output
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(240)
+                .collect();
+            if !gist.is_empty() {
+                lines.push(format!(
+                    "- Routine \"{}\" ran ({}): {gist}",
+                    r.name,
+                    ago(at)
+                ));
+            }
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Ran without them lately (use this when they ask who changed something; it's the record):\n{}",
+            lines.join("\n")
+        ))
+    }
+
     pub fn initiative_log(&self, limit: i64) -> Result<Vec<InitiativeEntry>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(
