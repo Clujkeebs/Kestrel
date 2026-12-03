@@ -374,6 +374,8 @@ function plainLine(line: string, ql: string): string {
 export function plainChat(s: string): string {
   return s
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(^|\n)\s*(-{3,}|\*{3,}|_{3,})\s*(?=\n|$)/g, "$1")
+    .replace(/(?:Kestrel\/)?Drafts\/([^\s)]+)/g, "$1")
     .replace(/(^|\n)\s*(#{1,6}|[-*•]|\d+[.)])\s+/g, "$1")
     .replace(/\*\*|__|`|~~/g, "")
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$|[.,!?])/g, "$1$2")

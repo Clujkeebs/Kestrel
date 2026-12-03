@@ -518,12 +518,14 @@ impl RoutineHost {
             return None;
         }
         let now = now_ms();
+        // The first run, too, waits for the daytime: Today never says "next at 1:39 AM".
+        let first = next_slot_in(now + FIRST_DELAY_MS, self.store.zone());
         let next = match self.store.initiative_next() {
             Some(n) => n,
             None => {
                 let _ = self
                     .store
-                    .set_setting("initiative.next", &(now + FIRST_DELAY_MS).to_string());
+                    .set_setting("initiative.next", &first.to_string());
                 return None;
             }
         };
@@ -562,7 +564,7 @@ impl RoutineHost {
         if !has_context {
             let _ = self
                 .store
-                .set_setting("initiative.next", &(now + FIRST_DELAY_MS).to_string());
+                .set_setting("initiative.next", &first.to_string());
             return None;
         }
         let _ = self.store.set_setting(

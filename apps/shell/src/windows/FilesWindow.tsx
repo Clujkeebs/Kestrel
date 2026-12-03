@@ -347,7 +347,7 @@ function FileBrowser({ windowId, props }: AppProps) {
             {crumbs.map((c, i) => (
               <span
                 key={c.path}
-                className={`flex items-center gap-0.5 ${i === crumbs.length - 1 ? "min-w-0" : "min-w-0 max-sm:shrink-0"} ${i < crumbs.length - 2 ? "max-sm:hidden" : ""}`}
+                className={`flex items-center gap-0.5 ${i === crumbs.length - 1 ? "min-w-[2.5rem] shrink-0 max-w-[70%]" : "min-w-0"} ${i < crumbs.length - 2 ? "max-sm:hidden" : ""}`}
               >
                 {i > 0 && <span className="text-faint">/</span>}
                 <button

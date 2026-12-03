@@ -309,7 +309,20 @@ impl RealmStore {
         if words.is_empty() {
             return vec![];
         }
-        const LABEL_KEYS: &[&str] = &["name", "client", "title", "item", "customer", "person"];
+        const LABEL_KEYS: &[&str] = &[
+            "name",
+            "client",
+            "customer",
+            "cafe",
+            "café",
+            "business",
+            "company",
+            "person",
+            "title",
+            "item",
+            "product",
+            "ingredient",
+        ];
         let mut out = Vec::new();
         for app in self.apps().unwrap_or_default() {
             for v in self.app_data(&app.name).unwrap_or_default().values() {
@@ -320,12 +333,23 @@ impl RealmStore {
                     let Some(obj) = row.as_object() else { continue };
                     let fields: Vec<(String, String)> = obj
                         .iter()
-                        .filter(|(k, _)| !k.starts_with('_') && k.as_str() != "id")
+                        .filter(|(k, _)| {
+                            // "id", "clientId", "created_at", "updatedAt": bookkeeping, not theirs.
+                            !k.starts_with('_')
+                                && k.as_str() != "id"
+                                && !k.ends_with("Id")
+                                && !k.ends_with("_id")
+                                && !k.ends_with("At")
+                                && !k.ends_with("_at")
+                        })
                         .filter_map(|(k, v)| match v {
                             serde_json::Value::String(s) if !s.trim().is_empty() => {
                                 Some((k.clone(), s.trim().to_string()))
                             }
-                            serde_json::Value::Number(n) => Some((k.clone(), n.to_string())),
+                            // Long numbers are stamps and ids, not something they typed.
+                            serde_json::Value::Number(n) if n.to_string().len() < 10 => {
+                                Some((k.clone(), n.to_string()))
+                            }
                             _ => None,
                         })
                         .collect();
@@ -342,7 +366,10 @@ impl RealmStore {
                         .find_map(|k| {
                             fields
                                 .iter()
-                                .find(|(fk, _)| fk.eq_ignore_ascii_case(k))
+                                .find(|(fk, _)| {
+                                    fk.eq_ignore_ascii_case(k)
+                                        || fk.to_lowercase().ends_with(&format!("{k}name"))
+                                })
                                 .map(|x| x.1.clone())
                         })
                         .or_else(|| fields.first().map(|x| x.1.clone()))
@@ -460,6 +487,19 @@ mod tests {
         assert_eq!(hits[0].app_title, "Clients");
         assert!(hits[0].detail.contains("$200"), "{hits:?}");
         assert!(s.search_records("nobody", 5).is_empty());
+        s.set_app_data(
+            "Clients",
+            "orders",
+            Some(r#"[{"id":"o1","item":"Croissants","cafe":"Bean There Café","paid":"No","createdAt":1796261204375}]"#),
+        )
+        .unwrap();
+        let o = &s.search_records("bean there", 5)[0];
+        assert_eq!(o.label, "Bean There Café");
+        assert!(
+            o.detail.contains("Croissants") && o.detail.contains("No"),
+            "{o:?}"
+        );
+        assert!(!o.detail.contains("1796"), "{o:?}");
     }
 
     #[test]

@@ -64,5 +64,6 @@ describe("plainChat", () => {
     expect(plainChat("**Okafor** — invoice #12\n- due *Friday*\n[draft](Kestrel/Drafts/x.md)")).toBe(
       "Okafor — invoice #12 · due Friday · draft",
     );
+    expect(plainChat("Done.\n---\nIt's saved at Kestrel/Drafts/bean.txt")).toBe("Done. · It's saved at bean.txt");
   });
 });

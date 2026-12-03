@@ -13,14 +13,23 @@ import {
   Truck,
   Users,
   Wallet,
+  Wheat,
+  Store,
+  Coffee,
+  Camera,
+  Scissors,
   type LucideIcon,
 } from "lucide-react";
 
-/** Solid, calm tile colors (no gradients): one per app, picked from its name so it never changes. */
 /** Built apps wear their own look's color (the one accent), each a different depth of it. */
 const DEPTHS = [82, 64, 92, 72, 56, 76];
 
 const GLYPHS: [RegExp, LucideIcon][] = [
+  [/ingredient|flour|bake|bakery|bread|pastr/i, Wheat],
+  [/market|stall|fair|booth/i, Store],
+  [/caf[eé]|coffee|wholesale/i, Coffee],
+  [/shoot|photo|gallery/i, Camera],
+  [/salon|groom|hair|barber/i, Scissors],
   [/inventor|stock|items?\b|products?/i, Package],
   [/invoice|bill|receipt/i, Receipt],
   [/order|sale|shop|store/i, ShoppingBag],

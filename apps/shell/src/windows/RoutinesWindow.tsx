@@ -626,7 +626,7 @@ export function RoutinesWindow() {
                       <span className="text-mute">{describeSchedule(r.schedule)}</span> ·{" "}
                       {r.kind === "recipe" ? `Web routine ${r.target}` : r.target.replace(/^Act as my [^.]+\.\s*/, "")}
                       {r.nextRunAt && r.enabled
-                        ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
+                        ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`
                         : ""}
                     </div>
                   </button>

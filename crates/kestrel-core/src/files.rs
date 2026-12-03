@@ -280,17 +280,9 @@ impl Files {
         self.write_agent(path, content, false).map(|w| w.0)
     }
 
-    fn write_agent(
-        &self,
-        path: &str,
-        content: &str,
-        may_replace: bool,
-    ) -> Result<(String, bool), FileError> {
-        if content.len() > 1024 * 1024 {
-            return Err(FileError::Invalid(
-                "Files written by agents are limited to 1 MB.".into(),
-            ));
-        }
+    /// Where an agent's write of `path` lands: missing folders made when `make_dirs`, and a
+    /// new name for a draft that's already there resolving to that draft.
+    fn agent_target(&self, path: &str, make_dirs: bool) -> Result<PathBuf, FileError> {
         let raw = Path::new(path);
         let abs = if raw.is_absolute() {
             raw.to_path_buf()
@@ -304,7 +296,7 @@ impl Files {
         let parent = abs.parent().ok_or(FileError::OutsideRoot)?;
         // "Kestrel/Drafts/x.txt" in a fresh home: make the missing folders first (only plain
         // names under the root; resolve() below still checks where they really lead).
-        if let Ok(rel) = parent.strip_prefix(&self.root) {
+        if let (true, Ok(rel)) = (make_dirs, parent.strip_prefix(&self.root)) {
             if rel
                 .components()
                 .all(|c| matches!(c, std::path::Component::Normal(_)))
@@ -341,6 +333,28 @@ impl Files {
         } else {
             target
         };
+        Ok(target)
+    }
+
+    /// Whether writing `path` would replace a draft already in Kestrel's own folder.
+    pub fn would_replace(&self, path: &str) -> bool {
+        self.agent_target(path, false)
+            .is_ok_and(|t| t.starts_with(self.root.join("Kestrel")) && t.is_file())
+    }
+
+    fn write_agent(
+        &self,
+        path: &str,
+        content: &str,
+        may_replace: bool,
+    ) -> Result<(String, bool), FileError> {
+        if content.len() > 1024 * 1024 {
+            return Err(FileError::Invalid(
+                "Files written by agents are limited to 1 MB.".into(),
+            ));
+        }
+        let target = self.agent_target(path, true)?;
+        let own = self.root.join("Kestrel");
         let replace = target.starts_with(&own) && target.is_file();
         if replace && !may_replace {
             return Err(FileError::Invalid(format!(

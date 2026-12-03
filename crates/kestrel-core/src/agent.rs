@@ -518,10 +518,40 @@ fn date_named(key: &str) -> bool {
 
 /// A short name for an entry ("Mew ex"), from its first naming field.
 fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
-    ["name", "card", "title", "item", "client", "product"]
-        .iter()
-        .find_map(|k| obj.get(*k).and_then(Value::as_str))
-        .map(str::to_string)
+    // Who before what: "Bean There Café", not "Croissants", names an order.
+    [
+        "name", "client", "customer", "cafe", "café", "business", "company", "buyer", "card",
+        "title", "item", "product",
+    ]
+    .iter()
+    .find_map(|k| {
+        obj.iter()
+            .find(|(f, _)| {
+                f.eq_ignore_ascii_case(k) || f.to_lowercase().ends_with(&format!("{k}name"))
+            })
+            .and_then(|(_, v)| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+    })
+    .map(str::to_string)
+}
+
+/// A field the way they see it: its label in the app, else "amountOwed" → "amount owed".
+fn field_label(key: &str, labels: &[(String, String)]) -> String {
+    if let Some((_, l)) = labels.iter().find(|(k, _)| k == key) {
+        return l.to_lowercase();
+    }
+    let mut out = String::new();
+    for (i, c) in key.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+        }
+        out.push(if c == '_' {
+            ' '
+        } else {
+            c.to_ascii_lowercase()
+        });
+    }
+    out
 }
 
 fn app_data_tool(
@@ -737,12 +767,16 @@ fn app_data_tool_on(
                         )
                     })?;
                 let mut name = None;
+                let labels = app_field_keys(&app.source);
                 let said: Vec<String> = changes
                     .iter()
                     .filter(|(k, _)| k.as_str() != "id")
-                    .map(|(k, v)| match v {
-                        Value::String(t) => format!("{k} {t}"),
-                        other => format!("{k} {other}"),
+                    .map(|(k, v)| {
+                        let k = field_label(k, &labels);
+                        match v {
+                            Value::String(t) => format!("{k} {t}"),
+                            other => format!("{k} {other}"),
+                        }
                     })
                     .collect();
                 if let Some(obj) = row.as_object_mut() {
@@ -1080,7 +1114,7 @@ Pass 3–5 examples (action + fields) that show where the line is; Kestrel tests
 
 /// The OS's look and layout, as validated data (kestrel-core::appearance).
 const APPEARANCE_CONTRACT: &str = "Change how Kestrel OS looks and is laid out, live. Send only the fields to change; the change is validated (readable contrast, valid values) and the operator can undo it, so just do it when asked.
-Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loads that preset's colors), colors {wall, surface, raised, ink, mute, faint} as #RRGGBB (dark backgrounds only for now; text must stay readable), accent (#RRGGBB, the one highlight color), font (kestrel | system | serif | rounded | mono), fontScale (0.85–1.3), radius (window corners, 0–28 px), density (compact | comfortable | roomy), glass (0 solid – 1 most translucent), wallpaper (glow | contours | solid | grid), chat (drawer = slides over | pinned = AI chat always open at the side), dock (bottom | hidden).
+Fields: palette (obsidian | graphite | midnight | forest | ember | slate — loads that preset's colors), colors {wall, surface, raised, ink, mute, faint} as #RRGGBB (dark backgrounds only for now; text must stay readable — if they ask for a light, white or cream background, say in one line that light backgrounds aren't available yet and that you used their color as the accent on a warm dark background instead), accent (#RRGGBB, the one highlight color), font (kestrel | system | serif | rounded | mono), fontScale (0.85–1.3), radius (window corners, 0–28 px), density (compact | comfortable | roomy), glass (0 solid – 1 most translucent), wallpaper (glow | contours | solid | grid), chat (drawer = slides over | pinned = AI chat always open at the side), dock (bottom | hidden).
 Taste: \"dark\", \"clean\" or \"minimal\" means colors and accent — keep font kestrel and density comfortable. Use the mono font only when someone asks for a terminal or code look, and compact density only when they ask to fit more on screen.
 For anything beyond these (a new panel, a dashboard, a tool), build a widget or an app instead.";
 
@@ -1462,6 +1496,64 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
     })
 }
 
+/// Rewriting a draft that's already there when their latest message didn't ask for a change
+/// ("text them that reminder now"): refused, so a draft never changes behind their back.
+fn unasked_redraft(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "write_file" || ctx.unattended {
+        return None;
+    }
+    let files = ctx.files.as_ref()?;
+    let path = s(&call.input, "path");
+    if !files.would_replace(path) || asks_for_writing(latest_ask) {
+        return None;
+    }
+    Some(format!(
+        "Not changed: {path} already holds this draft and their latest message doesn't ask to change it. Leave it exactly as it is: show it (read_file) or say where it is, and don't rewrite it or add to it."
+    ))
+}
+
+/// The latest message asks for something to be written or changed.
+pub(crate) fn asks_for_writing(ask: &str) -> bool {
+    let a = ask.to_lowercase();
+    const CUES: &[&str] = &[
+        "change",
+        "edit",
+        "rewrite",
+        "rewrit",
+        "redo",
+        "update",
+        "make it",
+        "make the",
+        "firmer",
+        "softer",
+        "shorter",
+        "longer",
+        "friendlier",
+        "nicer",
+        "politer",
+        "polite",
+        "warmer",
+        "add ",
+        "remove",
+        "take out",
+        "fix",
+        "tweak",
+        "reword",
+        "draft",
+        "write",
+        "new version",
+        "instead",
+        "mention",
+        "include",
+        "say ",
+        "correct",
+        "wrong",
+        "less ",
+        "more ",
+    ];
+    CUES.iter().any(|c| a.contains(c))
+}
+
 /// Risk can depend on the call itself: a Ghost-Tab recipe that clicks or types is high risk.
 fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
     if call.name == "run_command" {
@@ -1500,9 +1592,9 @@ fn summary(c: &ToolCall) -> String {
                 s(i, "path")
             }
         ),
-        "read_file" => format!("Read {}", s(i, "path")),
+        "read_file" => format!("Read {}", file_name(s(i, "path"))),
         "create_folder" => format!("Create folder {}/{}", s(i, "parent"), s(i, "name")),
-        "write_file" => format!("Write {}", s(i, "path")),
+        "write_file" => format!("Write {}", file_name(s(i, "path"))),
         "move_to_trash" => format!("Move {} to the Trash", s(i, "path")),
         "run_command" => format!(
             "Run `{}`",
@@ -2481,6 +2573,14 @@ pub async fn run_tool(name: &str, input: Value, ctx: &AgentCtx) -> (String, bool
     handle_call(&call, ctx, &CancellationToken::new(), &mut Quiet).await
 }
 
+/// "Kestrel/Drafts/reminder.txt" → "reminder.txt": a step names the file, not its path.
+fn file_name(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+}
+
 /// Words that describe the conversation or the agent's own progress, not the person.
 pub(crate) fn about_this_chat(content: &str) -> bool {
     let c = content.to_lowercase();
@@ -3113,6 +3213,10 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = unasked_redraft(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
                 if prepared.contains(&call.id) {
                     events.tool(ToolEvent {
@@ -3578,6 +3682,30 @@ mod tests {
             Risk::High,
             "removing an entry always asks"
         );
+    }
+
+    #[test]
+    fn fields_read_as_words() {
+        assert_eq!(field_label("amountOwed", &[]), "amount owed");
+        assert_eq!(field_label("paid_status", &[]), "paid status");
+        assert_eq!(
+            field_label("owed", &[("owed".into(), "Amount owed".into())]),
+            "amount owed"
+        );
+        let o = json!({"item": "Croissants", "cafe": "Bean There Café"});
+        assert_eq!(
+            entry_name(o.as_object().unwrap()).as_deref(),
+            Some("Bean There Café")
+        );
+    }
+
+    #[test]
+    fn a_draft_changes_only_when_asked() {
+        assert!(!asks_for_writing("Text them that reminder now."));
+        assert!(!asks_for_writing("send it to Bean There please"));
+        assert!(asks_for_writing("Make it firmer."));
+        assert!(asks_for_writing("draft a payment reminder to Bean There"));
+        assert!(asks_for_writing("change the date to Friday"));
     }
 
     #[test]

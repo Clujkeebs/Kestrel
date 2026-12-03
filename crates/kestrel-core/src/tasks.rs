@@ -772,8 +772,12 @@ pub(crate) fn same_subject(a: &str, b: &str) -> bool {
 /// Two chases of the same person or invoice ("Chase Halcyon Co for overdue invoice" and
 /// "Send payment reminder to Dana at Halcyon Co (invoice #1042)"): one is enough.
 pub(crate) fn same_followup(a: &str, b: &str) -> bool {
-    let r = |t: &str| subject_words(t).contains("remind");
-    r(a) && r(b) && same_subject(a, b)
+    let (x, y) = (subject_words(a), subject_words(b));
+    if !(x.contains("remind") && y.contains("remind")) {
+        return false;
+    }
+    // Two words in common besides the chase itself ("bean", "there") name the same person.
+    same_subject(a, b) || x.intersection(&y).filter(|w| *w != "remind").count() >= 2
 }
 
 /// Whether a longer line ("Visit 3 Portland cafes about stocking mugs — I won't contact…")
@@ -803,7 +807,7 @@ mod typed_day_tests {
 
 #[cfg(test)]
 mod same_task_tests {
-    use super::same_task;
+    use super::{same_followup, same_task};
 
     #[test]
     fn matches_rewordings_not_different_steps() {
@@ -822,6 +826,14 @@ mod same_task_tests {
         assert!(!same_task("Price the planters", "Photograph the planters"));
         assert!(!same_task("Call mom", "Call the bank"));
         // Chasing the same client or invoice, worded three ways, is one task.
+        assert!(same_followup(
+            "Chase Bean There about the November payment",
+            "Send payment reminder to Bean There Café"
+        ));
+        assert!(!same_followup(
+            "Remind Dana about rent",
+            "Remind Max about rent"
+        ));
         assert!(same_task(
             "Text Priya Shah the $450 payment reminder",
             "Send payment reminder to Priya Shah"
