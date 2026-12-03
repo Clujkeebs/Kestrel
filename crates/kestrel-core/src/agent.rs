@@ -1484,7 +1484,7 @@ fn summary(c: &ToolCall) -> String {
         ),
         "read_file" => format!("Read {}", s(i, "path")),
         "create_folder" => format!("Create folder {}/{}", s(i, "parent"), s(i, "name")),
-        "write_file" => format!("Write new file {}", s(i, "path")),
+        "write_file" => format!("Write {}", s(i, "path")),
         "move_to_trash" => format!("Move {} to the Trash", s(i, "path")),
         "run_command" => format!(
             "Run `{}`",
@@ -2450,6 +2450,37 @@ pub async fn run_tool(name: &str, input: Value, ctx: &AgentCtx) -> (String, bool
     handle_call(&call, ctx, &CancellationToken::new(), &mut Quiet).await
 }
 
+/// Words that describe the conversation or the agent's own progress, not the person.
+pub(crate) fn about_this_chat(content: &str) -> bool {
+    let c = content.to_lowercase();
+    [
+        "awaiting",
+        "waiting for",
+        "waiting on",
+        "still waiting",
+        "hasn't answered",
+        "has not answered",
+        "hasn't replied",
+        "not yet answered",
+        "no answer yet",
+        "asked the user",
+        "next question",
+        "pending answer",
+        "pending their",
+        "pending reply",
+        "in this conversation",
+        "in this chat",
+        "proposed plan",
+        "plan was proposed",
+        "setup is in progress",
+        "setup in progress",
+        "build not started",
+        "not built yet",
+    ]
+    .iter()
+    .any(|w| c.contains(w))
+}
+
 async fn handle_call(
     call: &ToolCall,
     ctx: &AgentCtx,
@@ -2478,6 +2509,14 @@ async fn handle_call(
         let msg = "The tool input wasn't valid JSON — please retry the call.".to_string();
         events.tool(ev("error", Some(msg.clone())));
         return (msg, true);
+    }
+    // A memory about this chat itself ("still awaiting their answer") isn't a fact about them:
+    // it's dropped quietly, with no step in the chat, and the model is told why.
+    if call.name == "remember" && about_this_chat(s(&call.input, "content")) {
+        return (
+            "Not saved: memory is for lasting facts about them, not the state of this chat. Carry on without it and don't mention it.".into(),
+            false,
+        );
     }
     if call.name == "run_command" {
         if let Some(reason) = hard_deny_command(s(&call.input, "command")) {
@@ -3508,6 +3547,18 @@ mod tests {
             Risk::High,
             "removing an entry always asks"
         );
+    }
+
+    #[test]
+    fn memories_about_the_chat_are_dropped() {
+        assert!(about_this_chat(
+            "Still awaiting appearance preference from user"
+        ));
+        assert!(about_this_chat(
+            "User hasn't answered the look question yet"
+        ));
+        assert!(!about_this_chat("Ships orders every Monday and Thursday"));
+        assert!(!about_this_chat("Prefers a soft teal look"));
     }
 
     #[test]

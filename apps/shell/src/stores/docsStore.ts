@@ -26,10 +26,10 @@ Kestrel is a computer that runs your day. Tell it what you need in plain words a
 
 ## Things to try
 
-1. *"Remind me Friday to order hoodie samples"* — it lands on Today with the date.
-2. *"Build me an app to track what I paid for cards and what they sold for"* — it opens a few seconds later.
+1. *"Remind me Friday to call the dentist"* — it lands on Today with the date.
+2. *"Build me an app to track my clients and what each one owes"* — it opens a few seconds later.
 3. *"Every morning at 8, plan my day"* — a routine that runs on its own.
-4. *"When an email from Whatnot comes in, add a task to ship the order"* — connect your email once in Routines.
+4. *"When an email from a client comes in, add a task to reply"* — connect your email once in Routines.
 5. Tap the mic in **Meetings** and it writes down what's said, then turns it into notes and tasks.
 
 ## What it won't do without you

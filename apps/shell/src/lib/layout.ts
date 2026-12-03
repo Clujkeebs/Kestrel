@@ -83,6 +83,15 @@ export function snapAt(x: number, y: number): "maximized" | SnapSide | null {
  * screen; on a touch screen the whole window stays on screen and above the dock, because a
  * finger can't fish a half-hidden window back out.
  */
+/** A desktop window that would run under the Dock moves up, then shrinks, to sit above it. */
+export function fitAboveDock(r: Rect): Rect {
+  const { h: vh } = viewport();
+  const bottom = vh - DOCK_RESERVE;
+  if (r.y + r.h <= bottom) return r;
+  const y = Math.max(MENU_H + 4, bottom - r.h);
+  return { ...r, y, h: Math.max(200, Math.min(r.h, bottom - y)) };
+}
+
 export function clampRect(r: Rect): Rect {
   const { w: vw, h: vh } = viewport();
   if (touchLayout()) {

@@ -369,6 +369,18 @@ function plainLine(line: string, ql: string): string {
   return (from > 0 ? "…" : "") + t.slice(from, from + 78) + (from + 78 < t.length ? "…" : "");
 }
 
+/** A chat snippet as plain words: no **bold**, # headings, list marks, links or line breaks. */
+export function plainChat(s: string): string {
+  return s
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(^|\n)\s*(#{1,6}|[-*•]|\d+[.)])\s+/g, "$1")
+    .replace(/\*\*|__|`|~~/g, "")
+    .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$|[.,!?])/g, "$1$2")
+    .replace(/\s*\n+\s*/g, " · ")
+    .replace(/^ · | · $/g, "")
+    .trim();
+}
+
 /** "2026-12-04" → "due Friday", "due tomorrow", "3 days late". */
 function dueText(due: string): string {
   const { text, late } = dueLabel(due, new Date());
@@ -392,7 +404,7 @@ function remoteResults(r: SearchResults): Result[] {
     out.push({
       id: `chat-${m.id}`,
       group: "Chats",
-      title: m.snippet,
+      title: plainChat(m.snippet),
       sub: `${m.role === "user" ? "You" : "Kestrel"} · ${new Date(m.at).toLocaleDateString([], { month: "short", day: "numeric" })}`,
       icon: MessageSquare,
       run: () => useShell.getState().setDrawer(true),

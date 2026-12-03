@@ -31,7 +31,7 @@ export function RulesWaiting() {
         <span className="text-mute"> — they only work once you turn them on.</span>
       </p>
       <button
-        className="h-6 shrink-0 rounded-[6px] bg-white/[0.07] px-2 text-[11.5px] text-ink hover:bg-white/[0.12]"
+        className="h-6 shrink-0 rounded-[6px] bg-white/[0.07] px-2 text-[11.5px] [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:px-3 text-ink hover:bg-white/[0.12]"
         onClick={() => openApp("vault", { section: "rules" })}
       >
         Review

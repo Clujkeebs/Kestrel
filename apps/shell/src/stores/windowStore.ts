@@ -1,7 +1,18 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AppId } from "../apps/types";
-import { clampRect, DOCK_RESERVE, maximizedRect, MENU_H, snapRect, touchLayout, viewport, type Rect, type SnapSide } from "../lib/layout";
+import {
+  clampRect,
+  DOCK_RESERVE,
+  fitAboveDock,
+  maximizedRect,
+  MENU_H,
+  snapRect,
+  touchLayout,
+  viewport,
+  type Rect,
+  type SnapSide,
+} from "../lib/layout";
 import { uid } from "../lib/time";
 import { isFiniteNum, safeMerge } from "../lib/persistSafe";
 
@@ -104,7 +115,13 @@ export const useWindows = create<WindowState>()(
               zTop: s.zTop + 1,
               windows: {
                 ...s.windows,
-                [existing.id]: { ...existing, minimized: false, z: s.zTop + 1, props: { ...existing.props, ...props } },
+                [existing.id]: {
+                  ...existing,
+                  ...(existing.mode === "normal" && !touchLayout() ? fitAboveDock(existing) : {}),
+                  minimized: false,
+                  z: s.zTop + 1,
+                  props: { ...existing.props, ...props },
+                },
               },
             });
             return existing.id;
@@ -170,7 +187,19 @@ export const useWindows = create<WindowState>()(
         const s = get();
         const w = s.windows[id];
         if (!w || (w.z === s.zTop && !w.minimized)) return;
-        set({ zTop: s.zTop + 1, windows: { ...s.windows, [id]: { ...w, z: s.zTop + 1, minimized: false } } });
+        set({
+          zTop: s.zTop + 1,
+          windows: {
+            ...s.windows,
+            [id]: {
+              ...w,
+              // Back from the Dock: never sitting under it.
+              ...(w.minimized && w.mode === "normal" && !touchLayout() ? fitAboveDock(w) : {}),
+              z: s.zTop + 1,
+              minimized: false,
+            },
+          },
+        });
       },
 
       showHome: () =>
@@ -277,7 +306,7 @@ export const useWindows = create<WindowState>()(
         if (!state) return;
         const fixed: Record<string, OSWin> = {};
         for (const w of Object.values(state.windows)) {
-          const rect = modeRect(w.mode) ?? clampRect(w);
+          const rect = modeRect(w.mode) ?? (touchLayout() ? clampRect(w) : fitAboveDock(clampRect(w)));
           fixed[w.id] = { ...w, ...rect };
         }
         state.windows = fixed;

@@ -166,7 +166,7 @@ function TaskRow({
       <button
         onClick={onDelete}
         aria-label={`Delete “${t.title}”`}
-        className="grid size-6 shrink-0 place-items-center rounded-[6px] text-faint opacity-0 transition-opacity group-hover/task:opacity-100 hover:bg-white/[0.06] hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
+        className="-my-2 -mr-1 grid size-6 shrink-0 place-items-center rounded-[6px] text-faint opacity-0 [@media(pointer:coarse)]:size-10 transition-opacity group-hover/task:opacity-100 hover:bg-white/[0.06] hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
       >
         <X className="size-3.5" />
       </button>
@@ -367,11 +367,13 @@ export function TodayPanel() {
         hasWidgets ? "w-[min(400px,calc(100vw-32px))]" : "w-[min(600px,calc(100vw-32px))]"
       }`}
     >
-      <header className="shrink-0 px-1 pt-3 pb-4">
+      <header className="shrink-0 px-1 pt-3 pb-4 max-sm:pt-1 max-sm:pb-3">
         <p className="text-[13px] font-medium text-mute">
           {dateText} · {time}
         </p>
-        <h1 className="mt-1.5 text-[30px] leading-[1.1] font-semibold tracking-[-0.02em] text-ink">{greeting(now.getHours())}.</h1>
+        <h1 className="mt-1.5 text-[30px] leading-[1.1] max-sm:mt-1 max-sm:text-[24px] font-semibold tracking-[-0.02em] text-ink">
+          {greeting(now.getHours())}.
+        </h1>
         <p className="mt-1 text-[14px] text-mute">
           {!host
             ? "This preview has no Kestrel behind it, so there's nothing to show."
@@ -439,9 +441,10 @@ export function TodayPanel() {
         )}
 
         {/* The list fades out at the bottom instead of cutting a row in half. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 max-sm:pb-10 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
           <WaitingOnYou />
           <BudgetNotice />
+          <RulesWaiting />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute">
@@ -479,8 +482,7 @@ export function TodayPanel() {
           ))}
           {/* On a phone their widgets follow the list: a row to swipe that never pushes tasks down. */}
           <InlineWidgets />
-          {/* Their list comes first on a small screen; what agents did and want sits below it. */}
-          <RulesWaiting />
+          {/* Their list comes first on a small screen; what agents did sits below it. */}
           <ConnectorHealth />
           <InitiativeCard />
         </div>

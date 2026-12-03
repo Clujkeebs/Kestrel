@@ -301,7 +301,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                   ? "Ask for a change"
                   : mine.length
                     ? "Answer, or say “build it”"
-                    : "I run a small resale shop and I'm drowning in listings…"
+                    : "Tell me what you do and what eats your week…"
               }
               aria-label="Message"
               value={draft}

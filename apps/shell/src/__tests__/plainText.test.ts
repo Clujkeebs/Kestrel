@@ -57,3 +57,12 @@ describe("Markdown tables", () => {
     expect(one).not.toContain("|---");
   });
 });
+
+import { plainChat } from "../components/SpotlightPalette";
+describe("plainChat", () => {
+  it("shows a chat snippet without markdown", () => {
+    expect(plainChat("**Okafor** — invoice #12\n- due *Friday*\n[draft](Kestrel/Drafts/x.md)")).toBe(
+      "Okafor — invoice #12 · due Friday · draft",
+    );
+  });
+});

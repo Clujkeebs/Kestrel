@@ -151,25 +151,28 @@ export function InlineWidgets() {
   const inline = useInline();
   if (!inline || (widgets.length === 0 && genDefs.length === 0)) return null;
   return (
-    <div
-      className="-mx-2 mb-2 flex snap-x snap-mandatory items-start gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]"
-      data-testid="inline-widgets"
-    >
-      {[...widgets, ...genDefs].map((d) => {
-        const Body = d.component;
-        return (
-          <ErrorBoundary
-            key={d.id}
-            fallback={() => (
-              <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">{d.name} crashed and was paused.</div>
-            )}
-          >
-            <div aria-label={`${d.name} widget`} className="shrink-0 snap-start">
-              <Body />
-            </div>
-          </ErrorBoundary>
-        );
-      })}
-    </div>
+    <section aria-label="Widgets" className="mb-2">
+      <h2 className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">Widgets</h2>
+      <div
+        className="-mx-2 flex snap-x snap-mandatory items-start gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]"
+        data-testid="inline-widgets"
+      >
+        {[...widgets, ...genDefs].map((d) => {
+          const Body = d.component;
+          return (
+            <ErrorBoundary
+              key={d.id}
+              fallback={() => (
+                <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">{d.name} crashed and was paused.</div>
+              )}
+            >
+              <div aria-label={`${d.name} widget`} className="shrink-0 snap-start">
+                <Body />
+              </div>
+            </ErrorBoundary>
+          );
+        })}
+      </div>
+    </section>
   );
 }

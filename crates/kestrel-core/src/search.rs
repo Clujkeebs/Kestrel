@@ -161,9 +161,15 @@ impl FileIndex {
         if words.is_empty() || words.iter().map(String::len).sum::<usize>() < 2 {
             return vec![];
         }
+        // What Kestrel writes (Kestrel/Drafts, notes) is read fresh on every search, so a draft
+        // from a minute ago is found by name without waiting for the next full index.
+        let own = self.root.join("Kestrel");
+        let fresh = walk_small(&own, 4, 3_000);
         let entries = self.entries.read().unwrap_or_else(|p| p.into_inner());
         let mut scored: Vec<(i64, &Entry)> = entries
             .iter()
+            .filter(|e| fresh.is_empty() || !e.path.starts_with(&own))
+            .chain(fresh.iter())
             .filter_map(|e| {
                 let path_lower = e.path.to_string_lossy().to_lowercase();
                 if !words.iter().all(|w| {
@@ -212,6 +218,48 @@ impl FileIndex {
     pub fn root(&self) -> &Path {
         &self.root
     }
+}
+
+/// A quick walk of one small folder (its entries plus the folder itself), skipping hidden names.
+fn walk_small(dir: &Path, max_depth: usize, max: usize) -> Vec<Entry> {
+    let mut out = Vec::new();
+    if !dir.is_dir() {
+        return out;
+    }
+    if let Some(n) = dir.file_name() {
+        out.push(Entry {
+            path: dir.to_path_buf(),
+            name_lower: n.to_string_lossy().to_lowercase(),
+            is_dir: true,
+            depth: 1,
+        });
+    }
+    let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), 1usize)]);
+    while let Some((d, depth)) = queue.pop_front() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(ft) = e.file_type() else { continue };
+            if name.starts_with('.') || ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() && depth + 1 < max_depth {
+                queue.push_back((e.path(), depth + 1));
+            }
+            out.push(Entry {
+                path: e.path(),
+                name_lower: name.to_lowercase(),
+                is_dir: ft.is_dir(),
+                depth: depth + 1,
+            });
+            if out.len() >= max {
+                return out;
+            }
+        }
+    }
+    out
 }
 
 impl RealmStore {
@@ -342,6 +390,10 @@ mod tests {
         );
         assert_eq!(idx.search("TAXES", 10)[0].name, "Taxes 2026");
         assert!(idx.search("x", 10).is_empty(), "one letter is too short");
+        // A draft written after the index was built is found right away.
+        std::fs::create_dir_all(root.join("Kestrel/Drafts")).unwrap();
+        std::fs::write(root.join("Kestrel/Drafts/reminder-okafor.md"), "x").unwrap();
+        assert_eq!(idx.search("okafor", 10)[0].name, "reminder-okafor.md");
         let _ = std::fs::remove_dir_all(root);
     }
 }
