@@ -531,14 +531,17 @@ export function AiDrawer() {
       /* storage blocked: the queue still works until a reload */
     }
   }, [queued, queueKey]);
+  // After a reload, wait for the saved chat and any reply still running before sending what
+  // was queued: sending early went out ahead of that reply and hid the earlier messages.
+  const historyReady = useChat((s) => !hasHost() || !!s.ready[realm.slug]);
   useEffect(() => {
-    if (!streaming && queued) {
+    if (!streaming && queued && historyReady) {
       const q = queued;
       setQueued(null);
       send(q);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streaming, queued]);
+  }, [streaming, queued, historyReady]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const desktop = hasHost();

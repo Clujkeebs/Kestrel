@@ -44,6 +44,8 @@ interface ChatState {
   send: (realm: string, text: string, opts: SendOptions) => Promise<void>;
   /** Replace a realm's transcript with what kestrel-core has on disk. */
   loadHistory: (realm: string, realmId: string) => Promise<void>;
+  /** Spaces whose saved chat (and any reply still running on the server) has been loaded. */
+  ready: Record<string, true>;
   handleToken: (e: TokenEvent) => void;
   stop: (requestId: string) => void;
   clear: (realm: string, realmId?: string) => void;
@@ -102,6 +104,7 @@ let flushFrame: number | ReturnType<typeof setTimeout> | null = null;
 export const useChat = create<ChatState>()((set, get) => ({
   byRealm: {},
   streams: {},
+  ready: {},
   activeStreams: 0,
   approvals: [],
 
@@ -226,7 +229,10 @@ export const useChat = create<ChatState>()((set, get) => ({
 
   loadHistory: async (realm, realmId) => {
     if (!hasHost()) return;
-    if (Object.values(get().streams).some((r) => r.realm === realm)) return; // don't clobber a live stream
+    if (Object.values(get().streams).some((r) => r.realm === realm)) {
+      set((s) => (s.ready[realm] ? s : { ready: { ...s.ready, [realm]: true } }));
+      return; // don't clobber a live stream
+    }
     const before = get().byRealm[realm];
     try {
       const rows = await realmMessages(realmId, 200);
@@ -275,6 +281,7 @@ export const useChat = create<ChatState>()((set, get) => ({
     } catch {
       /* keep whatever is on screen */
     }
+    set((s) => (s.ready[realm] ? s : { ready: { ...s.ready, [realm]: true } }));
   },
 
   clear: (realm, realmId) => {

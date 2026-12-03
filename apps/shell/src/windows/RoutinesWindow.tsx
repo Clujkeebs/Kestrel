@@ -98,8 +98,8 @@ export function nextRunLabel(at: number, now = Date.now()): string {
   const days = Math.round((day(at) - day(now)) / 86_400_000);
   if (days <= 0) return `today ${time}`;
   if (days === 1) return `tomorrow ${time}`;
-  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  // The date too: "every other Wed" needs to say which Wednesday.
+  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
 }
 
 export function hookUrl(r: Routine): string | null {

@@ -11,7 +11,11 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour:
 
 /** "**Card Inventory app** — built and open…" → headline + the rest, markdown marks gone. */
 function split(item: string): [string, string] {
-  const t = item.replace(/\*\*/g, "").replace(/`/g, "");
+  const t = item
+    .replace(/\*\*/g, "")
+    .replace(/`/g, "")
+    // "the UpcomingWeddings widget" → "the Upcoming Weddings widget": code names read as words.
+    .replace(/\b((?:[A-Z][a-z]+){2,})(?= (?:widgets?|apps?|routines?|box)\b)/g, (m) => m.replace(/([a-z])([A-Z])/g, "$1 $2"));
   const i = t.search(/ — | - |: /);
   return i > 0 && i < 90 ? [t.slice(0, i), t.slice(i).replace(/^ ?[—:-] ?/, "")] : [t, ""];
 }
@@ -61,7 +65,7 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
               )
           }
         >
-          Do it
+          {/\?|^(confirm|decide|choose|tell me|which)\b/i.test(text.trim()) ? "Answer" : "Do it"}
         </button>
       )}
     </div>
@@ -71,7 +75,7 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
 function Entry({ e, first }: { e: InitiativeEntry; first: boolean }) {
   const [open, setOpen] = useState(first);
   const [all, setAll] = useState(false);
-  const count = `${e.done.length} done${e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
+  const count = `${e.done.length} done${first && e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
   return (
     <div className="px-2 py-1.5" data-testid="initiative-entry">
       <button className="flex w-full items-center gap-1.5 text-left text-[11.5px] text-faint" onClick={() => setOpen(!open)}>
@@ -94,9 +98,8 @@ function Entry({ e, first }: { e: InitiativeEntry; first: boolean }) {
                   {all ? "Fewer" : `${e.done.length - 4} more done`}
                 </button>
               )}
-              {e.needs.map((d, i) => (
-                <Item key={`n${i}`} text={d} needs />
-              ))}
+              {/* Older runs' asks were usually handled since: only the newest run asks. */}
+              {first && e.needs.map((d, i) => <Item key={`n${i}`} text={d} needs />)}
               {e.done.length === 0 && e.needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
             </>
           )}
@@ -208,7 +211,7 @@ export function InitiativeCard() {
               >
                 <span className="text-[13px] text-ink">{r.name}</span>
                 <span className="ml-1.5 text-[11.5px] text-faint">
-                  {relativeTime(r.at)}
+                  {relativeTime(r.at)} · {clock(r.at)}
                   {r.status === "needs_you" ? " · needs you" : r.status === "error" ? " · didn't finish" : ""}
                 </span>
                 <span className="line-clamp-2 text-[12px] leading-snug text-mute">

@@ -434,6 +434,37 @@ fn fit_entry(
     meta: &[(String, String, Vec<String>)],
     today: chrono::NaiveDate,
 ) -> Result<(), String> {
+    // "Status" or "order_status" for the app's "status": a near-miss key would save a value
+    // the app never shows (an order "marked Ordered" showed a blank status).
+    let squash = |k: &str| {
+        k.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let stray: Vec<String> = obj
+        .keys()
+        .filter(|k| !meta.iter().any(|m| &m.0 == *k))
+        .cloned()
+        .collect();
+    for k in stray {
+        let sk = squash(&k);
+        let hits: Vec<&String> = meta
+            .iter()
+            .map(|m| &m.0)
+            .filter(|f| {
+                let sf = squash(f);
+                sf == sk || (sf.len() >= 4 && sk.ends_with(&sf))
+            })
+            .collect();
+        if let [field] = hits.as_slice() {
+            if !obj.contains_key(field.as_str()) {
+                if let Some(v) = obj.remove(&k) {
+                    obj.insert((*field).clone(), v);
+                }
+            }
+        }
+    }
     // Keys the app doesn't describe but that are named like dates still get real dates.
     let extra: Vec<(String, String, Vec<String>)> = obj
         .keys()
@@ -1136,6 +1167,88 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
         ),
         _ => return None,
     })
+}
+
+/// A widget reading an app's rows by names the app doesn't have shows empty rows with no
+/// error (`w.couple` where the app saved `names`). Returns why, with the real field names.
+fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    let mut keys: Vec<String> = vec!["id".into(), "createdAt".into(), "updatedAt".into()];
+    let mut apps = Vec::new();
+    let mut rest = source;
+    while let Some(at) = rest.find("useAppData(") {
+        rest = &rest[at + 11..];
+        let arg = rest.trim_start();
+        let Some(q) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            continue;
+        };
+        let Some(end) = arg[1..].find(q) else {
+            continue;
+        };
+        let app = find_app(store, &arg[1..1 + end])?;
+        keys.extend(app_field_keys(&app.source).into_iter().map(|(k, _)| k));
+        apps.push(app.title);
+    }
+    if apps.is_empty() {
+        return None;
+    }
+    const RECEIVERS: &[&str] = &["row", "item", "entry", "rec", "it"];
+    const NOT_FIELDS: &[&str] = &[
+        "length",
+        "target",
+        "value",
+        "current",
+        "checked",
+        "key",
+        "style",
+        "default",
+        "props",
+        "name",
+        "slug",
+        "color",
+        "agents",
+        "ghostTabs",
+        "savedUsdMonth",
+        "live",
+    ];
+    let bytes = source.as_bytes();
+    let mut unknown: Vec<String> = Vec::new();
+    for (dot, _) in source.match_indices('.') {
+        // The receiver: the identifier right before the dot.
+        let start = source[..dot]
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .map_or(0, |p| p + 1);
+        let recv = &source[start..dot];
+        let single = recv.len() == 1 && recv.chars().all(|c| c.is_ascii_lowercase());
+        if !(single || RECEIVERS.contains(&recv)) || (start > 0 && bytes[start - 1] == b'.') {
+            continue;
+        }
+        let prop: String = source[dot + 1..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let next = source[dot + 1 + prop.len()..].trim_start().chars().next();
+        if prop.is_empty()
+            // Totals read by label (t.Owed) and constants start upper case.
+            || prop.chars().next().is_some_and(|c| c.is_ascii_digit() || c.is_uppercase())
+            || next == Some('(')
+            || NOT_FIELDS.contains(&prop.as_str())
+            || keys.contains(&prop)
+            || unknown.contains(&prop)
+        {
+            continue;
+        }
+        unknown.push(prop);
+    }
+    if unknown.is_empty() {
+        return None;
+    }
+    keys.retain(|k| !["id", "createdAt", "updatedAt"].contains(&k.as_str()));
+    Some(format!(
+        "Not saved: the widget reads {} from {}, which has no such field, so those rows would show blank. Its fields are: {}. Use those names (or useAppTotals for its totals) and call create_widget again.",
+        unknown.join(", "),
+        apps.join(", "),
+        keys.join(", ")
+    ))
 }
 
 /// For `add_task`: if the operator's message names exactly one day and the model's due date
@@ -2653,6 +2766,9 @@ async fn execute(
                 ));
             }
             if call.name == "create_widget" {
+                if let Some(why) = unknown_row_fields(&store, s(i, "source")) {
+                    return Err(why);
+                }
                 store
                     .apply_widget(s(i, "name"), s(i, "source"), &format!("agent: {}", s(i, "name")))
                     .map(|w| format!("The {} widget is on the desktop{}. They can revert it from the menu bar.", spaced(&w.name), if w.version > 1 { " (updated)" } else { "" }))
@@ -6338,6 +6454,29 @@ mod tests {
     }
 
     #[test]
+    fn widgets_read_the_apps_real_fields() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let app = r#"import { Tracker } from "@kestrel/widget-sdk";
+const FIELDS = [{"key": "couple", "label": "Couple"}, {"key": "date", "label": "Date", "type": "date"}, {"key": "balance", "label": "Balance", "type": "money"}];
+export default function A() { return <Tracker storageKey="weddings" fields={FIELDS} />; }"#;
+        store
+            .save_app("Weddings", "Weddings", "", app, "w")
+            .unwrap();
+        let good = r#"const rows = useAppData("Weddings", "weddings", []); const t = useAppTotals("Weddings");
+rows.filter((w) => w.balance > 0 && dueWithin(w.date, 30)).map((w) => <li key={w.id}>{w.couple} {t.Owed} {e => e.target.value}</li>)"#;
+        assert_eq!(unknown_row_fields(&store, good), None);
+        let bad = good
+            .replace("w.couple", "w.names")
+            .replace("w.balance", "w.balanceDue");
+        let why = unknown_row_fields(&store, &bad).unwrap();
+        assert!(
+            why.contains("names, balanceDue") || why.contains("balanceDue, names"),
+            "{why}"
+        );
+        assert!(why.contains("couple, date, balance"), "{why}");
+    }
+
+    #[test]
     fn app_field_keys_read_a_trackers_fields() {
         let src = r#"import { Tracker } from "@kestrel/widget-sdk";
 const FIELDS = [
@@ -6391,6 +6530,9 @@ export default function A() { return <Tracker storageKey="cards" fields={FIELDS}
         let mut bad = json!({ "platform": "TCGplayer" });
         let e = fit_entry(bad.as_object_mut().unwrap(), &meta, today).unwrap_err();
         assert!(e.contains("eBay, Whatnot"), "{e}");
+        let mut near = json!({ "Status": "listed", "order_status": "sold" });
+        fit_entry(near.as_object_mut().unwrap(), &meta, today).unwrap();
+        assert_eq!(near["status"], "Listed", "{near}");
     }
 
     #[test]
