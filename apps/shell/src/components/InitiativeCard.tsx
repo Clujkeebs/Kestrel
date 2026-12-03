@@ -164,7 +164,7 @@ export function InitiativeCard() {
         <h3 className="flex-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">On its own</h3>
         {st.enabled && !st.running && (
           <button
-            className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink"
+            className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:px-2.5"
             onClick={() => void act(initiative.runNow)}
             title="Work on my goals now"
           >

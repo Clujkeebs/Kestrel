@@ -38,6 +38,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { useShallow } from "zustand/react/shallow";
+import { useForge } from "../stores/forgeStore";
+
 /** Built apps wear their own look's color (the one accent), each a different depth of it. */
 const DEPTHS = [82, 64, 92, 72, 56, 76];
 
@@ -50,7 +53,8 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/project|deadline|milestone|design/i, Briefcase],
   [/shoot|photo|gallery/i, Camera],
   [/salon|groom|hair|barber/i, Scissors],
-  [/student|tutor|lesson|class|course|school/i, GraduationCap],
+  [/student|pupil|tutor|school/i, GraduationCap],
+  [/lesson|class|course/i, BookOpen],
   [/patient|clinic|therap|health/i, Stethoscope],
   [/flower|floral|florist|bouquet|bloom/i, Flower2],
   [/subscri|membership|recurring|retainer/i, Repeat2],
@@ -87,8 +91,33 @@ function hash(s: string): number {
 }
 
 /** An app you built gets its own mark: a glyph that fits its name (or its initials) on its own color. */
+/** Glyphs that fit this name, best first. */
+function fits(name: string, title: string): LucideIcon[] {
+  return GLYPHS.filter(([re]) => re.test(`${title} ${name}`)).map(([, g]) => g);
+}
+
+/** Each app its own glyph: when two apps would share one (Lessons and Students), the one later
+ *  by name takes its next fit, or its initials. */
+function glyphFor(name: string, title: string, others: { name: string; title: string }[]): LucideIcon | undefined {
+  const taken = new Set<LucideIcon>();
+  for (const o of [...others].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (o.name === name) break;
+    const g = fits(o.name, o.title).find((x) => !taken.has(x));
+    if (g) taken.add(g);
+  }
+  return fits(name, title).find((x) => !taken.has(x));
+}
+
 export function AppMark({ name, title, size }: { name: string; title: string; size: number }) {
-  const Icon = GLYPHS.find(([re]) => re.test(`${title} ${name}`))?.[1];
+  const apps = useForge(useShallow((s) => s.apps.map((a) => `${a.name}\u0000${a.title}`)));
+  const Icon = glyphFor(
+    name,
+    title,
+    apps.map((k) => {
+      const [n, t] = k.split("\u0000") as [string, string];
+      return { name: n, title: t };
+    }),
+  );
   const bg = `color-mix(in oklab, var(--k-accent) ${DEPTHS[hash(name) % DEPTHS.length]}%, #141418)`;
   return (
     <span

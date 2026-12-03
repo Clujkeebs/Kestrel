@@ -19,15 +19,18 @@ function Item({ children, hint, onSelect, danger }: { children: ReactNode; hint?
         useShell.getState().closeMenu();
         onSelect();
       }}
-      className={`flex h-[26px] w-full items-center justify-between gap-6 rounded-[6px] px-2.5 text-left text-[12.5px] transition-colors ${
+      className={`flex h-[26px] w-full items-center [@media(pointer:coarse)]:h-[40px] [@media(pointer:coarse)]:text-[14px] justify-between gap-6 rounded-[6px] px-2.5 text-left text-[12.5px] transition-colors ${
         danger ? "text-danger hover:bg-danger/15" : "text-ink/90 hover:bg-accent hover:text-accent-ink"
       } group/item`}
     >
       <span className="flex items-center gap-2">{children}</span>
-      {hint && <span className="text-[11px] text-faint group-hover/item:text-accent-ink/70">{hint}</span>}
+      {/* Key shortcuts mean nothing on a touch screen. */}
+      {hint && !TOUCH && <span className="text-[11px] text-faint group-hover/item:text-accent-ink/70">{hint}</span>}
     </button>
   );
 }
+
+const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 const Sep = () => <div className="mx-2 my-1 k-hairline" />;
 
@@ -45,9 +48,14 @@ function KernelMenu() {
       <Item hint="F3" onSelect={() => useShell.getState().setExpose(true)}>
         All Windows
       </Item>
-      <Sep />
-      <Item onSelect={resetDesktop}>Reset Desktop</Item>
-      <Item onSelect={() => window.location.reload()}>Reload Shell</Item>
+      {/* Repair tools for a desktop; a phone or tablet has no use for them. */}
+      {!TOUCH && (
+        <>
+          <Sep />
+          <Item onSelect={resetDesktop}>Reset Desktop</Item>
+          <Item onSelect={() => window.location.reload()}>Reload Shell</Item>
+        </>
+      )}
       {inServer() && (
         <>
           <Sep />

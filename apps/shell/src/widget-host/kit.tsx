@@ -354,11 +354,14 @@ function stampFor(
   row: Record<string, unknown>,
   fields: { key: string; label: string; type?: string }[],
 ): Record<string, string> {
-  if (!on) return {};
   const word = `${f.key} ${f.label}`.match(/\b(paid|sent|done|completed|delivered|signed|shipped|returned)\b/i)?.[1]?.toLowerCase();
   if (!word) return {};
   const d = fields.find((g) => g.type === "date" && new RegExp(word, "i").test(`${g.key} ${g.label}`));
-  if (!d || (row[d.key] !== undefined && row[d.key] !== null && row[d.key] !== "")) return {};
+  if (!d) return {};
+  const has = row[d.key] !== undefined && row[d.key] !== null && row[d.key] !== "";
+  // Unticked: no longer paid, so no date paid either.
+  if (!on) return has ? { [d.key]: "" } : {};
+  if (has) return {};
   return { [d.key]: today() };
 }
 
@@ -572,7 +575,17 @@ export function Tracker({
       (f) => f.type === "date" && /shoot|event|wedding|appoint|session|start|book|visit|class|date of/i.test(`${f.key} ${f.label}`),
     ) ??
     // Any other dated list (lessons, visits logged) still reads in date order, never in typing order.
-    fields.find((f) => f.type === "date");
+    // A date stamped by a tick ("Date paid") isn't the list's order: a student would jump to the
+    // top each time they pay.
+    fields.find((f) => f.type === "date" && !/paid|sent|done|completed|delivered|signed|shipped|returned/i.test(`${f.key} ${f.label}`));
+  // A list of people with no date of its own reads by name.
+  const nameField = sortField
+    ? undefined
+    : fields.find(
+        (f) =>
+          (!f.type || f.type === "text") &&
+          /^(name|student|client|customer|full ?name|person|member|patient|contact)$/i.test(String(f.label ?? f.key).trim()),
+      );
   const shown = useMemo(
     () => {
       const picked =
@@ -581,7 +594,12 @@ export function Tracker({
           : filterField && filter !== "All"
             ? rows.filter((x) => sameValue(x[filterField.key], filter))
             : rows;
-      if (!sortField) return picked;
+      if (!sortField)
+        return nameField
+          ? [...picked].sort((p, q) =>
+              String(p[nameField.key] ?? "").localeCompare(String(q[nameField.key] ?? ""), undefined, { sensitivity: "base" }),
+            )
+          : picked;
       const key = (x: Record<string, unknown>) => {
         const d = String(x[sortField.key] ?? "");
         return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "9999";
@@ -619,7 +637,7 @@ export function Tracker({
       return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)) || at(p) - at(q));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, filter, filterField, today, sortField],
+    [rows, filter, filterField, today, sortField, nameField],
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
@@ -653,6 +671,7 @@ export function Tracker({
     const clean = Object.fromEntries(
       fields.map((f) => [f.key, f.type === "money" || f.type === "number" ? (draft[f.key] === "" ? "" : num(draft[f.key])) : draft[f.key]]),
     );
+    for (const f of fields) if (f.type === "checkbox" && clean[f.key] === true) Object.assign(clean, stampFor(f, true, clean, fields));
     list.add(clean);
     setDraft(blank());
     setError("");
@@ -678,6 +697,11 @@ export function Tracker({
             : edit[f.key],
         ]),
     );
+    // Ticked or unticked in the form: the matching date follows, as it does from the card.
+    const before: Record<string, unknown> = rows.find((r) => r.id === editing) ?? {};
+    for (const f of fields)
+      if (f.type === "checkbox" && !!clean[f.key] !== !!before[f.key])
+        Object.assign(clean, stampFor(f, !!clean[f.key], { ...before, ...clean }, fields));
     list.update(editing, clean);
     setEditing(null);
     setError("");

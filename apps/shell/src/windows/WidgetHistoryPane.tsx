@@ -128,7 +128,9 @@ export function WidgetHistoryPane() {
                   const lines = diffLines(detail.before ?? "", detail.after ?? "");
                   const added = lines.filter((l) => l.kind === "add").length;
                   const removed = lines.filter((l) => l.kind === "del").length;
-                  const asked = detail.mutation.prompt.replace(/^agent: /, "").trim();
+                  const said = detail.mutation.prompt.replace(/^agent: /, "").trim();
+                  // Only what they actually asked, never a code name like "TodayLessons".
+                  const asked = /\s/.test(said) && said !== "removed" ? said : "";
                   return (
                     <p className="mb-3 text-[12.5px] leading-relaxed text-mute">
                       {detail.mutation.action === "created"

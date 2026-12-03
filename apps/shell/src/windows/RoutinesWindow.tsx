@@ -209,8 +209,8 @@ export function MailPanel({ compact = false }: { compact?: boolean }) {
 }
 
 const STATUS: Record<string, { label: string; tone: string }> = {
-  ok: { label: "ok", tone: "text-ok" },
-  error: { label: "error", tone: "text-danger" },
+  ok: { label: "Ran", tone: "text-mute" },
+  error: { label: "Didn't finish", tone: "text-danger" },
   needs_you: { label: "needs you", tone: "text-accent" },
   "": { label: "not run yet", tone: "text-faint" },
 };
@@ -717,7 +717,12 @@ export function RoutinesWindow({ props = {} }: Partial<AppProps> = {}) {
                       {r.kind === "recipe" ? `Web routine ${r.target}` : routineGist(r.target)}
                     </div>
                   </button>
-                  <span className={`text-[11px] ${st.tone}`} data-testid={`routine-status-${r.name}`}>
+                  <button
+                    className={`text-left text-[11px] ${st.tone}`}
+                    data-testid={`routine-status-${r.name}`}
+                    title={r.lastRunAt ? "Show the last report" : undefined}
+                    onClick={() => setOpen(open === r.id ? null : r.id)}
+                  >
                     {r.id in running && (r.lastRunAt ?? 0) === running[r.id] ? (
                       <span className="k-thinking animate-k-shimmer text-ink">Running…</span>
                     ) : (
@@ -726,7 +731,7 @@ export function RoutinesWindow({ props = {} }: Partial<AppProps> = {}) {
                         {r.lastRunAt ? ` · ${relativeTime(r.lastRunAt)}` : ""}
                       </>
                     )}
-                  </span>
+                  </button>
                   <button
                     className="k-btn !h-7 !px-2"
                     aria-label={`Run ${r.name} now`}

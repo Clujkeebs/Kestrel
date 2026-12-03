@@ -55,6 +55,14 @@ interface Result {
   run: () => void;
 }
 
+/** "Time: 18:00" → "Time: 6:00 PM": times read the way the rest of Kestrel shows them. */
+function twelveHour(text: string): string {
+  return text.replace(/(time:?\s*)([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*[ap]\.?m)/gi, (_m, pre: string, h: string, min: string) => {
+    const hh = Number(h);
+    return `${pre}${hh % 12 || 12}:${min} ${hh < 12 ? "AM" : "PM"}`;
+  });
+}
+
 function buildResults(query: string, tasks: Task[] = []): Result[] {
   const q = query.trim();
   const out: Result[] = [];
@@ -413,7 +421,7 @@ function remoteResults(r: SearchResults): Result[] {
       id: `rec-${rec.app}-${rec.label}-${rec.detail}`,
       group: "In your apps",
       title: rec.label,
-      sub: [rec.appTitle, rec.detail].filter(Boolean).join(" · "),
+      sub: [rec.appTitle, twelveHour(rec.detail ?? "")].filter(Boolean).join(" · "),
       icon: AppWindow,
       run: () => openForged(rec.app, rec.label),
     });

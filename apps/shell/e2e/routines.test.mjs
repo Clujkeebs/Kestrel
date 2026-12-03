@@ -43,7 +43,7 @@ test("Routines: schedule a recipe, run it now, see the result; risky ones wait f
   assert.match(await w.getByTestId("routine-status-Morning comps").innerText(), /not run yet/);
 
   await w.getByRole("button", { name: "Run Morning comps now" }).click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="routine-status-Morning comps"]')?.textContent?.startsWith("ok"));
+  await page.waitForFunction(() => document.querySelector('[data-testid="routine-status-Morning comps"]')?.textContent?.startsWith("Ran"));
   await list.getByText("Morning comps").click();
   assert.match(await w.getByTestId("routine-output").innerText(), /\$45\.00[\s\S]*blue jacket/);
 

@@ -1155,11 +1155,47 @@ fn plain_report(text: &str) -> String {
                     .map(|r| r.trim_start().to_string())
                     .unwrap_or(k)
             });
+        // "Daniel Kim — 5:00 PM —": a dash with nothing after it.
+        let kept = kept
+            .trim_end_matches(|c: char| c == '—' || c == '–' || c == ' ' || (c == '-' && !list))
+            .to_string();
+        let kept = if list && kept.len() <= 2 {
+            String::new()
+        } else {
+            kept
+        };
+        // "Needs you · nothing": nothing to say.
+        let bare = kept
+            .trim_start_matches(['#', '*', '-', '•', ' '])
+            .to_lowercase()
+            .replace(['*', ':', '·', '—', '-'], " ");
+        let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ");
+        if bare.starts_with("needs you") && (bare.ends_with("nothing") || bare.ends_with("none")) {
+            continue;
+        }
         if kept.is_empty() || !seen.insert(kept.to_lowercase()) {
             continue;
         }
         out.push(kept);
     }
+    // A heading line ("Three students are unpaid:") with no list after it says nothing new.
+    let is_item = |l: &str| {
+        let t = l.trim();
+        t.starts_with(['-', '*', '•']) || t.chars().next().is_some_and(|c| c.is_ascii_digit())
+    };
+    let out: Vec<String> = (0..out.len())
+        .filter(|&i| {
+            let l = out[i].trim();
+            if !l.ends_with(':') || is_item(l) {
+                return true;
+            }
+            out[i + 1..]
+                .iter()
+                .find(|n| !n.trim().is_empty())
+                .is_some_and(|n| is_item(n))
+        })
+        .map(|i| out[i].clone())
+        .collect();
     let joined = out.join("\n");
     // Collapse the blank lines left behind.
     let mut text = joined.trim().to_string();
@@ -1202,6 +1238,15 @@ pub fn report_once(output: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reports_have_no_loose_ends() {
+        let r = super::report_once("Today's lessons:\n- Ava Chen — 3:00 PM\n- Daniel Kim — 5:00 PM —\n\nNeeds you · nothing\n\nThree students have their box unchecked:");
+        assert_eq!(
+            r,
+            "Today's lessons:\n- Ava Chen — 3:00 PM\n- Daniel Kim — 5:00 PM"
+        );
+    }
+
     #[test]
     fn a_report_said_three_times_reads_once() {
         let out = "Ship today: 0 unshipped orders in Orders. Nothing to pack.\n\nShip today: 0 unshipped orders found in Orders, nothing to pack today.\n\n[Done in this reply: Read app Orders]\n\nShip today: 0 unshipped orders in Orders. Nothing needs packing today.";

@@ -1466,6 +1466,30 @@ impl Narration {
     }
 }
 
+/// The message wants an answer, not only a change: "log it, then tell me how much I've
+/// collected" must not finish on "Updated Ava Chen".
+fn asks_something(ask: &str) -> bool {
+    let t = ask.to_lowercase();
+    t.contains('?')
+        || [
+            "tell me",
+            "how much",
+            "how many",
+            "what's",
+            "what is",
+            "what are",
+            "show me",
+            "let me know",
+            "which ",
+            "who ",
+            "when is",
+            "give me",
+            "list ",
+        ]
+        .iter()
+        .any(|k| t.contains(k))
+}
+
 /// A request with several parts ("buy the domain, and grab the handle").
 fn compound(ask: &str) -> bool {
     let t = ask.to_lowercase();
@@ -4568,7 +4592,7 @@ pub async fn run(
         // Only the base agent, and only once every kind of work the request asked for has had
         // a call: "set up my shop and build an inventory app" must not stop after `remember`.
         if routing
-            && !latest_ask.contains('?')
+            && !asks_something(&latest_ask)
             && !turn.calls.is_empty()
             && crate::context::request_covered(&latest_ask, &called)
         {
@@ -5570,6 +5594,14 @@ mod tests {
         assert!(!err, "{out}");
         assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_change_with_a_question_gets_answered() {
+        assert!(asks_something(
+            "Log that Ava paid $60 today, then tell me how much I've collected this month"
+        ));
+        assert!(!asks_something("Log that Ava paid $60 today"));
     }
 
     #[test]
