@@ -625,8 +625,9 @@ export function RoutinesWindow() {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink">
                       {r.name}
                       <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
-                        {r.runner === "metal" ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
-                        {r.runner === "metal" ? "Your server" : inServer() ? "Runs with the app closed" : "This computer"}
+                        {r.runner === "metal" || inServer() ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
+                        {/* On the server every routine runs there, whichever runner it names. */}
+                        {inServer() ? "Runs with the app closed" : r.runner === "metal" ? "Your server" : "This computer"}
                       </span>
                       {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
                       {needs(r).map((n) => (

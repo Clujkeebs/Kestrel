@@ -341,7 +341,9 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
   const ql = q.trim().toLowerCase();
   const ranked = pool
     .map((r) => {
-      const s = Math.max(fuzzyScore(q, r.title), fuzzyScore(q, r.keywords ?? "") - 40, fuzzyScore(q, r.sub ?? "") - 120);
+      // A description counts only when it holds the words as typed ("sam" isn't in "stream").
+      const subHit = fuzzyScore(q, r.sub ?? "");
+      const s = Math.max(fuzzyScore(q, r.title), fuzzyScore(q, r.keywords ?? "") - 60, subHit >= 600 ? subHit - 120 : -1);
       // Words inside a doc: found when typed as they're written, and the line shows why.
       if (s <= 0 && r.body && ql.length >= 3) {
         const line = r.body.split("\n").find((l) => l.toLowerCase().includes(ql));

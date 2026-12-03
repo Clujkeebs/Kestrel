@@ -973,10 +973,92 @@ impl RoutineHost {
     }
 }
 
+/// A sentence about how the run went, not what it found: "I'm running the unattended …
+/// routine", "Let me check memory…", "Per the routine, I only reported the list".
+fn is_self_talk(sentence: &str) -> bool {
+    let l = sentence.trim().to_lowercase();
+    [
+        "let me ",
+        "i'm running",
+        "i am running",
+        "i'll now",
+        "i will now",
+        "i'll check",
+        "unattended",
+        "per the routine",
+        "no app edits",
+        "nothing needs changing",
+        "i need to save",
+        "i need to check",
+        "now i'll",
+        "first, i'll",
+        "i'm going to",
+        "as instructed",
+        "the routine says",
+    ]
+    .iter()
+    .any(|w| l.starts_with(w) || l.contains(w))
+}
+
+/// The report without self-talk, a "Report:"/"Done." opener, or a line said twice.
+fn plain_report(text: &str) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        let list =
+            t.starts_with(['-', '*', '•']) || t.chars().next().is_some_and(|c| c.is_ascii_digit());
+        let kept = if list {
+            t.to_string()
+        } else {
+            // Split into sentences, keep the ones about what it found.
+            let mut sentences = Vec::new();
+            let mut cur = String::new();
+            for c in t.chars() {
+                cur.push(c);
+                if matches!(c, '.' | '!' | '?') {
+                    sentences.push(std::mem::take(&mut cur));
+                }
+            }
+            if !cur.trim().is_empty() {
+                sentences.push(cur);
+            }
+            sentences
+                .into_iter()
+                .filter(|x| !is_self_talk(x))
+                .collect::<String>()
+                .trim()
+                .to_string()
+        };
+        let kept = ["Report:", "Done.", "Done:", "Done —", "Done -"]
+            .iter()
+            .fold(kept, |k, p| {
+                k.strip_prefix(p)
+                    .map(|r| r.trim_start().to_string())
+                    .unwrap_or(k)
+            });
+        if kept.is_empty() || !seen.insert(kept.to_lowercase()) {
+            continue;
+        }
+        out.push(kept);
+    }
+    let joined = out.join("\n");
+    // Collapse the blank lines left behind.
+    let mut text = joined.trim().to_string();
+    while text.contains("\n\n\n") {
+        text = text.replace("\n\n\n", "\n\n");
+    }
+    text
+}
+
 /// A routine's report as the person reads it: no internal "[Done in this reply" lines, and a
 /// summary the model wrote again (after being sent back to finish) shown once, the last one.
 pub fn report_once(output: &str) -> String {
-    let clean = crate::realms::without_done_note(output);
+    let clean = plain_report(&crate::realms::without_done_note(output));
     let words = |p: &str| -> Vec<String> {
         p.split(|c: char| !c.is_alphanumeric() && c != '$')
             .filter(|w| w.len() > 2)
@@ -1013,6 +1095,16 @@ mod tests {
         assert_eq!(r.matches("Ship today").count(), 1, "{r}");
         assert!(!r.contains("[Done in this reply"), "{r}");
         assert_eq!(super::report_once("Short.\n\nOther."), "Short.\n\nOther.");
+        let r = super::report_once("I'm running the unattended \"Chase\" routine. Let me check memory for due dates.\n\nReport: Clients with 2 or fewer sessions left:\n- Priya Nair — 1 left\n- Dana Ruiz — 1 left\nClients with 2 or fewer sessions left:\n\nPer the routine, I only reported the list — no app edits were made.");
+        assert!(
+            !r.contains("unattended") && !r.contains("Let me") && !r.contains("Per the routine"),
+            "{r}"
+        );
+        assert_eq!(r.matches("Clients with 2 or fewer").count(), 1, "{r}");
+        assert!(
+            r.starts_with("Clients with 2") && r.contains("Dana Ruiz"),
+            "{r}"
+        );
     }
 
     use super::*;

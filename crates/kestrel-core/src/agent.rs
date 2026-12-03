@@ -1511,6 +1511,20 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
     if call.name == "set_appearance" {
         const LOOK: &[&str] = &[
             "look",
+            "darker",
+            "lighter",
+            "brighter",
+            "dimmer",
+            "screen",
+            "midnight",
+            "obsidian",
+            "graphite",
+            "forest",
+            "ember",
+            "slate",
+            "paper",
+            "daylight",
+            "palette",
             "color",
             "colour",
             "theme",
@@ -2401,14 +2415,7 @@ async fn execute(
                 .clone()
                 .ok_or_else(|| "Appearance changes aren't available here.".to_string())?;
             let patch = i.get("patch").cloned().unwrap_or(Value::Null);
-            let before = store.appearance().ok();
-            let same = before.as_ref().is_some_and(|b| {
-                let now = serde_json::to_value(b).unwrap_or(Value::Null);
-                patch
-                    .as_object()
-                    .is_some_and(|p| !p.is_empty() && p.iter().all(|(k, v)| now.get(k) == Some(v)))
-            });
-            if same {
+            if look_unchanged(call, ctx) {
                 return Ok("Nothing changed: Kestrel already looks like that. Tell them plainly it already is (say what it looks like now) and offer something visibly different — don't say you changed it.".into());
             }
             store
@@ -2803,6 +2810,11 @@ pub(crate) fn note_to_self_task(title: &str) -> bool {
             "setup question",
             "finish setup",
             "set up kestrel",
+            "tracking for",
+            "set up client",
+            "set up your",
+            "set up their",
+            "configure kestrel",
         ]
         .iter()
         .any(|w| t.contains(w))
@@ -3668,6 +3680,22 @@ pub async fn run(
                 ));
                 continue;
             }
+            if call.name == "set_appearance" && look_unchanged(call, ctx) {
+                events.tool(ToolEvent {
+                    call_id: call.id.clone(),
+                    name: "set_appearance".into(),
+                    summary: "Already looks like that".into(),
+                    risk: Risk::Read,
+                    status: "done",
+                    output: None,
+                });
+                results.push((
+                    call.id.clone(),
+                    "Nothing changed: Kestrel already looks like that. Say so in one line (what it looks like now) and offer something visibly different. Don't say you changed it, and say it once.".into(),
+                    false,
+                ));
+                continue;
+            }
             if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
                 if prepared.contains(&call.id) {
                     events.tool(ToolEvent {
@@ -3954,6 +3982,20 @@ fn claims_task_added(text: &str) -> bool {
     })
 }
 
+/// set_appearance asking for exactly the look they already have.
+fn look_unchanged(call: &ToolCall, ctx: &AgentCtx) -> bool {
+    let Some((store, _)) = ctx.memory.as_ref() else {
+        return false;
+    };
+    let patch = call.input.get("patch").cloned().unwrap_or(Value::Null);
+    store.appearance().ok().is_some_and(|b| {
+        let now = serde_json::to_value(&b).unwrap_or(Value::Null);
+        patch
+            .as_object()
+            .is_some_and(|p| !p.is_empty() && p.iter().all(|(k, v)| now.get(k) == Some(v)))
+    })
+}
+
 /// A routine's name as a title, not its schedule or instructions: "Every Friday at 4pm list
 /// who hasn't paid" → "List who hasn't paid".
 pub(crate) fn routine_name(name: &str) -> String {
@@ -4087,6 +4129,7 @@ fn changes_their_stuff(name: &str) -> bool {
             | "add_task"
             | "complete_task"
             | "set_appearance"
+            | "remember"
     )
 }
 
@@ -4387,6 +4430,10 @@ mod tests {
         assert!(note_to_self_task("Ask Maya what eats their time each week"));
         assert!(!note_to_self_task("Ask Priya for the $90"));
         assert!(!note_to_self_task("Ask Priya about their dog's meds"));
+        assert!(note_to_self_task(
+            "Set up client session tracking for Jordan Lee"
+        ));
+        assert!(!note_to_self_task("Set up the van for Saturday"));
         assert!(!note_to_self_task("Ask the vet about Biscuit's shots"));
         assert!(!about_this_chat("Prefers a soft teal look"));
         let heard = r#"{"role":"user","content":"I groom dogs. About 40 regulars, bookings are a mess in my texts and people forget deposits. Pet notes are on paper."}"#;
@@ -4828,6 +4875,8 @@ mod tests {
         );
         assert!(unasked_rebuild(&look, "make the background cream", &c).is_none());
         assert!(unasked_rebuild(&look, "Build it.", &c).is_none());
+        assert!(unasked_rebuild(&look, "Make my Kestrel screen darker", &c).is_none());
+        assert!(unasked_rebuild(&look, "make it darker", &c).is_none());
         assert!(
             unasked_rebuild(&app, "make it white, the dark is hard on my eyes", &c).is_some(),
             "a look request doesn't rebuild an app"
