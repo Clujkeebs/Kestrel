@@ -32,6 +32,40 @@ export function today(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** Midnight of a date given as 2026-12-07, "Dec 7", "12/7/2026" or a timestamp; null if it isn't one. */
+function dayOf(d: unknown): Date | null {
+  if (d === null || d === undefined || d === "") return null;
+  let date: Date;
+  if (typeof d === "number") date = new Date(d);
+  else {
+    const t = String(d).trim();
+    date = /^\d{4}-\d{2}-\d{2}$/.test(t) ? new Date(`${t}T12:00:00`) : new Date(t);
+    // "Dec 7" parses to 2001 in most browsers: give it this year (next year if long past).
+    if (!Number.isNaN(date.getTime()) && !/\d{4}/.test(t)) {
+      const now = new Date();
+      date.setFullYear(now.getFullYear());
+      if (date.getTime() < now.getTime() - 180 * 86400000) date.setFullYear(now.getFullYear() + 1);
+    }
+  }
+  if (Number.isNaN(date.getTime())) return null;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** Whole days from today to d: 0 today, 1 tomorrow, negative when past, null if d isn't a date. */
+export function daysUntil(d: unknown): number | null {
+  const day = dayOf(d);
+  if (!day) return null;
+  const n = new Date();
+  const t = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  return Math.round((day.getTime() - t.getTime()) / 86400000);
+}
+
+/** d falls from today through `days` days ahead ("due this week" = dueWithin(d, 7)). */
+export function dueWithin(d: unknown, days: number): boolean {
+  const n = daysUntil(d);
+  return n !== null && n >= 0 && n <= days;
+}
+
 // ── Data ─────────────────────────────────────────────────────────────────────
 export type Item<T = Record<string, unknown>> = T & { id: string; createdAt: number };
 
