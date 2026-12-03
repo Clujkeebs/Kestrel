@@ -443,7 +443,20 @@ pub fn plan_missing(plan: &str, called: &[String]) -> Vec<&'static str> {
     if plan.is_empty() {
         return Vec::new();
     }
-    let p = plan.to_lowercase();
+    // Only the plan's own items (list lines) count: "it fits your weekly rhythm" in the
+    // intro isn't a routine to build.
+    let items: Vec<&str> = plan
+        .lines()
+        .map(str::trim_start)
+        .filter(|l| {
+            l.starts_with(['-', '*', '•']) || l.chars().next().is_some_and(|c| c.is_ascii_digit())
+        })
+        .collect();
+    let p = if items.is_empty() {
+        plan.to_lowercase()
+    } else {
+        items.join("\n").to_lowercase()
+    };
     let has = |t: &str| called.iter().any(|c| c == t);
     let mut out = Vec::new();
     for (words, tool, what) in [

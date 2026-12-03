@@ -846,8 +846,9 @@ fn app_data_tool_on(
                                 Ok(d) => format!("{k} {}", crate::tasks::day_label(d, today)),
                                 Err(_) => format!("{k} {t}"),
                             },
-                            Value::Bool(true) => format!("{k}: yes"),
-                            Value::Bool(false) => format!("{k}: no"),
+                            // "Paid: yes" reads like a log: "marked paid".
+                            Value::Bool(true) => format!("marked {k}"),
+                            Value::Bool(false) => format!("marked not {k}"),
                             Value::Number(n) => {
                                 format!("{k} {}", crate::search::money_or_plain(key, n.as_f64()?))
                             }
@@ -3887,6 +3888,16 @@ pub async fn run(
                     call.id.clone(),
                     "Not done: this routine only asks for a list. Report what you found — change nothing (no app edits, widgets or files). Anything that needs changing goes under \"Needs you\".".into(),
                     true,
+                ));
+                continue;
+            }
+            // One look change per reply: a second one is the model redoing its own work (after
+            // being sent back to finish), not something they asked for.
+            if call.name == "set_appearance" && called.iter().any(|c| c == "set_appearance") {
+                results.push((
+                    call.id.clone(),
+                    "Not changed again: the look was already changed in this reply. Don't redo it or mention it again.".into(),
+                    false,
                 ));
                 continue;
             }

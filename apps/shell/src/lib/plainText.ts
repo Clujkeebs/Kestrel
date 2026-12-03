@@ -54,22 +54,26 @@ export function withoutDoneNote(text: string): string {
     });
     return kept.length === 0 && line.trim() ? null : kept.join(" ");
   };
-  return cleaned
-    .split("\n\n")
-    .filter((p) => {
-      const key = p.split(/\s+/).join(" ").trim().toLowerCase();
-      if (key.length >= 40 && seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .map((p) =>
-      p
-        .split("\n")
-        .map(once)
-        .filter((l): l is string => l !== null)
-        .join("\n"),
-    )
-    .filter((p) => p.trim())
-    .join("\n\n")
-    .trimEnd();
+  return (
+    cleaned
+      .split("\n\n")
+      .filter((p) => {
+        const key = p.split(/\s+/).join(" ").trim().toLowerCase();
+        if (key.length >= 40 && seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((p) =>
+        p
+          .split("\n")
+          .map(once)
+          .filter((l): l is string => l !== null)
+          .join("\n"),
+      )
+      // A bold mark left open ("**$285") would show its stars: drop the stray one.
+      .map((p) => ((p.match(/\*\*/g)?.length ?? 0) % 2 === 1 ? p.replace(/\*\*(?![\s\S]*\*\*)/, "") : p))
+      .filter((p) => p.trim())
+      .join("\n\n")
+      .trimEnd()
+  );
 }

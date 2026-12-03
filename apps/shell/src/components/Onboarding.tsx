@@ -225,7 +225,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           ))}
           {built && !streaming && (
             <div
-              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_85_0/0.25)]"
+              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
               data-testid="onboarding-ready"
             >
               <div className="min-w-0 flex-1">

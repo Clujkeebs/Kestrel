@@ -303,7 +303,7 @@ function Plans() {
             key={p.id}
             className={`rounded-[10px] p-3 ${
               p.id === mine
-                ? "bg-accent/[0.08] shadow-[inset_0_0_0_1px_rgb(255_85_0/0.35)]"
+                ? "bg-accent/[0.08] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_40%,transparent)]"
                 : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
             }`}
             data-current={p.id === mine ? "" : undefined}

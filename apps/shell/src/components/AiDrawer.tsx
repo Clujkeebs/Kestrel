@@ -233,7 +233,7 @@ function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
     return (
       // Started, not connected: it only counts once they've signed in themselves.
       <div
-        className="flex items-center gap-2 rounded-[9px] bg-accent/[0.08] px-2.5 py-1.5 text-[12px] shadow-[inset_0_0_0_1px_rgb(255_85_0/0.25)]"
+        className="flex items-center gap-2 rounded-[9px] bg-accent/[0.08] px-2.5 py-1.5 text-[12px] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
         data-testid="signin-step"
       >
         <Hand className="size-3.5 shrink-0 text-accent" />

@@ -202,8 +202,10 @@ function Tile({
       <span
         className={`tracking-[0.01em] transition-colors ${
           PHONE ? "hidden" : "mt-[3px] block max-w-[54px] truncate text-center text-[10.5px] leading-[13px]"
-        } ${running ? "text-ink" : "text-mute"}`}
+        } ${running ? "text-ink" : "text-mute"} cursor-default`}
         aria-hidden
+        // The name is part of the tile: clicking it opens the app too.
+        onClick={(e) => (e.currentTarget.parentElement?.querySelector("button") as HTMLButtonElement | null)?.click()}
       >
         {short}
       </span>
@@ -384,7 +386,7 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[6px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[10px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[10px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile
