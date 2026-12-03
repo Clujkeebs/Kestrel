@@ -198,12 +198,10 @@ function Tile({
           {children}
         </span>
       </button>
-      {/* Phones get a smaller word, so a new person can tell Meetings from Docs. */}
+      {/* Phones show icons only, like a phone's own dock: names don't fit ten across. Long-press shows the name. */}
       <span
         className={`tracking-[0.01em] transition-colors ${
-          PHONE
-            ? "pointer-events-none absolute top-full left-1/2 mt-[2px] max-w-[33px] -translate-x-1/2 truncate text-center text-[8px] leading-[10px]"
-            : "mt-[3px] block max-w-[54px] truncate text-center text-[10.5px] leading-[13px]"
+          PHONE ? "hidden" : "mt-[3px] block max-w-[54px] truncate text-center text-[10.5px] leading-[13px]"
         } ${running ? "text-ink" : "text-mute"}`}
         aria-hidden
       >
@@ -363,7 +361,8 @@ export function Dock() {
         label={title}
         // Long names ("Card Inventory") show their first word under the icon; hover has it all.
         shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
-        running={openNames.get(name)?.visible ?? false}
+        // Open counts minimized too, like every other app: the dot says it's still there.
+        running={openNames.has(name)}
         anchorKey={key}
         tileRef={refFor(key)}
         onMenu={openMenu(`${title} menu`, () => builtMenu(name, title, () => unpin(name)))}
@@ -385,7 +384,7 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[6px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[16px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[6px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[10px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile

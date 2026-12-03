@@ -502,6 +502,11 @@ fn asks_new_task(lower: &str) -> bool {
     ]
     .iter()
     .any(|w| lower.contains(w))
+        // "My essay for History is due next Wednesday": their own deadline is a to-do.
+        || (lower.trim_start().starts_with("my ")
+            && [" is due", " are due", " due on ", " due next", " due by "]
+                .iter()
+                .any(|w| lower.contains(w)))
 }
 
 fn closes_task(lower: &str) -> bool {

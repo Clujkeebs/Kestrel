@@ -347,7 +347,7 @@ fn import_rows(csv: &str, columns: &serde_json::Map<String, Value>) -> Result<Ve
 
 /// The fields a Tracker app declares (`key` and `label`), from its source. Empty for apps
 /// written by hand, which keep whatever shape their code expects.
-fn app_field_keys(source: &str) -> Vec<(String, String)> {
+pub(crate) fn app_field_keys(source: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = source;
     while let Some(at) = rest.find("\"key\"").or_else(|| rest.find("key:")) {
@@ -838,7 +838,14 @@ fn app_data_tool_on(
                         let k = field_label(key, &labels);
                         Some(match v {
                             Value::String(t) if t.trim().is_empty() => return None,
-                            Value::String(t) => format!("{k} {t}"),
+                            // "2026-12-04" reads "Fri Dec 4", as everywhere else.
+                            Value::String(t) => match chrono::NaiveDate::parse_from_str(
+                                t.get(..10).unwrap_or(t),
+                                "%Y-%m-%d",
+                            ) {
+                                Ok(d) => format!("{k} {}", crate::tasks::day_label(d, today)),
+                                Err(_) => format!("{k} {t}"),
+                            },
                             Value::Bool(true) => format!("{k}: yes"),
                             Value::Bool(false) => format!("{k}: no"),
                             Value::Number(n) => {

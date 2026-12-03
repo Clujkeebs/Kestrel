@@ -348,6 +348,15 @@ impl RealmStore {
         ];
         let mut out = Vec::new();
         for app in self.apps().unwrap_or_default() {
+            // Field names as the app shows them ("Sold for"), else from the key.
+            let labels = crate::agent::app_field_keys(&app.source);
+            let words_of = |k: &str| {
+                labels
+                    .iter()
+                    .find(|(key, l)| key == k && !l.is_empty())
+                    .map(|(_, l)| l.clone())
+                    .unwrap_or_else(|| words_of(k))
+            };
             for v in self.app_data(&app.name).unwrap_or_default().values() {
                 let Ok(serde_json::Value::Array(rows)) = serde_json::from_str(v) else {
                     continue;
