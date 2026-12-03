@@ -5,12 +5,13 @@ import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
 import { WIDGET_HOST_URL, useWidgetState } from "../components/SandboxedWidget";
 import { openApp } from "../lib/actions";
-import { forge, onAppData } from "../lib/host";
+import { appDataChangedHere, forge, onAppData } from "../lib/host";
 import { useForge } from "../stores/forgeStore";
 import { useShell } from "../stores/shellStore";
 import { useWindows } from "../stores/windowStore";
 import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame } from "../widget-host/protocol";
+import { mergeSave } from "../lib/mergeList";
 
 const KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
 
@@ -25,6 +26,14 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const source = app?.source;
+  // What the app last saw of its stored data, per key: a save merges with anything that
+  // changed since (an agent marked another row paid) instead of putting old rows back.
+  const seen = useRef<Record<string, string | null>>({});
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
+  const saw = (data: Record<string, string>) => {
+    seen.current = { ...data };
+  };
 
   useEffect(() => {
     if (app) useWindows.getState().setTitle(windowId, app.title);
@@ -44,7 +53,10 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
           void forge
             .data(name)
             .catch(() => ({}))
-            .then((data) => win?.postMessage({ type: "init", name, source, state: stateRef.current, mode: "app", data }, "*"));
+            .then((data) => {
+              saw(data);
+              win?.postMessage({ type: "init", name, source, state: stateRef.current, mode: "app", data }, "*");
+            });
           break;
         case "size":
           setReady(true);
@@ -57,8 +69,40 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
             typeof m.key === "string" &&
             KEY.test(m.key) &&
             (m.value === null || (typeof m.value === "string" && m.value.length <= 524288))
-          )
-            void forge.setData(name, m.key, m.value).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+          ) {
+            const key = m.key;
+            const mine = m.value;
+            // One save at a time, each against what's stored right then.
+            pending.current++;
+            saving.current = saving.current
+              .then(async () => {
+                const now = await forge.data(name).catch(() => null);
+                const base = seen.current[key] ?? null;
+                let value = mine;
+                if (now && (now[key] ?? null) !== base && mine !== null) {
+                  const parse = (v: string | null | undefined) => {
+                    try {
+                      return v == null ? null : (JSON.parse(v) as unknown);
+                    } catch {
+                      return null;
+                    }
+                  };
+                  value = JSON.stringify(mergeSave(parse(base), parse(mine), parse(now[key])));
+                }
+                await forge.setData(name, key, value);
+                seen.current = { ...(now ?? seen.current), [key]: value } as Record<string, string | null>;
+                if (value !== mine) {
+                  const data = Object.fromEntries(Object.entries(seen.current).filter(([, v]) => v !== null)) as Record<string, string>;
+                  frame.current?.contentWindow?.postMessage({ type: "data", data }, "*");
+                }
+              })
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+              .finally(() => {
+                pending.current--;
+                // Widgets showing this app's numbers update now, not on the next reload.
+                appDataChangedHere();
+              });
+          }
           break;
         case "openApp":
           if (typeof m.id === "string" && m.id in APPS && !APPS[m.id as AppId].hidden) openApp(m.id as AppId);
@@ -91,9 +135,14 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
     if (!ready) return;
     let off: (() => void) | undefined;
     void onAppData(() => {
+      // Its own save still going out: that save brings the window up to date itself.
+      if (pending.current > 0) return;
       void forge
         .data(name)
-        .then((data) => frame.current?.contentWindow?.postMessage({ type: "data", data }, "*"))
+        .then((data) => {
+          saw(data);
+          frame.current?.contentWindow?.postMessage({ type: "data", data }, "*");
+        })
         .catch(() => {});
     }).then((u) => (off = u));
     return () => off?.();

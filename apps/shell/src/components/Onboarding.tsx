@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
+import { withoutDoneNote } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
@@ -90,6 +91,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // or a specialist — not a saved memory or a to-do.
   const BUILDS = ["create_app", "create_widget", "create_realm", "schedule_routine", "set_appearance", "create_agent"];
   const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && BUILDS.includes(t.name)));
+  // Built something but still asking ("confirm before I build the rest?"): not ready yet.
+  const last = mine.at(-1);
+  const asking = last?.role === "assistant" && /\?\s*$/.test(withoutDoneNote(last.content ?? ""));
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -169,7 +173,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   // Once the guide has built something, setup counts as done: a reload goes to the desktop.
   useEffect(() => {
-    if (built && !streaming) markOnboardingDone();
+    if (built && !streaming && !asking) markOnboardingDone();
   }, [built, streaming]);
 
   return (
@@ -181,7 +185,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {aiProvider === "kilo" ? "free model · no key needed" : model}
         </span>
         {/* One way out at a time: once the setup is ready, the card below has the button. */}
-        {!(built && !streaming) && (
+        {!(built && !streaming && !asking) && (
           <button className="k-btn ml-auto !h-8" onClick={finish} data-testid="onboarding-done">
             Skip for now
           </button>
@@ -223,7 +227,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
-          {built && !streaming && (
+          {built && !streaming && !asking && (
             <div
               className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
               data-testid="onboarding-ready"
@@ -260,7 +264,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             </div>
           )}
           {/* The guide asked "Build it?": one tap instead of typing it. */}
-          {!streaming && !built && mine.at(-1)?.role === "assistant" && /build it\?/i.test(mine.at(-1)?.content ?? "") && (
+          {!streaming && (!built || asking) && mine.at(-1)?.role === "assistant" && /build it\?/i.test(mine.at(-1)?.content ?? "") && (
             <div className="mb-2 flex gap-2">
               <button className="k-btn k-btn-accent" onClick={() => send("Yes, build it.")} data-testid="build-it">
                 Build it
@@ -297,7 +301,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               autoFocus
               className="max-h-[180px] min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
               placeholder={
-                built && !streaming
+                built && !streaming && !asking
                   ? "Ask for a change"
                   : mine.length
                     ? "Answer, or say “build it”"

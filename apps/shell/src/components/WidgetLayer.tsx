@@ -4,7 +4,7 @@ import type { WidgetDefinition } from "../widget-sdk";
 import { MENU_H, todayRight, widgetsInline } from "../lib/layout";
 import { useSettings } from "../stores/settingsStore";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { SandboxedWidget } from "./SandboxedWidget";
+import { SandboxedWidget, WidgetFill } from "./SandboxedWidget";
 import { useMutations } from "../stores/mutationStore";
 
 /** Desktop widgets float on the wallpaper, behind every window. Drag to place. */
@@ -149,27 +149,41 @@ export function WidgetLayer() {
 export function InlineWidgets() {
   const genDefs = useGenerated();
   const inline = useInline();
+  // On a phone each widget spans the column, not a 220px card with empty space beside it.
+  const box = useRef<HTMLElement>(null);
+  const [fill, setFill] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setFill(window.innerWidth < 500 ? Math.floor(el.clientWidth - 16) : 0);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [inline, genDefs.length]);
   if (!inline || (widgets.length === 0 && genDefs.length === 0)) return null;
   return (
-    <section aria-label="Widgets" className="mb-2">
-      <h2 className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">Widgets</h2>
-      <div className="flex flex-wrap items-start gap-2 px-2 pb-1" data-testid="inline-widgets">
-        {[...widgets, ...genDefs].map((d) => {
-          const Body = d.component;
-          return (
-            <ErrorBoundary
-              key={d.id}
-              fallback={() => (
-                <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">{d.name} crashed and was paused.</div>
-              )}
-            >
-              <div aria-label={`${d.name} widget`} className="shrink-0 snap-start">
-                <Body />
-              </div>
-            </ErrorBoundary>
-          );
-        })}
-      </div>
-    </section>
+    <WidgetFill.Provider value={fill}>
+      <section ref={box} aria-label="Widgets" className="mb-2">
+        <h2 className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">Widgets</h2>
+        <div className="flex flex-wrap items-start gap-2 px-2 pb-1" data-testid="inline-widgets">
+          {[...widgets, ...genDefs].map((d) => {
+            const Body = d.component;
+            return (
+              <ErrorBoundary
+                key={d.id}
+                fallback={() => (
+                  <div className="k-glass rounded-[12px] px-3 py-2 text-[11.5px] text-faint">{d.name} crashed and was paused.</div>
+                )}
+              >
+                <div aria-label={`${d.name} widget`} className="shrink-0 snap-start">
+                  <Body />
+                </div>
+              </ErrorBoundary>
+            );
+          })}
+        </div>
+      </section>
+    </WidgetFill.Provider>
   );
 }

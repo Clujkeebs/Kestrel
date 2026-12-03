@@ -40,6 +40,12 @@ export function describeSchedule(s: string): string {
             .join(", ");
     return `${label} at ${clock(days[2]!, days[3]!)}`;
   }
+  const monthly = /^monthly:(\d{1,2}):(\d\d):(\d\d)$/.exec(s);
+  if (monthly) {
+    const d = Number(monthly[1]);
+    const nth = [1, 21, 31].includes(d) ? "st" : [2, 22].includes(d) ? "nd" : [3, 23].includes(d) ? "rd" : "th";
+    return `monthly on the ${d}${nth} at ${clock(monthly[2]!, monthly[3]!)}`;
+  }
   if (s === "on:email") return "when a matching email arrives";
   if (s === "on:webhook") return "when its web address is called";
   return s;
@@ -185,7 +191,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   "": { label: "not run yet", tone: "text-faint" },
 };
 
-type Mode = "every" | "daily" | "days" | "email" | "webhook";
+type Mode = "every" | "daily" | "days" | "monthly" | "email" | "webhook";
 interface Preset {
   name: string;
   prompt: string;
@@ -259,6 +265,7 @@ function NewRoutine({
   const [every, setEvery] = useState(preset?.every ?? 60);
   const [at, setAt] = useState(preset?.at ?? "08:00");
   const [days, setDays] = useState<string[]>(preset?.days ?? ["mon"]);
+  const [dayOfMonth, setDayOfMonth] = useState(1);
   const [runner, setRunner] = useState<RoutineRunner>("desktop");
   const [error, setError] = useState<string | null>(null);
   const recipe = recipes.find((r) => r.name === target);
@@ -283,9 +290,11 @@ function NewRoutine({
               ? `daily:${at}`
               : mode === "days"
                 ? `days:${WEEKDAYS.filter((d) => days.includes(d)).join(",") || "mon"}:${at}`
-                : mode === "email"
-                  ? "on:email"
-                  : "on:webhook",
+                : mode === "monthly"
+                  ? `monthly:${dayOfMonth}:${at}`
+                  : mode === "email"
+                    ? "on:email"
+                    : "on:webhook",
         runner,
         provider: autoOn ? "kilo" : aiProvider,
         model: autoOn ? "auto" : (aiModels[aiProvider] ?? ""),
@@ -361,6 +370,9 @@ function NewRoutine({
             <option value="days" className="bg-surface">
               On these days
             </option>
+            <option value="monthly" className="bg-surface">
+              Monthly on
+            </option>
             <option value="every" className="bg-surface">
               Every
             </option>
@@ -390,6 +402,22 @@ function NewRoutine({
                   {d.charAt(0).toUpperCase() + d.slice(1, 2)}
                 </button>
               ))}
+              <input type="time" aria-label="Time" className="k-input !w-[110px]" value={at} onChange={(e) => setAt(e.target.value)} />
+            </div>
+          ) : mode === "monthly" ? (
+            <div className="flex items-center gap-1">
+              <select
+                aria-label="Day of the month"
+                className="k-input !w-[80px]"
+                value={dayOfMonth}
+                onChange={(e) => setDayOfMonth(Number(e.target.value))}
+              >
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d} className="bg-surface">
+                    {d === 31 ? "last" : `the ${d}`}
+                  </option>
+                ))}
+              </select>
               <input type="time" aria-label="Time" className="k-input !w-[110px]" value={at} onChange={(e) => setAt(e.target.value)} />
             </div>
           ) : mode === "daily" ? (

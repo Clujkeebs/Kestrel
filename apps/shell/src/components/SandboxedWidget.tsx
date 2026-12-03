@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Sparkles } from "lucide-react";
 import type { GeneratedWidget } from "@kestrel/protocols";
 import { APPS } from "../apps/registry";
@@ -85,7 +85,11 @@ function saveSize(id: string, size: { w: number; h: number }) {
   }
 }
 
+/** Today on a phone: widgets fill the column's width instead of sizing to their content. */
+export const WidgetFill = createContext(0);
+
 export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
+  const fill = useContext(WidgetFill);
   const frame = useRef<HTMLIFrameElement>(null);
   // Start at the size it had last time, so Today doesn't reflow as each widget loads.
   const [size, setSize] = useState(() => lastSize(widget.name));
@@ -166,6 +170,9 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   useEffect(() => {
     if (ready) frame.current?.contentWindow?.postMessage({ type: "state", state }, "*");
   }, [ready, state]);
+  useEffect(() => {
+    if (ready) frame.current?.contentWindow?.postMessage({ type: "fill", w: fill }, "*");
+  }, [ready, fill]);
 
   if (error) {
     return (

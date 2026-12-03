@@ -502,7 +502,9 @@ export function Tracker({
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
-    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)));
+    // "Late", "Overdue", "Past due": only rows really past their date, whatever `where` says.
+    const lateOnly = /\b(late|overdue|past due)\b/i.test(t.label);
+    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) && (!lateOnly || isLate(x)));
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
       const s = picked.reduce((a, x) => a + num(x[t.sum!]), 0);
@@ -585,7 +587,13 @@ export function Tracker({
       {shownTotals.length > 0 && (
         <Stats>
           {shownTotals.map((t) => (
-            <Stat key={t.label} label={t.label} value={totalValue(t)} tone={t.tone} />
+            <Stat
+              key={t.label}
+              label={t.label}
+              value={totalValue(t)}
+              // Nothing late reads calm, not alarm-orange "$0.00".
+              tone={/^\$?0(\.00)?$/.test(totalValue(t)) ? undefined : t.tone}
+            />
           ))}
         </Stats>
       )}

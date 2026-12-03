@@ -102,7 +102,7 @@ pub struct SeedRoutine {
     pub name: String,
     /// What to do each run, as a prompt.
     pub prompt: String,
-    /// "daily:HH:MM", "days:mon,fri:HH:MM" or "every:<minutes>".
+    /// "daily:HH:MM", "days:mon,fri:HH:MM", "monthly:<day>:HH:MM" or "every:<minutes>".
     pub schedule: String,
 }
 

@@ -85,6 +85,8 @@ pub enum Schedule {
     Daily(u32, u32),
     /// "days:mon,thu:HH:MM": on those weekdays at that time (bit 0 = Monday).
     Days(u8, u32, u32),
+    /// "monthly:1:09:00": that day of every month at that time (a short month runs on its last day).
+    Monthly(u32, u32, u32),
     /// "on:email": when a new email matches `inputs.from` / `inputs.subject`.
     OnEmail,
     /// "on:webhook": when the routine's private web address is called.
@@ -105,7 +107,7 @@ const MAX_EVENT_BYTES: usize = 8 * 1024;
 pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     let bad = || {
         RealmError::Invalid(
-            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
+            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
         )
     };
     match s.trim() {
@@ -146,6 +148,16 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
             Schedule::Days(mask, h, m)
         });
     }
+    if let Some(t) = s.trim().strip_prefix("monthly:") {
+        let (d, time) = t.split_once(':').ok_or_else(bad)?;
+        let (h, m) = time.split_once(':').ok_or_else(bad)?;
+        let d: u32 = d.trim().parse().map_err(|_| bad())?;
+        let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
+        if !(1..=31).contains(&d) || h > 23 || m > 59 {
+            return Err(bad());
+        }
+        return Ok(Schedule::Monthly(d, h, m));
+    }
     if let Some(t) = s.strip_prefix("daily:") {
         let (h, m) = t.split_once(':').ok_or_else(bad)?;
         let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
@@ -172,7 +184,36 @@ pub fn next_after_in(s: Schedule, after: i64, zone: crate::clock::Zone) -> i64 {
         Schedule::Every(m) => after + m * 60_000,
         Schedule::Daily(h, m) => next_on(0x7f, h, m, after, zone),
         Schedule::Days(mask, h, m) => next_on(mask, h, m, after, zone),
+        Schedule::Monthly(d, h, m) => next_monthly(d, h, m, after, zone),
     }
+}
+
+/// Day `d` of the month at h:m strictly after `after`; the 31st runs on a short month's last day.
+fn next_monthly(d: u32, h: u32, m: u32, after: i64, zone: crate::clock::Zone) -> i64 {
+    use chrono::Datelike;
+    let base = zone.wall(after).unwrap_or_else(|| zone.now_wall()).date();
+    let t = NaiveTime::from_hms_opt(h, m, 0).unwrap_or_default();
+    let (mut y, mut mo) = (base.year(), base.month());
+    for _ in 0..3 {
+        let last = (28..=31)
+            .rev()
+            .find(|x| chrono::NaiveDate::from_ymd_opt(y, mo, *x).is_some())
+            .unwrap_or(28);
+        if let Some(day) = chrono::NaiveDate::from_ymd_opt(y, mo, d.min(last)) {
+            if let Some(at) = zone.instant(day.and_time(t)) {
+                if at > after {
+                    return at;
+                }
+            }
+        }
+        if mo == 12 {
+            y += 1;
+            mo = 1;
+        } else {
+            mo += 1;
+        }
+    }
+    after + 31 * 86_400_000
 }
 
 /// The first time h:m on one of the `mask` weekdays strictly after `after` (wall clock in `zone`).
@@ -223,6 +264,15 @@ pub fn describe_schedule(s: &str) -> String {
                 days.join(", ")
             };
             format!("{days} at {}", clock(h, m))
+        }
+        Ok(Schedule::Monthly(d, h, m)) => {
+            let nth = match d {
+                1 | 21 | 31 => "st",
+                2 | 22 => "nd",
+                3 | 23 => "rd",
+                _ => "th",
+            };
+            format!("monthly on the {d}{nth} at {}", clock(h, m))
         }
         Ok(Schedule::OnEmail) => "when a matching email arrives".to_string(),
         Ok(Schedule::OnWebhook) => "when its web address is called".to_string(),
@@ -1282,6 +1332,17 @@ mod tests {
         );
         assert!(parse_schedule("days:funday:09:00").is_err());
         let n = next_after(Schedule::Days(1 << 4, 9, 0), now);
+        assert_eq!(
+            parse_schedule("monthly:1:09:00").unwrap(),
+            Schedule::Monthly(1, 9, 0)
+        );
+        assert!(parse_schedule("monthly:32:09:00").is_err());
+        assert_eq!(
+            describe_schedule("monthly:1:09:00"),
+            "monthly on the 1st at 9:00 AM"
+        );
+        let first = next_after_in(Schedule::Monthly(1, 9, 0), now, crate::clock::Zone::Machine);
+        assert!(first > now && first - now <= 32 * 86_400_000);
         let d = Local.timestamp_millis_opt(n).unwrap();
         use chrono::Datelike;
         assert_eq!(d.weekday(), chrono::Weekday::Fri);

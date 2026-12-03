@@ -866,7 +866,37 @@ fn app_data_tool_on(
                     name = entry_name(obj);
                     // A person with several rows (lessons, visits) needs the date to know
                     // which one changed: "Sofia Ramirez (Tue Dec 1)".
-                    if let Some(d) = obj
+                    // An invoice says its number ("Greenleaf Landscaping, invoice 1042"); other
+                    // rows of the same person say their date.
+                    let number = obj
+                        .iter()
+                        .find(|(k, _)| {
+                            let k = k.to_lowercase();
+                            k.contains("invoice")
+                                || k == "number"
+                                || k == "no"
+                                || k.ends_with("number")
+                        })
+                        .and_then(|(k, v)| {
+                            let n = match v {
+                                Value::String(t) if !t.trim().is_empty() => t.trim().to_string(),
+                                Value::Number(n) => n.to_string(),
+                                _ => return None,
+                            };
+                            let what = if k.to_lowercase().contains("invoice") {
+                                "invoice"
+                            } else {
+                                "#"
+                            };
+                            Some(if what == "#" {
+                                format!("#{n}")
+                            } else {
+                                format!("invoice {}", n.trim_start_matches('#'))
+                            })
+                        });
+                    if let (Some(n), Some(num)) = (name.as_ref(), number.as_ref()) {
+                        name = Some(format!("{n}, {num}"));
+                    } else if let Some(d) = obj
                         .iter()
                         .find(|(k, v)| {
                             k.to_lowercase().contains("date")
@@ -1387,14 +1417,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "schedule_routine".into(),
-            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"days:mon,fri:HH:MM\" (those weekdays; \"days:mon,tue,wed,thu,fri:08:00\" for weekdays), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on their kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. They can pause or delete it in the Routines app — just set it up.".into(),
+            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"days:mon,fri:HH:MM\" (those weekdays; \"days:mon,tue,wed,thu,fri:08:00\" for weekdays), \"monthly:<day>:HH:MM\" (that day of every month, e.g. \"monthly:1:09:00\" for the 1st; never a daily routine that checks the date), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on their kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. They can pause or delete it in the Routines app — just set it up.".into(),
             schema: obj(
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["recipe", "prompt"] },
                     "target": { "type": "string", "description": "Recipe name, or the instruction for the agent — written in their own plain words (it shows in the Routines app): no code, storage keys or tool names" },
                     "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | on:email | on:webhook" },
+                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | monthly:<day>:HH:MM | on:email | on:webhook" },
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }
                 }),
                 &["name", "kind", "target", "schedule"],
@@ -3907,7 +3937,10 @@ pub async fn run(
             }
             // One look change per reply: a second one is the model redoing its own work (after
             // being sent back to finish), not something they asked for.
-            if call.name == "set_appearance" && called.iter().any(|c| c == "set_appearance") {
+            // Only a change that went through counts: after a failed try, trying again is right.
+            if call.name == "set_appearance"
+                && done.iter().any(|l| l.starts_with("Changed the look"))
+            {
                 results.push((
                     call.id.clone(),
                     "Not changed again: the look was already changed in this reply. Don't redo it or mention it again.".into(),

@@ -93,7 +93,11 @@ function TaskRow({
   const due = dueLabel(t.due, now);
   const done = !!t.doneAt || settling;
   // A task made with a draft ("Send reminder to Mrs. Ortiz", notes "Kestrel/Drafts/…") opens it.
-  const draft = `${t.title} ${t.notes ?? ""}`.match(/Kestrel\/Drafts\/[^\s"”')]+/)?.[0]?.replace(/[.,;:]+$/, "");
+  // A draft's name can have spaces ("Kestrel/Drafts/Maple Street receipts.md"): up to its extension.
+  const text = `${t.title} ${t.notes ?? ""}`;
+  const draft =
+    text.match(/Kestrel\/Drafts\/[^"”'\n]+?\.(?:md|txt|eml)\b/)?.[0] ??
+    text.match(/Kestrel\/Drafts\/[^\s"”')]+/)?.[0]?.replace(/[.,;:]+$/, "");
   return (
     <li
       className="group/task flex animate-k-step-in items-start gap-3 rounded-[10px] px-2 py-2 transition-colors hover:bg-white/[0.035]"

@@ -27,7 +27,9 @@ export type ToFrame =
   /** A widget asked to read one of your apps' data (read-only): that app's snapshot. */
   | { type: "appData"; app: string; data: Record<string, string> }
   /** Spotlight opened this app on one entry: scroll to it and mark it for a moment. */
-  | { type: "find"; text: string };
+  | { type: "find"; text: string }
+  /** On a phone's Today: fill this width (px) instead of sizing to the content. */
+  | { type: "fill"; w: number };
 
 export type FromFrame =
   | { type: "ready" }

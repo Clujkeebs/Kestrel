@@ -30,6 +30,7 @@ tokens.textContent = `
 :root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 /* A desktop widget is a card, not a column one word wide. */
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
+html.k-fill:not(.k-app) #root > * { width: var(--k-fill); min-width: 0; max-width: none; box-sizing: border-box; }
 .k-glass { background: var(--color-raised); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.08), inset 0 1px 0 rgb(var(--k-hi) / 0.06); }
 .k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-mute); }
 .k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); outline: none; }
@@ -176,6 +177,12 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
   if (msg.type === "data") return replaceStorage(msg.data ?? {});
   if (msg.type === "appData") return receiveAppData(msg.app, msg.data ?? {});
   if (msg.type === "find") return findRow(String(msg.text ?? ""));
+  if (msg.type === "fill") {
+    const w = Math.round(Number(msg.w) || 0);
+    document.documentElement.classList.toggle("k-fill", w >= 160);
+    if (w >= 160) document.documentElement.style.setProperty("--k-fill", `${w}px`);
+    return;
+  }
   if (msg.type !== "init" || started) return;
   started = true;
   const isApp = msg.mode === "app";
