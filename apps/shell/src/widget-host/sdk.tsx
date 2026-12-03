@@ -113,7 +113,18 @@ export function useAppData<T>(app: string, key: string, fallback: T): T {
       appListeners.add(l);
       return () => appListeners.delete(l);
     },
-    () => (appData[app] && key in appData[app] ? (appData[app][key] as T) : fallback),
+    () => {
+      const d = appData[app];
+      if (!d) return fallback;
+      if (key in d) return d[key] as T;
+      // Asked for a list under a key the app doesn't use: its main list is what was meant
+      // (a widget showing nothing because of a key name is worse than any guess).
+      if (Array.isArray(fallback)) {
+        const list = Object.entries(d).find(([k, v]) => !k.startsWith("__") && Array.isArray(v));
+        if (list) return list[1] as T;
+      }
+      return fallback;
+    },
   );
 }
 

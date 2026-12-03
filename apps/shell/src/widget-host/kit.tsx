@@ -115,7 +115,7 @@ export function App({
           {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
         </header>
       )}
-      <main className="min-h-0 flex-1 space-y-4 overflow-auto px-5 pb-5 max-sm:px-4">{children}</main>
+      <main className="min-h-0 flex-1 space-y-4 overflow-auto px-5 pb-5 [overflow-anchor:none] max-sm:px-4">{children}</main>
     </div>
   );
 }
@@ -325,6 +325,14 @@ function zeroWhenBlank(f: { key: string; label: string }): boolean {
   return /deposit|paid|discount|tip|credit|adjust|extra|refund/i.test(`${f.key} ${f.label}`);
 }
 
+/** A tick box that's off, in words: "Final paid" → "Final not paid", "Deposit non-refundable" →
+ * "Deposit refundable", "Waiver signed" → "Waiver signed: no". */
+export function offLabel(label: string): string {
+  if (/\bnon-?\s?/i.test(label)) return label.replace(/\bnon-?\s?/i, "");
+  if (/\bpaid\b/i.test(label)) return label.replace(/\bpaid\b/i, (m) => (m[0] === "P" ? "Not paid" : "not paid"));
+  return `${label}: no`;
+}
+
 /** A worked-out field meaning money still owed. */
 export function isOwedKey(text: string): boolean {
   return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
@@ -431,9 +439,14 @@ export function Tracker({
     // A blank deposit, discount or amount paid means none: only the real inputs are needed.
     return fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number") && used.has(f.key) && !zeroWhenBlank(f));
   }, [fields]);
+  const isBlank = (v: unknown) => v === "" || v === undefined || v === null;
+  // Only a row with no amount at all is stopped (a purchase with no price). One amount is
+  // enough: a booking has its estimate long before the final price, and what's worked out
+  // from the missing one just stays blank until then.
+  const amounts = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number") && !zeroWhenBlank(f));
   const missingIn = (row: Record<string, unknown>) =>
-    fields.find((f) => !f.compute && f.required && (row[f.key] === "" || row[f.key] === undefined)) ??
-    needed.find((f) => row[f.key] === "" || row[f.key] === undefined || row[f.key] === null);
+    fields.find((f) => !f.compute && f.required && isBlank(row[f.key])) ??
+    (amounts.length && amounts.every((f) => isBlank(row[f.key])) ? (needed[0] ?? amounts[0]) : undefined);
   const neededFor = (f: FieldDef) => {
     const by = fields.find((c) => c.compute && needed.includes(f));
     return by ? ` — ${rowLabel(by).toLowerCase()} is worked out from it` : "";
@@ -511,8 +524,10 @@ export function Tracker({
         const d = String(x[sortField.key] ?? "");
         return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "9999";
       };
-      // Settled entries (paid, done, picked up) sink below the open ones.
+      // Settled entries in the past (paid, done, picked up) sink below the open ones; upcoming
+      // ones stay in date order even when paid ahead.
       const settled = (x: Record<string, unknown>) =>
+        key(x) < today &&
         fields.some(
           (f) =>
             (f.type === "select" && finished.test(String(x[f.key] ?? "").trim())) ||
@@ -739,7 +754,7 @@ export function Tracker({
                             on ? "bg-accent/15 text-accent" : "bg-white/[0.06] text-mute hover:text-ink"
                           }`}
                         >
-                          {on ? rowLabel(f) : `Not ${rowLabel(f).toLowerCase()}`}
+                          {on ? rowLabel(f) : offLabel(rowLabel(f))}
                         </button>
                       );
                     })}

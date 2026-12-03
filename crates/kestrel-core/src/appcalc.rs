@@ -78,22 +78,70 @@ fn quoted_after(text: &str, word: &str) -> Option<String> {
     Some(rest[..end].to_string()).filter(|k| !k.is_empty())
 }
 
+/// A value inside a computed field, as JavaScript would see it.
+#[derive(Debug, Clone, PartialEq)]
+enum V {
+    Num(f64),
+    Str(String),
+    Bool(bool),
+    Null,
+}
+
+impl V {
+    fn truthy(&self) -> bool {
+        match self {
+            V::Num(n) => *n != 0.0 && !n.is_nan(),
+            V::Str(s) => !s.is_empty(),
+            V::Bool(b) => *b,
+            V::Null => false,
+        }
+    }
+    fn num(&self) -> f64 {
+        match self {
+            V::Num(n) => *n,
+            V::Str(s) if s.trim().is_empty() => 0.0,
+            V::Str(s) => s.trim().parse().unwrap_or(f64::NAN),
+            V::Bool(b) => f64::from(u8::from(*b)),
+            V::Null => 0.0,
+        }
+    }
+    fn text(&self) -> String {
+        match self {
+            V::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => format!("{}", *n as i64),
+            V::Num(n) => n.to_string(),
+            V::Str(s) => s.clone(),
+            V::Bool(b) => b.to_string(),
+            V::Null => "null".into(),
+        }
+    }
+    fn from_json(v: Option<&Value>) -> V {
+        match v {
+            Some(Value::Number(n)) => V::Num(n.as_f64().unwrap_or(f64::NAN)),
+            Some(Value::String(s)) => V::Str(s.clone()),
+            Some(Value::Bool(b)) => V::Bool(*b),
+            _ => V::Null,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Num(f64),
-    Field(String),
-    Op(char),
-    Or,
-    Open,
-    Close,
-    Empty,
+    Str(String),
+    Id(String),
+    P(&'static str),
 }
 
-fn lex(body: &str, arg: &str) -> Option<Vec<Tok>> {
+const PUNCT: [&str; 26] = [
+    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "+", "-", "*", "/", "%", "(",
+    ")", "[", "]", ",", ".", "?", ":", "!", "<", ">",
+];
+
+fn lex(body: &str) -> Option<Vec<Tok>> {
     let b: Vec<char> = body.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
-    while i < b.len() {
+    'next: while i < b.len() {
         let c = b[i];
         if c.is_whitespace() {
             i += 1;
@@ -104,46 +152,28 @@ fn lex(body: &str, arg: &str) -> Option<Vec<Tok>> {
                 i += 1;
             }
             out.push(Tok::Num(b[s..i].iter().collect::<String>().parse().ok()?));
-        } else if "+-*/".contains(c) {
-            out.push(Tok::Op(c));
-            i += 1;
-        } else if c == '|' && b.get(i + 1) == Some(&'|') {
-            out.push(Tok::Or);
-            i += 2;
-        } else if c == '(' {
-            out.push(Tok::Open);
-            i += 1;
-        } else if c == ')' {
-            out.push(Tok::Close);
-            i += 1;
-        } else if (c == '"' || c == '\'') && b.get(i + 1) == Some(&c) {
-            out.push(Tok::Empty);
-            i += 2;
-        } else if c.is_alphabetic() || c == '_' {
-            let s = i;
-            while i < b.len() && (b[i].is_alphanumeric() || b[i] == '_') {
-                i += 1;
-            }
-            let word: String = b[s..i].iter().collect();
-            if word == arg && b.get(i) == Some(&'.') {
-                let s = i + 1;
-                i = s;
-                while i < b.len() && (b[i].is_alphanumeric() || b[i] == '_') {
-                    i += 1;
-                }
-                out.push(Tok::Field(b[s..i].iter().collect()));
-            } else if word == arg && b.get(i) == Some(&'[') {
-                let close = b[i..].iter().position(|&c| c == ']')? + i;
-                let inner: String = b[i + 1..close].iter().collect();
-                let inner = inner.trim().trim_matches(['"', '\'']);
-                out.push(Tok::Field(inner.to_string()));
-                i = close + 1;
-            } else if word == "Number" && b.get(i) == Some(&'(') {
-                // Number(x) is just x here.
-            } else {
+        } else if c == '"' || c == '\'' || c == '`' {
+            let end = b[i + 1..].iter().position(|&x| x == c)? + i + 1;
+            let text: String = b[i + 1..end].iter().collect();
+            if c == '`' && text.contains("${") {
                 return None;
             }
+            out.push(Tok::Str(text));
+            i = end + 1;
+        } else if c.is_alphabetic() || c == '_' || c == '$' {
+            let s = i;
+            while i < b.len() && (b[i].is_alphanumeric() || b[i] == '_' || b[i] == '$') {
+                i += 1;
+            }
+            out.push(Tok::Id(b[s..i].iter().collect()));
         } else {
+            for p in PUNCT {
+                if b[i..].starts_with(&p.chars().collect::<Vec<_>>()) {
+                    out.push(Tok::P(p));
+                    i += p.len();
+                    continue 'next;
+                }
+            }
             return None;
         }
     }
@@ -170,11 +200,39 @@ fn number(v: Option<&Value>) -> Option<f64> {
     }
 }
 
+/// Number fields an app declares (`type:"money"`), each with whether a blank counts as 0
+/// (deposits, discounts) rather than "not entered yet". The app reads these as numbers.
+fn number_fields(source: &str) -> std::collections::HashMap<String, bool> {
+    objects_after(source, "fields")
+        .iter()
+        .filter(|f| {
+            ["\"money\"", "'money'", "\"number\"", "'number'"]
+                .iter()
+                .any(|t| f.contains(t))
+        })
+        .filter_map(|f| {
+            let key = quoted_after(f, "key")?;
+            let label = quoted_after(f, "label").unwrap_or_default();
+            let text = format!("{key} {label}").to_lowercase();
+            let zero = [
+                "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund",
+            ]
+            .iter()
+            .any(|w| text.contains(w));
+            Some((key, zero))
+        })
+        .collect()
+}
+
+/// Works out a computed field the way the app does (a small, side-effect-free slice of
+/// JavaScript). Anything outside that slice gives None and the stored value is left alone.
 struct Eval<'a> {
     toks: &'a [Tok],
     at: usize,
+    arg: &'a str,
     row: &'a serde_json::Map<String, Value>,
-    /// A field it needs is empty: the app shows "" then.
+    nums: &'a std::collections::HashMap<String, bool>,
+    /// A number field it read was blank: the app shows "" then.
     missing: bool,
 }
 
@@ -182,91 +240,316 @@ impl Eval<'_> {
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.at)
     }
-    fn or(&mut self) -> Option<f64> {
-        let mut v = self.sum()?;
-        while self.peek() == Some(&Tok::Or) {
+    fn eat(&mut self, p: &str) -> bool {
+        if matches!(self.peek(), Some(Tok::P(x)) if *x == p) {
             self.at += 1;
-            let was = self.missing;
-            self.missing = false;
-            let r = self.sum()?;
-            if v == 0.0 || was {
+            true
+        } else {
+            false
+        }
+    }
+    fn field(&mut self, k: &str) -> V {
+        match self.nums.get(k) {
+            Some(&zero) => {
+                let v = self.row.get(k);
+                let blank = match v {
+                    None | Some(Value::Null) => true,
+                    Some(Value::String(s)) => s.trim().is_empty(),
+                    _ => false,
+                };
+                if blank && !zero {
+                    self.missing = true;
+                }
+                V::Num(number(v).unwrap_or(0.0))
+            }
+            None => V::from_json(self.row.get(k)),
+        }
+    }
+    fn expr(&mut self) -> Option<V> {
+        let c = self.nullish()?;
+        if !self.eat("?") {
+            return Some(c);
+        }
+        let before = self.missing;
+        self.missing = false;
+        let yes = self.expr()?;
+        let yes_missing = self.missing;
+        if !self.eat(":") {
+            return None;
+        }
+        self.missing = false;
+        let no = self.expr()?;
+        let no_missing = self.missing;
+        if c.truthy() {
+            self.missing = before || yes_missing;
+            Some(yes)
+        } else {
+            self.missing = before || no_missing;
+            Some(no)
+        }
+    }
+    /// `a op b` where b only counts when `take(a)` says JavaScript would evaluate it.
+    fn lazy(
+        &mut self,
+        op: &str,
+        next: fn(&mut Self) -> Option<V>,
+        take: fn(&V) -> bool,
+    ) -> Option<V> {
+        let mut v = next(self)?;
+        while self.eat(op) {
+            let before = self.missing;
+            let r = next(self)?;
+            if take(&v) {
                 v = r;
             } else {
-                self.missing = was;
+                self.missing = before;
             }
         }
         Some(v)
     }
-    fn sum(&mut self) -> Option<f64> {
-        let mut v = self.product()?;
-        while let Some(Tok::Op(op @ ('+' | '-'))) = self.peek().cloned() {
+    fn nullish(&mut self) -> Option<V> {
+        self.lazy("??", Self::or, |v| *v == V::Null)
+    }
+    fn or(&mut self) -> Option<V> {
+        self.lazy("||", Self::and, |v| !v.truthy())
+    }
+    fn and(&mut self) -> Option<V> {
+        self.lazy("&&", Self::eq, V::truthy)
+    }
+    fn eq(&mut self) -> Option<V> {
+        let mut v = self.rel()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::P(p @ ("===" | "==" | "!==" | "!="))) => *p,
+                _ => return Some(v),
+            };
             self.at += 1;
-            let r = self.product()?;
-            v = if op == '+' { v + r } else { v - r };
+            let r = self.rel()?;
+            let same = match (&v, &r) {
+                (V::Str(a), V::Str(b)) => a == b,
+                (V::Null, V::Null) => true,
+                (V::Bool(a), V::Bool(b)) => a == b,
+                (V::Num(a), V::Num(b)) => a == b,
+                (V::Null, _) | (_, V::Null) => false,
+                (a, b) if op.len() == 2 => a.num() == b.num(),
+                _ => false,
+            };
+            v = V::Bool(if op.starts_with('!') { !same } else { same });
+        }
+    }
+    fn rel(&mut self) -> Option<V> {
+        let mut v = self.add()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::P(p @ ("<" | "<=" | ">" | ">="))) => *p,
+                _ => return Some(v),
+            };
+            self.at += 1;
+            let r = self.add()?;
+            let ord = match (&v, &r) {
+                (V::Str(a), V::Str(b)) => a.partial_cmp(b),
+                (a, b) => a.num().partial_cmp(&b.num()),
+            };
+            v = V::Bool(ord.is_some_and(|o| match op {
+                "<" => o.is_lt(),
+                "<=" => o.is_le(),
+                ">" => o.is_gt(),
+                _ => o.is_ge(),
+            }));
+        }
+    }
+    fn add(&mut self) -> Option<V> {
+        let mut v = self.mul()?;
+        loop {
+            if self.eat("+") {
+                let r = self.mul()?;
+                v = match (&v, &r) {
+                    (V::Str(_), _) | (_, V::Str(_)) => V::Str(v.text() + &r.text()),
+                    _ => V::Num(v.num() + r.num()),
+                };
+            } else if self.eat("-") {
+                let r = self.mul()?;
+                v = V::Num(v.num() - r.num());
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn mul(&mut self) -> Option<V> {
+        let mut v = self.unary()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::P(p @ ("*" | "/" | "%"))) => *p,
+                _ => return Some(v),
+            };
+            self.at += 1;
+            let (a, b) = (v.num(), self.unary()?.num());
+            v = V::Num(match op {
+                "*" => a * b,
+                "/" => a / b,
+                _ => a % b,
+            });
+        }
+    }
+    fn unary(&mut self) -> Option<V> {
+        if self.eat("!") {
+            return Some(V::Bool(!self.unary()?.truthy()));
+        }
+        if self.eat("-") {
+            return Some(V::Num(-self.unary()?.num()));
+        }
+        if self.eat("+") {
+            return Some(V::Num(self.unary()?.num()));
+        }
+        self.postfix()
+    }
+    fn args(&mut self) -> Option<Vec<V>> {
+        let mut out = Vec::new();
+        if self.eat(")") {
+            return Some(out);
+        }
+        loop {
+            out.push(self.expr()?);
+            if self.eat(")") {
+                return Some(out);
+            }
+            if !self.eat(",") {
+                return None;
+            }
+        }
+    }
+    fn name(&mut self) -> Option<String> {
+        match self.peek()?.clone() {
+            Tok::Id(n) => {
+                self.at += 1;
+                Some(n)
+            }
+            _ => None,
+        }
+    }
+    fn postfix(&mut self) -> Option<V> {
+        let mut v = self.primary()?;
+        while self.eat(".") || self.eat("?.") {
+            let m = self.name()?;
+            if self.eat("(") {
+                let a = self.args()?;
+                v = match (m.as_str(), &v) {
+                    ("toFixed", _) => {
+                        let d = a.first().map_or(0.0, V::num).clamp(0.0, 10.0) as usize;
+                        V::Str(format!("{:.*}", d, v.num()))
+                    }
+                    ("toString", _) => V::Str(v.text()),
+                    ("trim", V::Str(s)) => V::Str(s.trim().to_string()),
+                    ("toLowerCase", V::Str(s)) => V::Str(s.to_lowercase()),
+                    ("toUpperCase", V::Str(s)) => V::Str(s.to_uppercase()),
+                    _ => return None,
+                };
+            } else {
+                v = match (m.as_str(), &v) {
+                    ("length", V::Str(s)) => V::Num(s.chars().count() as f64),
+                    _ => return None,
+                };
+            }
         }
         Some(v)
     }
-    fn product(&mut self) -> Option<f64> {
-        let mut v = self.atom()?;
-        while let Some(Tok::Op(op @ ('*' | '/'))) = self.peek().cloned() {
-            self.at += 1;
-            let r = self.atom()?;
-            v = if op == '*' { v * r } else { v / r };
-        }
-        Some(v)
-    }
-    fn atom(&mut self) -> Option<f64> {
+    fn primary(&mut self) -> Option<V> {
         let t = self.peek()?.clone();
         self.at += 1;
         match t {
-            Tok::Num(n) => Some(n),
-            Tok::Field(k) => Some(number(self.row.get(&k)).unwrap_or_else(|| {
-                self.missing = true;
-                0.0
-            })),
-            Tok::Op('-') => Some(-self.atom()?),
-            Tok::Open => {
-                let v = self.or()?;
-                (self.peek() == Some(&Tok::Close)).then(|| self.at += 1)?;
-                Some(v)
+            Tok::Num(n) => Some(V::Num(n)),
+            Tok::Str(s) => Some(V::Str(s)),
+            Tok::P("(") => {
+                let v = self.expr()?;
+                self.eat(")").then_some(v)
             }
+            Tok::Id(w) => match w.as_str() {
+                "true" => Some(V::Bool(true)),
+                "false" => Some(V::Bool(false)),
+                "null" | "undefined" => Some(V::Null),
+                _ if w == self.arg => {
+                    if self.eat(".") || self.eat("?.") {
+                        let k = self.name()?;
+                        Some(self.field(&k))
+                    } else if self.eat("[") {
+                        let Tok::Str(k) = self.peek()?.clone() else {
+                            return None;
+                        };
+                        self.at += 1;
+                        self.eat("]").then_some(())?;
+                        Some(self.field(&k))
+                    } else {
+                        None
+                    }
+                }
+                "Number" | "parseFloat" | "parseInt" | "String" | "Boolean" => {
+                    self.eat("(").then_some(())?;
+                    let a = self.args()?;
+                    let x = a.first().cloned().unwrap_or(V::Null);
+                    Some(match w.as_str() {
+                        "String" => V::Str(x.text()),
+                        "Boolean" => V::Bool(x.truthy()),
+                        "parseInt" => V::Num(x.num().trunc()),
+                        _ => V::Num(x.num()),
+                    })
+                }
+                "Math" => {
+                    self.eat(".").then_some(())?;
+                    let f = self.name()?;
+                    self.eat("(").then_some(())?;
+                    let a: Vec<f64> = self.args()?.iter().map(V::num).collect();
+                    let first = a.first().copied().unwrap_or(f64::NAN);
+                    Some(V::Num(match f.as_str() {
+                        "max" => a.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                        "min" => a.iter().copied().fold(f64::INFINITY, f64::min),
+                        "round" => (first + 0.5).floor(),
+                        "abs" => first.abs(),
+                        "floor" => first.floor(),
+                        "ceil" => first.ceil(),
+                        _ => return None,
+                    }))
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
 }
 
-/// The value a computed field shows for this row, or None when it isn't plain arithmetic.
-fn value_of(c: &Calc, row: &serde_json::Map<String, Value>) -> Option<Value> {
-    // "cond ? expr : ''": the app shows the expression once its fields are filled in.
-    let body = match c.body.split_once('?') {
-        Some((_, rest)) => {
-            let (yes, no) = rest.rsplit_once(':')?;
-            if !matches!(no.trim(), "\"\"" | "''" | "null" | "0") {
-                return None;
-            }
-            yes
-        }
-        None => c.body.as_str(),
-    };
-    let toks = lex(body, &c.arg)?;
+/// The value a computed field shows for this row, or None when it can't be worked out here.
+fn value_of(
+    c: &Calc,
+    row: &serde_json::Map<String, Value>,
+    nums: &std::collections::HashMap<String, bool>,
+) -> Option<Value> {
+    let toks = lex(&c.body)?;
     let mut e = Eval {
         toks: &toks,
         at: 0,
+        arg: &c.arg,
         row,
+        nums,
         missing: false,
     };
-    let v = e.or()?;
-    if e.at != toks.len() || !v.is_finite() {
+    let v = e.expr()?;
+    if e.at != toks.len() {
         return None;
     }
-    if e.missing && body.len() != c.body.len() {
-        return Some(Value::String(String::new()));
-    }
-    let v = (v * 100.0).round() / 100.0;
-    Some(if v.fract() == 0.0 {
-        Value::from(v as i64)
-    } else {
-        Value::from(v)
+    Some(match v {
+        // Like the app: a sum that needs a number nobody entered yet is blank.
+        V::Num(_) if e.missing => Value::String(String::new()),
+        V::Num(n) if !n.is_finite() => return None,
+        V::Num(n) => {
+            let n = (n * 100.0).round() / 100.0;
+            if n.fract() == 0.0 {
+                Value::from(n as i64)
+            } else {
+                Value::from(n)
+            }
+        }
+        V::Str(s) => Value::String(s),
+        V::Bool(b) => Value::Bool(b),
+        V::Null => Value::Null,
     })
 }
 
@@ -279,6 +562,7 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
     let Ok(Value::Array(mut rows)) = serde_json::from_str::<Value>(value) else {
         return None;
     };
+    let nums = number_fields(source);
     let mut changed = false;
     for row in rows.iter_mut() {
         let Some(obj) = row.as_object_mut() else {
@@ -295,7 +579,7 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
                 }
                 continue;
             }
-            if let Some(v) = value_of(c, obj) {
+            if let Some(v) = value_of(c, obj, &nums) {
                 if obj.get(&c.key) != Some(&v) {
                     obj.insert(c.key.clone(), v);
                     changed = true;
@@ -647,8 +931,8 @@ mod tests {
         assert_eq!(out[0]["left"], 7);
         // A guard on an empty field shows nothing, like the app.
         assert_eq!(out[0]["profit"], "");
-        // Not arithmetic: left alone.
-        assert!(out[0].get("tag").is_none());
+        // Text works out too, like the app.
+        assert_eq!(out[0]["tag"], "MARCUS");
     }
 
     #[test]
@@ -671,6 +955,21 @@ mod tests {
         assert_eq!(out[2]["owed"], 320);
         assert!(!is_owed_key("depositPaid"));
         assert!(is_owed_key("balanceOwed"));
+    }
+
+    #[test]
+    fn conditions_and_checkboxes_work_out_like_the_app() {
+        let src = r#"fields={[{key:"client"},{key:"deposit",label:"Deposit",type:"money"},{key:"final_price",label:"Final price",type:"money"},{key:"final_paid",label:"Final paid",type:"checkbox"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.final_paid ? 0 : Math.max(0, r.final_price - r.deposit)},{key:"note",compute:(r)=>r.final_price > 500 && !r.final_paid ? "Big" : ''}]}"#;
+        let rows = r#"[{"client":"Jake","deposit":200,"final_price":950,"final_paid":false},{"client":"Sam","deposit":100,"final_price":""},{"client":"Lee","deposit":50,"final_price":180,"final_paid":true}]"#;
+        let out: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(out[0]["owed"], 750);
+        assert_eq!(out[0]["note"], "Big");
+        // No final price yet: blank, as the app shows it.
+        assert_eq!(out[1]["owed"], "");
+        assert_eq!(out[2]["owed"], 0);
+        // Anything outside the slice it understands is left alone.
+        let odd = r#"fields={[{key:"x",compute:(r)=>r.items.map(i=>i.p)}]}"#;
+        assert!(fill(odd, r#"[{"items":[]}]"#).is_none());
     }
 
     #[test]

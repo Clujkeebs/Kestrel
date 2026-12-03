@@ -32,6 +32,9 @@ tokens.textContent = `
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
 html.k-fill:not(.k-app) #root > * { width: var(--k-fill); min-width: 0; max-width: none; box-sizing: border-box; }
 .k-glass { background: var(--color-raised); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.08), inset 0 1px 0 rgb(var(--k-hi) / 0.06); }
+html.k-app * { overflow-anchor: none; }
+html.k-empty #root > * { display: none; }
+html.k-empty #root::before { content: attr(data-empty); display: block; padding: 10px 12px; font-size: 12px; color: var(--color-mute); }
 .k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-mute); }
 .k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); outline: none; }
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
@@ -159,7 +162,13 @@ function findRow(text: string, tries = 30) {
   let box: HTMLElement | null = hit.parentElement;
   while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
   const scroller = box ?? (document.scrollingElement as HTMLElement | null);
-  if (scroller) {
+  // Already in view: leave the scroll alone (the totals at the top stay visible).
+  const inView = (() => {
+    const r = hit.getBoundingClientRect();
+    const b = (box ?? document.documentElement).getBoundingClientRect();
+    return r.top >= b.top && r.bottom <= Math.min(b.bottom, window.innerHeight);
+  })();
+  if (scroller && !inView) {
     const top = hit.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 2 + hit.offsetHeight / 2);
   }
@@ -201,6 +210,19 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
         post({ type: "size", w: Math.ceil(r.width), h: Math.ceil(r.height) });
       };
       new ResizeObserver(report).observe(rootEl);
+      if (!isApp) {
+        // A widget that renders no words at all (an empty list it hides) still says what it is.
+        const label = String(msg.name ?? "")
+          .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+          .trim();
+        rootEl.dataset.empty = `${label || "This widget"} · nothing to show yet`;
+        const check = () => {
+          const blank = !(rootEl.textContent ?? "").trim() && !rootEl.querySelector("img,svg,canvas,video,input,button");
+          document.documentElement.classList.toggle("k-empty", blank);
+        };
+        new MutationObserver(check).observe(rootEl, { childList: true, subtree: true, characterData: true });
+        window.setTimeout(check, 400);
+      }
       requestAnimationFrame(report);
       // Browsers pause animation frames and resize callbacks in off-screen sandboxed frames
       // (a widget below the fold on a phone): plain timers still run, so it reports anyway.

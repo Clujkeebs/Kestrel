@@ -598,6 +598,51 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
+/// A row that sums other rows ("Monthly total — November 2026", "Week summary"), by its text.
+fn summary_row(item: &Value) -> Option<String> {
+    item.as_object()?
+        .values()
+        .filter_map(Value::as_str)
+        .find_map(|t| {
+            let l = t.to_lowercase();
+            let words: Vec<&str> = l
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect();
+            let has = |w: &str| words.contains(&w);
+            let period = [
+                "month",
+                "monthly",
+                "week",
+                "weekly",
+                "year",
+                "yearly",
+                "annual",
+                "daily",
+                "january",
+                "february",
+                "march",
+                "april",
+                "may",
+                "june",
+                "july",
+                "august",
+                "september",
+                "october",
+                "november",
+                "december",
+                "q1",
+                "q2",
+                "q3",
+                "q4",
+            ]
+            .iter()
+            .any(|w| has(w));
+            (has("subtotal") || has("summary") || (has("total") && (period || words.len() == 1)))
+                .then(|| t.trim().to_string())
+        })
+}
+
 /// A change that says whether money came in: a paid box, a payment status, an amount paid.
 fn touches_payment(key: &str, v: &Value) -> bool {
     let k = key.to_lowercase();
@@ -755,6 +800,14 @@ fn app_data_tool_on(
                     (None, Some(one)) => vec![one.clone()],
                     _ => return Err("`item` must be an object of field values.".into()),
                 };
+                // A total or summary isn't an entry: the app adds up its own rows, so a
+                // "Monthly total — November" row counts that month twice.
+                if let Some(t) = items.iter().find_map(summary_row) {
+                    return Err(format!(
+                        "Not added: \"{t}\" is a total, not an entry — {} works out its own totals from the rows. Put the total in your reply or report instead.",
+                        app.title
+                    ));
+                }
                 // A field the app doesn't have is a row it can't show ("—" with no name): say
                 // which fields it has so the model writes them, instead of saving it wrong.
                 let known = app_field_keys(&app.source);
@@ -3809,8 +3862,10 @@ pub async fn run(
                     "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
                     unbacked.join(" or ")
                 );
-                events.text(&note);
-                text.push_str(&note);
+                if !ctx.unattended {
+                    events.text(&note);
+                    text.push_str(&note);
+                }
             }
             // "Added: cull the Okafor gallery — due Friday" with no add_task in this reply: the
             // task isn't on their list. Checked in Rust, not on the model's word.
@@ -3997,11 +4052,7 @@ pub async fn run(
             }
             // A plain question in chat ("Who still owes me money?") is answered, not acted on:
             // reading it changed a record once.
-            if !ctx.unattended
-                && latest_ask.trim_end().ends_with('?')
-                && list_only_ask(&latest_ask)
-                && changes_their_stuff(&call.name)
-            {
+            if !ctx.unattended && plain_question(&latest_ask) && changes_their_stuff(&call.name) {
                 results.push((
                     call.id.clone(),
                     "Not done: they only asked a question. Answer it from what you read; change nothing. If something looks wrong, say what and offer to fix it.".into(),
@@ -4321,9 +4372,15 @@ fn unbacked_app_claims(
         {
             continue;
         }
-        let claims = ["added", "recorded", "logged", "marked"]
-            .iter()
-            .any(|v| sentence.contains(v));
+        // An action they're told about ("Added to Orders: …", "I've marked Lee paid"), not a
+        // description of the data ("Deposits recorded in Bookings this week: $400").
+        let s = sentence.trim_start_matches(|c: char| !c.is_alphanumeric());
+        let claims = ["added", "recorded", "logged", "marked"].iter().any(|v| {
+            s.starts_with(v)
+                || ["i ", "i've ", "i have ", "and ", "also "]
+                    .iter()
+                    .any(|who| sentence.contains(&format!("{who}{v}")))
+        });
         if !claims {
             continue;
         }
@@ -4485,13 +4542,42 @@ pub(crate) fn list_only_ask(ask: &str) -> bool {
     ]
     .iter()
     .any(|w| a.contains(w));
-    let writes = [
+    reads && !writes_words(&a)
+}
+
+/// A question in chat that asks nothing to be done: "Did I buy that?", "Who still owes me?".
+/// ("Can you add Sam for Friday?" is a request, not a question.)
+pub(crate) fn plain_question(ask: &str) -> bool {
+    let a = ask.trim().to_lowercase();
+    if !a.ends_with('?') {
+        return false;
+    }
+    let asks_for = [
+        "can you",
+        "could you",
+        "would you",
+        "will you",
+        "please",
+        "can kestrel",
+        "mind ",
+        "want you",
+        "go ahead",
+        "put ",
+        "send ",
+        "book ",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    list_only_ask(&a) || (!asks_for && !writes_words(&a))
+}
+
+fn writes_words(a: &str) -> bool {
+    [
         "add ", "update", "mark", "change", "build", "create", "make ", "write", "draft", "save",
         "task", "remind", "remove", "delete", "move", "import", "log ", "record", "fix", "set ",
     ]
     .iter()
-    .any(|w| a.contains(w));
-    reads && !writes
+    .any(|w| a.contains(w))
 }
 
 /// Tools that change their apps, widgets or files.
@@ -4835,6 +4921,18 @@ mod tests {
             "Their accent color preference is cream"
         );
         assert_eq!(spaced("DueThisWeek"), "Due This Week");
+        assert!(plain_question(
+            "There's a line in Supplies called 'Monthly total — November 2026'. Did I buy that?"
+        ));
+        assert!(plain_question("Who still owes me?"));
+        assert!(!plain_question("Can you put Sam in for Friday?"));
+        assert!(!plain_question("Mark Lee as paid?"));
+        assert!(
+            summary_row(&json!({"item": "Monthly total — November 2026", "amount": 32.5}))
+                .is_some()
+        );
+        assert!(summary_row(&json!({"store": "Total Wine", "item": "Rubbing alcohol"})).is_none());
+        assert!(summary_row(&json!({"item": "Black ink", "store": "Kingpin"})).is_none());
         assert!(list_only_ask("Every Friday at 4pm list who hasn't paid"));
         assert!(list_only_ask(
             "What you know about them:\n- Adds a task for every order\n- Set up on Monday\n\nList the cakes due this weekend"
@@ -5458,6 +5556,7 @@ mod tests {
             "I didn't add anything to Orders.",
             "Your Orders app is empty.",
             "Once you import your export, I can add them to Orders.",
+            "Orders recorded this week in Orders: 3, $1,240 in total.",
         ] {
             assert!(unbacked_app_claims(fine, &store, &[]).is_empty(), "{fine}");
         }
