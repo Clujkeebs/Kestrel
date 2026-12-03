@@ -2774,6 +2774,7 @@ pub async fn run(
     // Apps whose data a call really changed this reply (titles), and whether the model was
     // already sent back once for saying it changed an app it didn't.
     let mut wrote_apps: Vec<String> = Vec::new();
+    let mut task_checked = false;
     let mut claim_checked = false;
     let mut model: String = model.to_string();
     let mut p = p;
@@ -2914,6 +2915,24 @@ pub async fn run(
                 );
                 events.text(&note);
                 text.push_str(&note);
+            }
+            // "Added: cull the Okafor gallery — due Friday" with no add_task in this reply: the
+            // task isn't on their list. Checked in Rust, not on the model's word.
+            if claims_task_added(&turn.text)
+                && !called.iter().any(|c| c == "add_task")
+                && all_specs.iter().any(|t| t.name == "add_task")
+            {
+                if !task_checked && step + 1 < MAX_STEPS {
+                    task_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        "[Kestrel system] You said you added a task, but add_task wasn't called in this reply, so it isn't on their list. Call add_task now (title and due date), then report only what was saved, once.",
+                    ));
+                    continue;
+                }
+                let note = "\n\n_Not added: no task was saved in this reply. Ask again to add it._";
+                events.text(note);
+                text.push_str(note);
             }
             // A recap of what an earlier reply really did ("It's already live — I built it in
             // the previous step") is not a claim about this one.
@@ -3255,6 +3274,32 @@ fn unbacked_app_claims(
     out
 }
 
+/// A line that reports a to-do as added ("Added: … — due Fri", "I've added … to your list").
+fn claims_task_added(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l
+            .trim()
+            .trim_start_matches(['-', '*', '•', '✓', ' '])
+            .trim_start_matches("**")
+            .to_lowercase();
+        let starts = [
+            "added",
+            "i've added",
+            "i added",
+            "done — added",
+            "done, added",
+            "ok, added",
+        ]
+        .iter()
+        .any(|p| l.starts_with(p));
+        starts
+            && !l.contains('?')
+            && ["task", "due ", "your list", "to-do", "todo", "today"]
+                .iter()
+                .any(|w| l.contains(w))
+    })
+}
+
 fn claims_action(text: &str) -> bool {
     let t = text.to_lowercase();
     [
@@ -3463,6 +3508,18 @@ mod tests {
             Risk::High,
             "removing an entry always asks"
         );
+    }
+
+    #[test]
+    fn task_claims_are_recognized() {
+        assert!(claims_task_added(
+            "Added \"Cull and edit the Okafor wedding gallery\" — due Friday, Dec 4."
+        ));
+        assert!(claims_task_added("I've added it to your list for Friday."));
+        assert!(!claims_task_added("Want me to add a task for Friday?"));
+        assert!(!claims_task_added(
+            "Here's what's due this week:\n- Deliver proofs (Fri)"
+        ));
     }
 
     #[test]

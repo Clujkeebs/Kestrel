@@ -239,7 +239,7 @@ impl RealmStore {
                     match resolve_due(&day, today) {
                         Ok(d) if !d.is_empty() => {
                             let mut t = title.to_string();
-                            for pre in ["on ", "by ", "this ", "next ", ""] {
+                            for pre in ["for ", "due ", "on ", "by ", "this ", "next ", ""] {
                                 let pat = format!("{pre}{day}");
                                 if let Some(at) = t.to_lowercase().rfind(&pat) {
                                     t.replace_range(at..at + pat.len(), "");
@@ -582,7 +582,7 @@ pub fn quick_task(text: &str) -> Option<(String, String)> {
     let mut title = rest.to_string();
     let due = match day_named_in(rest) {
         Some(day) => {
-            for pre in ["on ", "by ", "this ", "next ", ""] {
+            for pre in ["for ", "due ", "on ", "by ", "this ", "next ", ""] {
                 let pat = format!("{pre}{day}");
                 if let Some(at) = title.to_lowercase().rfind(&pat) {
                     title.replace_range(at..at + pat.len(), "");
@@ -611,11 +611,15 @@ pub fn quick_task(text: &str) -> Option<(String, String)> {
         }
         None => String::new(),
     };
+    // "for Friday: deliver the proofs" leaves ": deliver the proofs": no stray colon or dash.
     let title = title
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .trim_matches(|c: char| c == '.' || c == ',' || c == '!' || c.is_whitespace())
+        .replace(" :", ":")
+        .trim_matches(|c: char| {
+            matches!(c, '.' | ',' | '!' | ':' | ';' | '-' | '—') || c.is_whitespace()
+        })
         .to_string();
     if title.chars().count() < 2 {
         return None;
@@ -647,6 +651,14 @@ mod quick_task_tests {
         assert_eq!(
             q("remind me to ship the Charizard in 3 days"),
             Some(("Ship the Charizard".into(), "in 3 days".into()))
+        );
+        assert_eq!(
+            q("Add a task for Friday: deliver the Patel portrait proofs."),
+            Some(("Deliver the Patel portrait proofs".into(), "friday".into()))
+        );
+        assert_eq!(
+            q("Add a task: book the venue - due Friday"),
+            Some(("Book the venue".into(), "friday".into()))
         );
         // Not plain: the agent takes these.
         assert!(q("Remind me to call mom and buy stamps Friday").is_none());
