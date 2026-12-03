@@ -919,6 +919,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
                 _ => format!("Saved {name} in {}.", dir.replace('/', " → ")),
             }
         }
+        "set_appearance" if output.starts_with("Nothing changed") => return None,
         "set_appearance" => {
             "Changed the look. Undo it any time in Settings → Appearance.".to_string()
         }
@@ -2400,6 +2401,16 @@ async fn execute(
                 .clone()
                 .ok_or_else(|| "Appearance changes aren't available here.".to_string())?;
             let patch = i.get("patch").cloned().unwrap_or(Value::Null);
+            let before = store.appearance().ok();
+            let same = before.as_ref().is_some_and(|b| {
+                let now = serde_json::to_value(b).unwrap_or(Value::Null);
+                patch
+                    .as_object()
+                    .is_some_and(|p| !p.is_empty() && p.iter().all(|(k, v)| now.get(k) == Some(v)))
+            });
+            if same {
+                return Ok("Nothing changed: Kestrel already looks like that. Tell them plainly it already is (say what it looks like now) and offer something visibly different — don't say you changed it.".into());
+            }
             store
                 .set_appearance(&patch, &look_note(s(i, "note")))
                 .map(|a| {
@@ -2902,6 +2913,15 @@ pub(crate) fn look_note(note: &str) -> String {
     // The why ("because dark is hard on Dev's eyes") is theirs to know; the note says what.
     let what = note.split(" because ").next().unwrap_or(note);
     let what = what.split(" so ").next().unwrap_or(what);
+    let what = [
+        " per ",
+        " as requested",
+        " at the request",
+        ", as asked",
+        " as asked",
+    ]
+    .iter()
+    .fold(what, |w, cut| w.split(cut).next().unwrap_or(w));
     let t = about_them(what);
     let t = ["Wants ", "Prefers ", "Asked for ", "Requested "]
         .iter()
@@ -3959,6 +3979,55 @@ pub(crate) fn routine_name(name: &str) -> String {
             t = t[c..].trim().to_string();
         }
     }
+    // "Saturday weekend cakes at 8am" → "Weekend cakes": the schedule shows beside it.
+    let mut t = t.clone();
+    loop {
+        let l = t.to_lowercase();
+        let Some(at) = l.find(" at ").filter(|&at| {
+            l[at + 4..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+        }) else {
+            break;
+        };
+        let end = l[at + 4..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == ':' || c == ' '))
+            .map(|e| at + 4 + e)
+            .unwrap_or(l.len());
+        // Only the time itself: digits, ':' and am/pm.
+        let tail = &l[at + 4..end];
+        let time_len = tail
+            .split_whitespace()
+            .take_while(|w| {
+                w.chars().all(|c| c.is_ascii_digit() || c == ':')
+                    || ["am", "pm"].contains(w)
+                    || w.trim_end_matches(['a', 'p', 'm'])
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c == ':')
+            })
+            .map(|w| w.len() + 1)
+            .sum::<usize>();
+        let stop = (at + 4 + time_len).min(t.len());
+        t.replace_range(at..stop.max(at + 4), " ");
+        t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    for day in [
+        "monday ",
+        "tuesday ",
+        "wednesday ",
+        "thursday ",
+        "friday ",
+        "saturday ",
+        "sunday ",
+        "daily ",
+        "nightly ",
+    ] {
+        if t.to_lowercase().starts_with(day) && t.len() > day.len() + 3 {
+            t = t[day.len()..].to_string();
+            break;
+        }
+    }
     let t = t
         .split(['(', '.', ';'])
         .next()
@@ -3980,7 +4049,13 @@ pub(crate) fn routine_name(name: &str) -> String {
 
 /// A routine that only asks to see something: "list who hasn't paid", "summarize my week".
 pub(crate) fn list_only_ask(ask: &str) -> bool {
-    let a = ask.to_lowercase();
+    // A routine's message is "<what memory says>\n\n<the task>": judge the task alone.
+    let a = ask
+        .trim()
+        .rsplit("\n\n")
+        .next()
+        .unwrap_or(ask)
+        .to_lowercase();
     let reads = [
         "list", "show", "summar", "tell me", "report", "what's", "what is", "who ", "how many",
         "check", "review", "look at",
@@ -4325,6 +4400,9 @@ mod tests {
         );
         assert_eq!(spaced("DueThisWeek"), "Due This Week");
         assert!(list_only_ask("Every Friday at 4pm list who hasn't paid"));
+        assert!(list_only_ask(
+            "What you know about them:\n- Adds a task for every order\n- Set up on Monday\n\nList the cakes due this weekend"
+        ));
         assert_eq!(
             routine_name("Every Friday at 4pm list who hasn't paid"),
             "List who hasn't paid"
@@ -4334,6 +4412,11 @@ mod tests {
             "Chase late invoices"
         );
         assert_eq!(routine_name("Weekly invoice check"), "Weekly invoice check");
+        assert_eq!(
+            routine_name("Saturday weekend cakes at 8am"),
+            "Weekend cakes"
+        );
+        assert_eq!(routine_name("Inbox digest at 7:30 am"), "Inbox digest");
         assert!(!list_only_ask(
             "Every Monday list who hasn't paid and add a task for each"
         ));

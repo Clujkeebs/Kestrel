@@ -213,10 +213,15 @@ export function InitiativeCard() {
                 </span>
                 <span className="line-clamp-2 text-[12px] leading-snug text-mute">
                   {plainText(
-                    withoutDoneNote(r.summary)
-                      .split("\n\n")
-                      .filter((p) => p.trim())
-                      .pop() ?? "",
+                    (
+                      withoutDoneNote(r.summary)
+                        .split("\n\n")
+                        .filter((p) => p.trim())
+                        .pop() ?? ""
+                    )
+                      // A list reads as "a · b · c" on one line, not run together.
+                      .replace(/:?\s*\n\s*(?:[-*•]|\d+[.)])\s+/g, (m) => (m.trimStart().startsWith(":") ? ": " : " · "))
+                      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ""),
                   )}
                 </span>
               </button>
