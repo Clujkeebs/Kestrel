@@ -40,11 +40,11 @@ test("/mutate builds a live sandboxed widget, it talks back through the SDK, and
 
   // It asks first, right there in the menu bar.
   await page.getByRole("button", { name: "Undo the last widget change" }).click();
-  await page.getByTestId("revert-confirm").getByText("Undo adding ProfitToday?").waitFor();
+  await page.getByTestId("revert-confirm").getByText("Undo adding Profit Today?").waitFor();
   await page.getByTestId("revert-confirm").getByRole("button", { name: "Undo", exact: true }).click();
   await page.waitForTimeout(400);
   assert.equal(await page.locator('iframe[title="Profit Today widget"]').count(), 0, "reverted");
-  assert.equal(await page.locator("[role=status]").filter({ hasText: "Undid adding ProfitToday" }).count(), 1);
+  assert.equal(await page.locator("[role=status]").filter({ hasText: "Undid adding Profit Today" }).count(), 1);
   assert.equal(await page.getByRole("button", { name: "Undo the last widget change" }).count(), 0, "nothing left to revert");
   assert.deepEqual(errors, []);
   await context.close();
