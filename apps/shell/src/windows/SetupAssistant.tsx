@@ -144,7 +144,7 @@ export function SetupAssistant({ windowId }: AppProps) {
             </p>
           )}
           <div className={`grid gap-3 ${inServer() ? "grid-cols-1" : "grid-cols-2"}`}>
-            <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
               <div className="mb-2 flex items-center gap-2 text-[13px] text-ink">
                 <KeyRound className="size-4 text-accent" strokeWidth={1.75} /> Or use your own key
               </div>
@@ -182,7 +182,7 @@ export function SetupAssistant({ windowId }: AppProps) {
               <p className="mt-2 text-[11px] text-faint">Get one at {CLOUD.find((c) => c.id === provider)?.where}.</p>
               {error && <p className="mt-1 text-[11.5px] text-danger">{error}</p>}
             </div>
-            <div hidden={inServer()} className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <div hidden={inServer()} className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
               <div className="mb-2 flex items-center gap-2 text-[13px] text-ink">
                 <Cpu className="size-4 text-accent" strokeWidth={1.75} /> A free local model
               </div>
@@ -229,7 +229,7 @@ export function SetupAssistant({ windowId }: AppProps) {
                 aria-checked={autonomy === o.id}
                 onClick={() => setAutonomy(o.id)}
                 className={`flex items-start gap-3 rounded-[10px] px-3.5 py-3 text-left transition-colors ${
-                  autonomy === o.id ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]" : "hover:bg-white/[0.035]"
+                  autonomy === o.id ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.14)]" : "hover:bg-white/[0.035]"
                 }`}
               >
                 <ShieldCheck className={`mt-0.5 size-4 shrink-0 ${autonomy === o.id ? "text-accent" : "text-faint"}`} strokeWidth={1.75} />
@@ -266,7 +266,7 @@ export function SetupAssistant({ windowId }: AppProps) {
             {TRY.map((t) => (
               <button
                 key={t}
-                className="flex items-center gap-2.5 rounded-[10px] bg-white/[0.03] px-3.5 py-2.5 text-left text-[12.5px] text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] hover:bg-white/[0.06]"
+                className="flex items-center gap-2.5 rounded-[10px] bg-white/[0.03] px-3.5 py-2.5 text-left text-[12.5px] text-ink/90 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)] hover:bg-white/[0.06]"
                 onClick={() => finish(t)}
               >
                 <Sparkles className="size-3.5 shrink-0 text-accent" /> {t}

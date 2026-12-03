@@ -159,7 +159,7 @@ export function RulesPane() {
       {mine.length === 0 ? (
         <p className="text-[12.5px] text-faint">No rules yet. Write one above, or tell Kestrel in chat (“never message anyone as me”).</p>
       ) : (
-        <div className="divide-y divide-white/[0.05] overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+        <div className="divide-y divide-white/[0.05] overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
           {mine.map((c) => (
             <div key={c.id} className="flex items-start gap-3 px-3.5 py-3">
               <ShieldCheck className={`mt-0.5 size-4 shrink-0 ${c.status === "active" ? "text-ok" : "text-faint"}`} strokeWidth={1.75} />

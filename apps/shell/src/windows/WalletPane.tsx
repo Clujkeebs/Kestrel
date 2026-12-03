@@ -106,7 +106,7 @@ export function WalletPane() {
           )}
 
           {draft && (
-            <div className="mb-6 max-w-[520px] space-y-3 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <div className="mb-6 max-w-[520px] space-y-3 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
               <div className="text-[13px] font-medium text-ink">
                 {draft.id ? "Edit" : "New"} {draft.kind === "login" ? "login" : "card"}
               </div>

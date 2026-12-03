@@ -363,6 +363,8 @@ function plainLine(line: string, ql: string): string {
   const t = line
     .replace(/^\s*(#{1,6}|[-*]|\d+[.)]|- \[[ x]\])\s+/i, "")
     .replace(/\*\*|__|`|<\/?kbd>/g, "")
+    // *italic* and _italic_ marks around words
+    .replace(/(^|[\s("“])[*_]+(?=\S)|(?<=\S)[*_]+(?=$|[\s).,;:!?"”])/g, "$1")
     .trim();
   const at = t.toLowerCase().indexOf(ql);
   if (t.length <= 80 || at < 0) return t.length <= 80 ? t : t.slice(0, 79) + "…";
@@ -512,7 +514,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
       <div
         role="dialog"
         aria-label="Spotlight"
-        className="k-glass-strong !bg-[rgb(16_16_20)] k-shadow-pop absolute top-[18vh] left-1/2 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 animate-k-pop overflow-hidden rounded-[16px]"
+        className="k-glass-strong !bg-[var(--k-panel)] k-shadow-pop absolute top-[18vh] left-1/2 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 animate-k-pop overflow-hidden rounded-[16px]"
       >
         <div className="flex h-[54px] items-center gap-3 px-4">
           {query.startsWith("/") ? <Wand2 className="size-[18px] text-accent" /> : <Search className="size-[18px] text-mute" />}
@@ -576,7 +578,7 @@ function SpotlightPanel({ seed }: { seed: string }) {
                   >
                     <span
                       className={`grid size-[28px] shrink-0 place-items-center rounded-[8px] ${
-                        active ? "bg-accent text-accent-ink" : "bg-white/[0.05] text-ink/80 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+                        active ? "bg-accent text-accent-ink" : "bg-white/[0.05] text-ink/80 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
                       }`}
                     >
                       <Icon className="size-[15px]" strokeWidth={1.75} />

@@ -106,6 +106,8 @@ function installFakeTauri() {
     forest: { wall: "#060b08", surface: "#0f1712", raised: "#152019", ink: "#e5efe8", mute: "#93a89a", faint: "#56695c" },
     ember: { wall: "#0c0807", surface: "#171110", raised: "#1f1715", ink: "#f1e9e6", mute: "#ab9a94", faint: "#6b5a55" },
     slate: { wall: "#0b0c10", surface: "#15171d", raised: "#1c1f27", ink: "#e8e9ef", mute: "#9a9daa", faint: "#5d606d" },
+    paper: { wall: "#ece6dc", surface: "#faf7f1", raised: "#f2ede4", ink: "#1c1a17", mute: "#5f5a52", faint: "#6e685f" },
+    daylight: { wall: "#e4e6ea", surface: "#ffffff", raised: "#f3f4f6", ink: "#16181c", mute: "#5a5f69", faint: "#6a707a" },
   };
   const LOOK_DEFAULT = {
     palette: "obsidian",

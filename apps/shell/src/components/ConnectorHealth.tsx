@@ -52,7 +52,7 @@ export function ConnectorHealth() {
   if (broken.length === 0) return null;
   return (
     <div
-      className="mb-2 rounded-[12px] bg-white/[0.035] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
+      className="mb-2 rounded-[12px] bg-white/[0.035] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
       data-testid="connector-health"
     >
       {broken.map((m) => {

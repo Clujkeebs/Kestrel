@@ -186,7 +186,7 @@ function Tile({
           const r = e.currentTarget.getBoundingClientRect();
           onMenu({ x: r.left + r.width / 2, y: r.top - 10 });
         }}
-        className="relative grid place-items-center rounded-[28%] before:absolute before:-inset-[6px] before:content-[''] bg-gradient-to-b from-[#26262e] to-[#131317] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09),inset_0_1px_0_rgb(255_255_255/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
+        className="relative grid place-items-center rounded-[28%] before:absolute before:-inset-[6px] before:content-[''] bg-gradient-to-b from-[var(--k-tile-hi)] to-[var(--k-tile-lo)] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.09),inset_0_1px_0_rgb(var(--k-hi)/0.08),0_6px_16px_rgb(0_0_0/0.45)] transition-transform duration-[110ms] ease-out will-change-transform active:brightness-90"
         // Magnify with a transform (no layout, no re-blur of the dock), growing upward.
         style={{ width: BASE, height: BASE, transform: size === BASE ? undefined : `scale(${size / BASE})`, transformOrigin: "50% 100%" }}
       >
@@ -273,7 +273,8 @@ export function Dock() {
     else tiles.current.delete(key);
   };
 
-  // Apps you built keep a tile, open or not (newest first; the newest two on a phone), and
+  // Apps you built keep a tile, open or not (newest first; on a phone the newest four sit right
+  // after Home, where a thumb reaches them, and the built-in apps scroll after), and
   // any built app that's open shows too. A minimized built-in app comes back from its own icon.
   const openNames = new Map<string, { title: string; visible: boolean }>();
   for (const k of openBuilt) {
@@ -284,7 +285,7 @@ export function Dock() {
   const pinned = [...built]
     .filter((a) => !hidden.includes(a.name))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, PHONE ? 2 : 6)
+    .slice(0, PHONE ? 4 : 6)
     .map((a) => ({ name: a.name, title: a.title }));
   for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
   const unpin = (name: string) => {
@@ -329,6 +330,28 @@ export function Dock() {
     );
   };
 
+  const builtTile = ({ name, title }: { name: string; title: string }) => {
+    const key = `built:${name}`;
+    const size = BASE * (scales[key] ?? 1);
+    return (
+      <Tile
+        key={key}
+        id={key}
+        size={size}
+        label={title}
+        // Long names ("Card Inventory") show their first word under the icon; hover has it all.
+        shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
+        running={openNames.get(name)?.visible ?? false}
+        anchorKey={key}
+        tileRef={refFor(key)}
+        onMenu={openMenu(`${title} menu`, () => builtMenu(name, title, () => unpin(name)))}
+        onClick={() => void openForged(name)}
+      >
+        <AppMark name={name} title={title} size={BASE * 0.62} />
+      </Tile>
+    );
+  };
+
   return (
     <nav
       aria-label="Dock"
@@ -358,34 +381,18 @@ export function Dock() {
       >
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
+      {PHONE && pinned.map(builtTile)}
+      {PHONE && pinned.length > 0 && (
+        <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
+      )}
       {DOCK_ORDER.filter(shown).map(appTile)}
       {menu && <PopMenu above center at={menu.at} label={menu.label} onClose={closeMenu} items={menu.items} />}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
-      {pinned.length > 0 && (
+      {!PHONE && pinned.length > 0 && (
         <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       )}
-      {pinned.map(({ name, title }) => {
-        const key = `built:${name}`;
-        const size = BASE * (scales[key] ?? 1);
-        return (
-          <Tile
-            key={key}
-            id={key}
-            size={size}
-            label={title}
-            // Long names ("Card Inventory") show their first word under the icon; hover has it all.
-            shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
-            running={openNames.get(name)?.visible ?? false}
-            anchorKey={key}
-            tileRef={refFor(key)}
-            onMenu={openMenu(`${title} menu`, () => builtMenu(name, title, () => unpin(name)))}
-            onClick={() => void openForged(name)}
-          >
-            <AppMark name={name} title={title} size={BASE * 0.62} />
-          </Tile>
-        );
-      })}
+      {!PHONE && pinned.map(builtTile)}
     </nav>
   );
 }

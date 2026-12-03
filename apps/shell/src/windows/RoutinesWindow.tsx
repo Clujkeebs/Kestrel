@@ -271,7 +271,7 @@ function NewRoutine({
   };
 
   return (
-    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="new-routine">
+    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="new-routine">
       <div className="mb-3 grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-[12px]">
         <span className="text-mute">Name</span>
         <input
@@ -412,7 +412,7 @@ function NewRoutine({
             <button
               key={id}
               onClick={() => setRunner(id)}
-              className={`rounded-[8px] px-3 py-1.5 text-left transition-colors ${runner === id ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]" : "text-mute hover:bg-white/[0.04]"}`}
+              className={`rounded-[8px] px-3 py-1.5 text-left transition-colors ${runner === id ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.14)]" : "text-mute hover:bg-white/[0.04]"}`}
             >
               <div className="text-[12px]">{label}</div>
               <div className="text-[10.5px] text-faint">{sub}</div>
@@ -583,7 +583,7 @@ export function RoutinesWindow() {
                     setPreset(p);
                     setAdding(true);
                   }}
-                  className="rounded-[12px] bg-white/[0.03] p-3.5 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.06]"
+                  className="rounded-[12px] bg-white/[0.03] p-3.5 text-left shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.06]"
                 >
                   <div className="text-[13.5px] font-medium text-ink">{p.name}</div>
                   <div className="mt-0.5 text-[11.5px] text-accent">{p.hint}</div>
@@ -602,7 +602,7 @@ export function RoutinesWindow() {
           {items.map((r) => {
             const st = STATUS[r.lastStatus] ?? STATUS[""]!;
             return (
-              <li key={r.id} className="rounded-[10px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+              <li key={r.id} className="rounded-[10px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5">
                   <button className="min-w-0 flex-1 basis-[220px] text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink">

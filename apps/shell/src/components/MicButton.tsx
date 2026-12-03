@@ -53,7 +53,7 @@ export function MicButton({
       title={on ? "Listening — tap to stop" : "Talk instead of typing"}
       style={{ width: size, height: size }}
       className={`grid shrink-0 place-items-center rounded-[8px] transition-[background,transform] active:scale-95 ${
-        on ? "animate-k-pulse bg-danger text-white" : "bg-white/[0.08] text-ink hover:bg-white/[0.14]"
+        on ? "animate-k-pulse bg-danger text-[#fff]" : "bg-white/[0.08] text-ink hover:bg-white/[0.14]"
       } ${className}`}
     >
       {on ? <Square className="size-3" fill="currentColor" /> : <Mic className="size-3.5" />}

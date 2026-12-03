@@ -13,6 +13,8 @@ const SWATCH: Record<(typeof PALETTES)[number], [string, string]> = {
   forest: ["#060b08", "#152019"],
   ember: ["#0c0807", "#1f1715"],
   slate: ["#0b0c10", "#1c1f27"],
+  paper: ["#ece6dc", "#faf7f1"],
+  daylight: ["#e4e6ea", "#ffffff"],
 };
 
 function Segmented<T extends string>({
@@ -30,7 +32,7 @@ function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex rounded-[9px] bg-black/25 p-0.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+      className="flex rounded-[9px] bg-black/25 p-0.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]"
     >
       {options.map(([v, name]) => (
         <button
@@ -148,7 +150,7 @@ export function LookPane() {
               disabled={!host}
               onClick={() => set({ palette: p }, `Palette: ${p}`)}
               className={`flex items-center gap-2 rounded-[10px] py-1.5 pr-3 pl-1.5 text-[12px] capitalize transition-colors ${
-                on ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]" : "bg-black/20 text-mute hover:text-ink"
+                on ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.16)]" : "bg-black/20 text-mute hover:text-ink"
               }`}
             >
               <span className="relative grid size-6 place-items-center overflow-hidden rounded-[7px]" style={{ background: SWATCH[p][0] }}>

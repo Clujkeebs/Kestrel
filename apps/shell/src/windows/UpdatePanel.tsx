@@ -41,7 +41,7 @@ export function UpdatePanel() {
         {info && !info.newer && <span className="text-[12px] text-mute">You're up to date ({info.current}).</span>}
       </div>
       {info?.newer && (
-        <div className="mt-3 rounded-[10px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+        <div className="mt-3 rounded-[10px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
           <div className="text-[13px] text-ink">
             Kestrel {info.latest} is available <span className="text-faint">· you have {info.current}</span>
           </div>

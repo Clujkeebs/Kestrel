@@ -56,7 +56,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function FilesWindow(props: AppProps) {
   if (!hasHost()) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[var(--k-side)] px-10 text-center">
         <HardDrive className="size-8 text-mute" strokeWidth={1.5} />
         <div className="text-[14px] font-semibold text-ink">Files runs in the desktop app</div>
         <p className="max-w-[360px] text-[12px] leading-relaxed text-mute">
@@ -287,7 +287,7 @@ function FileBrowser({ windowId, props }: AppProps) {
     .sort((a, b) => b.path.length - a.path.length)[0];
 
   return (
-    <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70 outline-none" tabIndex={0} onKeyDown={onKey}>
+    <div ref={rootRef} className="flex h-full bg-[var(--k-side)] outline-none" tabIndex={0} onKeyDown={onKey}>
       <aside className="w-[170px] shrink-0 border-r border-white/[0.06] bg-black/20 p-2 max-sm:hidden">
         <div className="k-label px-2 pt-1 pb-2">Places</div>
         {places.map((p) => {
@@ -499,7 +499,7 @@ function FileBrowser({ windowId, props }: AppProps) {
           </div>
 
           {sel && (
-            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:absolute max-sm:inset-0 max-sm:z-10 max-sm:w-full max-sm:bg-[#0b0b0e]">
+            <aside className="flex w-[300px] shrink-0 flex-col border-l border-white/[0.06] bg-black/15 max-sm:absolute max-sm:inset-0 max-sm:z-10 max-sm:w-full max-sm:bg-[var(--k-panel)]">
               <div className="border-b border-white/[0.06] p-3">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">

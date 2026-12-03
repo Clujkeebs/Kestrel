@@ -123,7 +123,7 @@ function WallpaperCanvasImpl() {
       {/* Vignette */}
       <div
         className="absolute inset-0"
-        style={{ background: "radial-gradient(130% 100% at 50% 40%, transparent 55%, rgb(0 0 0 / 0.55))" }}
+        style={{ background: "radial-gradient(130% 100% at 50% 40%, transparent 55%, rgb(0 0 0 / var(--k-vignette)))" }}
       />
       {grain && <div className="absolute inset-0 opacity-[0.035]" style={{ backgroundImage: grainTile() }} />}
     </div>

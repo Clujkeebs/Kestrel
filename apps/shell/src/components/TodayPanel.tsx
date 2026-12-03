@@ -103,7 +103,7 @@ function TaskRow({
         className={`relative mt-[1px] grid size-[20px] shrink-0 place-items-center rounded-full transition-[background,box-shadow,transform] before:absolute before:-inset-3 before:content-[''] active:scale-90 [@media(pointer:coarse)]:size-[24px] ${
           done
             ? "bg-accent text-accent-ink"
-            : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.28)] hover:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
+            : "shadow-[inset_0_0_0_1.5px_rgb(var(--k-hi)/0.28)] hover:shadow-[inset_0_0_0_1.5px_var(--k-accent)]"
         }`}
       >
         {done && <Check className="size-3 animate-k-check" strokeWidth={3} />}
@@ -395,7 +395,7 @@ export function TodayPanel() {
         </p>
       </header>
 
-      <div className="k-glass-strong flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+      <div className="k-glass-strong flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
         <form
           className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5"
           onSubmit={(e) => {

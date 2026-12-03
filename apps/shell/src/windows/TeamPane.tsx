@@ -90,7 +90,7 @@ export function TeamPane() {
       </div>
 
       {editing && (
-        <div className="mb-4 space-y-2.5 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]">
+        <div className="mb-4 space-y-2.5 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]">
           <input
             className="k-input"
             placeholder="Name, e.g. Lister"
@@ -143,7 +143,7 @@ export function TeamPane() {
           No specialists yet. Describe your work above and Kestrel builds a team, or add one yourself.
         </p>
       ) : (
-        <div className="divide-y divide-white/[0.05] overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+        <div className="divide-y divide-white/[0.05] overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
           {agents.map((a) => (
             <div key={a.id} className="flex items-start gap-3 px-3.5 py-3">
               <UsersRound className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />

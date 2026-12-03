@@ -125,7 +125,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
       className={`relative h-[24px] w-[42px] shrink-0 rounded-full transition-colors duration-200 before:absolute before:-inset-2.5 before:content-[''] ${on ? "bg-accent" : "bg-white/[0.14]"}`}
     >
       <span
-        className={`absolute top-[2px] left-0 size-[20px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-200 ease-out-quint ${
+        className={`absolute top-[2px] left-0 size-[20px] rounded-full bg-[#fff] shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-transform duration-200 ease-out-quint ${
           on ? "translate-x-[20px]" : "translate-x-[2px]"
         }`}
       />
@@ -173,7 +173,7 @@ function ProviderRow({ p, status, first }: { p: (typeof PROVIDERS)[number]; stat
   return (
     <div className={`px-4 py-3.5 ${first ? "" : "border-t border-white/[0.05]"}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+        <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white/[0.05] text-[12px] font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
           {p.name[0]}
         </div>
         <div className="w-[150px] shrink-0 max-sm:min-w-0 max-sm:flex-1">
@@ -298,7 +298,7 @@ function UsageMeter() {
   const total = rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
   const unknown = rows.some((r) => r.costUsd === null);
   return (
-    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="usage-meter">
+    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" data-testid="usage-meter">
       <div className="flex items-baseline gap-2">
         <span className="k-label">This month</span>
         <span className="ml-auto font-mono text-[15px] text-ink tabular-nums">{usd(total)}</span>
@@ -331,7 +331,7 @@ function AutoCoverage({ has }: { has: (id: string) => boolean }) {
     ["Research", or ? "Gemini (via OpenRouter)" : has("anthropic") ? "Claude Sonnet" : has("openai") ? "GPT" : "the free model"],
   ];
   return (
-    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="auto-coverage">
+    <div className="mb-4 rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" data-testid="auto-coverage">
       <div className="k-label">Auto picks, with what you've connected</div>
       <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
         {rows.map(([job, model]) => (
@@ -380,7 +380,7 @@ function Providers() {
       ) : null}
       {inServer() && <AutoCoverage has={(id) => !!status?.find((s) => s.provider === id)?.hasKey} />}
       <UsageMeter />
-      <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+      <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
         {PROVIDERS.map((p, i) => (
           <ProviderRow key={p.id} p={p} first={i === 0} status={status?.find((s) => s.provider === p.id)} />
         ))}
@@ -413,7 +413,7 @@ function NewRealm() {
     );
   return (
     <form
-      className="rounded-[12px] bg-black/20 p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+      className="rounded-[12px] bg-black/20 p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!name.trim()) return;
@@ -448,7 +448,7 @@ function NewRealm() {
               aria-label={c}
               onClick={() => setColor(c)}
               className="size-[18px] rounded-full transition-transform hover:scale-110"
-              style={{ background: c, boxShadow: color === c ? `0 0 0 2px #121216, 0 0 0 3.5px ${c}` : undefined }}
+              style={{ background: c, boxShadow: color === c ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${c}` : undefined }}
             />
           ))}
         </div>
@@ -497,8 +497,8 @@ function Realms() {
               key={r.id}
               className={`rounded-[12px] p-4 transition-shadow ${
                 active
-                  ? "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]"
-                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+                  ? "bg-white/[0.04] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.1)]"
+                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]"
               }`}
             >
               <div className="mb-3 flex items-center gap-3">
@@ -544,7 +544,7 @@ function Realms() {
                 <div
                   role="radiogroup"
                   aria-label={`${r.name} autonomy`}
-                  className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]"
+                  className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]"
                 >
                   {AUTONOMY.map((o) => (
                     <button
@@ -592,10 +592,10 @@ function Appearance() {
       <div className="mb-3 flex flex-wrap gap-2.5">
         {/* A color Kestrel or the hex box set shows as the one in use, not as "none of these". */}
         {!ACCENT_PRESETS.some((p) => p.hex === s.accent.toUpperCase()) && (
-          <span className="flex items-center gap-2.5 rounded-[10px] bg-white/[0.07] py-2 pr-3.5 pl-2.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]">
+          <span className="flex items-center gap-2.5 rounded-[10px] bg-white/[0.07] py-2 pr-3.5 pl-2.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.14)]">
             <span
               className="grid size-5 place-items-center rounded-full"
-              style={{ background: s.accent, boxShadow: `0 0 0 2px #121216, 0 0 0 3.5px ${s.accent}` }}
+              style={{ background: s.accent, boxShadow: `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${s.accent}` }}
             >
               <Check className="size-3" style={{ color: inkFor(s.accent) }} strokeWidth={3} />
             </span>
@@ -612,13 +612,13 @@ function Appearance() {
               }
               className={`group flex items-center gap-2.5 rounded-[10px] py-2 pr-3.5 pl-2.5 transition-colors ${
                 on
-                  ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]"
-                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] hover:bg-white/[0.04]"
+                  ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.14)]"
+                  : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)] hover:bg-white/[0.04]"
               }`}
             >
               <span
                 className="grid size-5 place-items-center rounded-full"
-                style={{ background: p.hex, boxShadow: on ? `0 0 0 2px #121216, 0 0 0 3.5px ${p.hex}` : undefined }}
+                style={{ background: p.hex, boxShadow: on ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${p.hex}` : undefined }}
               >
                 {on && <Check className="size-3" style={{ color: "#0A0A0C" }} strokeWidth={3} />}
               </span>
@@ -629,7 +629,7 @@ function Appearance() {
       </div>
       <div className="mb-6 flex max-w-[280px] items-center gap-2">
         <span
-          className="size-[30px] shrink-0 rounded-[8px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15)]"
+          className="size-[30px] shrink-0 rounded-[8px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.15)]"
           style={{ background: normalizeHex(hex) ?? s.accent }}
         />
         <input
@@ -758,13 +758,13 @@ function About() {
   ];
   return (
     <div className="flex flex-col items-center pt-4 text-center">
-      <div className="relative mb-5 grid size-24 place-items-center rounded-[24px] bg-gradient-to-b from-[#1c1c24] to-[#0b0b0e] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08),0_20px_50px_rgb(0_0_0/0.5)]">
+      <div className="relative mb-5 grid size-24 place-items-center rounded-[24px] bg-gradient-to-b from-[#1c1c24] to-[#0b0b0e] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08),0_20px_50px_rgb(0_0_0/0.5)]">
         <div className="absolute inset-5 rounded-full bg-accent/25 blur-xl" />
         <KestrelGlyph size={54} className="relative text-accent" />
       </div>
       <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-ink">Kestrel OS</h2>
       <p className="mt-1 text-[12px] text-mute">Version {boot?.coreVersion ?? "0.0.1"} · early access</p>
-      <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+      <div className="mt-6 grid w-full max-w-[420px] grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-white/[0.05] text-left text-[12px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
         {[
           ["Host", boot?.host === "tauri" ? "Tauri v2" : boot?.host === "server" ? "Kestrel server (in your browser)" : "Browser preview"],
           ["Core", boot?.host && boot.host !== "browser" ? `kestrel-core ${boot.coreVersion}` : "offline"],
@@ -774,7 +774,7 @@ function About() {
           // On the server, the parts a customer cares about.
           .filter(([k]) => !inServer() || k === "Host" || k === "Uptime")
           .map(([k, v]) => (
-            <div key={k} className="bg-[#101014] px-3.5 py-2.5">
+            <div key={k} className="bg-[var(--k-panel)] px-3.5 py-2.5">
               <div className="k-label">{k}</div>
               <div className="mt-0.5 font-mono text-[12px] text-ink">{v}</div>
             </div>
@@ -882,7 +882,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
   }, [requested, props]);
 
   return (
-    <div className="flex h-full bg-[#0c0c0f]/70">
+    <div className="flex h-full bg-[var(--k-side)]">
       {/* Phones: a labeled menu at the top of the page instead of the sidebar. */}
       <nav className="w-[188px] shrink-0 overflow-y-auto border-r border-white/[0.06] bg-black/20 p-2.5 max-sm:hidden">
         {SECTIONS.map(({ id, label, icon: Icon, group }, i) => (

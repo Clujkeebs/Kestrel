@@ -248,7 +248,7 @@ export function Markdown({ source }: { source: string }) {
             return (
               <pre
                 key={k}
-                className="my-4 overflow-x-auto rounded-[10px] bg-black/40 p-3.5 font-mono text-[12px] leading-[1.6] text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+                className="my-4 overflow-x-auto rounded-[10px] bg-black/40 p-3.5 font-mono text-[12px] leading-[1.6] text-ink/90 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]"
               >
                 {b.lang && <div className="k-label mb-2">{b.lang}</div>}
                 <code>{b.text}</code>
@@ -293,7 +293,7 @@ export function Markdown({ source }: { source: string }) {
                     ) : (
                       <span
                         className={`mt-[0.32em] grid size-[14px] shrink-0 place-items-center rounded-[4px] text-[10px] ${
-                          it.checked ? "bg-accent text-accent-ink" : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.2)]"
+                          it.checked ? "bg-accent text-accent-ink" : "shadow-[inset_0_0_0_1.5px_rgb(var(--k-hi)/0.2)]"
                         }`}
                       >
                         {it.checked ? "✓" : ""}

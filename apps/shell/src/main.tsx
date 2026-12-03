@@ -7,8 +7,10 @@ import { SafeMode } from "./components/SafeMode";
 import { beginBoot } from "./lib/bootGuard";
 import { inServer } from "./lib/host";
 import { ServerGate } from "./components/ServerGate";
+import { paintLastLook } from "./stores/appearanceStore";
 
 beginBoot();
+paintLastLook();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -63,7 +63,7 @@ export function ShortcutsSheet() {
                 {g.keys.map(([k, what]) => (
                   <li key={k} className="flex items-baseline justify-between gap-3 text-[12.5px]">
                     <span className="text-mute">{what}</span>
-                    <kbd className="shrink-0 rounded-[6px] bg-white/[0.07] px-1.5 py-0.5 font-sans text-[11.5px] text-ink shadow-[inset_0_-1px_0_rgb(255_255_255/0.06)]">
+                    <kbd className="shrink-0 rounded-[6px] bg-white/[0.07] px-1.5 py-0.5 font-sans text-[11.5px] text-ink shadow-[inset_0_-1px_0_rgb(var(--k-hi)/0.06)]">
                       {k}
                     </kbd>
                   </li>

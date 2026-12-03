@@ -104,7 +104,7 @@ export function DocsWindow({ windowId }: AppProps) {
   };
 
   return (
-    <div ref={rootRef} className="flex h-full bg-[#0c0c0f]/70">
+    <div ref={rootRef} className="flex h-full bg-[var(--k-side)]">
       {/* Sidebar */}
       <aside
         className={`flex shrink-0 flex-col border-r border-white/[0.06] bg-black/20 ${
@@ -186,7 +186,7 @@ export function DocsWindow({ windowId }: AppProps) {
               <ChevronLeft className="size-5" />
             </button>
           )}
-          <div className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+          <div className="flex rounded-[8px] bg-black/30 p-[3px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
             {(
               [
                 ["write", PenLine, "Write"],
@@ -201,7 +201,7 @@ export function DocsWindow({ windowId }: AppProps) {
                   key={m}
                   onClick={() => setMode(m)}
                   className={`flex h-6 items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:px-3.5 ${
-                    mode === m ? "bg-white/[0.09] text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-faint hover:text-mute"
+                    mode === m ? "bg-white/[0.09] text-ink shadow-[inset_0_1px_0_rgb(var(--k-hi)/0.06)]" : "text-faint hover:text-mute"
                   }`}
                 >
                   <Icon className="size-3.5" />

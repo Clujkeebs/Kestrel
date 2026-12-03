@@ -94,7 +94,7 @@ export function SeedsPane() {
         </p>
       </header>
 
-      <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+      <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <span>
           Never included: chats, memory, app data, API keys, cookies. Kestrel takes out keys, emails and phone numbers, and turns typed
@@ -148,7 +148,7 @@ export function SeedsPane() {
 
       {pending && (
         <div
-          className="mt-4 max-w-[560px] rounded-[10px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+          className="mt-4 max-w-[560px] rounded-[10px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
           data-testid="seed-preview"
         >
           <div className="mb-1 text-[13.5px] font-medium text-ink">{pending.plan.name || "Untitled seed"}</div>

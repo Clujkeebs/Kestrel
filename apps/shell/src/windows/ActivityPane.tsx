@@ -153,7 +153,7 @@ export function ActivityPane() {
         </div>
       )}
       {items.length > 0 && !matching.length && <p className="text-[12.5px] text-faint">Nothing here.</p>}
-      <ul className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" aria-label="Activity">
+      <ul className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" aria-label="Activity">
         {shown.map((e, i) => {
           const o = OUTCOME[e.outcome] ?? { label: e.outcome, tone: "text-mute" };
           const day = dayLabel(e.at);

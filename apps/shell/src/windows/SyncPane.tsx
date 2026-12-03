@@ -62,7 +62,7 @@ function KestrelCloud() {
   };
   return (
     <div
-      className="mb-7 max-w-[560px] rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+      className="mb-7 max-w-[560px] rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
       data-testid="kestrel-cloud"
     >
       <div className="mb-1 flex items-center gap-2 text-[13px] font-medium text-ink">
@@ -188,7 +188,7 @@ export function SyncPane() {
           Drive, Dropbox, Syncthing, a USB stick). Each device writes one encrypted file there; no Kestrel server ever sees your data.
         </p>
       </header>
-      <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+      <div className="mb-5 flex items-start gap-2.5 rounded-[10px] bg-black/20 px-3.5 py-3 text-[12px] leading-relaxed text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
         <Lock className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <span>
           Encrypted in kestrel-core with <span className="font-mono text-ink/90">age</span> (scrypt passphrase) before it leaves this

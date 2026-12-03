@@ -89,7 +89,7 @@ export function MemoryPane() {
             </button>
           </form>
           {error && <div className="mb-3 rounded-[10px] bg-danger/10 px-3.5 py-2.5 text-[12px] text-danger">{error}</div>}
-          <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+          <div className="overflow-hidden rounded-[12px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
             {items?.length === 0 && (
               <div className="px-4 py-8 text-center text-[12px] text-faint">
                 Nothing yet. Tell Kestrel something worth keeping in chat, or add it above.
@@ -127,7 +127,7 @@ export function MemoryPane() {
             ))}
           </div>
           {/* Setting up the embedder is for people who want it: tucked under Advanced. */}
-          <details className="mt-2 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+          <details className="mt-2 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
             <summary className="cursor-pointer list-none text-[12.5px] font-medium text-mute select-none hover:text-ink [@media(pointer:coarse)]:py-2">
               Advanced: find memories by meaning
             </summary>

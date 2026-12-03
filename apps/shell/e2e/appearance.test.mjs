@@ -43,6 +43,23 @@ test("Appearance: palettes, pinned chat and undo apply live and come from kestre
   await context.close();
 });
 
+test("Light looks: paper flips hairlines and overlays to dark ink", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("change the look");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("look-pane").getByRole("button", { name: "paper" }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await cssVar(page, "--color-surface"), "#faf7f1");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  assert.equal(await cssVar(page, "--k-hi"), "0 0 0");
+  await page.getByTestId("look-pane").getByRole("button", { name: "obsidian" }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("Every window has a ✦ Make this better button that asks Kestrel", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   await dockOpen(page, "Docs");

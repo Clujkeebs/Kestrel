@@ -173,7 +173,7 @@ export function GalleryPane() {
           <Share2 className="size-3.5" /> Share my setup
         </button>
       ) : (
-        <div className="mb-6 max-w-[520px] space-y-2 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+        <div className="mb-6 max-w-[520px] space-y-2 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
           <div className="text-[13px] font-medium text-ink">Share my setup</div>
           <p className="text-[12px] text-mute">
             Shares your spaces, widgets, apps, web routines, agents and rules. Emails, phone numbers and anything that looks like a key are
@@ -224,7 +224,7 @@ export function GalleryPane() {
           const key = `starter:${st.seed.name}`;
           const raw = JSON.stringify(st.seed);
           return (
-            <li key={key} className="rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <li key={key} className="rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium text-ink">{st.seed.name}</div>
@@ -292,7 +292,7 @@ export function GalleryPane() {
       ) : (
         <ul className="max-w-[620px] space-y-2" aria-label="Shared setups">
           {list.map((s) => (
-            <li key={s.id} className="rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+            <li key={s.id} className="rounded-[12px] bg-white/[0.03] p-3.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium text-ink">{s.title}</div>

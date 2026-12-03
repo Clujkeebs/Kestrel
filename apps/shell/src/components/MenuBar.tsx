@@ -54,7 +54,7 @@ function GhostTabDot() {
     >
       {n > 0 && <span className="absolute inline-flex size-full animate-k-ping rounded-full bg-accent" />}
       <span
-        className={`relative inline-flex size-[7px] rounded-full ${n ? "bg-accent" : "shadow-[inset_0_0_0_1.5px_rgb(255_255_255/0.28)]"}`}
+        className={`relative inline-flex size-[7px] rounded-full ${n ? "bg-accent" : "shadow-[inset_0_0_0_1.5px_rgb(var(--k-hi)/0.28)]"}`}
       />
     </span>
   );
@@ -230,7 +230,7 @@ export function MenuBar() {
     <header
       aria-label="Menu bar"
       data-tauri-drag-region
-      className="absolute inset-x-0 top-0 z-[9000] flex h-[30px] items-center justify-between border-b border-white/[0.07] bg-[#0A0A0C] px-2 text-[12.5px]"
+      className="absolute inset-x-0 top-0 z-[9000] flex h-[30px] items-center justify-between border-b border-white/[0.07] bg-[var(--k-bar)] px-2 text-[12.5px]"
       style={{ animation: "k-slide-down 520ms var(--ease-out-quint) 380ms both" }}
     >
       {/* Left */}
@@ -247,7 +247,7 @@ export function MenuBar() {
         <span className="mr-2 ml-1 max-w-[120px] truncate font-semibold tracking-[-0.01em] text-ink max-sm:hidden">{focusedName}</span>
         <button
           onClick={(e) => toggle("realm", anchor(e))}
-          className={`flex h-[20px] items-center gap-1.5 rounded-full pr-1.5 pl-2 text-[11.5px] font-medium text-ink/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${
+          className={`flex h-[20px] items-center gap-1.5 rounded-full pr-1.5 pl-2 text-[11.5px] font-medium text-ink/85 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)] transition-colors hover:bg-white/[0.08] ${
             menu?.kind === "realm" ? "bg-white/[0.1]" : "bg-white/[0.04]"
           }`}
         >
@@ -272,7 +272,7 @@ export function MenuBar() {
           <button
             onClick={(e) => toggle("roi", anchor(e, "right"))}
             title="Token ROI — money saved by the Context Engine this month"
-            className={`flex h-[20px] items-center gap-1.5 rounded-full px-2 font-mono text-[11px] tabular-nums shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-colors hover:bg-white/[0.08] ${
+            className={`flex h-[20px] items-center gap-1.5 rounded-full px-2 font-mono text-[11px] tabular-nums shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)] transition-colors hover:bg-white/[0.08] ${
               menu?.kind === "roi" ? "bg-white/[0.1]" : "bg-white/[0.04]"
             }`}
           >

@@ -124,7 +124,7 @@ function DraftCard({ path }: { path: string }) {
   const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|txt)$/i, "");
   return (
     <div
-      className="animate-k-step-in overflow-hidden rounded-[10px] bg-white/[0.03] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+      className="animate-k-step-in overflow-hidden rounded-[10px] bg-white/[0.03] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
       data-testid="draft-card"
     >
       <div className="flex items-center gap-2 border-b border-white/[0.05] px-3 py-1.5">
@@ -239,7 +239,7 @@ function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
   return (
     <details
       className={`group/tool animate-k-step-in rounded-[9px] bg-black/25 transition-shadow duration-500 ${
-        t.status === "running" ? "k-step-running animate-k-shimmer" : "shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+        t.status === "running" ? "k-step-running animate-k-shimmer" : "shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]"
       }`}
     >
       <summary className="flex cursor-default list-none items-center gap-2 px-2.5 py-1.5 text-[11.5px]">
@@ -321,7 +321,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
         onClick={() => setOpen((o) => !o)}
         aria-label={`Safety: ${cur.label}`}
         title="Safety — how much Kestrel may do without asking"
-        className={`flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] whitespace-nowrap shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.08] ${
+        className={`flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] whitespace-nowrap shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.08] ${
           value === "autopilot" ? "bg-accent/15 text-accent" : "bg-white/[0.05] text-mute"
         }`}
       >
@@ -619,7 +619,7 @@ export function AiDrawer() {
       aria-label="AI Drawer"
       aria-hidden={!open}
       data-pinned={pinned || undefined}
-      className={`k-glass-strong !bg-[rgb(14_14_18)] absolute right-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)] ${
+      className={`k-glass-strong !bg-[var(--k-panel)] absolute right-2 z-[9500] flex w-[420px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[16px] shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_24px_80px_rgb(0_0_0/0.6)] ${
         pinned ? "top-[38px] bottom-2 z-[8000]" : "top-[38px] bottom-2"
       }`}
       style={{
@@ -643,7 +643,7 @@ export function AiDrawer() {
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
         <span
           title={realm.name}
-          className="flex h-[22px] max-w-[110px] shrink-0 items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] whitespace-nowrap text-mute shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+          className="flex h-[22px] max-w-[110px] shrink-0 items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] whitespace-nowrap text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
         >
           <span className="size-[5px] shrink-0 rounded-full bg-realm" />
           <span className="truncate">{realm.name}</span>
@@ -715,7 +715,7 @@ export function AiDrawer() {
                     setDraft(s);
                     inputRef.current?.focus();
                   }}
-                  className="rounded-[9px] bg-white/[0.03] px-3 py-2 text-left text-[12px] text-ink/75 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)] transition-colors hover:bg-white/[0.06] hover:text-ink"
+                  className="rounded-[9px] bg-white/[0.03] px-3 py-2 text-left text-[12px] text-ink/75 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)] transition-colors hover:bg-white/[0.06] hover:text-ink"
                 >
                   {s}
                 </button>
@@ -727,7 +727,7 @@ export function AiDrawer() {
             {messages.map((m) =>
               m.role === "user" ? (
                 <div key={m.id} className="flex justify-end">
-                  <div className="max-w-[85%] animate-k-pop rounded-[14px] rounded-br-[5px] bg-white/[0.08] px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] select-text">
+                  <div className="max-w-[85%] animate-k-pop rounded-[14px] rounded-br-[5px] bg-white/[0.08] px-3.5 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)] select-text">
                     {m.content}
                   </div>
                 </div>
@@ -778,7 +778,7 @@ export function AiDrawer() {
             Sends when this reply finishes: “{queued}”
           </p>
         )}
-        <div className="rounded-[13px] bg-black/30 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_55%,transparent),0_0_0_3px_color-mix(in_oklab,var(--k-accent)_12%,transparent)]">
+        <div className="rounded-[13px] bg-black/30 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_55%,transparent),0_0_0_3px_color-mix(in_oklab,var(--k-accent)_12%,transparent)]">
           <textarea
             ref={inputRef}
             value={draft}

@@ -17,7 +17,12 @@ const listeners = new Set<() => void>();
 
 export function setState(next: WidgetState) {
   state = next;
-  document.documentElement.style.setProperty("--k-accent", next.accent);
+  const root = document.documentElement;
+  root.style.setProperty("--k-accent", next.accent);
+  if (next.look) {
+    root.dataset.theme = next.look.theme;
+    for (const k of ["surface", "raised", "ink", "mute", "faint"] as const) root.style.setProperty(`--color-${k}`, next.look[k]);
+  }
   listeners.forEach((l) => l());
 }
 

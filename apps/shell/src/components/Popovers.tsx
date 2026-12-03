@@ -94,7 +94,7 @@ function RoiCard() {
           ["Efficiency", `${roi.efficiencyMultiplier.toFixed(1)}×`],
           ["Cache hits", `${roi.cacheHitPct.toFixed(0)}%`],
         ].map(([k, v]) => (
-          <div key={k} className="bg-[#141418] px-2.5 py-2">
+          <div key={k} className="bg-[var(--k-pop)] px-2.5 py-2">
             <div className="text-[10.5px] text-faint">{k}</div>
             <div className="font-mono text-[13px] text-ink tabular-nums">{v}</div>
           </div>
@@ -148,7 +148,7 @@ function DesktopMenu() {
               className="size-[18px] rounded-full transition-transform hover:scale-110"
               style={{
                 background: p.hex,
-                boxShadow: accent.toUpperCase() === p.hex ? `0 0 0 2px #141418, 0 0 0 3.5px ${p.hex}` : undefined,
+                boxShadow: accent.toUpperCase() === p.hex ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${p.hex}` : undefined,
               }}
             />
           ))}

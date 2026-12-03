@@ -16,7 +16,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function GhostTabStudio(_props: AppProps) {
   if (!hasHost()) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#0c0c0f]/70 px-10 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[var(--k-side)] px-10 text-center">
         <Ghost className="size-8 text-mute" strokeWidth={1.5} />
         <div className="text-[14px] font-semibold text-ink">Background tabs run in the desktop app</div>
         <p className="max-w-[380px] text-[12px] leading-relaxed text-mute">
@@ -109,7 +109,7 @@ function Studio() {
   };
 
   return (
-    <div className="flex h-full bg-[#0c0c0f]/70">
+    <div className="flex h-full bg-[var(--k-side)]">
       <aside className="flex w-[230px] shrink-0 flex-col border-r border-white/[0.06] bg-black/20">
         <div className="k-label px-3 pt-3 pb-2">Recipes · {realm.name}</div>
         <div className="min-h-0 flex-1 space-y-px overflow-y-auto px-1.5 pb-2">
@@ -264,7 +264,7 @@ function Studio() {
                   </>
                 )}
               </div>
-              <div className="relative grid min-h-0 flex-1 place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+              <div className="relative grid min-h-0 flex-1 place-items-center overflow-hidden rounded-[10px] bg-black/40 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
                 {peek?.frame ? (
                   <img
                     alt="Live background tab viewport"

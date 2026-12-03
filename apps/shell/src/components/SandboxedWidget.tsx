@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Sparkles } from "lucide-react";
 import type { GeneratedWidget } from "@kestrel/protocols";
 import { APPS } from "../apps/registry";
@@ -9,6 +9,7 @@ import { useGhostTabs } from "../stores/ghostTabStore";
 import { useMutations } from "../stores/mutationStore";
 import { useForge } from "../stores/forgeStore";
 import { useActiveRealm } from "../stores/realmStore";
+import { luminance, useAppearance } from "../stores/appearanceStore";
 import { useRoi } from "../stores/roiStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
@@ -35,6 +36,18 @@ export function useWidgetState(): WidgetState {
   const agents = useChat((s) => s.activeStreams);
   const ghostTabs = useGhostTabs((s) => s.sessions.length);
   const roi = useRoi();
+  const colors = useAppearance((s) => s.appearance.colors);
+  const look = useMemo(
+    () => ({
+      theme: luminance(colors.surface) > 0.4 ? ("light" as const) : ("dark" as const),
+      surface: colors.surface,
+      raised: colors.raised,
+      ink: colors.ink,
+      mute: colors.mute,
+      faint: colors.faint,
+    }),
+    [colors],
+  );
   return {
     realm: { name: realm.name, slug: realm.slug, color: realm.accentColor },
     accent,
@@ -42,6 +55,7 @@ export function useWidgetState(): WidgetState {
     reduceMotion,
     agentStats: { agents, ghostTabs },
     roi: { savedUsdMonth: roi.savedUsdMonth, efficiencyMultiplier: roi.efficiencyMultiplier, live: roi.live },
+    look,
   };
 }
 

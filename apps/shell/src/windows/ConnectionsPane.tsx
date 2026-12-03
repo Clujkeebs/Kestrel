@@ -77,7 +77,7 @@ function Editor({ initial, onDone }: { initial: McpServerConfig; onDone: () => v
 
   return (
     <div
-      className="mb-4 max-w-[600px] rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+      className="mb-4 max-w-[600px] rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
       data-testid="mcp-editor"
     >
       <div className="grid grid-cols-[100px_1fr] items-start gap-x-3 gap-y-2.5 text-[12px]">
@@ -127,7 +127,7 @@ function Editor({ initial, onDone }: { initial: McpServerConfig; onDone: () => v
             <button
               key={id}
               onClick={() => setTrust(id)}
-              className={`rounded-[8px] px-3 py-1.5 text-left transition-colors ${trust === id ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14)]" : "text-mute hover:bg-white/[0.04]"}`}
+              className={`rounded-[8px] px-3 py-1.5 text-left transition-colors ${trust === id ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.14)]" : "text-mute hover:bg-white/[0.04]"}`}
             >
               <div className="text-[12px]">{label}</div>
               <div className="text-[10.5px] text-faint">{sub}</div>
@@ -209,7 +209,7 @@ function Catalog({ connected, onChange }: { connected: string[]; onChange: () =>
         {entries.map((e) => {
           const on = connected.includes(e.id);
           return (
-            <div key={e.id} className="flex flex-col rounded-[12px] bg-white/[0.03] p-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]">
+            <div key={e.id} className="flex flex-col rounded-[12px] bg-white/[0.03] p-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]">
               <div className="flex items-center gap-2">
                 <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-white/[0.06] text-[11px] font-semibold text-ink">
                   {e.name.charAt(0)}
@@ -321,7 +321,7 @@ export function ConnectionsPane() {
       {/* Developer tools (a program run on the server) stay out of the way until asked for. */}
       {canLocal && (
         <details
-          className="group mb-5 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+          className="group mb-5 rounded-[12px] bg-white/[0.02] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]"
           open={!!editing || undefined}
         >
           <summary className="cursor-pointer list-none text-[12.5px] font-medium text-mute select-none hover:text-ink [@media(pointer:coarse)]:py-2">
@@ -361,7 +361,7 @@ export function ConnectionsPane() {
       )}
       <ul className="space-y-2" aria-label="MCP servers">
         {items.map((m) => (
-          <li key={m.config.name} className="rounded-[10px] bg-black/20 px-3.5 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+          <li key={m.config.name} className="rounded-[10px] bg-black/20 px-3.5 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
             <div className="flex items-center gap-2.5">
               <span className={`size-2 rounded-full ${DOT[m.state] ?? DOT.off}`} />
               <span className="font-mono text-[12.5px] text-ink">{m.config.name}</span>

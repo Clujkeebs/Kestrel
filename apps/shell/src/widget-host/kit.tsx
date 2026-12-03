@@ -92,7 +92,7 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cx("rounded-[14px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] max-sm:p-3", className)}>
+    <section className={cx("rounded-[14px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] max-sm:p-3", className)}>
       {(title || action) && (
         <div className="mb-3 flex items-center gap-2">
           {title && <h2 className="flex-1 text-[11px] font-semibold tracking-[0.07em] text-faint uppercase">{title}</h2>}
@@ -224,7 +224,7 @@ export function Stat({
           ? "text-danger"
           : "text-ink";
   return (
-    <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+    <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
       <div className="text-[11px] text-mute">{label}</div>
       <div className={cx("mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.01em]", color)}>{value}</div>
       {hint && <div className="mt-0.5 text-[11px] text-faint">{hint}</div>}

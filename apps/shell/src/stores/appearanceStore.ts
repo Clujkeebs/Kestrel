@@ -24,7 +24,17 @@ export const DEFAULT_APPEARANCE: Appearance = {
   dock: "bottom",
 };
 
-export const PALETTES = ["obsidian", "graphite", "midnight", "forest", "ember", "slate"] as const;
+export const PALETTES = ["obsidian", "graphite", "midnight", "forest", "ember", "slate", "paper", "daylight"] as const;
+
+/** Relative luminance of a #RRGGBB color (0 black – 1 white). */
+export function luminance(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * c((n >> 16) & 255) + 0.7152 * c((n >> 8) & 255) + 0.0722 * c(n & 255);
+}
 
 const FONT_STACKS: Record<Appearance["font"], string> = {
   // The default is the device's own interface font (San Francisco, Segoe UI, Roboto):
@@ -45,6 +55,23 @@ const hexToRgb = (h: string) => {
   const n = parseInt(h.slice(1), 16);
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 };
+
+const LAST_LOOK = "kestrel:last-look";
+
+/** Before the account's look loads: paint this device's last one so a light look doesn't flash dark. */
+export function paintLastLook() {
+  try {
+    const raw = localStorage.getItem(LAST_LOOK);
+    if (!raw) return;
+    const c = JSON.parse(raw) as Appearance["colors"];
+    if (![c.wall, c.surface, c.raised, c.ink, c.mute].every((v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))) return;
+    const root = document.documentElement;
+    for (const k of ["wall", "surface", "raised", "ink", "mute"] as const) root.style.setProperty(`--color-${k}`, c[k]);
+    root.dataset.theme = luminance(c.surface) > 0.4 ? "light" : "dark";
+  } catch {
+    /* storage blocked: the account's look arrives a moment later anyway */
+  }
+}
 
 /** Push a validated look into CSS custom properties (and the window-layout insets). */
 export function applyAppearance(a: Appearance) {
@@ -69,6 +96,14 @@ export function applyAppearance(a: Appearance) {
   const base = coarse ? 1.14 : 1.07;
   set("--k-content-zoom", String(+(base * a.fontScale * DENSITY[a.density]).toFixed(3)));
   root.dataset.wallpaper = a.wallpaper;
+  // Paper and daylight (or any light custom look): hairlines and hovers flip to dark ink.
+  root.dataset.theme = luminance(a.colors.surface) > 0.4 ? "light" : "dark";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", a.colors.wall);
+  try {
+    localStorage.setItem(LAST_LOOK, JSON.stringify(a.colors));
+  } catch {
+    /* private window: no early paint next time, nothing else changes */
+  }
   // A chat pinned on a computer is saved to the account: a phone or narrow window doesn't
   // keep its strip (that pushed the dock off a phone screen), like the drawer's own rule.
   const right = a.chat === "pinned" && typeof window !== "undefined" && window.innerWidth >= 1100 ? PINNED_CHAT_W : 0;

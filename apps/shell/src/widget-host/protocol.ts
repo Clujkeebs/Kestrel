@@ -6,6 +6,8 @@ export interface WidgetState {
   reduceMotion: boolean;
   agentStats: { agents: number; ghostTabs: number };
   roi: { savedUsdMonth: number; efficiencyMultiplier: number; live: boolean };
+  /** The OS look, so widgets and apps match a light or dark palette. */
+  look?: { theme: "light" | "dark"; surface: string; raised: string; ink: string; mute: string; faint: string };
 }
 
 export type ToFrame =

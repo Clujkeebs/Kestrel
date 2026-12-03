@@ -98,6 +98,7 @@ Run the app: `pnpm tauri dev` (desktop) or `pnpm dev` (browser preview at http:/
 - One accent only: `--k-accent` (user-tunable, default Signal Orange `#FF5500`), text on accent uses
   `text-accent-ink`. Active realm color is `--k-realm` (wallpaper glow + realm dots only).
 - Fonts: the device's own interface font (`system-ui`: San Francisco, Segoe UI, Roboto) and `ui-monospace`. `Kestrel Mono` stays vendored for the terminal only.
+- Looks are dark (obsidian …) or light (`paper`, `daylight`): `data-theme="light"` flips `--k-hi` and Tailwind white/black overlays. Use tokens and `--k-panel`/`--k-bar`/`--k-side`, never hard-coded dark hex.
 - Surfaces are solid (no `backdrop-filter`: it re-renders everything behind it every frame and made iPads lag). `.k-glass`, `.k-glass-strong`; shadows: `.k-shadow-window`, `.k-shadow-pop`; inputs `.k-input`, buttons `.k-btn`.
 - It is an OS, not a dashboard: no page scroll, no default scrollbars, no purple/blue AI gradients, no lorem ipsum,
   no fake data. Unbuilt features say honestly which sprint ships them.

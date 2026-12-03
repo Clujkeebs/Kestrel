@@ -195,7 +195,7 @@ export function MeetingsWindow() {
             onChange={(e) => setTitle(e.target.value)}
           />
           {on ? (
-            <button className="k-btn !bg-danger !text-white" onClick={end} aria-label="Stop recording">
+            <button className="k-btn !bg-danger !text-[#fff]" onClick={end} aria-label="Stop recording">
               <Square className="size-3" fill="currentColor" /> Stop · {clock(elapsed)}
             </button>
           ) : (

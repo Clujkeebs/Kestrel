@@ -198,7 +198,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               {STARTERS.map((t) => (
                 <button
                   key={t}
-                  className="rounded-full bg-white/[0.05] px-3.5 py-2 text-[13px] text-ink/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)] transition-colors hover:bg-white/[0.09] hover:text-ink"
+                  className="rounded-full bg-white/[0.05] px-3.5 py-2 text-[13px] text-ink/85 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.09] hover:text-ink"
                   onClick={() => {
                     setDraft(t);
                     input.current?.focus();
@@ -273,7 +273,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               Sends when this reply finishes: “{queued}”
             </p>
           )}
-          <div className="k-glass-strong flex items-end gap-2 rounded-[16px] p-2 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]">
+          <div className="k-glass-strong flex items-end gap-2 rounded-[16px] p-2 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]">
             <input
               ref={pick}
               type="file"

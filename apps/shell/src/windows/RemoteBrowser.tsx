@@ -252,7 +252,7 @@ export function RemoteBrowser({
           if (Math.abs(e.deltaY) > 2) send({ kind: "scroll", dy: e.deltaY });
         }}
         title="Tap to click, drag to scroll. Passwords go straight to the site."
-        className={`relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden outline-none ${has ? "bg-white" : "bg-black/30"}`}
+        className={`relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden outline-none ${has ? "bg-[#fff]" : "bg-black/30"}`}
         aria-label="Web page — tap to click, drag to scroll, type to enter text"
       >
         <img

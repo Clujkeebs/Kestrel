@@ -69,6 +69,16 @@
   --k-accent-ink: #0a0a0c;
   --k-realm: #ff5500;
   --k-menubar-h: 30px;
+  /* The channel every hairline, hover and well is drawn in: white on dark looks. */
+  --k-hi: 255 255 255;
+  /* Chrome tones derived from the palette, so every look (dark or light) stays consistent. */
+  --k-bar: color-mix(in oklab, var(--color-wall) 60%, var(--color-surface));
+  --k-panel: color-mix(in oklab, var(--color-surface) 75%, var(--color-wall));
+  --k-pop: color-mix(in oklab, var(--color-raised) 50%, var(--color-surface));
+  --k-side: color-mix(in oklab, var(--color-wall) 70%, transparent);
+  --k-tile-hi: #26262e;
+  --k-tile-lo: #131317;
+  --k-vignette: 0.55;
   transition:
     --k-accent 600ms var(--ease-out-quint),
     --k-realm 900ms var(--ease-out-quint);
@@ -123,7 +133,7 @@
   /* No default browser scrollbars anywhere — only hairline thumbs inside windows. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(255 255 255 / 0.1) transparent;
+    scrollbar-color: rgb(var(--k-hi) / 0.1) transparent;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -133,13 +143,13 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgb(255 255 255 / 0.09);
+    background: rgb(var(--k-hi) / 0.09);
     border: 3px solid transparent;
     background-clip: padding-box;
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(255 255 255 / 0.16);
+    background-color: rgb(var(--k-hi) / 0.16);
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
@@ -153,16 +163,16 @@
   .k-glass {
     background: rgb(20 20 24);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.06);
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.08),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.06);
   }
   /* Windows: opaque enough to stay readable where backdrop blur doesn't composite (some Linux/VM setups). */
   /* 94% opaque already: a backdrop blur here costs a full re-blur every frame and can't be seen. */
   .k-glass-strong {
     background: rgb(16 16 20 / 0.95);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.09),
-      inset 0 1px 0 rgb(255 255 255 / 0.07);
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.09),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.07);
   }
   .k-shadow-window {
     box-shadow:
@@ -190,8 +200,8 @@
     padding: 3px 5px;
     border-radius: 5px;
     color: var(--color-mute);
-    background: rgb(255 255 255 / 0.05);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    background: rgb(var(--k-hi) / 0.05);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
   }
   /* Section labels the way macOS and Windows write them: small, semibold, sentence case. */
   .k-label {
@@ -207,7 +217,7 @@
     padding: 0 10px;
     border-radius: 8px;
     background: rgb(0 0 0 / 0.28);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
     color: var(--color-ink);
     font-size: 12.5px;
     outline: none;
@@ -235,10 +245,10 @@
     font-size: 12px;
     font-weight: 500;
     color: var(--color-ink);
-    background: rgb(255 255 255 / 0.06);
+    background: rgb(var(--k-hi) / 0.06);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.05);
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.08),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.05);
     transition:
       background 120ms,
       transform 120ms;
@@ -249,12 +259,12 @@
     color: var(--color-mute);
   }
   .k-btn-ghost:hover {
-    background: rgb(255 255 255 / 0.07) !important;
+    background: rgb(var(--k-hi) / 0.07) !important;
     color: var(--color-ink);
   }
 
   .k-btn:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(var(--k-hi) / 0.1);
   }
   .k-btn:active:not(:disabled) {
     transform: translateY(0.5px) scale(0.985);
@@ -266,22 +276,22 @@
     color: var(--k-accent-ink);
     background: var(--k-accent);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.18),
-      inset 0 1px 0 rgb(255 255 255 / 0.25),
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.18),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.25),
       0 4px 14px color-mix(in oklab, var(--k-accent) 30%, transparent);
   }
   .k-btn-accent:disabled {
     opacity: 1;
     color: var(--color-faint);
-    background: rgb(255 255 255 / 0.06);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    background: rgb(var(--k-hi) / 0.06);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
   }
   .k-btn-accent:hover:not(:disabled) {
     background: color-mix(in oklab, var(--k-accent) 88%, white);
   }
   .k-hairline {
     height: 1px;
-    background: rgb(255 255 255 / 0.06);
+    background: rgb(var(--k-hi) / 0.06);
   }
 }
 
@@ -478,7 +488,7 @@
     0 0 18px -6px var(--k-accent);
 }
 .k-skeleton {
-  background-image: linear-gradient(100deg, rgb(255 255 255 / 0.04) 30%, rgb(255 255 255 / 0.09) 50%, rgb(255 255 255 / 0.04) 70%);
+  background-image: linear-gradient(100deg, rgb(var(--k-hi) / 0.04) 30%, rgb(var(--k-hi) / 0.09) 50%, rgb(var(--k-hi) / 0.04) 70%);
   background-size: 200% 100%;
   animation: k-shimmer 1.4s linear infinite;
 }
@@ -522,6 +532,56 @@
 .xterm .xterm-viewport,
 .xterm .xterm-screen {
   background-color: transparent !important;
+}
+/* Light looks (paper, daylight). Overlays drawn as "white at 6%" on dark become "black at
+   6%" here: Tailwind's white/black utilities and every --k-hi hairline flip together. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --k-hi: 0 0 0;
+  --color-white: #000;
+  --color-black: #fff;
+  --color-line: color-mix(in oklab, var(--color-ink) 13%, var(--color-surface));
+  --color-ghost: color-mix(in oklab, var(--color-ink) 30%, var(--color-surface));
+  --k-panel: var(--color-surface);
+  --k-side: color-mix(in oklab, var(--color-wall) 55%, transparent);
+  --k-tile-hi: #ffffff;
+  --k-tile-lo: #efebe4;
+  --k-vignette: 0.1;
+}
+:root[data-theme="light"] .k-glass {
+  background: var(--color-surface);
+}
+:root[data-theme="light"] .k-glass-strong {
+  background: color-mix(in oklab, var(--color-surface) 97%, transparent);
+}
+:root[data-theme="light"] .k-input {
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+:root[data-theme="light"] .k-shadow-window {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.1),
+    0 2px 6px rgb(0 0 0 / 0.06),
+    0 24px 70px rgb(0 0 0 / 0.16);
+}
+:root[data-theme="light"] .k-shadow-window-idle {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.09),
+    0 1px 3px rgb(0 0 0 / 0.05),
+    0 12px 40px rgb(0 0 0 / 0.1);
+}
+:root[data-theme="light"] .k-shadow-pop {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.1),
+    0 12px 40px rgb(0 0 0 / 0.14),
+    0 2px 8px rgb(0 0 0 / 0.06);
+}
+@media (max-width: 640px) {
+  :root[data-theme="light"] .k-glass,
+  :root[data-theme="light"] .k-glass-strong,
+  :root[data-theme="light"] [data-win-frame] {
+    background: var(--color-surface) !important;
+  }
 }
 .xterm .xterm-viewport {
   scrollbar-width: thin;
@@ -659,7 +719,7 @@
 }
 .k-rich code {
   border-radius: 5px;
-  background: rgb(255 255 255 / 0.06);
+  background: rgb(var(--k-hi) / 0.06);
   padding: 1px 5px;
   font-family: ui-monospace, monospace;
   font-size: 0.88em;
@@ -676,8 +736,8 @@
   padding: 2px 6px;
   border-radius: 5px;
   color: var(--color-mute);
-  background: rgb(255 255 255 / 0.05);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  background: rgb(var(--k-hi) / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
 }
 
 /* Touch screens: the thin menu bar's buttons get a finger-sized hit area without growing. */

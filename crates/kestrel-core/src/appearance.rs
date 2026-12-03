@@ -98,7 +98,7 @@ impl Preset {
     }
 }
 
-/// Built-in palettes. The shell's chrome is dark-first; a light mode ships later.
+/// Built-in palettes: six dark looks and two light ones (paper, daylight).
 const PRESETS: &[(&str, Preset)] = &[
     (
         "obsidian",
@@ -156,6 +156,28 @@ const PRESETS: &[(&str, Preset)] = &[
         },
     ),
     (
+        "paper",
+        Preset {
+            wall: "#ece6dc",
+            surface: "#faf7f1",
+            raised: "#f2ede4",
+            ink: "#1c1a17",
+            mute: "#5f5a52",
+            faint: "#6e685f",
+        },
+    ),
+    (
+        "daylight",
+        Preset {
+            wall: "#e4e6ea",
+            surface: "#ffffff",
+            raised: "#f3f4f6",
+            ink: "#16181c",
+            mute: "#5a5f69",
+            faint: "#6a707a",
+        },
+    ),
+    (
         "slate",
         Preset {
             wall: "#0b0c10",
@@ -203,6 +225,25 @@ pub fn contrast(a: &str, b: &str) -> Option<f64> {
     Some((hi + 0.05) / (lo + 0.05))
 }
 
+/// `accent` darkened in small steps until it reaches 3:1 on `surface` (unchanged if it already does).
+fn readable_accent(accent: &str, surface: &str) -> String {
+    let Some((mut r, mut g, mut b)) = hex(accent) else {
+        return accent.to_string();
+    };
+    let to_hex = |r: f64, g: f64, b: f64| {
+        let c = |x: f64| (x * 255.0).round().clamp(0.0, 255.0) as u8;
+        format!("#{:02X}{:02X}{:02X}", c(r), c(g), c(b))
+    };
+    for _ in 0..30 {
+        let cur = to_hex(r, g, b);
+        if contrast(&cur, surface).unwrap_or(21.0) >= 3.0 {
+            return cur;
+        }
+        (r, g, b) = (r * 0.95, g * 0.95, b * 0.95);
+    }
+    to_hex(r, g, b)
+}
+
 fn one_of(field: &str, v: &str, allowed: &[&str]) -> Result<(), String> {
     if allowed.contains(&v) {
         Ok(())
@@ -228,9 +269,18 @@ impl Appearance {
                 return Err(format!("{name} must be a #RRGGBB color (got \"{v}\")."));
             }
         }
-        if luminance(hex(&c.surface).unwrap_or_default()) > 0.2 {
+        // A look is dark or light, never a muddy middle grey that suits neither.
+        let lum = |v: &str| luminance(hex(v).unwrap_or_default());
+        let light = lum(&c.surface) > 0.2;
+        if light && lum(&c.surface) < 0.6 {
             return Err(
-                "Kestrel's chrome is dark-first: pick a darker surface (a light mode ships later)."
+                "That surface is a middle grey: pick a darker one or a light one (cream, white)."
+                    .into(),
+            );
+        }
+        if light != (lum(&c.wall) > 0.2) || light != (lum(&c.raised) > 0.2) {
+            return Err(
+                "Desktop, windows and panels must all be light or all dark: use the paper or daylight palette for a light look."
                     .into(),
             );
         }
@@ -322,6 +372,11 @@ impl Appearance {
         let mut next: Appearance =
             serde_json::from_value(base).map_err(|e| format!("That change doesn't fit: {e}"))?;
         next.accent = next.accent.to_uppercase().replace("0X", "#");
+        // A new palette keeps the person's accent, deepened just enough to read on it
+        // (Signal Orange is a touch too bright for a cream window).
+        if !obj.contains_key("accent") {
+            next.accent = readable_accent(&next.accent, &next.colors.surface);
+        }
         next.validate()?;
         Ok(next)
     }
@@ -433,7 +488,15 @@ mod tests {
         assert!(a
             .patched(&json!({ "colors": { "surface": "#ffffff", "ink": "#000000" } }))
             .unwrap_err()
-            .contains("dark-first"));
+            .contains("all be light or all dark"));
+        assert!(a
+            .patched(&json!({ "colors": { "wall": "#777777", "surface": "#808080", "raised": "#888888", "ink": "#000000", "mute": "#000000", "faint": "#000000" } }))
+            .unwrap_err()
+            .contains("middle grey"));
+        let light = a.patched(&json!({ "palette": "paper" })).unwrap();
+        assert_eq!(light.colors.surface, "#faf7f1");
+        assert!(contrast(&light.accent, "#faf7f1").unwrap() >= 3.0);
+        assert!(light.accent.starts_with('#') && light.accent != "#FF5500");
         assert!(a.patched(&json!({ "radius": 99 })).is_err());
         assert!(a.patched(&json!({ "font": "comic" })).is_err());
         assert!(a

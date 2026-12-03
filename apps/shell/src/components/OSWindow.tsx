@@ -405,7 +405,11 @@ function WinDot({
 }) {
   const Glyph = kind === "close" ? X : kind === "min" ? Minus : kind === "max" ? Maximize2 : Minimize2;
   const hoverBg = kind === "close" ? "group-hover/ctl:bg-accent" : "group-hover/ctl:bg-[#E9E4D8]";
-  const base = focused ? (kind === "close" ? "bg-accent/85" : "bg-[#3a3a44]") : "bg-[#2a2a31]";
+  const base = focused
+    ? kind === "close"
+      ? "bg-accent/85"
+      : "bg-ghost"
+    : "bg-[color-mix(in_oklab,var(--color-ghost)_70%,var(--color-surface))]";
   return (
     <button
       aria-label={label}
@@ -415,7 +419,7 @@ function WinDot({
         onClick();
       }}
       // Touch screens: bigger dots with their marks showing and a finger-sized hit area.
-      className={`relative grid size-[12px] place-items-center rounded-full after:absolute after:-inset-[7px] after:content-[''] [@media(pointer:coarse)]:size-[22px] [@media(pointer:coarse)]:after:-inset-[11px] shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
+      className={`relative grid size-[12px] place-items-center rounded-full after:absolute after:-inset-[7px] after:content-[''] [@media(pointer:coarse)]:size-[22px] [@media(pointer:coarse)]:after:-inset-[11px] shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(var(--k-hi)/0.12)] transition-colors duration-150 ${base} ${hoverBg}`}
     >
       <Glyph
         className={`size-[8px] opacity-0 transition-opacity group-hover/ctl:opacity-100 [@media(pointer:coarse)]:size-[12px] [@media(pointer:coarse)]:opacity-100 ${kind === "close" ? "text-accent-ink" : "text-[#0a0a0c]"}`}
@@ -471,7 +475,7 @@ const WindowContent = memo(function WindowContent({
 
 function AppCrash({ name, error, onRestart, onClose }: { name: string; error: Error; onRestart: () => void; onClose: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#0c0c0f]/80 px-8 text-center">
+    <div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--k-side)] px-8 text-center">
       <div className="grid size-10 place-items-center rounded-full bg-danger/15 text-danger">!</div>
       <div className="text-[14px] font-semibold text-ink">{name} hit a snag</div>
       <p className="max-w-[360px] text-[12px] leading-relaxed text-mute">

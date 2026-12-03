@@ -27,7 +27,7 @@ export function ConnectClaude({ bare = false }: { bare?: boolean } = {}) {
     );
   return (
     <div
-      className={bare ? "" : "mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"}
+      className={bare ? "" : "mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"}
       data-testid={bare ? undefined : "connect-claude"}
     >
       {!bare && <div className="text-[13px] font-medium text-ink">Use Kestrel from Claude</div>}
@@ -99,7 +99,7 @@ export function ClaudeHistory() {
     }
   };
   return (
-    <div className="mt-3 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="claude-history">
+    <div className="mt-3 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="claude-history">
       <div className="text-[13px] font-medium text-ink">Bring your Claude chats here</div>
       <p className="mt-1 text-[12px] leading-relaxed text-mute">
         Kestrel reads your Claude export: every chat and project becomes searchable here, and what Claude remembered about you becomes
@@ -189,7 +189,7 @@ export function Telegram() {
     }
   };
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="telegram">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="telegram">
       <div className="text-[13px] font-medium text-ink">Text Kestrel from Telegram</div>
       {!st ? null : !st.connected ? (
         <>
@@ -285,7 +285,7 @@ function Plans() {
   // The card for the plan they're on now (owners have no plan: no limits apply to them).
   const mine = info.owner ? null : paid ? current : "free";
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="plans">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="plans">
       <div className="flex items-baseline gap-2">
         <div className="text-[13px] font-medium text-ink">Plan</div>
         <div className="text-[12px] text-mute">{headline}</div>
@@ -304,7 +304,7 @@ function Plans() {
             className={`rounded-[10px] p-3 ${
               p.id === mine
                 ? "bg-accent/[0.08] shadow-[inset_0_0_0_1px_rgb(255_85_0/0.35)]"
-                : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+                : "bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
             }`}
             data-current={p.id === mine ? "" : undefined}
           >
@@ -372,7 +372,7 @@ function Notifications() {
     }
   };
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="push-pane">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="push-pane">
       <div className="text-[13px] font-medium text-ink">Notifications on this device</div>
       <p className="mt-1 text-[12px] text-mute">{state ? PUSH_TEXT[state] : "Checking…"}</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -415,7 +415,7 @@ function Invite() {
   const [note, setNote] = useState<string | null>(null);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="invite">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="invite">
       <div className="text-[13px] font-medium text-ink">Invite someone</div>
       <p className="mt-1 text-[12px] text-mute">They get their own Kestrel, free to start. Nothing of yours is shared.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -451,7 +451,7 @@ function Recovery() {
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="recovery">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="recovery">
       <div className="text-[13px] font-medium text-ink">Recovery code</div>
       <p className="mt-1 text-[12px] text-mute">
         If you forget your password, a recovery code sets a new one from the sign-in screen. Making a new code stops the old one working.
@@ -491,7 +491,7 @@ function YourData() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   return (
-    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]" data-testid="your-data">
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="your-data">
       <div className="text-[13px] font-medium text-ink">Your data is yours</div>
       <ul className="mt-2 space-y-1 text-[12px] leading-relaxed text-mute">
         <li>
@@ -546,7 +546,7 @@ export function AccountPane() {
       <p className="mt-1 mb-6 text-[12.5px] text-mute">
         This Kestrel runs on a server. Your spaces, widgets, apps, files, memory and keys belong to this account only.
       </p>
-      <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+      <div className="rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
         <div className="k-label mb-1">Signed in as</div>
         <div className="text-[14px] text-ink">{me?.username ?? "—"}</div>
         <p className="mt-2 text-[12px] text-mute">
@@ -570,7 +570,7 @@ export function AccountPane() {
 
       <p className="mt-6 text-[12.5px] text-mute">Claude, Telegram and your other services are in Connections.</p>
 
-      <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]">
+      <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
         <div className="text-[13px] font-medium text-ink">Use this account anywhere</div>
         <p className="mt-1 text-[12px] text-mute">
           Open this address in Safari or Chrome on any iPad, phone or computer and sign in with the same username and password. Everything

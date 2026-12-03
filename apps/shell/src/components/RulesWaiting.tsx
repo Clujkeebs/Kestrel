@@ -22,7 +22,7 @@ export function RulesWaiting() {
   if (n === 0) return null;
   return (
     <div
-      className="mb-2 flex items-center gap-2 rounded-[12px] bg-white/[0.035] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]"
+      className="mb-2 flex items-center gap-2 rounded-[12px] bg-white/[0.035] px-3 py-2 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]"
       data-testid="rules-waiting"
     >
       <Scale className="size-3.5 shrink-0 text-accent" />

@@ -156,7 +156,7 @@ export function InitiativeCard() {
   const shown = more ? st.entries : st.entries.slice(0, 2);
 
   return (
-    <div className="mb-2 rounded-[12px] bg-white/[0.035] py-1.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]" data-testid="initiative">
+    <div className="mb-2 rounded-[12px] bg-white/[0.035] py-1.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" data-testid="initiative">
       <div className="flex items-center gap-2 px-3 pt-1">
         <h3 className="flex-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">On its own</h3>
         {st.enabled && !st.running && (
@@ -176,7 +176,7 @@ export function InitiativeCard() {
           className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] ${st.enabled ? "bg-accent" : "bg-white/15"}`}
         >
           <span
-            className={`absolute top-[2px] size-[14px] rounded-full bg-white transition-[left] ${st.enabled ? "left-[14px]" : "left-[2px]"}`}
+            className={`absolute top-[2px] size-[14px] rounded-full bg-[#fff] transition-[left] ${st.enabled ? "left-[14px]" : "left-[2px]"}`}
           />
         </button>
       </div>

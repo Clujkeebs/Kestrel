@@ -27,12 +27,12 @@ tokens.textContent = `
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
-:root { --k-accent: #ff5500; color: #ececef; font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:root { --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 /* A desktop widget is a card, not a column one word wide. */
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
-.k-glass { background: rgb(20 20 24); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06); }
-.k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: #9a9aa6; }
-.k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #ececef; background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); outline: none; }
+.k-glass { background: var(--color-raised); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.08), inset 0 1px 0 rgb(var(--k-hi) / 0.06); }
+.k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-mute); }
+.k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); outline: none; }
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
 html.k-app, html.k-app body, html.k-app #root { height: 100%; width: 100%; }
 html.k-app #root { display: block !important; }
@@ -40,31 +40,35 @@ html.k-app #root { display: block !important; }
    to style them (the reset leaves them invisible). Utilities still override these. */
 @layer base {
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), textarea, select {
-    min-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #ececef;
-    background-color: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); outline: none;
+    min-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink);
+    background-color: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .1); outline: none;
   }
   textarea { padding: 8px 10px; }
   input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
-  input::placeholder, textarea::placeholder { color: #7c7c88; }
+  input::placeholder, textarea::placeholder { color: var(--color-faint); }
   button { cursor: pointer; min-height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
-    color: #ececef; background-color: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
-  button:hover:not(:disabled) { background-color: rgb(255 255 255 / .1); }
+    color: var(--color-ink); background-color: rgb(var(--k-hi) / .06); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); }
+  button:hover:not(:disabled) { background-color: rgb(var(--k-hi) / .1); }
   button:disabled { opacity: .45; cursor: default; }
   input[type=checkbox], input[type=radio] { accent-color: var(--k-accent); }
   /* Dropdowns and dates drawn like the OS's own fields, not the browser's. */
   select { appearance: none; -webkit-appearance: none; padding-right: 28px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239a9aa6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 10px center; }
-  select option { background: #18181d; color: #ececef; }
+  select option { background: var(--color-raised); color: var(--color-ink); }
   input[type=date], input[type=time], input[type=datetime-local] { color-scheme: dark; }
   input[type=date]::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
 }
 /* An app's last row is never cut off by the window's bottom edge. */
 html.k-app #root { padding-bottom: 16px; box-sizing: border-box; overflow: auto; }
-.k-btn:hover { background-color: rgb(255 255 255 / .1); }
+.k-btn:hover { background-color: rgb(var(--k-hi) / .1); }
 .k-btn-accent { background-color: var(--k-accent); color: #0a0a0c; }
 .k-btn-accent:hover { background-color: color-mix(in oklab, var(--k-accent) 88%, white); }
-.k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: #ececef; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
+.k-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--color-ink); background: rgb(var(--k-hi) / .06); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); }
+/* Light looks (paper, daylight): white-on-dark overlays flip to black-on-light. */
+:root[data-theme="light"] { color-scheme: light; --k-hi: 0 0 0; --color-white: #000; --color-black: #fff; --color-line: color-mix(in oklab, var(--color-ink) 13%, var(--color-surface)); --color-ghost: color-mix(in oklab, var(--color-ink) 30%, var(--color-surface)); }
+:root[data-theme="light"] .k-input, :root[data-theme="light"] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), :root[data-theme="light"] textarea, :root[data-theme="light"] select { background-color: rgb(255 255 255 / .8); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
+:root[data-theme="light"] input[type=date], :root[data-theme="light"] input[type=time], :root[data-theme="light"] input[type=datetime-local] { color-scheme: light; }
 `;
 document.head.appendChild(tokens);
 

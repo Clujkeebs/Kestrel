@@ -65,7 +65,7 @@ export function RecipeReview({
       <div className="mt-0.5 text-[11px] text-faint">Remove anything you don't want. Typed values can become inputs.</div>
       <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto">
         {steps.map((s, i) => (
-          <div key={i} className="rounded-[8px] bg-black/25 px-2.5 py-1.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05)]">
+          <div key={i} className="rounded-[8px] bg-black/25 px-2.5 py-1.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
             <div className="flex items-start gap-2">
               <span className="mt-px font-mono text-[10px] text-faint tabular-nums">{i + 1}</span>
               <span className="min-w-0 flex-1 font-mono text-[11px] break-all text-ink/85">{describeStep(s)}</span>
