@@ -668,6 +668,35 @@ fn touches_payment(key: &str, v: &Value) -> bool {
     })
 }
 
+/// A run correcting an amount on an entry it just added (a bill made a few minutes ago with the
+/// wrong total): allowed, as long as it doesn't mark anything paid or unpaid.
+fn fixes_own_new_row(store: &crate::realms::RealmStore, i: &Value, now: i64) -> bool {
+    let Some(o) = i.get("changes").and_then(Value::as_object) else {
+        return false;
+    };
+    let marks = o.values().any(|v| {
+        v.is_boolean()
+            || v.as_str()
+                .is_some_and(|t| touches_payment("", &Value::String(t.into())))
+    });
+    if marks {
+        return false;
+    }
+    let Some(app) = find_app(store, i.get("app").and_then(Value::as_str).unwrap_or("")) else {
+        return false;
+    };
+    let data = store.app_data(&app.name).unwrap_or_default();
+    let id = i.get("id").and_then(Value::as_str).unwrap_or("");
+    data.iter()
+        .filter(|(k, _)| !k.starts_with("__"))
+        .filter_map(|(_, v)| serde_json::from_str::<Value>(v).ok())
+        .filter_map(|v| v.as_array().cloned())
+        .flatten()
+        .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+        .and_then(|x| x.get("createdAt").and_then(Value::as_i64))
+        .is_some_and(|t| now - t < 20 * 60_000)
+}
+
 /// A field the way they see it: its label in the app, else "amountOwed" → "amount owed".
 fn field_label(key: &str, labels: &[(String, String)]) -> String {
     if let Some((_, l)) = labels.iter().find(|(k, _)| k == key) {
@@ -1501,14 +1530,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "schedule_routine".into(),
-            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"days:mon,fri:HH:MM\" (those weekdays; \"days:mon,tue,wed,thu,fri:08:00\" for weekdays), \"monthly:<day>:HH:MM\" (that day of every month, e.g. \"monthly:1:09:00\" for the 1st; never a daily routine that checks the date), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on their kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. They can pause or delete it in the Routines app — just set it up.".into(),
+            description: "Schedule recurring work in this realm (Routines). kind \"recipe\" runs a saved Ghost-Tab recipe with fixed inputs; kind \"prompt\" runs an agent turn with the given instruction (using this conversation's model). schedule is \"every:<minutes>\" (15 or more), \"daily:HH:MM\" (24h, local), \"days:mon,fri:HH:MM\" (those weekdays; \"days:mon,tue,wed,thu,fri:08:00\" for weekdays), \"biweekly:fri:HH:MM\" (every other week on that day — use it for \"every other Friday\" or \"every two weeks\"), \"monthly:<day>:HH:MM\" (that day of every month, e.g. \"monthly:1:09:00\" for the 1st; never a daily routine that checks the date), \"on:email\" (runs when a new email matches inputs.from and/or inputs.subject — comma-separated words; the email is handed to the run) or \"on:webhook\" (runs when its private web address is called, e.g. from Zapier, IFTTT or a phone shortcut; the address shows in the Routines app). Use on:email for \"when an email from X comes in\". runner \"desktop\" runs while Kestrel is open; \"metal\" runs 24/7 on their kestrel-runner via encrypted sync. Unattended runs skip anything that needs approval and report it. They can pause or delete it in the Routines app — just set it up.".into(),
             schema: obj(
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["recipe", "prompt"] },
                     "target": { "type": "string", "description": "Recipe name, or the instruction for the agent — written in their own plain words (it shows in the Routines app): no code, storage keys or tool names" },
                     "inputs": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | monthly:<day>:HH:MM | on:email | on:webhook" },
+                    "schedule": { "type": "string", "description": "every:<minutes> | daily:HH:MM | days:mon,fri:HH:MM | biweekly:fri:HH:MM | monthly:<day>:HH:MM | on:email | on:webhook" },
                     "runner": { "type": "string", "enum": ["desktop", "metal"] }
                 }),
                 &["name", "kind", "target", "schedule"],
@@ -2724,7 +2753,10 @@ async fn execute(
             // Nobody's watching: whether someone has paid is theirs to say. A routine or a run
             // on its own never marks money paid or unpaid (one reset a month of payments, another
             // undid what they'd said in chat): it lists the change under Needs you instead.
-            if ctx.unattended && call.name == "update_app_item" {
+            if ctx.unattended
+                && call.name == "update_app_item"
+                && !fixes_own_new_row(&store, i, crate::realms::now_ms())
+            {
                 if let Some(o) = i.get("changes").and_then(Value::as_object) {
                     if let Some((k, _)) = o.iter().find(|(k, v)| touches_payment(k, v)) {
                         return Err(format!(

@@ -342,6 +342,7 @@ impl RealmStore {
             "guest",
             "family",
             "pet",
+            "dog",
             "cafe",
             "café",
             "business",

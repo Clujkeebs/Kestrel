@@ -41,6 +41,14 @@ export function describeSchedule(s: string): string {
             .join(", ");
     return `${label} at ${clock(days[2]!, days[3]!)}`;
   }
+  const biweekly = /^biweekly:([a-z,]+):(\d\d):(\d\d)$/.exec(s);
+  if (biweekly) {
+    const list = (biweekly[1] ?? "").split(",");
+    const label = WEEKDAYS.filter((d) => list.includes(d))
+      .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+      .join(", ");
+    return `every other ${label} at ${clock(biweekly[2]!, biweekly[3]!)}`;
+  }
   const monthly = /^monthly:(\d{1,2}):(\d\d):(\d\d)$/.exec(s);
   if (monthly) {
     const d = Number(monthly[1]);
@@ -207,7 +215,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   "": { label: "not run yet", tone: "text-faint" },
 };
 
-type Mode = "every" | "daily" | "days" | "monthly" | "email" | "webhook";
+type Mode = "every" | "daily" | "days" | "biweekly" | "monthly" | "email" | "webhook";
 interface Preset {
   name: string;
   prompt: string;
@@ -304,8 +312,8 @@ function NewRoutine({
             ? `every:${every}`
             : mode === "daily"
               ? `daily:${at}`
-              : mode === "days"
-                ? `days:${WEEKDAYS.filter((d) => days.includes(d)).join(",") || "mon"}:${at}`
+              : mode === "days" || mode === "biweekly"
+                ? `${mode}:${WEEKDAYS.filter((d) => days.includes(d)).join(",") || "mon"}:${at}`
                 : mode === "monthly"
                   ? `monthly:${dayOfMonth}:${at}`
                   : mode === "email"
@@ -386,6 +394,9 @@ function NewRoutine({
             <option value="days" className="bg-surface">
               On these days
             </option>
+            <option value="biweekly" className="bg-surface">
+              Every other week
+            </option>
             <option value="monthly" className="bg-surface">
               Monthly on
             </option>
@@ -405,7 +416,7 @@ function NewRoutine({
             <span className="text-[11.5px] text-faint">
               {inServer() ? "you get a private address after saving" : "needs your Kestrel server (a public address)"}
             </span>
-          ) : mode === "days" ? (
+          ) : mode === "days" || mode === "biweekly" ? (
             <div className="flex flex-wrap items-center gap-1">
               {WEEKDAYS.map((d) => (
                 <button

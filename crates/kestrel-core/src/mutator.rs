@@ -152,6 +152,41 @@ fn module_specifiers(source: &str) -> Option<Vec<(String, bool)>> {
 }
 
 /// Static safety checks. Returns a human-readable reason on rejection.
+/// `today().getDay()` and the like: the SDK's today() is text, so a Date method on it throws.
+fn date_method_on_today(source: &str) -> Option<String> {
+    let mut rest = source;
+    while let Some(at) = rest.find("today()") {
+        // Only the SDK's own today(), not someone's `isToday()`.
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + 7..].trim_start();
+        rest = &rest[at + 7..];
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$') {
+            continue;
+        }
+        if let Some(m) = after.strip_prefix('.') {
+            let name: String = m
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if name.starts_with("get")
+                || name.starts_with("set")
+                || matches!(
+                    name.as_str(),
+                    "toISOString"
+                        | "toDateString"
+                        | "toTimeString"
+                        | "toLocaleDateString"
+                        | "toLocaleTimeString"
+                        | "valueOf"
+                )
+            {
+                return Some(format!("{name}()"));
+            }
+        }
+    }
+    None
+}
+
 pub fn validate_source(source: &str) -> Result<(), RealmError> {
     if source.trim().is_empty() || source.len() > MAX_SOURCE {
         return Err(RealmError::Invalid(format!(
@@ -185,6 +220,11 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
                 }
             }
         }
+    }
+    if let Some(m) = date_method_on_today(source) {
+        return Err(RealmError::Invalid(format!(
+            "today() is a \"YYYY-MM-DD\" text, not a Date, so `today().{m}` breaks the widget. Use new Date() for the weekday or time, and daysUntil(d) / dueWithin(d, days) to compare dates."
+        )));
     }
     if !source.contains("export default") {
         return Err(RealmError::Invalid(
@@ -586,5 +626,18 @@ export default function ProfitToday() {
             .is_err());
         assert!(s.widgets().unwrap().is_empty());
         assert!(s.mutations(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn date_methods_on_today_text_are_caught() {
+        assert_eq!(
+            super::date_method_on_today("const d = today().getDay();").as_deref(),
+            Some("getDay()")
+        );
+        assert!(
+            super::date_method_on_today("const d = isToday().getDay(); today().slice(0, 4)")
+                .is_none()
+        );
+        assert!(super::date_method_on_today("new Date(today()).getDay()").is_none());
     }
 }

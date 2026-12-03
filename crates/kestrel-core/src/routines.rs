@@ -85,6 +85,8 @@ pub enum Schedule {
     Daily(u32, u32),
     /// "days:mon,thu:HH:MM": on those weekdays at that time (bit 0 = Monday).
     Days(u8, u32, u32),
+    /// "biweekly:fri:HH:MM": those weekdays every other week (two weeks after each run).
+    Biweekly(u8, u32, u32),
     /// "monthly:1:09:00": that day of every month at that time (a short month runs on its last day).
     Monthly(u32, u32, u32),
     /// "on:email": when a new email matches `inputs.from` / `inputs.subject`.
@@ -107,7 +109,7 @@ const MAX_EVENT_BYTES: usize = 8 * 1024;
 pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     let bad = || {
         RealmError::Invalid(
-            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
+            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"biweekly:fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
         )
     };
     match s.trim() {
@@ -124,7 +126,11 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
         }
         return Ok(Schedule::Every(m));
     }
-    if let Some(t) = s.trim().strip_prefix("days:") {
+    let (t, every_other) = match s.trim().strip_prefix("biweekly:") {
+        Some(t) => (Some(t), true),
+        None => (s.trim().strip_prefix("days:"), false),
+    };
+    if let Some(t) = t {
         let (days, time) = t.split_once(':').ok_or_else(bad)?;
         let (h, m) = time.split_once(':').ok_or_else(bad)?;
         let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
@@ -142,7 +148,9 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
         if mask == 0 {
             return Err(bad());
         }
-        return Ok(if mask == 0x7f {
+        return Ok(if every_other {
+            Schedule::Biweekly(mask, h, m)
+        } else if mask == 0x7f {
             Schedule::Daily(h, m)
         } else {
             Schedule::Days(mask, h, m)
@@ -183,8 +191,19 @@ pub fn next_after_in(s: Schedule, after: i64, zone: crate::clock::Zone) -> i64 {
         Schedule::OnEmail | Schedule::OnWebhook => after + 365 * 86_400_000,
         Schedule::Every(m) => after + m * 60_000,
         Schedule::Daily(h, m) => next_on(0x7f, h, m, after, zone),
-        Schedule::Days(mask, h, m) => next_on(mask, h, m, after, zone),
+        Schedule::Days(mask, h, m) | Schedule::Biweekly(mask, h, m) => {
+            next_on(mask, h, m, after, zone)
+        }
         Schedule::Monthly(d, h, m) => next_monthly(d, h, m, after, zone),
+    }
+}
+
+/// The run after one that just started at `now`: an every-other-week routine skips a week.
+pub fn next_after_run(s: Schedule, now: i64, zone: crate::clock::Zone) -> i64 {
+    let next = next_after_in(s, now, zone);
+    match s {
+        Schedule::Biweekly(..) => next + 7 * 86_400_000,
+        _ => next,
     }
 }
 
@@ -264,6 +283,14 @@ pub fn describe_schedule(s: &str) -> String {
                 days.join(", ")
             };
             format!("{days} at {}", clock(h, m))
+        }
+        Ok(Schedule::Biweekly(mask, h, m)) => {
+            let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            let days: Vec<&str> = (0..7)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| names[i])
+                .collect();
+            format!("every other {} at {}", days.join(", "), clock(h, m))
         }
         Ok(Schedule::Monthly(d, h, m)) => {
             let nth = match d {
@@ -478,9 +505,16 @@ impl RealmStore {
         for r in list {
             if let Ok(sched) = parse_schedule(&r.schedule) {
                 if !sched.is_event() {
+                    let mut next = next_after_in(sched, now, zone);
+                    // Every other week: keep the week it was on.
+                    if matches!(sched, Schedule::Biweekly(..))
+                        && r.next_run_at.is_some_and(|old| old > next + 3 * 86_400_000)
+                    {
+                        next += 7 * 86_400_000;
+                    }
                     db.execute(
                         "UPDATE routines SET next_run_at=?2 WHERE id=?1",
-                        params![r.id, next_after_in(sched, now, zone)],
+                        params![r.id, next],
                     )?;
                     n += 1;
                 }
@@ -520,7 +554,7 @@ impl RealmStore {
                     )?;
                     (waiting > 1).then_some(now)
                 }
-                Ok(sched) => Some(next_after_in(sched, now, zone)),
+                Ok(sched) => Some(next_after_run(sched, now, zone)),
                 Err(_) => Some(now + 86_400_000),
             };
             tx.execute(
@@ -984,11 +1018,24 @@ impl RoutineHost {
             }
             "prompt" => {
                 let p = Provider::parse(&r.provider).ok_or("Unknown provider.")?;
+                let zone = self.store.zone();
+                let now = zone.now_wall();
+                let last = r
+                    .last_run_at
+                    .and_then(|t| zone.wall(t))
+                    .map(|w| w.format("%A %B %-d at %-I:%M %p").to_string())
+                    .unwrap_or_else(|| "never".into());
                 let context = format!(
-                    "This is the routine \"{}\" ({}), running unattended at {}. Nobody is watching: do the task with your tools, then reply with a short report of the results (what you found, made or changed), not your steps (no \"the folder didn't exist, so I created it\"). Actions that need approval will be declined automatically — list them under \"Needs you\". Don't save memories about the run itself.",
+                    "This is the routine \"{}\" ({}), running unattended now: {} ({}). It last ran {last}. Nobody is watching: do the task with your tools, then reply with a short report of the results (what you found, made or changed), not your steps (no \"the folder didn't exist, so I created it\"). Actions that need approval will be declined automatically — list them under \"Needs you\". Don't save memories about the run itself. \
+Today is the date of this run even if it's not the scheduled day (it may have been started by hand): date everything you add today, and never call today another day. Read the apps first: entries already made today or for this same period mean that part is done — don't add them again, and count them when you say when it last happened. Work every amount out from the entries themselves (count each one, including today's), and check your own totals before adding; if you notice an entry you just added is wrong, correct it with update_app_item. How long a bill has been unpaid counts from the day it was sent, not its due date. Refer to apps and widgets by the names they see (\"Unpaid bills\"), never code names.",
                     r.name,
                     describe_schedule(&r.schedule),
-                    self.store.zone().now_wall().format("%A %Y-%m-%d %H:%M")
+                    now.format("%A %B %-d, %Y, %-I:%M %p"),
+                    match chrono::Timelike::hour(&now) {
+                        0..=11 => "morning",
+                        12..=16 => "afternoon",
+                        _ => "evening",
+                    }
                 );
                 let event = if parse_schedule(&r.schedule).is_ok_and(|s| s.is_event()) {
                     self.store.take_event(&r.id).map_err(|e| e.to_string())?
@@ -1331,6 +1378,21 @@ mod tests {
             "weekdays at 8:00 AM"
         );
         assert!(parse_schedule("days:funday:09:00").is_err());
+        assert_eq!(
+            parse_schedule("biweekly:fri:17:00").unwrap(),
+            Schedule::Biweekly(1 << 4, 17, 0)
+        );
+        assert_eq!(
+            describe_schedule("biweekly:fri:17:00"),
+            "every other Fri at 5:00 PM"
+        );
+        let z = crate::clock::Zone::Machine;
+        let b = Schedule::Biweekly(1 << 4, 17, 0);
+        let first = next_after_in(b, now, z);
+        assert!(first > now && first <= now + 8 * 86_400_000);
+        let second = next_after_run(b, first, z);
+        let gap = second - first;
+        assert!((13 * 86_400_000..=15 * 86_400_000).contains(&gap), "{gap}");
         let n = next_after(Schedule::Days(1 << 4, 9, 0), now);
         assert_eq!(
             parse_schedule("monthly:1:09:00").unwrap(),

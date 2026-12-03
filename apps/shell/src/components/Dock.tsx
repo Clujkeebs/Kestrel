@@ -125,9 +125,9 @@ function homeMenu(): MenuItem[] {
 
 /** Phones get smaller tiles so every app fits without scrolling the dock. */
 const PHONE = typeof window !== "undefined" && window.innerWidth < 500;
-const BASE = PHONE ? 32 : 46;
+const BASE_SIZE = PHONE ? 32 : 46;
 const MAG = 0.42;
-const REACH = BASE * 2.6;
+const REACH = BASE_SIZE * 2.6;
 
 function Tile({
   id,
@@ -141,6 +141,7 @@ function Tile({
   anchorKey,
   tileRef,
   shortLabel,
+  base: BASE = BASE_SIZE,
 }: {
   id: string;
   size: number;
@@ -155,6 +156,8 @@ function Tile({
   tileRef: (el: HTMLElement | null) => void;
   /** The word under the icon (defaults to the full label). */
   shortLabel?: string;
+  /** Tile size at rest (phones shrink it so every tile fits on the screen). */
+  base?: number;
 }) {
   const [hover, setHover] = useState(false);
   const [bounce, setBounce] = useState(0);
@@ -310,6 +313,11 @@ export function Dock() {
     .slice(0, PHONE ? 4 : 6)
     .map((a) => ({ name: a.name, title: a.title }));
   for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
+  // Phones: every tile fits across the screen (a dock wider than the phone cut off Settings).
+  const tileCount = 1 + pinned.length + DOCK_ORDER.filter(shown).length + DOCK_SYSTEM.length;
+  const BASE = PHONE
+    ? Math.max(24, Math.min(BASE_SIZE, Math.floor((window.innerWidth - 16 - 12 - 12 - 4 * (tileCount + 1)) / tileCount)))
+    : BASE_SIZE;
   const unpin = (name: string) => {
     const next = [...new Set([...hidden, name])];
     writeHidden(next);
@@ -327,6 +335,7 @@ export function Dock() {
     return (
       <Tile
         key={id}
+        base={BASE}
         id={id}
         size={size}
         label={app.arrivesIn ? `${app.name} · ${app.arrivesIn}` : app.name}
@@ -358,6 +367,7 @@ export function Dock() {
     return (
       <Tile
         key={key}
+        base={BASE}
         id={key}
         size={size}
         label={title}
@@ -390,6 +400,7 @@ export function Dock() {
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile
+        base={BASE}
         id="home"
         size={BASE * (scales.home ?? 1)}
         label="Home"
