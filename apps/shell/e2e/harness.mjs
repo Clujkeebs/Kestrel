@@ -1027,6 +1027,12 @@ function installFakeTauri() {
 
 /** Open a built-in app from the dock (the desktop starts with no windows). */
 export async function dockOpen(page, name) {
-  await page.locator(`nav[aria-label=Dock] button[aria-label="${name}"]`).first().click();
+  const tile = page.locator(`nav[aria-label=Dock] button[aria-label="${name}"]`).first();
+  if (await tile.count()) await tile.click();
+  else {
+    // A phone's dock keeps a few apps; the rest open from All apps.
+    await page.locator('nav[aria-label=Dock] button[aria-label="All apps"]').click();
+    await page.locator(`[role=dialog][aria-label="All apps"] button[aria-label="${name}"]`).click();
+  }
   await page.waitForTimeout(500);
 }

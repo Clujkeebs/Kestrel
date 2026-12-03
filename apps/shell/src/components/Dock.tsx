@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { House } from "lucide-react";
+import { createPortal } from "react-dom";
+import { House, LayoutGrid } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
 import type { AppId } from "../apps/types";
@@ -123,9 +124,11 @@ function homeMenu(): MenuItem[] {
   return items;
 }
 
-/** Phones get smaller tiles so every app fits without scrolling the dock. */
+/** Phones keep a short dock (Home, your newest apps, Browser, Files, All apps) at a size a thumb can hit. */
 const PHONE = typeof window !== "undefined" && window.innerWidth < 500;
-const BASE_SIZE = PHONE ? 32 : 46;
+const BASE_SIZE = 46;
+/** Built-in apps that keep a tile on a phone's dock; the rest live under All apps. */
+const PHONE_DOCK: AppId[] = ["browser", "files"];
 const MAG = 0.42;
 const REACH = BASE_SIZE * 2.6;
 
@@ -204,7 +207,7 @@ function Tile({
       {/* Phones show icons only, like a phone's own dock: names don't fit ten across. Long-press shows the name. */}
       <span
         className={`tracking-[0.01em] transition-colors ${
-          PHONE ? "hidden" : "mt-[3px] block max-w-[54px] truncate text-center text-[10.5px] leading-[13px]"
+          PHONE ? "hidden" : "mt-[3px] block max-w-[70px] truncate text-center text-[10.5px] leading-[13px]"
         } ${running ? "text-ink" : "text-mute"} cursor-default`}
         aria-hidden
         // The name is part of the tile: clicking it opens the app too.
@@ -310,11 +313,14 @@ export function Dock() {
   const pinned = [...built]
     .filter((a) => !hidden.includes(a.name))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, PHONE ? 4 : 6)
+    .slice(0, PHONE ? 3 : 6)
     .map((a) => ({ name: a.name, title: a.title }));
-  for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
+  // On a phone, apps beyond the newest three open from All apps.
+  if (!PHONE) for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });
+  const [library, setLibrary] = useState(false);
+  const dockApps = PHONE ? PHONE_DOCK.filter(shown) : DOCK_ORDER.filter(shown);
   // Phones: every tile fits across the screen (a dock wider than the phone cut off Settings).
-  const tileCount = 1 + pinned.length + DOCK_ORDER.filter(shown).length + DOCK_SYSTEM.length;
+  const tileCount = 1 + pinned.length + dockApps.length + (PHONE ? 1 : DOCK_SYSTEM.length);
   // The estimate misses tile padding and separators: measure, and shrink until nothing is cut off.
   const [squeeze, setSqueeze] = useState(0);
   const BASE = PHONE
@@ -335,6 +341,18 @@ export function Dock() {
     setScales({});
     setMenu({ label, items: items(), at });
   };
+  const launchApp = (id: AppId) => {
+    const app = APPS[id];
+    // Clicking a running app with only minimized windows restores the most recent one.
+    const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
+    const visible = wins.filter((w) => !w.minimized);
+    if (wins.length && !visible.length && !app.launch) {
+      const last = wins.sort((a, b) => b.z - a.z)[0]!;
+      useWindows.getState().focus(last.id);
+    } else if (visible.length && !app.singleton) {
+      useWindows.getState().focus(visible.sort((a, b) => b.z - a.z)[0]!.id);
+    } else openApp(id);
+  };
   const appTile = (id: AppId) => {
     const app = APPS[id];
     const Icon = app.icon;
@@ -352,17 +370,7 @@ export function Dock() {
         anchorKey={`app:${id}`}
         tileRef={refFor(id)}
         onMenu={app.launch || app.arrivesIn ? undefined : openMenu(`${app.name} menu`, () => dockMenu(id))}
-        onClick={() => {
-          // Clicking a running app with only minimized windows restores the most recent one.
-          const wins = Object.values(useWindows.getState().windows).filter((w) => w.appId === id && !w.closing);
-          const visible = wins.filter((w) => !w.minimized);
-          if (wins.length && !visible.length && !app.launch) {
-            const last = wins.sort((a, b) => b.z - a.z)[0]!;
-            useWindows.getState().focus(last.id);
-          } else if (visible.length && !app.singleton) {
-            useWindows.getState().focus(visible.sort((a, b) => b.z - a.z)[0]!.id);
-          } else openApp(id);
-        }}
+        onClick={() => launchApp(id)}
       >
         <Icon style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
@@ -429,10 +437,113 @@ export function Dock() {
       {pinned.length > 0 && (
         <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       )}
-      {DOCK_ORDER.filter(shown).map(appTile)}
+      {dockApps.map(appTile)}
       {menu && <PopMenu above center at={menu.at} label={menu.label} onClose={closeMenu} items={menu.items} />}
-      <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
-      {DOCK_SYSTEM.map(appTile)}
+      {PHONE ? (
+        <Tile
+          base={BASE}
+          id="library"
+          size={BASE}
+          label="All apps"
+          running={false}
+          anchorKey="app:library"
+          tileRef={refFor("library")}
+          onClick={() => setLibrary(true)}
+        >
+          <LayoutGrid style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
+        </Tile>
+      ) : (
+        <>
+          <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
+          {DOCK_SYSTEM.map(appTile)}
+        </>
+      )}
+      {library && (
+        <AppLibrary
+          built={[...built]
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .map((a) => ({ name: a.name, title: a.title, open: openNames.has(a.name) }))}
+          apps={[...DOCK_ORDER, ...DOCK_SYSTEM].filter(shown)}
+          running={running}
+          onClose={() => setLibrary(false)}
+          onApp={(id) => {
+            setLibrary(false);
+            launchApp(id);
+          }}
+          onBuilt={(name) => {
+            setLibrary(false);
+            void openForged(name);
+          }}
+        />
+      )}
     </nav>
+  );
+}
+
+/** A phone's full app list: every app with its name, four across, like a phone's home screen. */
+function AppLibrary({
+  built,
+  apps,
+  running,
+  onClose,
+  onApp,
+  onBuilt,
+}: {
+  built: { name: string; title: string; open: boolean }[];
+  apps: AppId[];
+  running: string[];
+  onClose: () => void;
+  onApp: (id: AppId) => void;
+  onBuilt: (name: string) => void;
+}) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  const cell = (key: string, label: string, open: boolean, icon: ReactNode, run: () => void) => (
+    <button
+      key={key}
+      aria-label={label}
+      onClick={run}
+      className="flex min-w-0 flex-col items-center gap-1.5 rounded-[14px] py-2 active:bg-white/[0.06]"
+    >
+      <span className="relative grid size-[56px] place-items-center rounded-[28%] bg-gradient-to-b from-[var(--k-tile-hi)] to-[var(--k-tile-lo)] text-ink/90 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.09),0_6px_16px_rgb(0_0_0/0.35)]">
+        {icon}
+        {open && <span className="absolute -bottom-[6px] size-[4px] rounded-full bg-accent" />}
+      </span>
+      <span className="w-full truncate text-center text-[11.5px] leading-[14px] text-ink/85">{label}</span>
+    </button>
+  );
+  // On the body: the dock's own slide-in transform would pin a fixed sheet to the dock.
+  return createPortal(
+    <div className="fixed inset-0 z-[9001]" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label="All apps"
+        onClick={(e) => e.stopPropagation()}
+        className="k-glass-strong k-shadow-pop absolute right-2 bottom-[88px] left-2 max-h-[70vh] animate-k-fade overflow-y-auto rounded-[22px] p-3 [scrollbar-width:none]"
+      >
+        {built.length > 0 && (
+          <>
+            <div className="k-label mb-1 px-1">Your apps</div>
+            <div className="mb-3 grid grid-cols-4 gap-1">
+              {built.map((b) =>
+                cell(`built:${b.name}`, b.title, b.open, <AppMark name={b.name} title={b.title} size={30} />, () => onBuilt(b.name)),
+              )}
+            </div>
+          </>
+        )}
+        <div className="k-label mb-1 px-1">Kestrel</div>
+        <div className="grid grid-cols-4 gap-1">
+          {apps.map((id) => {
+            const app = APPS[id];
+            const Icon = app.icon;
+            return cell(id, app.name, running.includes(id), <Icon className="size-[25px]" strokeWidth={1.6} />, () => onApp(id));
+          })}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

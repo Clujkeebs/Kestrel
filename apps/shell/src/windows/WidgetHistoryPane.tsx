@@ -22,6 +22,7 @@ export function WidgetHistoryPane() {
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<MutationDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showCode, setShowCode] = useState(false);
 
   useEffect(() => {
     void useMutations.getState().load();
@@ -89,8 +90,8 @@ export function WidgetHistoryPane() {
       {history.length === 0 ? (
         <p className="text-[12.5px] text-faint">No changes yet.</p>
       ) : (
-        <div className="flex min-h-0 gap-4">
-          <ol className="w-[280px] shrink-0 space-y-0.5" aria-label="Widget history">
+        <div className="flex min-h-0 flex-col gap-4 sm:flex-row">
+          <ol className="w-full shrink-0 sm:w-[280px] space-y-0.5" aria-label="Widget history">
             {history.map((m) => (
               <li key={m.id}>
                 <button
@@ -123,26 +124,47 @@ export function WidgetHistoryPane() {
                     <RotateCcw className="size-3.5" strokeWidth={1.75} /> Undo this change
                   </button>
                 </div>
-                <pre className="max-h-[300px] overflow-auto rounded-[8px] bg-black/30 p-2.5 font-mono text-[11px] leading-[1.55]">
-                  {diffLines(detail.before ?? "", detail.after ?? "").map((l, i) => (
-                    <div
-                      key={i}
-                      className={
-                        l.kind === "add"
-                          ? "bg-accent/10 text-ink"
-                          : l.kind === "del"
-                            ? "text-mute line-through decoration-white/20"
-                            : "text-faint"
-                      }
-                    >
-                      {l.kind === "add" ? "+ " : l.kind === "del" ? "− " : "  "}
-                      {l.text}
-                    </div>
-                  ))}
-                </pre>
+                {(() => {
+                  const lines = diffLines(detail.before ?? "", detail.after ?? "");
+                  const added = lines.filter((l) => l.kind === "add").length;
+                  const removed = lines.filter((l) => l.kind === "del").length;
+                  const asked = detail.mutation.prompt.replace(/^agent: /, "").trim();
+                  return (
+                    <p className="mb-3 text-[12.5px] leading-relaxed text-mute">
+                      {detail.mutation.action === "created"
+                        ? "Kestrel built this widget"
+                        : detail.mutation.action === "removed"
+                          ? "Kestrel removed this widget"
+                          : "Kestrel changed this widget"}
+                      {asked ? <> after you asked: “{asked}”</> : null}. {added + removed > 0 && `${added + removed} lines changed.`}
+                    </p>
+                  );
+                })()}
+                <button className="k-btn mb-2 !h-7 !text-[11.5px]" aria-expanded={showCode} onClick={() => setShowCode((v) => !v)}>
+                  {showCode ? "Hide code" : "Show code"}
+                </button>
+                {showCode && (
+                  <pre className="max-h-[300px] overflow-auto rounded-[8px] bg-black/30 p-2.5 font-mono text-[11px] leading-[1.55]">
+                    {diffLines(detail.before ?? "", detail.after ?? "").map((l, i) => (
+                      <div
+                        key={i}
+                        className={
+                          l.kind === "add"
+                            ? "bg-accent/10 text-ink"
+                            : l.kind === "del"
+                              ? "text-mute line-through decoration-white/20"
+                              : "text-faint"
+                        }
+                      >
+                        {l.kind === "add" ? "+ " : l.kind === "del" ? "− " : "  "}
+                        {l.text}
+                      </div>
+                    ))}
+                  </pre>
+                )}
               </div>
             ) : (
-              <p className="pt-1 text-[12px] text-faint">Pick a change to see exactly what it did.</p>
+              <p className="pt-1 text-[12px] text-faint">Pick a change to see what it did.</p>
             )}
           </div>
         </div>

@@ -1184,7 +1184,24 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
         let Some(end) = arg[1..].find(q) else {
             continue;
         };
-        let app = find_app(store, &arg[1..1 + end])?;
+        let asked = &arg[1..1 + end];
+        let Some(app) = find_app(store, asked) else {
+            // Reading an app that isn't there: the box would just say "nothing to show yet".
+            let names: Vec<String> = store
+                .apps()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| format!("\"{}\"", a.name))
+                .collect();
+            return Some(if names.is_empty() {
+                format!("Not saved: the widget reads an app called \"{asked}\", and they have no apps yet. Build the app first (create_app), then the widget.")
+            } else {
+                format!(
+                    "Not saved: the widget reads an app called \"{asked}\", and there's no such app. Their apps are: {}. Read one of these by that exact name.",
+                    names.join(", ")
+                )
+            });
+        };
         keys.extend(app_field_keys(&app.source).into_iter().map(|(k, _)| k));
         apps.push(app.title);
     }
@@ -1271,6 +1288,182 @@ fn fix_due(call: &ToolCall, ask: &str, today: chrono::NaiveDate) -> Option<ToolC
         name: call.name.clone(),
         input,
     })
+}
+
+/// For `schedule_routine`: they asked for certain days ("every weekday at 7", "Sunday evening")
+/// and the model saved it as daily. The clause of their messages that talks about this routine
+/// wins: its days replace "daily", keeping the model's time. `None` = leave the call as it is.
+fn fix_schedule(call: &ToolCall, said: &str) -> Option<ToolCall> {
+    if call.name != "schedule_routine" {
+        return None;
+    }
+    let schedule = call.input.get("schedule").and_then(|v| v.as_str())?;
+    let time = schedule.trim().strip_prefix("daily:")?;
+    let words = |t: &str| -> Vec<String> {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 4)
+            .map(|w| w.trim_end_matches('s').to_string())
+            .collect()
+    };
+    const SKIP: [&str; 12] = [
+        "every", "routine", "list", "send", "each", "morning", "evening", "night", "week",
+        "weekday", "sunday", "with",
+    ];
+    let mine: Vec<String> = words(&format!(
+        "{} {}",
+        s(&call.input, "name"),
+        s(&call.input, "target")
+    ))
+    .into_iter()
+    .filter(|w| !SKIP.contains(&w.as_str()))
+    .collect();
+    let lower = said.to_lowercase();
+    let best = lower
+        .split(['.', ';', '\n', '?', '!'])
+        .map(|c| (words(c).iter().filter(|w| mine.contains(w)).count(), c))
+        .filter(|(n, _)| *n > 0)
+        .max_by_key(|(n, _)| *n)?
+        .1;
+    if ["every day", "daily", "each day", "7 days"]
+        .iter()
+        .any(|k| best.contains(k))
+    {
+        return None;
+    }
+    const NAMES: [&str; 7] = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    let mut mask = 0u8;
+    if best.contains("weekday") || best.contains("mon-fri") || best.contains("monday to friday") {
+        mask |= 0b001_1111;
+    }
+    if best.contains("weekend") {
+        mask |= 0b110_0000;
+    }
+    for (i, d) in NAMES.iter().enumerate() {
+        if best.contains(d) {
+            mask |= 1 << i;
+        }
+    }
+    if mask == 0 || mask == 0x7f {
+        return None;
+    }
+    let days: Vec<&str> = NAMES
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| mask & (1 << i) != 0)
+        .map(|(_, d)| &d[..3])
+        .collect();
+    let mut input = call.input.clone();
+    input["schedule"] = Value::String(format!("days:{}:{}", days.join(","), time.trim()));
+    Some(ToolCall {
+        id: call.id.clone(),
+        name: call.name.clone(),
+        input,
+    })
+}
+
+/// A sentence that narrates the machinery instead of telling them something: "First let me see
+/// the Supplies app's structure.", "I need to actually build the widget — I mentioned it but
+/// didn't call the tool." Dropped from what they read (the persona asks too; this makes sure).
+fn is_narration(sentence: &str) -> bool {
+    let t = sentence
+        .trim()
+        .trim_start_matches(['*', '_', '-', '•', ' '])
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    if t.starts_with("let me know") {
+        return false;
+    }
+    const START: [&str; 14] = [
+        "let me ",
+        "first let me ",
+        "first, let me ",
+        "now let me ",
+        "now, let me ",
+        "ok, let me ",
+        "okay, let me ",
+        "alright, let me ",
+        "i need to actually ",
+        "i need to first ",
+        "first i need to ",
+        "first, i need to ",
+        "let's check ",
+        "let's look ",
+    ];
+    const ANY: [&str; 5] = [
+        "didn't call the tool",
+        "didn't actually call",
+        "without calling the tool",
+        "i mentioned it but",
+        "the build tools",
+    ];
+    START.iter().any(|p| t.starts_with(p)) || ANY.iter().any(|p| t.contains(p))
+}
+
+/// End of each whole sentence in `t` (just past its stop and the space after it, or a newline).
+fn sentence_ends(t: &str) -> Vec<usize> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    for i in 0..b.len() {
+        if b[i] == b'\n' {
+            out.push(i + 1);
+        } else if matches!(b[i], b'.' | b'!' | b'?') && b.get(i + 1) == Some(&b' ') {
+            out.push(i + 2);
+        }
+    }
+    out
+}
+
+/// `t` without its narrating sentences.
+fn without_narration(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut from = 0;
+    let mut ends = sentence_ends(t);
+    ends.push(t.len());
+    for end in ends {
+        if end <= from {
+            continue;
+        }
+        let piece = &t[from..end];
+        if !is_narration(piece) {
+            out.push_str(piece);
+        } else if piece.ends_with('\n') && !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        from = end;
+    }
+    out
+}
+
+/// Streams text a sentence at a time so narrating sentences never reach the screen.
+#[derive(Default)]
+struct Narration {
+    buf: String,
+}
+
+impl Narration {
+    fn feed(&mut self, d: &str) -> String {
+        self.buf.push_str(d);
+        match sentence_ends(&self.buf).last() {
+            Some(&cut) => {
+                let ready: String = self.buf.drain(..cut).collect();
+                without_narration(&ready)
+            }
+            None => String::new(),
+        }
+    }
+
+    fn flush(&mut self) -> String {
+        without_narration(&std::mem::take(&mut self.buf))
+    }
 }
 
 /// A request with several parts ("buy the domain, and grab the handle").
@@ -3747,6 +3940,19 @@ pub async fn run(
                 .to_string()
         })
         .unwrap_or_default();
+    // What they said lately, for checks that look past the last message (setup asks across
+    // several answers, then a bare "build it").
+    let user_said: String = {
+        let mut said: Vec<&str> = history
+            .iter()
+            .rev()
+            .filter(|m| m.role == Role::User)
+            .take(8)
+            .map(|m| m.content.rsplit("\n\n---\n\n").next().unwrap_or(&m.content))
+            .collect();
+        said.reverse();
+        said.join("\n")
+    };
     // They asked for a look earlier in this conversation ("Light, please" during setup): a
     // later go-ahead ("skip the widget, the rest is fine") may carry it out.
     let look_asked_before = {
@@ -3925,6 +4131,7 @@ pub async fn run(
             }
         }
         let mut prepared: Vec<String> = Vec::new();
+        let mut narration = Narration::default();
         let turn = {
             let mut on_delta = |d: &str| match crate::turn::parse_tool_mark(d) {
                 // The model started a tool call: show the step now, while its input is written.
@@ -3941,13 +4148,22 @@ pub async fn run(
                         output: None,
                     });
                 }
-                None => events.text(d),
+                None => {
+                    let shown = narration.feed(d);
+                    if !shown.is_empty() {
+                        events.text(&shown);
+                    }
+                }
             };
             tokio::select! {
                 _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
                 r = gw.turn_resilient(p, &model, system, &messages, &specs, cred, &mut on_delta) => r,
             }
         };
+        let rest = narration.flush();
+        if !rest.is_empty() {
+            events.text(&rest);
+        }
         // The connection broke after actions already ran: report what was done, not an error.
         let turn = match turn {
             Ok(t) => t,
@@ -3987,7 +4203,7 @@ pub async fn run(
         total.input_tokens += turn.usage.input_tokens;
         total.cached_tokens += turn.usage.cached_tokens;
         total.output_tokens += turn.usage.output_tokens;
-        text.push_str(&turn.text);
+        text.push_str(&without_narration(&turn.text));
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
             // "Added to Orders: Umbreon, $780" with no call that changed Orders: the sale
@@ -4108,7 +4324,7 @@ pub async fn run(
                 messages.push(text_message(
                     "user",
                     &format!(
-                        "[Kestrel system] You stopped before the job was done.{} Keep going: do the remaining steps now with your tools, without asking. Don't repeat a report you already wrote: report only what you do now, in a line each. If it's all already done, reply with exactly [Done in this reply: nothing more] and nothing else.",
+                        "[Kestrel system] You stopped before the job was done.{} Keep going: do the remaining steps now with your tools, without asking. Don't repeat a report you already wrote, and don't mention this reminder or explain yourself: report only what you do now, in a line each. If it's all already done, reply with exactly [Done in this reply: nothing more] and nothing else.",
                         if missing.is_empty() { String::new() } else { format!(" Still missing: {}.", missing.join("; ")) }
                     ),
                 ));
@@ -4160,7 +4376,9 @@ pub async fn run(
             }
             // The operator named one day and the model's date disagrees: their words win.
             let fixed;
-            let call = match fix_due(call, &latest_ask, ctx.today()) {
+            let call = match fix_due(call, &latest_ask, ctx.today())
+                .or_else(|| fix_schedule(call, &user_said))
+            {
                 Some(c) => {
                     fixed = c;
                     &fixed
@@ -4362,7 +4580,8 @@ pub async fn run(
                     if *err {
                         None
                     } else {
-                        let fixed = fix_due(c, &latest_ask, ctx.today());
+                        let fixed = fix_due(c, &latest_ask, ctx.today())
+                            .or_else(|| fix_schedule(c, &user_said));
                         self_report(fixed.as_ref().unwrap_or(c), out, ctx.today())
                     }
                 })
@@ -5351,6 +5570,71 @@ mod tests {
         assert!(!err, "{out}");
         assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn narration_never_reaches_them() {
+        let t = "I need to actually build the widget — I mentioned it but didn't call the tool. Let me create it now.\nYour Today's grooms box now shows 3 appointments. Let me know if you want addresses.";
+        assert_eq!(
+            without_narration(t),
+            "Your Today's grooms box now shows 3 appointments. Let me know if you want addresses."
+        );
+        let mut n = Narration::default();
+        let mut shown = String::new();
+        for piece in [
+            "First let me see the Supplies ",
+            "app. You spent $48.50 on",
+            " supplies. Done.",
+        ] {
+            shown.push_str(&n.feed(piece));
+        }
+        shown.push_str(&n.flush());
+        assert_eq!(shown, "You spent $48.50 on supplies. Done.");
+    }
+
+    #[test]
+    fn routine_days_follow_what_they_said() {
+        let said = "Send me the route list every weekday at 7am. And every Sunday evening send me who hasn't paid yet.\nRemind me every day at 6pm to restock.";
+        let sched = |name: &str, target: &str, schedule: &str| {
+            fix_schedule(
+                &call(
+                    "schedule_routine",
+                    json!({ "name": name, "target": target, "schedule": schedule }),
+                ),
+                said,
+            )
+            .map(|c| c.input["schedule"].as_str().unwrap().to_string())
+        };
+        assert_eq!(
+            sched(
+                "Morning route",
+                "List today's appointments in route order",
+                "daily:07:00"
+            )
+            .as_deref(),
+            Some("days:mon,tue,wed,thu,fri:07:00")
+        );
+        assert_eq!(
+            sched(
+                "Weekly unpaid",
+                "List clients who haven't paid",
+                "daily:20:00"
+            )
+            .as_deref(),
+            Some("days:sun:20:00")
+        );
+        assert_eq!(
+            sched("Restock reminder", "Remind me to restock", "daily:18:00"),
+            None
+        );
+        assert_eq!(
+            sched(
+                "Weekly unpaid",
+                "List clients who haven't paid",
+                "days:sun:19:00"
+            ),
+            None
+        );
     }
 
     #[test]

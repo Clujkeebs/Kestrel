@@ -48,6 +48,8 @@ export function today(): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+/** `today()` under a name the list's own `today` doesn't hide. */
+const todayLocal = today;
 
 /** Midnight of a date given as 2026-12-07, "Dec 7", "12/7/2026" or a timestamp; null if it isn't one. */
 function dayOf(d: unknown): Date | null {
@@ -381,12 +383,43 @@ function plural(w: string): string {
   return w + "s";
 }
 
+/** A plain "Time" / "Start time" field: shown as 2:00 PM, picked with the device's time picker. */
+function isTimeField(f: FieldDef): boolean {
+  if (f.type && f.type !== "text") return false;
+  const t = `${f.key} ${f.label ?? ""}`;
+  return /(^|[^a-z])(time|start|slot)([^a-z]|$)/i.test(t) && !/times|timeline|lifetime|overtime|spent|hours/i.test(t);
+}
+
+/** "2:00 PM", "14:00", "9am" → minutes after midnight; null if it isn't a time. */
+export function minutesOf(v: unknown): number | null {
+  const m = String(v ?? "")
+    .trim()
+    .match(/^(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?$/i);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  const ap = m[3]?.[0]?.toLowerCase();
+  if (ap === "p" && h < 12) h += 12;
+  if (ap === "a" && h === 12) h = 0;
+  if (h > 23 || min > 59 || (!ap && !m[2])) return null;
+  return h * 60 + min;
+}
+
+function clockText(mins: number): string {
+  const h = Math.floor(mins / 60);
+  return `${h % 12 || 12}:${String(mins % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
 function fieldValue(f: FieldDef, raw: unknown) {
   // Not worked out yet (a profit before it sells): a dash, not "$0.00".
   if (raw === undefined || raw === null || raw === "") return "—";
   if (f.type === "money") return money(raw);
   if (f.type === "date") return shortDate(raw);
   if (f.type === "checkbox") return raw ? "Yes" : "No";
+  if (isTimeField(f)) {
+    const m = minutesOf(raw);
+    if (m != null) return clockText(m);
+  }
   return raw === undefined || raw === "" ? "—" : String(raw);
 }
 
@@ -523,7 +556,7 @@ export function Tracker({
   // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that
   // means it's finished (paid, done, shipped…). No setup needed in the app's code.
   const dueField = fields.find((f) => f.type === "date" && /due|deadline|ship|by\b|until|expires/i.test(`${f.key} ${f.label}`));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
   const finished = /^(paid|done|shipped|closed|complete|completed|cancel+ed|delivered|archived|no|sold out|returned)$/i;
   const isLate = (x: Record<string, unknown>) => {
     if (!dueField) return false;
@@ -580,7 +613,10 @@ export function Tracker({
         const dated = (x: Record<string, unknown>) => (key(x) === "9999" ? "0000" : key(x));
         return [...picked].sort((p, q) => dated(q).localeCompare(dated(p)));
       }
-      return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)));
+      // Same day: by time of day (2:00 PM, 4:30 PM, 6:00 PM), never in typing order.
+      const timeField = fields.find(isTimeField);
+      const at = (x: Record<string, unknown>) => (timeField ? (minutesOf(x[timeField.key]) ?? 24 * 60) : 0);
+      return [...picked].sort((p, q) => settled(p) - settled(q) || key(p).localeCompare(key(q)) || at(p) - at(q));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, filter, filterField, today, sortField],
@@ -589,7 +625,17 @@ export function Tracker({
   const totalValue = (t: TotalDef) => {
     // "Late", "Overdue", "Past due": only rows really past their date, whatever `where` says.
     const lateOnly = /\b(late|overdue|past due)\b/i.test(t.label);
-    const picked = rows.filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) && (!lateOnly || isLate(x)));
+    // "Revenue", "Earned", "Collected": money that came in. With a paid tick, unpaid jobs aren't it.
+    const paidBox = fields.find(
+      (f) => f.type === "checkbox" && /paid/i.test(`${f.key} ${f.label}`) && !/unpaid/i.test(`${f.key} ${f.label}`),
+    );
+    const inOnly = !!paidBox && !t.where?.[paidBox.key] && /\b(revenue|income|earned|collected|received|takings)\b/i.test(t.label);
+    const picked = rows.filter(
+      (x) =>
+        Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) &&
+        (!lateOnly || isLate(x)) &&
+        (!inOnly || sameValue(x[paidBox.key], true)),
+    );
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
       const s = picked.reduce((a, x) => a + num(x[t.sum!]), 0);
@@ -643,9 +689,14 @@ export function Tracker({
       return <input type="checkbox" className="size-5" checked={!!value} onChange={(e) => set(e.target.checked)} />;
     if (f.type === "note")
       return <TextArea value={String(value ?? "")} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />;
+    if (isTimeField(f)) {
+      const m = minutesOf(value);
+      const v = m == null ? "" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      return <Input type="time" value={v} onChange={(e) => set(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onEnter()} />;
+    }
     return (
       <Input
-        type={f.type === "date" ? "date" : f.type === "number" || f.type === "money" ? "text" : "text"}
+        type={f.type === "date" ? "date" : "text"}
         inputMode={f.type === "number" || f.type === "money" ? "decimal" : undefined}
         placeholder={f.placeholder ?? (f.type === "money" ? "0.00" : "")}
         value={String(value ?? "")}

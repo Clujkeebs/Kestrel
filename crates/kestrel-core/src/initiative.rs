@@ -155,6 +155,9 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
                 && [
                     "did not ",
                     "didn't ",
+                    "answered ",
+                    "replied ",
+                    "responded ",
                     "skipped",
                     "left ",
                     "kept ",
@@ -313,7 +316,18 @@ impl RealmStore {
         status: &str,
         report: &str,
     ) -> Result<InitiativeEntry, RealmError> {
-        let (done, mut needs) = parse_report(report);
+        let (mut done, mut needs) = parse_report(report);
+        // "Updated the Today Appointments widget" when this run changed no widget: that was
+        // done in chat, at their request, not on its own.
+        let run_start = now_ms() - 20 * 60_000;
+        let changed_widget = self
+            .mutations(20)
+            .unwrap_or_default()
+            .iter()
+            .any(|m| m.created_at >= run_start);
+        if !changed_widget {
+            done.retain(|d| !d.to_lowercase().contains("widget"));
+        }
         // A step it already put on your task list isn't repeated under Needs you.
         let hour_ago = now_ms() - 3_600_000;
         let added: Vec<String> = self

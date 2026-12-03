@@ -127,6 +127,7 @@ test("Widget history: diff any change and undo it, even when it isn't the last o
   await list.getByText("say v2").click();
   const detail = w.getByTestId("mutation-detail");
   await detail.waitFor();
+  await detail.getByRole("button", { name: "Show code" }).click();
   const d = await detail.innerText();
   assert.match(d, /−\s+return <b>v1<\/b>;/);
   assert.match(d, /\+\s+return <b>v2<\/b>;/);

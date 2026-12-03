@@ -277,6 +277,23 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
             "today() is a \"YYYY-MM-DD\" text, not a Date, so `today().{m}` breaks the widget. Use new Date() for the weekday or time, and daysUntil(d) / dueWithin(d, days) to compare dates."
         )));
     }
+    // `new Date().toISOString().slice(0, 10)` is the date in UTC: in the evening it's already
+    // tomorrow, and a "today" box goes empty.
+    let squashed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    if [
+        "toISOString().slice(0,10)",
+        "toISOString().substring(0,10)",
+        "toISOString().split(\"T\")",
+        "toISOString().split('T')",
+        "toISOString().substr(0,10)",
+    ]
+    .iter()
+    .any(|p| squashed.contains(p))
+    {
+        return Err(RealmError::Invalid(
+            "toISOString() gives the date in UTC, which is already tomorrow in the evening. Use today() for today's date (\"YYYY-MM-DD\", the device's own day).".into(),
+        ));
+    }
     if !source.contains("export default") {
         return Err(RealmError::Invalid(
             "A widget must `export default` its React component.".into(),
@@ -677,6 +694,15 @@ export default function ProfitToday() {
             .is_err());
         assert!(s.widgets().unwrap().is_empty());
         assert!(s.mutations(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn utc_dates_are_caught() {
+        let src = "export default function W(){ const d = new Date().toISOString().slice(0, 10); return d; }";
+        assert!(super::validate_source(src)
+            .unwrap_err()
+            .to_string()
+            .contains("today()"));
     }
 
     #[test]

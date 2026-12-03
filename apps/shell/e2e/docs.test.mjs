@@ -126,3 +126,24 @@ test("“[] ” at the start of a bullet makes it a checklist item", async () =>
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("A phone's dock keeps a few big tiles, and All apps lists every app by name", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true, device: devices["iPhone 13"] });
+  const dock = page.getByRole("navigation", { name: "Dock" });
+  const tiles = dock.locator("button");
+  await dock.getByRole("button", { name: "All apps" }).waitFor();
+  for (const b of await tiles.all()) {
+    const box = await b.boundingBox();
+    assert.ok(box.width >= 40, `dock tile ${await b.getAttribute("aria-label")} is ${box.width}px wide`);
+  }
+  assert.equal(await page.evaluate(() => document.querySelector("nav[aria-label=Dock]").scrollWidth <= document.querySelector("nav[aria-label=Dock]").clientWidth + 1), true, "nothing cut off");
+  await dock.getByRole("button", { name: "All apps" }).click();
+  const sheet = page.getByRole("dialog", { name: "All apps" });
+  await sheet.getByRole("button", { name: "Routines" }).waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await sheet.getByRole("button", { name: "Docs" }).click();
+  await sheet.waitFor({ state: "detached" });
+  await page.locator('[role=dialog][aria-label*="Docs"]').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});

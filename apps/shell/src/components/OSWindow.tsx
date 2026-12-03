@@ -323,7 +323,7 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
               aria-label={`Make ${win.title} better`}
               title="Make this better: tell Kestrel what to change"
               onClick={() => useShell.getState().askDrawer(`Make my ${win.title} better: `)}
-              className={`grid size-[22px] place-items-center rounded-[6px] transition-colors hover:bg-white/[0.08] hover:text-accent ${focused ? "text-faint" : "text-ghost"}`}
+              className={`grid size-[22px] place-items-center rounded-[6px] transition-colors hover:bg-white/[0.08] hover:text-accent [@media(pointer:coarse)]:size-[36px] ${focused ? "text-faint" : "text-ghost"}`}
             >
               <Sparkles className="size-[13px]" strokeWidth={1.75} />
             </button>
