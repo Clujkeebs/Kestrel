@@ -558,7 +558,11 @@ impl Accounts {
         let home = root.join("files");
         std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
         // Where files you add for Kestrel to read go (the setup guide looks here first).
-        let _ = std::fs::create_dir_all(home.join("Context"));
+        // The folders a person expects on day one, and the one drafts go to (so a plan that
+        // says "drafts land in Kestrel/Drafts" points at something real).
+        for d in ["Context", "Documents", "Downloads", "Kestrel/Drafts"] {
+            let _ = std::fs::create_dir_all(home.join(d));
+        }
         let store =
             Arc::new(RealmStore::open(&root.join("kestrel_realms.db")).map_err(|e| e.to_string())?);
         let _ = store.drop_setup_chores();
