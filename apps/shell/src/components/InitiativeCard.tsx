@@ -72,10 +72,10 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
   );
 }
 
-function Entry({ e, first }: { e: InitiativeEntry; first: boolean }) {
+function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newest: boolean }) {
   const [open, setOpen] = useState(first);
   const [all, setAll] = useState(false);
-  const count = `${e.done.length} done${first && e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
+  const count = `${e.done.length} done${newest && e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
   return (
     <div className="px-2 py-1.5" data-testid="initiative-entry">
       <button className="flex w-full items-center gap-1.5 text-left text-[11.5px] text-faint" onClick={() => setOpen(!open)}>
@@ -99,7 +99,7 @@ function Entry({ e, first }: { e: InitiativeEntry; first: boolean }) {
                 </button>
               )}
               {/* Older runs' asks were usually handled since: only the newest run asks. */}
-              {first && e.needs.map((d, i) => <Item key={`n${i}`} text={d} needs />)}
+              {newest && e.needs.map((d, i) => <Item key={`n${i}`} text={d} needs />)}
               {e.done.length === 0 && e.needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
             </>
           )}
@@ -191,9 +191,9 @@ export function InitiativeCard() {
           It starts once it has something to work from: a task, something it remembers about you, or a file in Context.
         </p>
       )}
-      {shown.map((e) => (
+      {shown.map((e, i) => (
         // Your list matters most: runs start folded (with their counts), one tap opens them.
-        <Entry key={e.id} e={e} first={false} />
+        <Entry key={e.id} e={e} first={false} newest={i === 0} />
       ))}
       {(st.routineRuns ?? []).length > 0 && (
         <div className="mt-1 border-t border-line px-3 pt-2 pb-1" data-testid="routine-runs">
