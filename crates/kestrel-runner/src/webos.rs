@@ -1739,7 +1739,12 @@ impl UserOs {
             {
                 built_already = true;
             }
-            if words >= 4 && !just_yes && !go_ahead && !t.starts_with("[Kestrel") {
+            if words >= 4
+                && !just_yes
+                && !go_ahead
+                && !t.starts_with("[Kestrel")
+                && kestrel_core::memory::setup_line_is_about_them(&t)
+            {
                 let (st, rid) = (self.store.clone(), args.realm_id.clone());
                 let fact: String = format!("From setup: {t}").chars().take(600).collect();
                 let _ = blocking(move || st.remember(&rid, "fact", &fact, "operator")).await;

@@ -18,6 +18,11 @@ import {
   Coffee,
   Camera,
   Scissors,
+  SprayCan,
+  Home,
+  PawPrint,
+  Car,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,6 +35,11 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/caf[eé]|coffee|wholesale/i, Coffee],
   [/shoot|photo|gallery/i, Camera],
   [/salon|groom|hair|barber/i, Scissors],
+  [/clean|suppl|spray|mop/i, SprayCan],
+  [/pet|dog|cat\b|walk/i, PawPrint],
+  [/house|home|propert|rental/i, Home],
+  [/car\b|vehicle|mileage|trip/i, Car],
+  [/repair|job|maintenance|fix/i, Wrench],
   [/inventor|stock|items?\b|products?/i, Package],
   [/invoice|bill|receipt/i, Receipt],
   [/order|sale|shop|store/i, ShoppingBag],

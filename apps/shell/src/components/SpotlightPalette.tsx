@@ -365,7 +365,8 @@ function plainLine(line: string, ql: string): string {
     .replace(/\*\*|__|`|<\/?kbd>/g, "")
     // *italic* and _italic_ marks around words
     .replace(/(^|[\s("“])[*_]+(?=\S)|(?<=\S)[*_]+(?=$|[\s).,;:!?"”])/g, "$1")
-    .trim();
+    .trim()
+    .replace(/\s*[;,:]+$/, "");
   const at = t.toLowerCase().indexOf(ql);
   if (t.length <= 80 || at < 0) return t.length <= 80 ? t : t.slice(0, 79) + "…";
   const from = Math.max(0, at - 30);

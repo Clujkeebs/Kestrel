@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { House } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { APPS, DOCK_ORDER, DOCK_SYSTEM } from "../apps/registry";
@@ -268,6 +268,28 @@ export function Dock() {
     setScales(next);
   };
 
+  // mouseleave doesn't always fire (a window opening under the pointer, a menu taking
+  // focus): any move outside the dock settles the icons back.
+  const navRef = useRef<HTMLElement | null>(null);
+  const magnified = Object.keys(scales).length > 0;
+  useEffect(() => {
+    if (!magnified) return;
+    const off = (e: PointerEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        frame.current = null;
+        setScales({});
+      }
+    };
+    const blur = () => setScales({});
+    window.addEventListener("pointermove", off, { passive: true });
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("pointermove", off);
+      window.removeEventListener("blur", blur);
+    };
+  }, [magnified]);
+
   const refFor = (key: string) => (el: HTMLElement | null) => {
     if (el) tiles.current.set(key, el);
     else tiles.current.delete(key);
@@ -354,6 +376,7 @@ export function Dock() {
 
   return (
     <nav
+      ref={navRef}
       aria-label="Dock"
       onMouseMove={(e) => onMove(e.clientX)}
       onMouseLeave={() => {

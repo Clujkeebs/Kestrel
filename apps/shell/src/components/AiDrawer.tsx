@@ -83,6 +83,11 @@ export function plainStep(summary: string): string {
       .replace(/\b(Today|Tomorrow|Client|Customer|Owner|Week|Month)s\b(?= [A-Z])/g, "$1's")
       // The agent's notes call the person "the operator"; nobody should read that.
       .replace(/,?\s*(?:per|as per|at) (?:the )?(?:operator|user)(?:'s)? request\b/gi, "")
+      .replace(
+        /\b(?:the )?(?:operator|user) (wants|needs|prefers|asked|likes)\b/gi,
+        (_w, v: string) =>
+          `you ${{ wants: "want", needs: "need", prefers: "prefer", asked: "asked", likes: "like" }[v.toLowerCase() as "wants"]}`,
+      )
       .replace(/\b(?:the )?operator(?:'s)?\b/gi, (w) => (w.toLowerCase().endsWith("'s") ? "your" : "you"))
   );
 }

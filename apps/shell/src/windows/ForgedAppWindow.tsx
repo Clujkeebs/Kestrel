@@ -114,7 +114,7 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         className="block h-full w-full border-0 bg-transparent"
-        style={{ colorScheme: "dark", opacity: ready ? 1 : 0, transition: "opacity 260ms" }}
+        style={{ opacity: ready ? 1 : 0, transition: "opacity 260ms" }}
       />
       {/* While the sandbox starts: the app's name over placeholder rows, never a blank window. */}
       {!ready && !error && (

@@ -6,6 +6,15 @@ import { hasHost, mutations } from "../lib/host";
 import { relativeTime } from "../lib/time";
 import { useMutations } from "../stores/mutationStore";
 
+/** "DueThisWeek" → "Due This Week": widgets keep code names; people read words. */
+export function spaced(name: string): string {
+  return name
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const ACTION_TONE: Record<string, string> = {
@@ -70,10 +79,10 @@ export function WidgetHistoryPane() {
         <div className="mb-6 flex flex-wrap gap-2">
           {widgets.map((w) => (
             <span key={w.name} className="flex items-center gap-2 rounded-[8px] bg-white/[0.04] py-1 pr-1 pl-2.5 text-[12px] text-ink/90">
-              {w.name}
+              {spaced(w.name)}
               <span className="text-[10.5px] text-faint">v{w.version}</span>
               <button
-                aria-label={`Remove ${w.name}`}
+                aria-label={`Remove ${spaced(w.name)}`}
                 className="grid size-6 place-items-center rounded-[6px] text-mute hover:bg-white/[0.06] hover:text-ink"
                 onClick={() => void useMutations.getState().remove(w.name)}
               >
@@ -100,7 +109,7 @@ export function WidgetHistoryPane() {
                 >
                   <span className="flex items-center gap-2 text-[12.5px]">
                     <span className={ACTION_TONE[m.action] ?? "text-ink"}>{m.action}</span>
-                    <span className="text-ink">{m.widget}</span>
+                    <span className="text-ink">{spaced(m.widget)}</span>
                     <span className="ml-auto text-[10.5px] text-faint">#{m.id}</span>
                   </span>
                   <span className="truncate text-[11px] text-mute">
@@ -116,7 +125,7 @@ export function WidgetHistoryPane() {
               <div data-testid="mutation-detail">
                 <div className="mb-2 flex items-center gap-2">
                   <span className="text-[13px] text-ink">
-                    {detail.mutation.widget} · change #{detail.mutation.id}
+                    {spaced(detail.mutation.widget)} · change #{detail.mutation.id}
                   </span>
                   <button className="k-btn ml-auto !h-7 !text-[11.5px]" onClick={() => void undo(detail.mutation.id)}>
                     <RotateCcw className="size-3.5" strokeWidth={1.75} /> Undo this change

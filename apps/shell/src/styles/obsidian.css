@@ -751,3 +751,11 @@
     inset: -11px -2px;
   }
 }
+/* Sandboxed widget and app frames: the frame's color scheme must match its page's, or the
+   browser paints an opaque white (or black) canvas behind the rounded corners. */
+iframe {
+  color-scheme: dark;
+}
+:root[data-theme="light"] iframe {
+  color-scheme: light;
+}

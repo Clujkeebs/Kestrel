@@ -46,6 +46,17 @@ export function describeSchedule(s: string): string {
 }
 
 /** A webhook routine's address (served by the Kestrel server this page came from). */
+/** The first sentence of a routine's instructions, without the agent wording: what it does, not how. */
+export function routineGist(prompt: string): string {
+  const t = prompt
+    .replace(/^Act as my [^.]+\.\s*/, "")
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const first = t.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? t;
+  return first.length > 110 ? `${first.slice(0, 107).trimEnd()}…` : first;
+}
+
 export function hookUrl(r: Routine): string | null {
   const t = r.inputs?.token;
   return r.schedule === "on:webhook" && t && inServer() ? `${location.origin}/v1/hooks/${t}` : null;
@@ -624,7 +635,7 @@ export function RoutinesWindow() {
                     </div>
                     <div className="truncate text-[11px] text-faint">
                       <span className="text-mute">{describeSchedule(r.schedule)}</span> ·{" "}
-                      {r.kind === "recipe" ? `Web routine ${r.target}` : r.target.replace(/^Act as my [^.]+\.\s*/, "")}
+                      {r.kind === "recipe" ? `Web routine ${r.target}` : routineGist(r.target)}
                       {r.nextRunAt && r.enabled
                         ? ` · next ${new Date(r.nextRunAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`
                         : ""}

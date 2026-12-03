@@ -877,7 +877,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             .next()
             .unwrap_or(output)
             .to_string(),
-        "remember" => format!("Saved to memory: {}", s("content")),
+        "remember" => format!("Saved to memory: {}", about_them(&s("content"))),
         "write_file" => {
             let (verb, path) = output
                 .trim_end_matches('.')
@@ -915,7 +915,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
         ),
         "create_widget" => format!(
             "Put the {} widget on your desktop. One click reverts it if you don't want it.",
-            s("name")
+            spaced(&s("name"))
         ),
         _ => return None,
     })
@@ -1675,7 +1675,7 @@ fn summary(c: &ToolCall) -> String {
     match c.name.as_str() {
         "list_files" => format!(
             "Look in {}",
-            if s(i, "path").is_empty() {
+            if matches!(s(i, "path").trim(), "" | "." | "~" | "./" | "/") {
                 "your files"
             } else {
                 s(i, "path")
@@ -1690,7 +1690,7 @@ fn summary(c: &ToolCall) -> String {
             s(i, "command").chars().take(120).collect::<String>()
         ),
         "remember" => {
-            let c = s(i, "content");
+            let c = &about_them(s(i, "content"));
             if c.chars().count() > 100 {
                 format!(
                     "Remember: {}…",
@@ -1724,8 +1724,11 @@ fn summary(c: &ToolCall) -> String {
             "" => format!("Remove an entry from {}", s(i, "app")),
             label => format!("Remove “{label}” from {}", s(i, "app")),
         },
-        "complete_task" => format!("Tick off: {}", s(i, "task")),
-        "create_widget" => format!("Build desktop widget {}", s(i, "name")),
+        "complete_task" => match s(i, "task") {
+            t if t.starts_with("t_") || t.is_empty() => "Tick off a task".to_string(),
+            t => format!("Tick off: {t}"),
+        },
+        "create_widget" => format!("Build desktop widget {}", spaced(s(i, "name"))),
         "create_app" => format!("Build app {}", s(i, "title")),
         "schedule_routine" => format!(
             "Schedule routine {} ({})",
@@ -1776,7 +1779,7 @@ fn summary(c: &ToolCall) -> String {
         "save_ghost_tab" => format!("Save Ghost-Tab {}", s(i, "name")),
         "run_ghost_tab" => format!("Run Ghost-Tab {}", s(i, "name")),
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
-        "remove_widget" => format!("Remove desktop widget {}", s(i, "name")),
+        "remove_widget" => format!("Remove desktop widget {}", spaced(s(i, "name"))),
         "remove_app" => format!("Delete the app {} and everything saved in it", s(i, "app")),
         "propose_rule" => format!(
             "Draft rule card: {}",
@@ -1790,7 +1793,7 @@ fn summary(c: &ToolCall) -> String {
             "" => "Change the look of Kestrel".to_string(),
             n => format!(
                 "Change the look: {}",
-                n.chars().take(80).collect::<String>()
+                about_them(n).chars().take(80).collect::<String>()
             ),
         },
         other => match crate::mcp::split_tool_name(other) {
@@ -2544,16 +2547,16 @@ async fn execute(
                             .join(" ")
                             .to_lowercase()
                     };
-                    let want = norm(s(i, "title"));
+                    let title = crate::tasks::tidy_title(s(i, "title"));
+                    let want = norm(&title);
                     if let Some(t) = store.tasks(0).unwrap_or_default().into_iter().find(|t| {
                         t.done_at.is_none()
-                            && (norm(&t.title) == want
-                                || crate::tasks::same_task(&t.title, s(i, "title")))
+                            && (norm(&t.title) == want || crate::tasks::same_task(&t.title, &title))
                             && (t.due == due
                                 || t.due.is_empty()
                                 || due.is_empty()
                                 // One chase per person, whatever day it lands on.
-                                || crate::tasks::same_followup(&t.title, s(i, "title")))
+                                || crate::tasks::same_followup(&t.title, &title))
                     }) {
                         return Ok(format!(
                             "“{}” is already on their list (id {}) — not added again.",
@@ -2561,7 +2564,7 @@ async fn execute(
                         ));
                     }
                     store
-                        .add_task(&target, s(i, "title"), &due, s(i, "notes"), "agent")
+                        .add_task(&target, &title, &due, s(i, "notes"), "agent")
                         .map(|t| format!("Added “{}” to their tasks (id {}).", t.title, t.id))
                         .map_err(|e| e.to_string())
                 }
@@ -2616,7 +2619,7 @@ async fn execute(
                 .ok_or_else(|| "Memory isn't available here.".to_string())?;
             if call.name == "remember" {
                 store
-                    .remember(&realm, s(i, "kind"), s(i, "content"), "agent")
+                    .remember(&realm, s(i, "kind"), &about_them(s(i, "content")), "agent")
                     .map(|m| format!("Saved to memory (#{}).", m.id))
                     .map_err(|e| e.to_string())
             } else {
@@ -2709,6 +2712,88 @@ pub(crate) fn about_this_chat(content: &str) -> bool {
 /// A memory the person never gave: most of its words appear nowhere in what they wrote or
 /// in what a tool returned (a file, a search). Weak models "answer" their own interview
 /// questions and save the guesses; this stops that deterministically.
+/// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
+pub(crate) fn spaced(name: &str) -> String {
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in name.chars() {
+        if c == '_' || c == '-' {
+            out.push(' ');
+        } else {
+            if c.is_uppercase() && prev.is_some_and(|p| p.is_lowercase() || p.is_ascii_digit()) {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        prev = Some(c);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Drop the internal word "operator" from text they'll read: "Operator wants a cream
+/// screen" → "Wants a cream screen", "the operator's dog" → "their dog".
+pub(crate) fn about_them(t: &str) -> String {
+    let mut out = t.trim().to_string();
+    for (from, to) in [
+        ("per operator request", ""),
+        ("per the operator's request", ""),
+        ("The operator's ", "Their "),
+        ("the operator's ", "their "),
+        ("Operator's ", "Their "),
+        ("operator's ", "their "),
+    ] {
+        out = out.replace(from, to);
+    }
+    for lead in [
+        "The operator ",
+        "the operator ",
+        "Operator ",
+        "User ",
+        "The user ",
+    ] {
+        if let Some(rest) = out.strip_prefix(lead) {
+            let mut c = rest.chars();
+            out = match c.next() {
+                Some(f) => f.to_uppercase().chain(c).collect(),
+                None => String::new(),
+            };
+        }
+    }
+    out.replace("the operator", "them")
+        .replace("  ", " ")
+        .trim()
+        .trim_end_matches(&[',', ';'][..])
+        .to_string()
+}
+
+/// A memory about colors or the theme saved while they were asking for a new look: the
+/// model is noting the wish instead of doing it.
+pub(crate) fn look_wish_as_memory(content: &str, ask: &str) -> bool {
+    const LOOK: &[&str] = &[
+        "color",
+        "colour",
+        "theme",
+        "background",
+        "cream",
+        "beige",
+        "white",
+        "dark mode",
+        "light mode",
+        "accent",
+        "palette",
+        "wallpaper",
+        "font",
+    ];
+    let (c, a) = (content.to_lowercase(), ask.to_lowercase());
+    let asks = [
+        "make it", "make the", "change", "switch", "turn it", "i want", "can you", "set the",
+        "use a", "go ", "cream", "lighter", "darker",
+    ];
+    LOOK.iter().any(|w| c.contains(w))
+        && LOOK.iter().any(|w| a.contains(w))
+        && asks.iter().any(|w| a.contains(w))
+}
+
 pub(crate) fn ungrounded_memory(content: &str, heard: &str) -> bool {
     const SKIP: &[&str] = &[
         "prefer",
@@ -3287,7 +3372,12 @@ pub async fn run(
                 && messages
                     .iter()
                     .any(|m| m.to_string().contains("[Done in this reply:"));
-            if !did_tools && !specs.is_empty() && !recap && claims_action(&turn.text) {
+            if !did_tools
+                && !specs.is_empty()
+                && !recap
+                && !drafts_in_chat(&latest_ask)
+                && claims_action(&turn.text)
+            {
                 if !nudged {
                     nudged = true;
                     // Kilo's free auto-router may have picked a model without tool use:
@@ -3295,10 +3385,6 @@ pub async fn run(
                     if p == crate::Provider::Kilo && model == crate::Provider::KILO_FREE_DEFAULT {
                         model = crate::Provider::KILO_FREE_TOOL_MODEL.to_string();
                     }
-                    let note =
-                        "\n\n_Checking that: nothing has actually been done yet — doing it now._";
-                    events.text(note);
-                    text.push_str(note);
                     messages.push(text_message(
                         "user",
                         "[Kestrel system] You described results, but you called no tools, so nothing happened. Do it now by calling the tools. If you can't, say plainly that nothing was done and why. Don't repeat the summary.",
@@ -3406,6 +3492,17 @@ pub async fn run(
                     });
                 }
                 results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if call.name == "remember"
+                && !called.iter().any(|c| c == "set_appearance")
+                && look_wish_as_memory(s(&call.input, "content"), &latest_ask)
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not saved: they asked you to change the look, so change it now with set_appearance (cream, beige or white → palette \"paper\" or \"daylight\"; a color → accent). Don't save it as a memory instead.".into(),
+                    true,
+                ));
                 continue;
             }
             if call.name == "remember" {
@@ -3667,6 +3764,29 @@ fn claims_task_added(text: &str) -> bool {
                 .iter()
                 .any(|w| l.contains(w))
     })
+}
+
+/// "Draft a text to Linda" / "write a reply to Tom": the answer is the words in the chat,
+/// not a tool call (unless they also asked to save or send it).
+fn drafts_in_chat(ask: &str) -> bool {
+    let a = ask.to_lowercase();
+    ["draft", "write", "word"].iter().any(|w| a.contains(w))
+        && [
+            "text", "message", "reply", "email", "note to", "sms", "dm", "response",
+        ]
+        .iter()
+        .any(|w| a.contains(w))
+        && ![
+            "save",
+            "file",
+            "drafts folder",
+            "send it",
+            "add ",
+            "task",
+            "remind",
+        ]
+        .iter()
+        .any(|w| a.contains(w))
 }
 
 fn claims_action(text: &str) -> bool {
@@ -3939,6 +4059,24 @@ mod tests {
         assert!(!about_this_chat("Ships orders every Monday and Thursday"));
         assert!(!about_this_chat("Prefers a soft teal look"));
         let heard = r#"{"role":"user","content":"I groom dogs. About 40 regulars, bookings are a mess in my texts and people forget deposits. Pet notes are on paper."}"#;
+        assert_eq!(
+            about_them("Operator wants a cream-colored screen"),
+            "Wants a cream-colored screen"
+        );
+        assert_eq!(
+            about_them("Operator's accent color preference is cream"),
+            "Their accent color preference is cream"
+        );
+        assert_eq!(spaced("DueThisWeek"), "Due This Week");
+        assert_eq!(spaced("total_owed"), "total owed");
+        assert!(look_wish_as_memory(
+            "Operator's accent color preference is cream",
+            "make it cream, the dark is hard on my eyes"
+        ));
+        assert!(!look_wish_as_memory(
+            "Prefers a cream background",
+            "what do I owe this week?"
+        ));
         assert!(ungrounded_memory(
             "Prefers calendar on the home screen, dark background with soft teal accent",
             heard

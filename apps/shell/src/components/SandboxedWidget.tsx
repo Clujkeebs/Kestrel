@@ -193,7 +193,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       className="block border-0 bg-transparent"
-      style={{ width: size.w, height: size.h, colorScheme: "dark", opacity: ready ? 1 : 0, transition: "opacity 240ms" }}
+      style={{ width: size.w, height: size.h, opacity: ready ? 1 : 0, transition: "opacity 240ms" }}
     />
   );
 }

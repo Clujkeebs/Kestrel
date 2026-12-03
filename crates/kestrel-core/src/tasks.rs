@@ -773,11 +773,135 @@ pub(crate) fn same_subject(a: &str, b: &str) -> bool {
 /// "Send payment reminder to Dana at Halcyon Co (invoice #1042)"): one is enough.
 pub(crate) fn same_followup(a: &str, b: &str) -> bool {
     let (x, y) = (subject_words(a), subject_words(b));
-    if !(x.contains("remind") && y.contains("remind")) {
-        return false;
+    if x.contains("remind") && y.contains("remind") {
+        // Two words in common besides the chase itself ("bean", "there") name the same person.
+        if same_subject(a, b) || x.intersection(&y).filter(|w| *w != "remind").count() >= 2 {
+            return true;
+        }
     }
-    // Two words in common besides the chase itself ("bean", "there") name the same person.
-    same_subject(a, b) || x.intersection(&y).filter(|w| *w != "remind").count() >= 2
+    // Any wording of chasing money ("Chase Tom", "get after Tom about what he owes") for the
+    // same named person is the same chase.
+    is_chase(a) && is_chase(b) && {
+        let (na, nb) = (names(a), names(b));
+        !na.is_empty() && na.intersection(&nb).next().is_some()
+    }
+}
+
+/// A task about getting someone to pay or reply.
+fn is_chase(t: &str) -> bool {
+    let l = t.to_lowercase();
+    [
+        "chase",
+        "remind",
+        "nudge",
+        "follow up",
+        "follow-up",
+        "followup",
+        "get after",
+        "collect",
+        "owes",
+        "owed",
+        "overdue",
+        "unpaid",
+        "payment",
+        "money",
+        "pay ",
+    ]
+    .iter()
+    .any(|w| l.contains(w))
+}
+
+/// Capitalized words that name someone ("Tom", "Linda Park"), not the verbs and days that
+/// start a task.
+fn names(t: &str) -> std::collections::BTreeSet<String> {
+    const NOT: &[&str] = &[
+        "Chase",
+        "Remind",
+        "Get",
+        "Follow",
+        "Ask",
+        "Call",
+        "Text",
+        "Email",
+        "Send",
+        "Collect",
+        "Nudge",
+        "To",
+        "The",
+        "Pay",
+        "Check",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Sept",
+        "Oct",
+        "Nov",
+        "Dec",
+        "I",
+        "Re",
+        "About",
+        "Late",
+        "Overdue",
+        "Invoice",
+        "Payment",
+        "Reminder",
+    ];
+    t.split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .map(|w| w.trim_end_matches("'s").trim_end_matches('\''))
+        .filter(|w| {
+            w.chars().count() >= 2
+                && w.chars().next().is_some_and(char::is_uppercase)
+                && w.chars().skip(1).all(|c| c.is_lowercase())
+                && !NOT.contains(w)
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// "to get after Tom about…" → "Get after Tom about…": a task reads as an action.
+pub fn tidy_title(t: &str) -> String {
+    let t = t.trim();
+    let t = ["To ", "to "]
+        .iter()
+        .find_map(|p| t.strip_prefix(p))
+        .unwrap_or(t)
+        .trim_start();
+    let mut c = t.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
 }
 
 /// Whether a longer line ("Visit 3 Portland cafes about stocking mugs — I won't contact…")
@@ -834,6 +958,18 @@ mod same_task_tests {
             "Remind Dana about rent",
             "Remind Max about rent"
         ));
+        assert!(same_followup(
+            "Chase Tom for the $240 he owes",
+            "To get after Tom about the money he still owes"
+        ));
+        assert!(!same_followup(
+            "Chase Tom for the $240 he owes",
+            "Chase Linda for the $120 she owes"
+        ));
+        assert_eq!(
+            super::tidy_title("to get after Tom about the money"),
+            "Get after Tom about the money"
+        );
         assert!(same_task(
             "Text Priya Shah the $450 payment reminder",
             "Send payment reminder to Priya Shah"

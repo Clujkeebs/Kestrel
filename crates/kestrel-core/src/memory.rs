@@ -379,3 +379,52 @@ mod tests {
         assert_eq!(s.memories(&realm).unwrap().len(), 3);
     }
 }
+
+/// A setup message worth keeping as a fact: about them and their work, not about the chat
+/// ("I don't have an answer to those. Can you just set it up now?", "I never said teal").
+pub fn setup_line_is_about_them(t: &str) -> bool {
+    let l = t.to_lowercase();
+    let words = l.split_whitespace().count();
+    const META: &[&str] = &[
+        "don't have an answer",
+        "dont have an answer",
+        "no answer",
+        "not sure",
+        "i don't know",
+        "i dont know",
+        "no idea",
+        "never said",
+        "didn't say",
+        "did not say",
+        "just set it up",
+        "just build",
+        "you decide",
+        "up to you",
+        "skip that",
+        "skip those",
+        "whatever you think",
+        "that's wrong",
+        "that is wrong",
+    ];
+    if META.iter().any(|m| l.contains(m)) && words < 25 {
+        return false;
+    }
+    // A short question back at the guide isn't a fact about them.
+    !(l.trim_end().ends_with('?') && words < 12)
+}
+
+#[cfg(test)]
+mod setup_line_tests {
+    #[test]
+    fn chat_about_the_chat_isnt_a_fact() {
+        use super::setup_line_is_about_them as k;
+        assert!(!k(
+            "I don't have an answer to those. Can you just set it up now?"
+        ));
+        assert!(!k("I never said dark or teal"));
+        assert!(!k("What do you mean by routines?"));
+        assert!(k(
+            "I clean about 30 houses, weekly or every two weeks, mostly in Austin."
+        ));
+    }
+}
