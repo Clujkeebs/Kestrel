@@ -545,7 +545,7 @@ function BuiltForYou() {
   }, []);
   if (apps.length === 0) return null;
   return (
-    <div className="mx-1 mt-3 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
+    <div className="mx-1 mt-3 mb-2 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
       <p className="text-[12px] font-medium text-mute">Your apps</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {apps.slice(0, 6).map((a) => (

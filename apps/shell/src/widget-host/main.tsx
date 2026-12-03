@@ -132,8 +132,24 @@ class Guard extends React.Component<{ children: React.ReactNode }, { failed: boo
 function findRow(text: string, tries = 10) {
   const needle = text.trim().toLowerCase();
   if (!needle) return;
+  const has = (el: Element) => (el.textContent ?? "").toLowerCase().includes(needle);
   const rows = Array.from(document.querySelectorAll<HTMLElement>("li, tr"));
-  const hit = rows.find((r) => (r.textContent ?? "").toLowerCase().includes(needle));
+  let hit = rows.find(has);
+  if (!hit) {
+    // Apps laid out with plain blocks: the innermost element naming it, widened to its row
+    // (the block whose parent holds the other rows).
+    const all = Array.from(document.querySelectorAll<HTMLElement>("#root *"));
+    let el = all.filter(has).find((e) => !Array.from(e.children).some(has));
+    while (el?.parentElement && el.parentElement.id !== "root" && el.parentElement.children.length < 2) el = el.parentElement;
+    if (
+      el &&
+      el.parentElement &&
+      el.parentElement.id !== "root" &&
+      (el.tagName === "SPAN" || el.tagName === "B" || el.tagName === "STRONG")
+    )
+      el = el.parentElement;
+    hit = el;
+  }
   if (!hit) {
     if (tries > 0) window.setTimeout(() => findRow(text, tries - 1), 150);
     return;

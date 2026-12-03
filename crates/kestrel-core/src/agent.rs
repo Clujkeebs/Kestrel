@@ -966,7 +966,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             s("title")
         ),
         "create_widget" => format!(
-            "Put the {} widget on your desktop. One click reverts it if you don't want it.",
+            "The {} widget is on your desktop. One click reverts it if you don't want it.",
             spaced(&s("name"))
         ),
         _ => return None,

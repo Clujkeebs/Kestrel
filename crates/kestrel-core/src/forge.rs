@@ -177,9 +177,22 @@ impl RealmStore {
     pub fn app_data(&self, name: &str) -> Result<BTreeMap<String, String>, RealmError> {
         let db = self.db();
         let mut st = db.prepare("SELECT key, value FROM forged_app_data WHERE app=?1")?;
-        let v = st
+        let mut v = st
             .query_map([name], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
+            .collect::<Result<BTreeMap<String, String>, _>>()?;
+        // Rows saved before a worked-out field was fixed read true too.
+        let source: String = db
+            .query_row(
+                "SELECT source FROM forged_apps WHERE name=?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        for value in v.values_mut() {
+            if let Some(filled) = crate::appcalc::fill(&source, value) {
+                *value = filled;
+            }
+        }
         Ok(v)
     }
 
@@ -214,6 +227,17 @@ impl RealmStore {
             )?;
             return Ok(());
         };
+        // Worked-out fields (owed = price − paid) are stored true, so Spotlight, widgets and
+        // agents never read a stale number.
+        let source: String = db
+            .query_row(
+                "SELECT source FROM forged_apps WHERE name=?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        let filled = crate::appcalc::fill(&source, value);
+        let value = filled.as_deref().unwrap_or(value);
         if value.len() > MAX_VALUE || serde_json::from_str::<serde_json::Value>(value).is_err() {
             return Err(RealmError::Invalid(format!(
                 "App values must be JSON up to {} KB.",

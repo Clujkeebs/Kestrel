@@ -404,18 +404,15 @@ export function Dock() {
       >
         <House style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
       </Tile>
-      {PHONE && pinned.map(builtTile)}
-      {PHONE && pinned.length > 0 && (
+      {/* Their own apps sit next to Home, on every screen size. */}
+      {pinned.map(builtTile)}
+      {pinned.length > 0 && (
         <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       )}
       {DOCK_ORDER.filter(shown).map(appTile)}
       {menu && <PopMenu above center at={menu.at} label={menu.label} onClose={closeMenu} items={menu.items} />}
       <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
       {DOCK_SYSTEM.map(appTile)}
-      {!PHONE && pinned.length > 0 && (
-        <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
-      )}
-      {!PHONE && pinned.map(builtTile)}
     </nav>
   );
 }

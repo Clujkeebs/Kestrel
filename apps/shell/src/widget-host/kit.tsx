@@ -615,7 +615,7 @@ export function Tracker({
                   {fields
                     .filter((f) => f.type === "select")
                     .map((f) => (
-                      <div key={f.key} className="w-[130px]">
+                      <div key={f.key} className="w-fit min-w-[130px] max-w-[260px]">
                         <Select
                           options={f.options ?? []}
                           value={String(x[f.key] ?? "")}

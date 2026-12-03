@@ -552,7 +552,7 @@ export function AccountPane() {
         <p className="mt-2 text-[12px] text-mute">
           {me?.owner
             ? "You own this server, so you also get the Terminal, the Browser and local connectors."
-            : "Your spaces, apps, agents and connectors are yours alone on this server."}
+            : "Other people on this server can't see anything in it."}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="k-btn" onClick={() => void signOut()}>
