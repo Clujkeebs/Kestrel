@@ -15,6 +15,7 @@ pub const CORE: &[&str] = &[
     "add_task",
     "list_tasks",
     "complete_task",
+    "move_task",
     "remember",
     "recall",
     "list_files",
@@ -384,6 +385,13 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
     if closes_task(&lower) && !called.iter().any(|c| c == "complete_task") {
         return false;
     }
+    if asks_new_task(&lower)
+        && !called
+            .iter()
+            .any(|c| c == "add_task" || c == "schedule_routine")
+    {
+        return false;
+    }
     route(&[ask])
         .iter()
         .filter(|g| ACTIONS.contains(g) || (**g == "appdata" && data_act))
@@ -480,6 +488,22 @@ pub fn plan_missing(plan: &str, called: &[String]) -> Vec<&'static str> {
 
 /// What `request_covered` found missing, in words the model can act on.
 /// "close her task", "tick it off", "mark the task done": a to-do to finish.
+/// "Also add a task to call Rita" / "remind me to send it": a new to-do was asked for.
+fn asks_new_task(lower: &str) -> bool {
+    [
+        "add a task",
+        "add a to-do",
+        "add a todo",
+        "add a reminder",
+        "make a task",
+        "create a task",
+        "put a task",
+        "remind me to",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+}
+
 fn closes_task(lower: &str) -> bool {
     lower.contains("task")
         && [
@@ -505,6 +529,9 @@ pub fn missing_work(ask: &str, called: &[String]) -> Vec<&'static str> {
     }
     if closes_task(&lower) && !has(&["complete_task"]) {
         out.push("ticking off their task (complete_task; list_tasks for the id)");
+    }
+    if asks_new_task(&lower) && !has(&["add_task", "schedule_routine"]) {
+        out.push("the task they asked for (add_task)");
     }
     let writes = [
         "add_to_app",

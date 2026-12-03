@@ -478,7 +478,7 @@ pub(crate) fn is_money_key(key: &str) -> bool {
     [
         "owed", "owe", "price", "amount", "cost", "total", "rate", "balance", "fee", "paid",
         "deposit", "revenue", "income", "spent", "budget", "profit", "retainer", "charge",
-        "salary", "wage",
+        "salary", "wage", "payment",
     ]
     .iter()
     .any(|w| k.contains(w))
@@ -487,13 +487,29 @@ pub(crate) fn is_money_key(key: &str) -> bool {
             .any(|w| k.ends_with(w))
 }
 
+/// 1234567 → "1,234,567".
+fn grouped(n: i64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// 90 in an "owed" field → "$90"; 4 in "sessionsLeft" → "4".
 pub(crate) fn money_or_plain(key: &str, n: f64) -> String {
     if is_money_key(key) {
-        if n.fract() == 0.0 {
-            format!("${}", n as i64)
+        let cents = (n.abs() * 100.0).round() as i64;
+        let sign = if n < 0.0 { "-" } else { "" };
+        let whole = grouped(cents / 100);
+        if cents % 100 == 0 {
+            format!("{sign}${whole}")
         } else {
-            format!("${n:.2}")
+            format!("{sign}${whole}.{:02}", cents % 100)
         }
     } else if n.fract() == 0.0 {
         format!("{}", n as i64)
@@ -505,6 +521,14 @@ pub(crate) fn money_or_plain(key: &str, n: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn money_has_thousands_separators() {
+        assert_eq!(money_or_plain("deposit", 1000.0), "$1,000");
+        assert_eq!(money_or_plain("payment", 1234567.5), "$1,234,567.50");
+        assert_eq!(money_or_plain("owed", 90.0), "$90");
+        assert_eq!(money_or_plain("sessionsLeft", 4.0), "4");
+    }
 
     #[test]
     fn chats_are_searchable_within_their_realm_only() {

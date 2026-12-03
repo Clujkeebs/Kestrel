@@ -20,6 +20,7 @@ pub const TOOLS: &[&str] = &[
     "add_task",
     "list_tasks",
     "complete_task",
+    "move_task",
     "remember",
     "recall",
     "list_files",

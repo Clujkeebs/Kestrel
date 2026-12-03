@@ -890,7 +890,7 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
                 .unwrap_or_default();
             format!("Added “{}” to your tasks{when}.", s("title"))
         }
-        "complete_task" | "add_to_app" | "update_app_item" | "remove_app_item" => {
+        "complete_task" | "move_task" | "add_to_app" | "update_app_item" | "remove_app_item" => {
             output.to_string()
         }
         // The note to the model stays out of what they read.
@@ -1136,7 +1136,7 @@ fn risk_of(name: &str) -> Risk {
         "list_files" | "read_file" | "recall" | "browse" | "web_search" | "sold_prices"
         | "list_ghost_tabs" | "list_tasks" | "read_app" | "search_email" => Risk::Read,
         // The to-do list is the operator's own and every change is one tap to undo.
-        "add_task" | "complete_task" => Risk::Create,
+        "add_task" | "complete_task" | "move_task" => Risk::Create,
         // Entries in the operator's own apps: easy to see and change back in the app.
         "add_to_app" | "update_app_item" | "import_into_app" => Risk::Create,
         // Only starts a sign-in the person finishes themselves.
@@ -1262,6 +1262,14 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             name: "complete_task".into(),
             description: "Tick off a task they say is done, or one you just did yourself in full. Never tick off a task that asks them to review, decide, pay or sign in — only they can do those. `task` is its id or a unique part of its title.".into(),
             schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
+        },
+        ToolSpec {
+            name: "move_task".into(),
+            description: "Change a task's day (or rename it) when they reschedule it: \"make it Tuesday instead\", \"push the call to Friday\". Never tick it off and add a new one. `task` is its id or a unique part of its title; `due` is YYYY-MM-DD or a day word like tuesday or tomorrow; `title` only if they renamed it.".into(),
+            schema: obj(
+                json!({ "task": { "type": "string" }, "due": { "type": "string" }, "title": { "type": "string" } }),
+                &["task"],
+            ),
         },
         ToolSpec {
             name: "remove_app".into(),
@@ -1810,6 +1818,10 @@ fn summary(c: &ToolCall) -> String {
         "complete_task" => match s(i, "task") {
             t if t.starts_with("t_") || t.is_empty() => "Tick off a task".to_string(),
             t => format!("Tick off: {t}"),
+        },
+        "move_task" => match s(i, "task") {
+            t if t.starts_with("t_") || t.is_empty() => "Move a task".to_string(),
+            t => format!("Move task: {t}"),
         },
         "create_widget" => format!("Build desktop widget {}", spaced(s(i, "name"))),
         "create_app" => format!("Build app {}", s(i, "title")),
@@ -2613,7 +2625,7 @@ async fn execute(
             with["_rows"] = Value::Array(rows);
             app_data_tool(&store, "import_into_app", &with)
         }
-        "add_task" | "list_tasks" | "complete_task" => {
+        "add_task" | "list_tasks" | "complete_task" | "move_task" => {
             let (store, realm) = ctx
                 .memory
                 .clone()
@@ -2702,6 +2714,39 @@ async fn execute(
                             })
                             .collect::<Vec<_>>()
                             .join("\n")
+                    })
+                }
+                "move_task" => {
+                    let t = store
+                        .find_open_task(s(i, "task"))
+                        .map_err(|e| e.to_string())?
+                        .ok_or_else(|| {
+                            "No single open task matches that — call list_tasks and use the id."
+                                .to_string()
+                        })?;
+                    let due = match s(i, "due").trim() {
+                        "" => None,
+                        d => Some(
+                            crate::tasks::resolve_due(d, ctx.today()).map_err(|e| e.to_string())?,
+                        ),
+                    };
+                    let title = Some(s(i, "title").trim()).filter(|t| !t.is_empty());
+                    if due.is_none() && title.is_none() {
+                        return Err("Say the new day (due) or the new title.".into());
+                    }
+                    let moved = store
+                        .edit_task(&t.id, title, due.as_deref())
+                        .map_err(|e| e.to_string())?;
+                    let when = moved
+                        .due
+                        .get(..10)
+                        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                        .map(|d| format!(" to {}", d.format("%a %b %-d")))
+                        .unwrap_or_default();
+                    Ok(if due.is_some() {
+                        format!("Moved “{}”{when}.", moved.title)
+                    } else {
+                        format!("Renamed it “{}”.", moved.title)
                     })
                 }
                 _ => {
@@ -2929,6 +2974,10 @@ pub(crate) fn look_note(note: &str) -> String {
         " per ",
         " as requested",
         " at the request",
+        " at their request",
+        " at your request",
+        " at his request",
+        " at her request",
         ", as asked",
         " as asked",
     ]
@@ -3320,6 +3369,50 @@ pub async fn run(
                 .to_string()
         })
         .unwrap_or_default();
+    // They asked for a look earlier in this conversation ("Light, please" during setup): a
+    // later go-ahead ("skip the widget, the rest is fine") may carry it out.
+    let look_asked_before = {
+        let users: Vec<&ChatMessage> = history.iter().filter(|m| m.role == Role::User).collect();
+        users.iter().rev().skip(1).take(6).any(|m| {
+            let l = m.content.to_lowercase();
+            [
+                "light",
+                "dark",
+                "cream",
+                "white",
+                "colour",
+                "color",
+                "theme",
+                "look",
+                "palette",
+                "accent",
+                "wallpaper",
+            ]
+            .iter()
+            .any(|w| l.contains(w))
+        })
+    };
+    let go_ahead = {
+        let l = latest_ask.to_lowercase();
+        [
+            "skip",
+            "yes",
+            "go ahead",
+            "build",
+            "sure",
+            "sounds good",
+            "fine",
+            "do it",
+            "perfect",
+            "great",
+            "except",
+            "the rest",
+            "ok",
+            "okay",
+        ]
+        .iter()
+        .any(|w| l.contains(w))
+    };
     let mut loaded: Vec<&'static str> = if routing {
         let asks: Vec<&str> = history
             .iter()
@@ -3672,6 +3765,25 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            // A run is not news about them: no "latest run Dec 3" memories unless the routine
+            // itself says to remember something.
+            if ctx.unattended && call.name == "remember" && {
+                let task = latest_ask
+                    .rsplit("\n\n")
+                    .next()
+                    .unwrap_or(&latest_ask)
+                    .to_lowercase();
+                !["remember", "note down", "keep track", "save"]
+                    .iter()
+                    .any(|w| task.contains(w))
+            } {
+                results.push((
+                    call.id.clone(),
+                    "Not saved: routine runs don't write memories. Put what you found in your report.".into(),
+                    true,
+                ));
+                continue;
+            }
             if ctx.unattended && list_only_ask(&latest_ask) && changes_their_stuff(&call.name) {
                 results.push((
                     call.id.clone(),
@@ -3696,7 +3808,12 @@ pub async fn run(
                 ));
                 continue;
             }
-            if let Some(why) = unasked_rebuild(call, &latest_ask, ctx) {
+            let carries_earlier_look =
+                call.name == "set_appearance" && look_asked_before && go_ahead;
+            if let Some(why) = (!carries_earlier_look)
+                .then(|| unasked_rebuild(call, &latest_ask, ctx))
+                .flatten()
+            {
                 if prepared.contains(&call.id) {
                     events.tool(ToolEvent {
                         call_id: call.id.clone(),
@@ -4128,6 +4245,7 @@ fn changes_their_stuff(name: &str) -> bool {
             | "move_to_trash"
             | "add_task"
             | "complete_task"
+            | "move_task"
             | "set_appearance"
             | "remember"
     )

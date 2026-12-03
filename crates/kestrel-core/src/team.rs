@@ -32,7 +32,10 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("memory", &["remember", "recall"]),
-    ("tasks", &["add_task", "list_tasks", "complete_task"]),
+    (
+        "tasks",
+        &["add_task", "list_tasks", "complete_task", "move_task"],
+    ),
     // The setup guide adds what's on their plate; it never ticks anything off.
     ("add_tasks", &["add_task", "list_tasks"]),
     (

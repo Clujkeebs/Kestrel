@@ -418,9 +418,12 @@ function AssistantBubbleImpl({ m }: { m: ChatMessage }) {
       ) : null}
       {m.error && (
         <div className="mt-2 rounded-[9px] bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-ink/90 shadow-[inset_0_0_0_1px_rgb(255_69_58/0.25)]">
-          {m.error}
+          <p>{m.error}</p>
           {/Vault|AI models|key/.test(m.error) && (
-            <button className="ml-2 font-medium text-accent hover:underline" onClick={() => openApp("vault", { section: "providers" })}>
+            <button
+              className="mt-1.5 block font-medium text-accent hover:underline"
+              onClick={() => openApp("vault", { section: "providers" })}
+            >
               Open AI models
             </button>
           )}

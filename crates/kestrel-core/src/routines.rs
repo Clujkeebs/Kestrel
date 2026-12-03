@@ -935,7 +935,7 @@ impl RoutineHost {
             "prompt" => {
                 let p = Provider::parse(&r.provider).ok_or("Unknown provider.")?;
                 let context = format!(
-                    "This is the routine \"{}\" ({}), running unattended at {}. Nobody is watching: do the task with your tools, then reply with a short report of the results (what you found, made or changed), not your steps (no \"the folder didn't exist, so I created it\"). Actions that need approval will be declined automatically — list them under \"Needs you\". Save durable findings with remember.",
+                    "This is the routine \"{}\" ({}), running unattended at {}. Nobody is watching: do the task with your tools, then reply with a short report of the results (what you found, made or changed), not your steps (no \"the folder didn't exist, so I created it\"). Actions that need approval will be declined automatically — list them under \"Needs you\". Don't save memories about the run itself.",
                     r.name,
                     describe_schedule(&r.schedule),
                     self.store.zone().now_wall().format("%A %Y-%m-%d %H:%M")
@@ -995,6 +995,10 @@ fn is_self_talk(sentence: &str) -> bool {
         "i'm going to",
         "as instructed",
         "the routine says",
+        "saved to memory",
+        "ran the ",
+        "i ran ",
+        "routine against",
     ]
     .iter()
     .any(|w| l.starts_with(w) || l.contains(w))
