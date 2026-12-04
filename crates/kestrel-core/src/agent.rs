@@ -1583,6 +1583,24 @@ fn plan_first(
     {
         return None;
     }
+    // A direct ask for one thing ("make a widget that shows the time") is just done.
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).collect();
+    let named = [
+        "widget",
+        "widgets",
+        "app",
+        "apps",
+        "routine",
+        "routines",
+        "remind",
+        "reminder",
+        "theme",
+        "wallpaper",
+        "tracker",
+    ];
+    if words.iter().any(|w| named.contains(w)) && !t.contains("set up") && !t.contains("setup") {
+        return None;
+    }
     Some("Not built yet: this is their first setup, and they haven't seen the plan. Reply with the plan as a short numbered list (the look, each app with its fields, each widget, each routine with its days and time), then ask \"Build it?\" as the last line. Build nothing in this reply.".into())
 }
 
@@ -5738,6 +5756,23 @@ mod tests {
         )
         .is_some());
         assert!(unasked_task(&t, "remind me to check tortilla stock on friday", &c).is_none());
+    }
+
+    #[test]
+    fn first_setup_shows_the_plan() {
+        let (c, _dir) = ctx(Autonomy::AskRisky);
+        let app = call("create_app", json!({ "name": "Grooms" }));
+        let about =
+            "I'm a mobile dog groomer, I see 5 dogs a day by appointment and get paid cash or card";
+        assert!(plan_first(&app, about, false, &c).is_some());
+        assert!(
+            plan_first(&app, about, true, &c).is_none(),
+            "plan already shown"
+        );
+        assert!(plan_first(&app, "yes, build it", false, &c).is_none());
+        assert!(plan_first(&app, "make an app for my grooming appointments", false, &c).is_none());
+        let task = call("add_task", json!({ "title": "x" }));
+        assert!(plan_first(&task, about, false, &c).is_none());
     }
 
     #[test]
