@@ -15,7 +15,7 @@ import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { forwardFrameKey } from "../lib/frameKeys";
 import type { FromFrame, WidgetState } from "../widget-host/protocol";
-import { forge, onAppData, widgetHostUrl } from "../lib/host";
+import { forge, mutations as mutationsApi, onAppData, widgetHostUrl } from "../lib/host";
 import { spaced } from "../lib/plainName";
 
 const APP_NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
@@ -95,6 +95,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const [size, setSize] = useState(() => lastSize(widget.name));
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [blank, setBlank] = useState(false);
   const state = useWidgetState();
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -129,6 +130,9 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           break;
         case "error":
           setError(String(m.message).slice(0, 300));
+          break;
+        case "blank":
+          setBlank(!!m.blank);
           break;
         case "openApp":
           if (typeof m.id === "string" && m.id in APPS) openApp(m.id as AppId);
@@ -174,6 +178,11 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     if (ready) frame.current?.contentWindow?.postMessage({ type: "fill", w: fill }, "*");
   }, [ready, fill]);
 
+  // Changed, and now it shows nothing: say so plainly and offer the way back, rather than a box
+  // that silently went empty after a reply said it worked.
+  const lastChange = useMutations((st) =>
+    st.history.find((x) => x.widget === widget.name && x.status === "applied" && x.action === "updated"),
+  );
   if (error) {
     return (
       <div role="alert" className="k-glass w-[280px] rounded-[14px] p-3 text-[12px]">
@@ -196,7 +205,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     );
   }
 
-  return (
+  const brokeIt = blank && ready && widget.version > 1 && !!lastChange;
+  const frameEl = (
     <iframe
       ref={frame}
       title={`${spaced(widget.name)} widget`}
@@ -206,5 +216,25 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
       className="block border-0 bg-transparent"
       style={{ width: size.w, height: size.h, opacity: ready ? 1 : 0, transition: "opacity 240ms" }}
     />
+  );
+  if (!brokeIt) return frameEl;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {frameEl}
+      <div role="status" className="k-glass flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute">
+        Shows nothing since its last change.
+        <button
+          className="k-btn !h-7 !text-[11px]"
+          onClick={() =>
+            void mutationsApi
+              .undo(lastChange.id)
+              .then(() => useMutations.getState().load())
+              .catch(() => {})
+          }
+        >
+          <RotateCcw className="size-3" /> Undo the change
+        </button>
+      </div>
+    </div>
   );
 }

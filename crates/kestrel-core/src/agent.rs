@@ -1490,6 +1490,49 @@ fn asks_something(ask: &str) -> bool {
         .any(|k| t.contains(k))
 }
 
+/// A to-do they never asked for ("log 2 cases of tortillas" became "Check tortilla stock"):
+/// in chat, tasks are added when the message asks for one. Runs on their own may add them.
+fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "add_task" || ctx.unattended {
+        return None;
+    }
+    let t = latest_ask.to_lowercase();
+    const ASKS: [&str; 22] = [
+        "task",
+        "remind",
+        "to-do",
+        "todo",
+        "to do",
+        "list",
+        "follow up",
+        "follow-up",
+        "forget",
+        "need to",
+        "have to",
+        "gotta",
+        "must ",
+        "should ",
+        "plan",
+        "schedule",
+        "deadline",
+        "due",
+        "set up",
+        "setup",
+        "track",
+        "chase",
+    ];
+    if ASKS.iter().any(|k| t.contains(k)) || t.trim().len() < 25 {
+        return None;
+    }
+    Some("Not added: their message didn't ask for a task. Do only what they asked; if a follow-up would help, offer it in one short line instead.".into())
+}
+
+/// A reply that is only "Build it?" (no plan above it).
+fn bare_build_question(text: &str) -> bool {
+    let t = text.trim().trim_matches('*').trim().to_lowercase();
+    t.len() <= 40 && t.contains("build it?") && !t.contains('\n')
+}
+
 /// A request with several parts ("buy the domain, and grab the handle").
 fn compound(ask: &str) -> bool {
     let t = ask.to_lowercase();
@@ -1691,7 +1734,7 @@ A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useApp
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(). Always use these for \"due this week\", \"overdue\" and countdowns — never compare date strings yourself.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included), inThisMonth(d), timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -1717,7 +1760,7 @@ Rules (violations are rejected):
 - No <form> submissions: the sandbox blocks them, so a submit handler never runs. Use buttons with onClick and handle Enter in onKeyDown.
 - Persistence: const [value, setValue] = useAppStorage(key, initial) — JSON values, saved by Kestrel (keys: letters/digits/_-.:, up to 256 keys, 1 MB per app). Use it for anything the operator would expect to still be there tomorrow.
 - Use the app kit from \"@kestrel/widget-sdk\" instead of styling by hand — it looks right and fits any width:
-  Tracker (a whole tracker app from a field list — use it for any inventory, log, expenses, clients, orders, habits or list app), App (page with title/subtitle/actions), Section, Row, Field, Input, TextArea, Select{options,value,onChange}, Button{variant: primary|plain|danger|ghost}, Tabs, Stats, Stat{label,value,tone}, Badge, Empty, useList(key) → {items, add, update(id,patch), remove(id)}, money(n), shortDate(d), today(), daysUntil(d), dueWithin(d, days).
+  Tracker (a whole tracker app from a field list — use it for any inventory, log, expenses, clients, orders, habits or list app), App (page with title/subtitle/actions), Section, Row, Field, Input, TextArea, Select{options,value,onChange}, Button{variant: primary|plain|danger|ghost}, Tabs, Stats, Stat{label,value,tone}, Badge, Empty, useList(key) → {items, add, update(id,patch), remove(id)}, money(n), shortDate(d), today(), daysUntil(d), dueWithin(d, days), inThisWeek(d), inThisMonth(d), timeText(t).
   Example — a complete card inventory app:
   import { Tracker } from \"@kestrel/widget-sdk\";
   export default function Cards() { return <Tracker storageKey=\"cards\" title=\"Card Inventory\" itemName=\"card\" filterBy=\"status\"
@@ -4102,6 +4145,7 @@ pub async fn run(
     // already sent back once for saying it changed an app it didn't.
     let mut wrote_apps: Vec<String> = Vec::new();
     let mut task_checked = false;
+    let mut build_checked = false;
     let mut claim_checked = false;
     let mut model: String = model.to_string();
     let mut p = p;
@@ -4185,7 +4229,12 @@ pub async fn run(
             }
         };
         let rest = narration.flush();
-        if !rest.is_empty() {
+        // "Build it?" and nothing else: they'd be asked to approve a plan they never saw. Held
+        // back, and the plan is asked for first (once).
+        let hold_bare = !build_checked
+            && step + 1 < MAX_STEPS
+            && matches!(&turn, Ok(t) if t.0.calls.is_empty() && bare_build_question(&t.0.text));
+        if !rest.is_empty() && !hold_bare {
             events.text(&rest);
         }
         // The connection broke after actions already ran: report what was done, not an error.
@@ -4227,6 +4276,15 @@ pub async fn run(
         total.input_tokens += turn.usage.input_tokens;
         total.cached_tokens += turn.usage.cached_tokens;
         total.output_tokens += turn.usage.output_tokens;
+        if hold_bare {
+            build_checked = true;
+            messages.push(turn.assistant);
+            messages.push(text_message(
+                "user",
+                "[Kestrel system] Your reply only asked \"Build it?\": they haven't seen a plan. Write the plan as a short numbered list (one line each: the look, each app with its fields, each widget, each routine with its days and time), then ask \"Build it?\" as the last line. Build nothing yet.",
+            ));
+            continue;
+        }
         text.push_str(&without_narration(&turn.text));
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
@@ -4412,6 +4470,10 @@ pub async fn run(
             // Rebuilding what's already there when the latest message didn't ask for it (a weak
             // model re-running the setup from history): refused, and told what was asked.
             if let Some(why) = drops_fields(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = unasked_task(call, &latest_ask, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -5594,6 +5656,19 @@ mod tests {
         assert!(!err, "{out}");
         assert_eq!(std::fs::read_to_string(dir.join("new.md")).unwrap(), "# hi");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn no_tasks_nobody_asked_for() {
+        let (c, _dir) = ctx(Autonomy::AskRisky);
+        let t = call("add_task", json!({ "title": "Check tortilla stock" }));
+        assert!(unasked_task(
+            &t,
+            "log 2 cases of tortillas from Mission $38 today and tell me what I've spent",
+            &c
+        )
+        .is_some());
+        assert!(unasked_task(&t, "remind me to check tortilla stock on friday", &c).is_none());
     }
 
     #[test]

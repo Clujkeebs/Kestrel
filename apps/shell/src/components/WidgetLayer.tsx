@@ -36,6 +36,9 @@ function WidgetFrame({ def, handle = false, flow = false }: { def: WidgetDefinit
 
   const down = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    // A button on the widget's own card (Undo the change, Ask Kestrel to fix) is pressed, not dragged:
+    // capturing the pointer would take its click away.
+    if ((e.target as HTMLElement).closest("button,a,input,select,textarea")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     // A widget in the flow starts from where it sits now; once dropped it keeps that place.
     const r = ref.current?.getBoundingClientRect();

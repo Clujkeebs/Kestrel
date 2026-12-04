@@ -172,7 +172,22 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
             || (section == 2 && (low.starts_with("no ") && low.contains("needed")))
             // Something they asked for in chat ("you asked for this", "you asked at setup") was
             // handled there: it isn't waiting on them.
-            || (section == 2 && (low.contains("you asked") || low.contains("you requested")));
+            || (section == 2 && (low.contains("you asked") || low.contains("you requested")))
+            // An offer ("if you want cash vs card added, say so") isn't something waiting on them.
+            || (section == 2 && (low.starts_with("if you want") || low.contains("say so") || low.starts_with("if you'd like")))
+            // Not work: restating what's in an app ("Supplies — 5 entries, $314.75 spent") or
+            // saying something is already in place.
+            || (section == 1
+                && (low.contains("already set up")
+                    || low.contains("nothing to add")
+                    || low.contains("already in place")
+                    || (low.contains(" entries")
+                        && ![
+                            "wrote", "added", "built", "drafted", "created", "updated", "filled",
+                            "logged", "fixed", "moved", "made",
+                        ]
+                        .iter()
+                        .any(|v| low.trim_start_matches("**").starts_with(v)))));
         if noise {
             continue;
         }
@@ -729,6 +744,19 @@ impl RoutineHost {
 mod tests {
     use super::*;
     use chrono::{Local, TimeZone};
+
+    #[test]
+    fn restating_data_is_not_work() {
+        let (d, n) = parse_report("## Done for you\n- Supplies — 5 entries, $314.75 spent total\n- Your routines are already set up, so nothing to add there\n- Drafted the permit renewal email — Kestrel/Drafts/permit.md\n## Needs you\n- If you want cash vs card added to the home screen box, say so\n- Renew the Riverside Park permit by Dec 18");
+        assert_eq!(
+            d,
+            vec!["Drafted the permit renewal email — Kestrel/Drafts/permit.md".to_string()]
+        );
+        assert_eq!(
+            n,
+            vec!["Renew the Riverside Park permit by Dec 18".to_string()]
+        );
+    }
 
     #[test]
     fn reports_drop_what_isnt_work() {

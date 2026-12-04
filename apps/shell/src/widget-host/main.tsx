@@ -225,9 +225,12 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
           .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
           .trim();
         rootEl.dataset.empty = `${label || "This widget"} · nothing to show yet`;
+        let lastBlank = false;
         const check = () => {
           const blank = !(rootEl.textContent ?? "").trim() && !rootEl.querySelector("img,svg,canvas,video,input,button");
           document.documentElement.classList.toggle("k-empty", blank);
+          if (blank !== lastBlank) post({ type: "blank", blank });
+          lastBlank = blank;
         };
         new MutationObserver(check).observe(rootEl, { childList: true, subtree: true, characterData: true });
         window.setTimeout(check, 400);

@@ -79,6 +79,31 @@ export function daysUntil(d: unknown): number | null {
   return Math.round((day.getTime() - t.getTime()) / 86400000);
 }
 
+/** d is in this calendar week, Monday to Sunday, including the days before today. */
+export function inThisWeek(d: unknown): boolean {
+  const n = daysUntil(d);
+  if (n === null) return false;
+  const sinceMonday = (new Date().getDay() + 6) % 7;
+  return n >= -sinceMonday && n <= 6 - sinceMonday;
+}
+
+/** d is in this calendar month. */
+export function inThisMonth(d: unknown): boolean {
+  const day = dayOf(d);
+  const now = new Date();
+  return !!day && day.getFullYear() === now.getFullYear() && day.getMonth() === now.getMonth();
+}
+
+/** "17:00", "5pm" or "17:00:00" → "5:00 PM"; anything else as it was. */
+export function timeText(v: unknown): string {
+  const m = minutesOf(
+    String(v ?? "")
+      .trim()
+      .replace(/^(\d{1,2}:\d{2}):\d{2}$/, "$1"),
+  );
+  return m == null ? String(v ?? "") : clockText(m);
+}
+
 /** d falls from today through `days` days ahead ("due this week" = dueWithin(d, 7)). */
 export function dueWithin(d: unknown, days: number): boolean {
   const n = daysUntil(d);

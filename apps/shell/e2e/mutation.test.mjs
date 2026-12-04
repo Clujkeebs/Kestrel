@@ -142,3 +142,27 @@ test("Widget history: diff any change and undo it, even when it isn't the last o
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("A widget that shows nothing after a change says so and undoes the change", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const v1 = { name: "Truck", source: "export default function Truck() { return <div>Brewery Lot 5:00 PM</div>; }", prompt: "", version: 1, updatedAt: Date.now() };
+    const v2 = { ...v1, source: "export default function Truck() { return null; }", version: 2 };
+    db.widgets = [v2];
+    db.seq = (db.seq ?? 0) + 2;
+    db.mutations = [
+      { id: db.seq - 1, widget: "Truck", action: "created", prompt: "a truck box", status: "applied", createdAt: Date.now() - 1000, before: undefined, after: v1 },
+      { id: db.seq, widget: "Truck", action: "updated", prompt: "add cash vs card", status: "applied", createdAt: Date.now(), before: v1, after: v2 },
+    ];
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  const note = page.getByRole("status").filter({ hasText: "Shows nothing since its last change" });
+  await note.waitFor({ timeout: 8000 });
+  await note.getByRole("button", { name: "Undo the change" }).click();
+  await page.frameLocator('iframe[title="Truck widget"]').getByText("Brewery Lot 5:00 PM").waitFor();
+  await note.waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

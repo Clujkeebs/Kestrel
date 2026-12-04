@@ -103,13 +103,44 @@ pub fn today_line(local: Option<&str>) -> String {
     let local = local
         .map(str::trim)
         .filter(|l| !l.is_empty() && l.len() <= 80 && !l.contains(['\n', '\r']));
-    match local {
+    let day = local
+        .and_then(|l| {
+            l.split(|c: char| !(c.is_ascii_digit() || c == '-'))
+                .find_map(|w| chrono::NaiveDate::parse_from_str(w, "%Y-%m-%d").ok())
+        })
+        .unwrap_or_else(|| chrono::Utc::now().date_naive());
+    let line = match local {
         Some(l) => format!("Today is {l}. For a due date, pass the words (friday, tomorrow, in 3 days); Kestrel works out the date."),
         None => format!(
             "Today is {} (UTC). For a due date, pass the words (friday, tomorrow, in 3 days); Kestrel works out the date.",
             chrono::Utc::now().format("%A, %Y-%m-%d")
         ),
-    }
+    };
+    format!("{line} {}", periods(day))
+}
+
+/// "This week" is the whole calendar week, not today onward: an answer that counted from today
+/// left out Monday to Wednesday's sales.
+fn periods(day: chrono::NaiveDate) -> String {
+    use chrono::{Datelike, Duration};
+    let monday = day - Duration::days(day.weekday().num_days_from_monday() as i64);
+    let first = day.with_day(1).unwrap_or(day);
+    let next_month = if first.month() == 12 {
+        chrono::NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)
+    } else {
+        chrono::NaiveDate::from_ymd_opt(first.year(), first.month() + 1, 1)
+    };
+    let last = next_month.map(|n| n - Duration::days(1)).unwrap_or(day);
+    let f = |d: chrono::NaiveDate| d.format("%a %Y-%m-%d").to_string();
+    format!(
+        "This week is {} to {} (it includes the days before today); last week was {} to {}; this month is {} to {}. Count entries from the whole period, not from today on.",
+        f(monday),
+        f(monday + Duration::days(6)),
+        f(monday - Duration::days(7)),
+        f(monday - Duration::days(1)),
+        f(first),
+        f(last)
+    )
 }
 
 impl crate::realms::RealmStore {
@@ -228,6 +259,26 @@ mod setup_summary_tests {
         assert!(
             line.contains("Restock speckled mugs (due Saturday 2026-12-05); Email the cafe"),
             "{line}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn this_week_is_the_whole_week() {
+        let l = super::today_line(Some("Thursday, 2026-12-03 (America/Chicago)"));
+        assert!(
+            l.contains("This week is Mon 2026-11-30 to Sun 2026-12-06"),
+            "{l}"
+        );
+        assert!(
+            l.contains("last week was Mon 2026-11-23 to Sun 2026-11-29"),
+            "{l}"
+        );
+        assert!(
+            l.contains("this month is Tue 2026-12-01 to Thu 2026-12-31"),
+            "{l}"
         );
     }
 }

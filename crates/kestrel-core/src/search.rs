@@ -54,6 +54,21 @@ pub struct MemoryHit {
     pub content: String,
 }
 
+fn is_weekday(v: &str) -> bool {
+    let v = v.trim().to_lowercase();
+    [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ]
+    .iter()
+    .any(|d| v == *d || v == d[..3])
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordHit {
@@ -357,6 +372,11 @@ impl RealmStore {
             "vendor",
             "supplier",
             "place",
+            "spot",
+            "location",
+            "venue",
+            "site",
+            "address",
         ];
         let mut out = Vec::new();
         for app in self.apps().unwrap_or_default() {
@@ -440,6 +460,8 @@ impl RealmStore {
                                 .iter()
                                 .find(|(_, v)| {
                                     v.chars().any(char::is_alphabetic)
+                                        // "Tuesday" is when, not what.
+                                        && !is_weekday(v)
                                         && chrono::NaiveDate::parse_from_str(
                                             v.get(..10).unwrap_or(v),
                                             "%Y-%m-%d",
@@ -481,6 +503,11 @@ impl RealmStore {
                         .take(3)
                         .map(|(k, v)| {
                             let v: String = v.chars().take(40).collect();
+                            // Money reads as money ("Cash: $120.50"), not "120.5".
+                            let v = match v.parse::<f64>() {
+                                Ok(n) if is_money_key(k) => format!("${n:.2}"),
+                                _ => v,
+                            };
                             // Every value carries its field name ("Due: Nov 15, 2026").
                             format!("{}: {v}", words_of(k))
                         })
@@ -538,7 +565,7 @@ pub(crate) fn is_money_key(key: &str) -> bool {
     [
         "owed", "owe", "price", "amount", "cost", "total", "rate", "balance", "fee", "paid",
         "deposit", "revenue", "income", "spent", "budget", "profit", "retainer", "charge",
-        "salary", "wage", "payment",
+        "salary", "wage", "payment", "cash", "card", "sales", "tips",
     ]
     .iter()
     .any(|w| k.contains(w))

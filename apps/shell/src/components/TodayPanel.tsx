@@ -394,7 +394,9 @@ export function TodayPanel() {
             : !loaded
               ? " "
               : open === 0
-                ? "Nothing on your list."
+                ? tasks.length === 0
+                  ? "A clear day so far."
+                  : "Everything on your list is done."
                 : `${open} thing${open === 1 ? "" : "s"} on your list${groups[0]?.key === "late" ? `, ${groups[0].items.length} overdue` : ""}.`}
           {fromKestrel.length >= 2 && " "}
           {fromKestrel.length >= 2 &&

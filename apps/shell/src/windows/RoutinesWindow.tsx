@@ -686,120 +686,123 @@ export function RoutinesWindow({ props = {} }: Partial<AppProps> = {}) {
           </div>
         )}
         <ul className="space-y-1.5" aria-label="Routines">
-          {items.map((r) => {
-            const st = STATUS[r.lastStatus] ?? STATUS[""]!;
-            return (
-              <li key={r.id} className="rounded-[10px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5">
-                  <button className="min-w-0 flex-1 basis-[220px] text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink">
-                      {r.name}
-                      <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
-                        {r.runner === "metal" || inServer() ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
-                        {/* On the server every routine runs there, whichever runner it names. */}
-                        {inServer() ? "Runs with the app closed" : r.runner === "metal" ? "Your server" : "This computer"}
-                      </span>
-                      {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
-                      {needs(r).map((n) => (
-                        <span
-                          key={n}
-                          className="rounded-full bg-accent/[0.12] px-1.5 py-px text-[10px] text-accent"
-                          data-testid="routine-needs"
-                        >
-                          Needs {n} connected
+          {/* Soonest first, so what runs tomorrow isn't under what runs on the 25th. */}
+          {[...items]
+            .sort((a, b) => Number(!a.enabled) - Number(!b.enabled) || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
+            .map((r) => {
+              const st = STATUS[r.lastStatus] ?? STATUS[""]!;
+              return (
+                <li key={r.id} className="rounded-[10px] bg-black/20 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.05)]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5">
+                    <button className="min-w-0 flex-1 basis-[220px] text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink">
+                        {r.name}
+                        <span className="flex items-center gap-1 rounded-full bg-white/[0.05] px-1.5 py-px text-[10px] text-mute">
+                          {r.runner === "metal" || inServer() ? <Server className="size-2.5" /> : <Zap className="size-2.5" />}
+                          {/* On the server every routine runs there, whichever runner it names. */}
+                          {inServer() ? "Runs with the app closed" : r.runner === "metal" ? "Your server" : "This computer"}
                         </span>
-                      ))}
+                        {!r.enabled && <span className="text-[10.5px] text-faint">paused</span>}
+                        {needs(r).map((n) => (
+                          <span
+                            key={n}
+                            className="rounded-full bg-accent/[0.12] px-1.5 py-px text-[10px] text-accent"
+                            data-testid="routine-needs"
+                          >
+                            Needs {n} connected
+                          </span>
+                        ))}
+                      </div>
+                      <div className="truncate text-[11px] text-faint">
+                        <span className="text-mute">{describeSchedule(r.schedule)}</span>
+                        {/* When it runs next comes before the long description, so it's never cut off. */}
+                        {r.nextRunAt && r.enabled ? <span className="text-mute"> · next {nextRunLabel(r.nextRunAt)}</span> : ""} ·{" "}
+                        {r.kind === "recipe" ? `Web routine ${r.target}` : routineGist(r.target)}
+                      </div>
+                    </button>
+                    <button
+                      className={`text-left text-[11px] ${st.tone}`}
+                      data-testid={`routine-status-${r.name}`}
+                      title={r.lastRunAt ? "Show the last report" : undefined}
+                      onClick={() => setOpen(open === r.id ? null : r.id)}
+                    >
+                      {r.id in running && (r.lastRunAt ?? 0) === running[r.id] ? (
+                        <span className="k-thinking animate-k-shimmer text-ink">Running…</span>
+                      ) : (
+                        <>
+                          {st.label}
+                          {r.lastRunAt ? ` · ${relativeTime(r.lastRunAt)}` : ""}
+                        </>
+                      )}
+                    </button>
+                    <button
+                      className="k-btn !h-7 !px-2"
+                      aria-label={`Run ${r.name} now`}
+                      title="Run now"
+                      onClick={() => {
+                        setRunning((m) => ({ ...m, [r.id]: r.lastRunAt ?? 0 }));
+                        void act(() => routines.runNow(r.id));
+                      }}
+                    >
+                      <Play className="size-3" /> <span className="text-[11px]">Run now</span>
+                    </button>
+                    <button
+                      className="k-btn !h-7 !px-2"
+                      aria-label={r.enabled ? `Pause ${r.name}` : `Resume ${r.name}`}
+                      title={r.enabled ? "Pause" : "Resume"}
+                      onClick={() => void act(() => routines.save({ ...r, enabled: !r.enabled }))}
+                    >
+                      {r.enabled ? <Pause className="size-3" /> : <Zap className="size-3 text-accent" />}
+                      <span className="text-[11px]">{r.enabled ? "Pause" : "Turn on"}</span>
+                    </button>
+                    <button
+                      className="k-btn k-btn-ghost !h-7 !px-2"
+                      aria-label={`Delete ${r.name}`}
+                      title="Delete"
+                      onClick={() => void act(() => routines.remove(r.id))}
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </div>
+                  {r.schedule === "on:email" && (
+                    <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute">
+                      <Mail className="size-3" />
+                      {[r.inputs.from && `from ${r.inputs.from}`, r.inputs.subject && `subject has “${r.inputs.subject}”`]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
-                    <div className="truncate text-[11px] text-faint">
-                      <span className="text-mute">{describeSchedule(r.schedule)}</span>
-                      {/* When it runs next comes before the long description, so it's never cut off. */}
-                      {r.nextRunAt && r.enabled ? <span className="text-mute"> · next {nextRunLabel(r.nextRunAt)}</span> : ""} ·{" "}
-                      {r.kind === "recipe" ? `Web routine ${r.target}` : routineGist(r.target)}
+                  )}
+                  {r.schedule === "on:webhook" && (
+                    <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute" data-testid="routine-hook">
+                      <Link2 className="size-3 shrink-0" />
+                      {hookUrl(r) ? (
+                        <>
+                          <span className="min-w-0 truncate font-mono text-ink/80 select-text">{hookUrl(r)}</span>
+                          <button
+                            className="k-btn !h-6 shrink-0 !px-1.5"
+                            aria-label={`Copy ${r.name}'s address`}
+                            onClick={() => void navigator.clipboard?.writeText(hookUrl(r) ?? "")}
+                          >
+                            <Copy className="size-3" />
+                          </button>
+                          <span className="shrink-0 text-faint">POST or GET; anything sent is handed to the run</span>
+                        </>
+                      ) : (
+                        <span>Web addresses come from your Kestrel server — open Kestrel there to get this one.</span>
+                      )}
                     </div>
-                  </button>
-                  <button
-                    className={`text-left text-[11px] ${st.tone}`}
-                    data-testid={`routine-status-${r.name}`}
-                    title={r.lastRunAt ? "Show the last report" : undefined}
-                    onClick={() => setOpen(open === r.id ? null : r.id)}
-                  >
-                    {r.id in running && (r.lastRunAt ?? 0) === running[r.id] ? (
-                      <span className="k-thinking animate-k-shimmer text-ink">Running…</span>
-                    ) : (
-                      <>
-                        {st.label}
-                        {r.lastRunAt ? ` · ${relativeTime(r.lastRunAt)}` : ""}
-                      </>
-                    )}
-                  </button>
-                  <button
-                    className="k-btn !h-7 !px-2"
-                    aria-label={`Run ${r.name} now`}
-                    title="Run now"
-                    onClick={() => {
-                      setRunning((m) => ({ ...m, [r.id]: r.lastRunAt ?? 0 }));
-                      void act(() => routines.runNow(r.id));
-                    }}
-                  >
-                    <Play className="size-3" /> <span className="text-[11px]">Run now</span>
-                  </button>
-                  <button
-                    className="k-btn !h-7 !px-2"
-                    aria-label={r.enabled ? `Pause ${r.name}` : `Resume ${r.name}`}
-                    title={r.enabled ? "Pause" : "Resume"}
-                    onClick={() => void act(() => routines.save({ ...r, enabled: !r.enabled }))}
-                  >
-                    {r.enabled ? <Pause className="size-3" /> : <Zap className="size-3 text-accent" />}
-                    <span className="text-[11px]">{r.enabled ? "Pause" : "Turn on"}</span>
-                  </button>
-                  <button
-                    className="k-btn k-btn-ghost !h-7 !px-2"
-                    aria-label={`Delete ${r.name}`}
-                    title="Delete"
-                    onClick={() => void act(() => routines.remove(r.id))}
-                  >
-                    <Trash2 className="size-3" />
-                  </button>
-                </div>
-                {r.schedule === "on:email" && (
-                  <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute">
-                    <Mail className="size-3" />
-                    {[r.inputs.from && `from ${r.inputs.from}`, r.inputs.subject && `subject has “${r.inputs.subject}”`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                )}
-                {r.schedule === "on:webhook" && (
-                  <div className="flex items-center gap-1.5 px-3.5 pb-2 text-[11px] text-mute" data-testid="routine-hook">
-                    <Link2 className="size-3 shrink-0" />
-                    {hookUrl(r) ? (
-                      <>
-                        <span className="min-w-0 truncate font-mono text-ink/80 select-text">{hookUrl(r)}</span>
-                        <button
-                          className="k-btn !h-6 shrink-0 !px-1.5"
-                          aria-label={`Copy ${r.name}'s address`}
-                          onClick={() => void navigator.clipboard?.writeText(hookUrl(r) ?? "")}
-                        >
-                          <Copy className="size-3" />
-                        </button>
-                        <span className="shrink-0 text-faint">POST or GET; anything sent is handed to the run</span>
-                      </>
-                    ) : (
-                      <span>Web addresses come from your Kestrel server — open Kestrel there to get this one.</span>
-                    )}
-                  </div>
-                )}
-                {open === r.id && (
-                  <div
-                    className="mx-3.5 mb-3 max-h-[260px] overflow-auto rounded-[8px] bg-black/30 px-3 py-2 text-[12.5px] text-ink/90 select-text [&_p]:my-1.5"
-                    data-testid="routine-output"
-                  >
-                    {r.lastOutput ? <Markdown source={withoutDoneNote(r.lastOutput)} /> : "No output yet."}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+                  )}
+                  {open === r.id && (
+                    <div
+                      className="mx-3.5 mb-3 max-h-[260px] overflow-auto rounded-[8px] bg-black/30 px-3 py-2 text-[12.5px] text-ink/90 select-text [&_p]:my-1.5"
+                      data-testid="routine-output"
+                    >
+                      {r.lastOutput ? <Markdown source={withoutDoneNote(r.lastOutput)} /> : "No output yet."}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
         </ul>
         {elsewhere.length > 0 && (
           <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-mute" data-testid="routines-elsewhere">

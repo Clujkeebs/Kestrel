@@ -111,6 +111,8 @@ const INLINE_SRC =
   /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|(?<![A-Za-z0-9])_[^_\s][^_]*_(?![A-Za-z0-9]))|(\[[^\]]+\]\([^)\s]+\))|(<kbd>[^<]+<\/kbd>)|(https:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g;
 
 function inline(text: string, keyBase: string): ReactNode[] {
+  // A bold that was opened and never closed ("**$237.60 on supplies") shows no stray asterisks.
+  if ((text.match(/\*\*/g)?.length ?? 0) % 2 === 1) text = text.replace(/\*\*/g, "");
   const nodes: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;

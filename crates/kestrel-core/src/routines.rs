@@ -1109,6 +1109,16 @@ fn is_self_talk(sentence: &str) -> bool {
         "ran the ",
         "i ran ",
         "routine against",
+        "but didn't change",
+        "didn't change it",
+        "nothing was saved",
+        "nothing needed to be",
+        "from the earlier read",
+        "fields (from",
+        "only reads ",
+        "no new sale to add",
+        "nothing to add",
+        "the routine only",
     ]
     .iter()
     .any(|w| l.starts_with(w) || l.contains(w))
@@ -1238,6 +1248,12 @@ pub fn report_once(output: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reports_say_what_was_found_not_how() {
+        let r = super::report_once("Brewery Lot: $990\nElm St: $850.75\nI read Sales but didn't change it — the weekly sales routine only reads Sales. There's no new sale to add, so nothing was saved to Sales and nothing needed to be.\nSales fields (from the earlier read): date, location, cash, card, total.");
+        assert_eq!(r, "Brewery Lot: $990\nElm St: $850.75");
+    }
+
     #[test]
     fn reports_have_no_loose_ends() {
         let r = super::report_once("Today's lessons:\n- Ava Chen — 3:00 PM\n- Daniel Kim — 5:00 PM —\n\nNeeds you · nothing\n\nThree students have their box unchecked:");
