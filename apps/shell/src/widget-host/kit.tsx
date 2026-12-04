@@ -631,7 +631,9 @@ export function Tracker({
       };
       // Settled entries in the past (paid, done, picked up) sink below the open ones; upcoming
       // ones stay in date order even when paid ahead.
+      // Only for lists ordered by a due date (invoices): bookings stay in date order, paid or not.
       const settled = (x: Record<string, unknown>) =>
+        sortField === dueField &&
         key(x) < today &&
         fields.some(
           (f) =>
@@ -673,10 +675,18 @@ export function Tracker({
       (f) => f.type === "checkbox" && /paid/i.test(`${f.key} ${f.label}`) && !/unpaid/i.test(`${f.key} ${f.label}`),
     );
     const inOnly = !!paidBox && !t.where?.[paidBox.key] && /\b(revenue|income|earned|collected|received|takings)\b/i.test(t.label);
+    // "Owed", "Unpaid", "Outstanding" on bookings: only visits that already happened. A dog
+    // booked for next week doesn't owe anything yet.
+    const owedOnly = /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) && !!sortField && sortField !== dueField;
+    const happened = (x: Record<string, unknown>) => {
+      const d = String(x[sortField?.key ?? ""] ?? "");
+      return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
+    };
     const picked = rows.filter(
       (x) =>
         Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) &&
         (!lateOnly || isLate(x)) &&
+        (!owedOnly || happened(x)) &&
         (!inOnly || sameValue(x[paidBox.key], true)),
     );
     if (t.sum) {

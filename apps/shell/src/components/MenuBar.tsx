@@ -112,7 +112,7 @@ export function KillSwitchButton() {
             triggerKillSwitch();
           }
         }}
-        className={`group relative grid h-[22px] w-[26px] place-items-center rounded-[6px] transition-colors ${
+        className={`group relative grid h-[22px] w-[26px] [@media(pointer:coarse)]:w-[38px] before:absolute before:inset-x-0 before:-inset-y-[4px] before:content-[''] place-items-center rounded-[6px] transition-colors ${
           charge > 0 ? "bg-danger/20" : "hover:bg-danger/15"
         }`}
       >
@@ -239,7 +239,7 @@ export function MenuBar() {
         <button
           aria-label="Kestrel menu"
           onClick={(e) => toggle("kernel", anchor(e))}
-          className={`grid h-[22px] w-[30px] place-items-center rounded-[6px] text-accent transition-colors hover:bg-white/[0.07] ${
+          className={`relative grid h-[22px] w-[30px] [@media(pointer:coarse)]:w-[38px] before:absolute before:inset-x-0 before:-inset-y-[4px] before:content-[''] place-items-center rounded-[6px] text-accent transition-colors hover:bg-white/[0.07] ${
             menu?.kind === "kernel" ? "bg-white/[0.09]" : ""
           }`}
         >
@@ -287,7 +287,7 @@ export function MenuBar() {
           aria-label="AI models"
           title={keys ? `AI models — ${keys} connected` : "AI models — the free model"}
           onClick={() => openApp("vault", { section: "providers" })}
-          className="relative grid h-[22px] w-[26px] place-items-center rounded-[6px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
+          className="relative grid h-[22px] w-[26px] [@media(pointer:coarse)]:w-[38px] before:absolute before:inset-x-0 before:-inset-y-[4px] before:content-[''] place-items-center rounded-[6px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink"
         >
           <KeyRound className="size-[14px]" strokeWidth={1.75} />
           <span
@@ -298,7 +298,7 @@ export function MenuBar() {
           aria-label={`AI Drawer (${MOD}J)`}
           title={`AI Drawer  ${MOD}J`}
           onClick={toggleDrawer}
-          className={`grid h-[22px] w-[26px] place-items-center rounded-[6px] transition-colors hover:bg-white/[0.07] ${drawerOpen ? "bg-white/[0.1]" : ""}`}
+          className={`relative grid h-[22px] w-[26px] [@media(pointer:coarse)]:w-[38px] before:absolute before:inset-x-0 before:-inset-y-[4px] before:content-[''] place-items-center rounded-[6px] transition-colors hover:bg-white/[0.07] ${drawerOpen ? "bg-white/[0.1]" : ""}`}
         >
           <span className="relative grid size-[13px] place-items-center rounded-full shadow-[inset_0_0_0_1.5px_var(--k-accent)]">
             <span className={`size-[5px] rounded-full bg-accent ${drawerOpen ? "" : "animate-k-pulse"}`} />

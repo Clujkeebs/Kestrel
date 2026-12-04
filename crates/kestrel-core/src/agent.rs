@@ -817,7 +817,7 @@ fn app_data_tool_on(
                     ));
                     continue;
                 }
-                let shown: String = v.chars().take(6000).collect();
+                let shown = with_weekdays(&v.chars().take(6000).collect::<String>());
                 let count = serde_json::from_str::<Value>(v)
                     .ok()
                     .and_then(|x| x.as_array().map(Vec::len))
@@ -1161,12 +1161,38 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
             "Built {}. It's open in its own window; undo or remove it in My Apps.",
             s("title")
         ),
+        "create_widget" if output.contains("(updated)") => format!(
+            "Changed the {} widget as you asked. Widget history in Settings undoes it.",
+            spaced(&s("name"))
+        ),
         "create_widget" => format!(
             "The {} widget is on your desktop. One click reverts it if you don't want it.",
             spaced(&s("name"))
         ),
         _ => return None,
     })
+}
+
+/// Every quoted date ("2026-12-01") with its weekday beside it ("2026-12-01 (Tue)"): models
+/// work out weekdays wrong, and a groomer told "Mon Dec 1" on a Tuesday stops trusting it.
+fn with_weekdays(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'"' && i + 11 < b.len() && b[i + 11] == b'"' {
+            let d = &text[i + 1..i + 11];
+            if let Ok(day) = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d") {
+                out.push_str(&format!("\"{d} ({})\"", day.format("%a")));
+                i += 12;
+                continue;
+            }
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 /// A widget reading an app's rows by names the app doesn't have shows empty rows with no
@@ -1547,6 +1573,54 @@ fn bare_build_question(text: &str) -> bool {
     t.len() <= 40 && t.contains("build it?") && !t.contains('\n')
 }
 
+/// "Change the title, nothing else" answered by rewriting the whole widget: refused, with the
+/// current source, so the model edits only what was asked.
+fn too_much_changed(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "create_widget" || ctx.unattended {
+        return None;
+    }
+    let t = latest_ask.to_lowercase();
+    let narrow = [
+        "only",
+        "just ",
+        "nothing else",
+        "don't change",
+        "do not change",
+        "title",
+        "rename",
+        "heading",
+        "label",
+        "wording",
+        "say ",
+        "spelling",
+        "typo",
+    ]
+    .iter()
+    .any(|k| t.contains(k));
+    if !narrow {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    let name = s(&call.input, "name");
+    let old = store.widgets().ok()?.into_iter().find(|w| w.name == name)?;
+    let lines = |src: &str| -> Vec<String> {
+        src.lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    let (a, b) = (lines(&old.source), lines(s(&call.input, "source")));
+    let total = a.len().max(b.len());
+    let changed = b.iter().filter(|l| !a.contains(l)).count();
+    if total < 8 || changed * 2 <= total {
+        return None;
+    }
+    let src: String = old.source.chars().take(8000).collect();
+    Some(format!(
+        "Not changed: {changed} of {total} lines were rewritten, but they asked for one small change. Start from the widget's current source below and change only what they asked; keep every other line exactly as it is.\n\n{src}"
+    ))
+}
+
 /// The very first setup is built only after they've seen the plan (or said to just build it):
 /// a person approving a setup they never saw is the wrong way round.
 fn plan_first(
@@ -1806,7 +1880,7 @@ Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
 - SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included), inThisMonth(d), timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself.
-- Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Dark obsidian look, one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
+- Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
 
@@ -1838,9 +1912,10 @@ Rules (violations are rejected):
     fields={[{key:\"name\",label:\"Card\",required:true},{key:\"paid\",label:\"Paid\",type:\"money\"},{key:\"price\",label:\"Sold for\",type:\"money\"},{key:\"platform\",label:\"Where\",type:\"select\",options:[\"eBay\",\"Whatnot\"]},{key:\"status\",label:\"Status\",type:\"select\",options:[\"In stock\",\"Listed\",\"Sold\",\"Shipped\"]},{key:\"shipBy\",label:\"Ship by\",type:\"date\"},{key:\"profit\",label:\"Profit\",type:\"money\",compute:(r)=>r.price !== \"\" && r.paid !== \"\" ? r.price - r.paid : \"\"}]}
     totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Profit\",sum:\"profit\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
   Field types: text, number, money, date, select (with options), note, checkbox. Anything that can be worked out (profit, totals, days left) is a field with compute — never a box they type into.
+  Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking.
   Changing an existing app: keep its storageKey and every existing field key (add fields, don't rename them) — saved entries are matched by key, and a renamed key loses its data. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
-- Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Dark obsidian look, one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
+- Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
 
 pub fn tool_specs() -> Vec<ToolSpec> {
     let obj = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req, "additionalProperties": false });
@@ -3101,7 +3176,14 @@ async fn execute(
                     return Err(why);
                 }
                 store
-                    .apply_widget(s(i, "name"), s(i, "source"), &format!("agent: {}", s(i, "name")))
+                    .apply_widget(
+                        s(i, "name"),
+                        s(i, "source"),
+                        &match s(i, "_ask") {
+                            "" => format!("agent: {}", s(i, "name")),
+                            ask => ask.to_string(),
+                        },
+                    )
                     .map(|w| format!("The {} widget is on the desktop{}. They can revert it from the menu bar.", spaced(&w.name), if w.version > 1 { " (updated)" } else { "" }))
                     .map_err(|e| e.to_string())
             } else {
@@ -4508,6 +4590,9 @@ pub async fn run(
             }
         }
         let mut results = Vec::with_capacity(turn.calls.len());
+        // Calls that really ran; the rest were turned back before running (a plan first, a task
+        // nobody asked for) and their early-shown step is taken away, not shown as a failure.
+        let mut handled: Vec<String> = Vec::new();
         for call in &turn.calls {
             if cancel.is_cancelled() {
                 return Err(GatewayError::Cancelled);
@@ -4556,6 +4641,25 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = too_much_changed(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            // The widget's history says what they asked, not a code name.
+            let asked;
+            let call = if call.name == "create_widget" && !ctx.unattended {
+                let mut c = call.clone();
+                if let Some(o) = c.input.as_object_mut() {
+                    o.insert(
+                        "_ask".into(),
+                        Value::String(latest_ask.trim().chars().take(200).collect()),
+                    );
+                }
+                asked = c;
+                &asked
+            } else {
+                call
+            };
             if let Some(why) = plan_first(call, &latest_ask, plan_shown, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -4701,6 +4805,7 @@ pub async fn run(
                     continue;
                 }
             }
+            handled.push(call.id.clone());
             let (out, err) = handle_call(call, ctx, cancel, events).await;
             did_tools |= !err;
             if !err
@@ -4732,6 +4837,16 @@ pub async fn run(
                 );
             }
             results.push((call.id.clone(), out, err));
+        }
+        for c in turn.calls.iter().filter(|c| !handled.contains(&c.id)) {
+            events.tool(ToolEvent {
+                call_id: c.id.clone(),
+                name: c.name.clone(),
+                summary: summary(c),
+                risk: risk_of(&c.name),
+                status: "skipped",
+                output: None,
+            });
         }
         // Fast finish: every call in this step was a self-reporting action and all succeeded,
         // and the operator didn't ask a question — Kestrel reports it, no second model call.
@@ -5756,6 +5871,32 @@ mod tests {
         )
         .is_some());
         assert!(unasked_task(&t, "remind me to check tortilla stock on friday", &c).is_none());
+    }
+
+    #[test]
+    fn dates_carry_their_weekday() {
+        assert_eq!(
+            with_weekdays(r#"[{"date":"2026-12-01","who":"Tom"},{"date":"2026-12-03T10:00"}]"#),
+            r#"[{"date":"2026-12-01 (Tue)","who":"Tom"},{"date":"2026-12-03T10:00"}]"#
+        );
+    }
+
+    #[test]
+    fn a_small_change_stays_small() {
+        let (c, _dir) = ctx(Autonomy::AskRisky);
+        let (store, _) = c.memory.clone().unwrap();
+        let old = "import { WidgetCard } from \"@kestrel/widget-sdk\";\nexport default function Today() {\n  const a = 1;\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  return (\n    <WidgetCard title=\"Today\">\n      <div>{a + b + c + d}</div>\n    </WidgetCard>\n  );\n}";
+        store.apply_widget("Today", old, "make it").unwrap();
+        let ask = "change the title to say Today's route, nothing else";
+        let small = call(
+            "create_widget",
+            json!({ "name": "Today", "source": old.replace("title=\"Today\"", "title=\"Today's route\"") }),
+        );
+        assert!(too_much_changed(&small, ask, &c).is_none());
+        let big: String = old.lines().map(|l| format!("{l} // x\n")).collect();
+        let big = call("create_widget", json!({ "name": "Today", "source": big }));
+        assert!(too_much_changed(&big, ask, &c).is_some());
+        assert!(too_much_changed(&big, "show the dog names and who paid", &c).is_none());
     }
 
     #[test]

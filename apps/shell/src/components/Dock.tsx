@@ -456,6 +456,19 @@ export function Dock() {
         <>
           <div className="mx-[3px] mb-[6px] h-[34px] w-px self-end bg-white/[0.1] max-[499px]:mx-px max-[499px]:h-[24px]" />
           {DOCK_SYSTEM.map(appTile)}
+          {/* Every app, one tap away on an iPad with no keyboard for Spotlight. */}
+          <Tile
+            base={BASE}
+            id="library"
+            size={BASE}
+            label="All apps"
+            running={false}
+            anchorKey="app:library"
+            tileRef={refFor("library")}
+            onClick={() => setLibrary(true)}
+          >
+            <LayoutGrid style={{ width: BASE * 0.44, height: BASE * 0.44 }} strokeWidth={1.6} />
+          </Tile>
         </>
       )}
       {library && (
@@ -480,7 +493,7 @@ export function Dock() {
   );
 }
 
-/** A phone's full app list: every app with its name, four across, like a phone's home screen. */
+/** The full app list (phones, iPads, anyone without Spotlight to hand): every app with its name, four across, like a phone's home screen. */
 function AppLibrary({
   built,
   apps,
@@ -522,7 +535,7 @@ function AppLibrary({
         role="dialog"
         aria-label="All apps"
         onClick={(e) => e.stopPropagation()}
-        className="k-glass-strong k-shadow-pop absolute right-2 bottom-[88px] left-2 max-h-[70vh] animate-k-fade overflow-y-auto rounded-[22px] p-3 [scrollbar-width:none]"
+        className="k-glass-strong k-shadow-pop absolute right-2 bottom-[88px] left-2 max-h-[70vh] sm:mx-auto sm:w-[560px] animate-k-fade overflow-y-auto rounded-[22px] p-3 [scrollbar-width:none]"
       >
         {built.length > 0 && (
           <>

@@ -329,7 +329,8 @@ export interface ToolEvent {
   name: string;
   summary: string;
   risk: Risk;
-  status: "running" | "awaiting" | "done" | "error" | "denied";
+  /** `skipped`: turned back before it ran; the shell drops the step. */
+  status: "running" | "awaiting" | "done" | "error" | "denied" | "skipped";
   output: string | null;
 }
 
