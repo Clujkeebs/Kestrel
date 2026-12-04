@@ -75,8 +75,12 @@ fn summary_of(output: &str) -> String {
                 && !lower.starts_with("now ")
         })
         .collect();
+    let more = lines.len() > 3;
     let mut out = lines.into_iter().take(3).collect::<Vec<_>>().join(" ");
     out = out.replace("**", "");
+    if more && !out.ends_with('…') {
+        out.push_str(" …");
+    }
     if out.chars().count() > 280 {
         out = out.chars().take(277).collect::<String>() + "…";
     }
@@ -131,6 +135,12 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
             .trim_start_matches(|c: char| c.is_whitespace() || "-*•\"'“”".contains(c))
             .trim_end_matches(|c: char| c.is_whitespace() || "\"'“”".contains(c))
             .to_string();
+        // A bold left open ("…nothing to redo there. **") shows no stray asterisks.
+        let item = if item.matches("**").count() % 2 == 1 {
+            item.replace("**", "").trim().to_string()
+        } else {
+            item
+        };
         if item.is_empty() || item.eq_ignore_ascii_case("nothing") || item.starts_with("None") {
             continue;
         }
@@ -142,6 +152,10 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
                 "checked ",
                 "looked ",
                 "read ",
+                "i read ",
+                "i checked ",
+                "i looked ",
+                "i reviewed ",
                 "listed ",
                 "reviewed your",
                 "ran ",

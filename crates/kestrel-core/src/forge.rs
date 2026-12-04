@@ -242,6 +242,7 @@ impl RealmStore {
                 "Storage keys are 1–64 letters, digits, or _-.:".into(),
             ));
         }
+        let today = self.zone().now_wall().format("%Y-%m-%d").to_string();
         let db = self.db();
         if db
             .query_row(
@@ -272,6 +273,17 @@ impl RealmStore {
             .unwrap_or_default();
         let filled = crate::appcalc::fill(&source, value);
         let value = filled.as_deref().unwrap_or(value);
+        // A paid tick and its date paid move together, whoever writes (the app's own form, a
+        // widget, an agent): ticked fills the date, unticked clears it, a date set ticks it.
+        let prior: Option<String> = db
+            .query_row(
+                "SELECT value FROM forged_app_data WHERE app=?1 AND key=?2",
+                params![name, key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let synced = sync_stamps(prior.as_deref(), value, &today);
+        let value = synced.as_deref().unwrap_or(value);
         if value.len() > MAX_VALUE || serde_json::from_str::<serde_json::Value>(value).is_err() {
             return Err(RealmError::Invalid(format!(
                 "App values must be JSON up to {} KB.",
@@ -342,6 +354,105 @@ fn is_paid(row: &serde_json::Value) -> bool {
 }
 
 /// Who each row that went from unpaid to paid is for ("alice brennan"), lowercased.
+/// Words a tick and a date share ("Invoice paid" / "Date paid", "Sent" / "Sent on").
+const STAMPS: [&str; 8] = [
+    "paid",
+    "sent",
+    "done",
+    "completed",
+    "delivered",
+    "signed",
+    "shipped",
+    "returned",
+];
+
+/// `after` with each row's tick and matching date kept in step, compared with `before`.
+/// `None` when nothing needed changing.
+fn sync_stamps(before: Option<&str>, after: &str, today: &str) -> Option<String> {
+    use serde_json::Value;
+    let mut rows: Value = serde_json::from_str(after).ok()?;
+    let old: Vec<Value> = before
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let list = rows.as_array_mut()?;
+    let filled = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+    };
+    let mut changed = false;
+    for row in list.iter_mut() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        let prev = obj
+            .get("id")
+            .and_then(|id| old.iter().find(|o| o.get("id") == Some(id)))
+            .cloned();
+        let ticks: Vec<String> = obj
+            .iter()
+            .filter(|(_, v)| v.is_boolean())
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in ticks {
+            let kl = k.to_lowercase();
+            let Some(w) = STAMPS.iter().find(|w| {
+                kl.contains(*w) && !kl.contains(&format!("un{w}")) && !kl.contains("not")
+            }) else {
+                continue;
+            };
+            let Some(d) = obj
+                .keys()
+                .find(|d| {
+                    let dl = d.to_lowercase();
+                    **d != k
+                        && dl.contains(w)
+                        && (dl.contains("date") || dl.ends_with("at") || dl.ends_with("on"))
+                })
+                .cloned()
+            else {
+                continue;
+            };
+            let ka = obj[&k].as_bool().unwrap_or(false);
+            let da = filled(obj.get(&d));
+            let kb = prev
+                .as_ref()
+                .and_then(|p| p.get(&k))
+                .and_then(Value::as_bool);
+            let db = prev.as_ref().map(|p| filled(p.get(&d)));
+            let date_same = prev.as_ref().map(|p| p.get(&d) == obj.get(&d));
+            match (kb, db) {
+                // A new row.
+                (None, _) | (_, None) => {
+                    if ka && !da {
+                        obj.insert(d, Value::String(today.into()));
+                        changed = true;
+                    } else if !ka && da {
+                        obj.insert(k, Value::Bool(true));
+                        changed = true;
+                    }
+                }
+                (Some(kb), Some(db)) => {
+                    if ka && !kb && !da {
+                        obj.insert(d, Value::String(today.into()));
+                        changed = true;
+                    } else if !ka && kb && da && date_same == Some(true) {
+                        obj.insert(d, Value::String(String::new()));
+                        changed = true;
+                    } else if !ka && !kb && da && !db {
+                        obj.insert(k, Value::Bool(true));
+                        changed = true;
+                    } else if ka && kb && db && !da {
+                        obj.insert(k, Value::Bool(false));
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    changed.then(|| rows.to_string())
+}
+
 fn newly_paid(before: &str, after: &str) -> Vec<String> {
     use serde_json::Value;
     let (Ok(Value::Array(old)), Ok(Value::Array(new))) = (
@@ -377,6 +488,43 @@ fn newly_paid(before: &str, after: &str) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    use serde_json::{json, Value};
+    fn row(after: Value, before: Option<Value>) -> Value {
+        let b = before.map(|b| json!([b]).to_string());
+        let out = super::sync_stamps(b.as_deref(), &json!([after]).to_string(), "2026-12-04")
+            .unwrap_or_else(|| json!([after]).to_string());
+        serde_json::from_str::<Value>(&out).unwrap()[0].clone()
+    }
+    #[test]
+    fn paid_tick_and_date_paid_move_together() {
+        let paid = |p: bool, d: &str| json!({"id": "a", "invoice_paid": p, "date_paid": d});
+        // Ticked in an add form: the date fills.
+        assert_eq!(row(paid(true, ""), None)["date_paid"], "2026-12-04");
+        // Unticked: the date clears.
+        assert_eq!(
+            row(paid(false, "2026-12-01"), Some(paid(true, "2026-12-01")))["date_paid"],
+            ""
+        );
+        // A date set: ticked.
+        assert_eq!(
+            row(paid(false, "2026-12-02"), Some(paid(false, "")))["invoice_paid"],
+            true
+        );
+        // The date cleared: unticked.
+        assert_eq!(
+            row(paid(true, ""), Some(paid(true, "2026-12-01")))["invoice_paid"],
+            false
+        );
+        // Nothing changed: left alone.
+        assert_eq!(
+            row(paid(true, "2026-11-30"), Some(paid(true, "2026-11-30"))),
+            paid(true, "2026-11-30")
+        );
+    }
 }
 
 #[cfg(test)]

@@ -90,7 +90,11 @@ export function ForgedAppWindow({ windowId, props }: AppProps) {
                   value = JSON.stringify(mergeSave(parse(base), parse(mine), parse(now[key])));
                 }
                 await forge.setData(name, key, value);
-                seen.current = { ...(now ?? seen.current), [key]: value } as Record<string, string | null>;
+                // Kestrel may complete the save (a paid tick fills its date paid, worked-out
+                // fields): show what was really stored.
+                const stored = await forge.data(name).catch(() => null);
+                if (stored && stored[key] !== undefined) value = stored[key] ?? value;
+                seen.current = { ...(stored ?? now ?? seen.current), [key]: value } as Record<string, string | null>;
                 if (value !== mine) {
                   const data = Object.fromEntries(Object.entries(seen.current).filter(([, v]) => v !== null)) as Record<string, string>;
                   frame.current?.contentWindow?.postMessage({ type: "data", data }, "*");

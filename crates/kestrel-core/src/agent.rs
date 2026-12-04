@@ -1398,12 +1398,26 @@ fn is_narration(sentence: &str) -> bool {
         "let's check ",
         "let's look ",
     ];
-    const ANY: [&str; 5] = [
+    const ANY: [&str; 18] = [
         "didn't call the tool",
         "didn't actually call",
         "without calling the tool",
         "i mentioned it but",
         "the build tools",
+        "i didn't say i added",
+        "there's no task from you",
+        "everything you asked for is done",
+        // Tool names are machinery, never words for them.
+        "add_to_app",
+        "update_app_item",
+        "read_app",
+        "add_task",
+        "create_widget",
+        "create_app",
+        "schedule_routine",
+        "set_appearance",
+        "set_app_data",
+        "complete_task",
     ];
     START.iter().any(|p| t.starts_with(p)) || ANY.iter().any(|p| t.contains(p))
 }
@@ -1531,6 +1545,45 @@ fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
 fn bare_build_question(text: &str) -> bool {
     let t = text.trim().trim_matches('*').trim().to_lowercase();
     t.len() <= 40 && t.contains("build it?") && !t.contains('\n')
+}
+
+/// The very first setup is built only after they've seen the plan (or said to just build it):
+/// a person approving a setup they never saw is the wrong way round.
+fn plan_first(
+    call: &ToolCall,
+    latest_ask: &str,
+    plan_shown: bool,
+    ctx: &AgentCtx,
+) -> Option<String> {
+    if plan_shown
+        || ctx.unattended
+        || !matches!(
+            call.name.as_str(),
+            "create_app" | "create_widget" | "schedule_routine" | "set_appearance"
+        )
+    {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    if store.setup_summary().is_some() {
+        return None;
+    }
+    let t = latest_ask.to_lowercase();
+    if [
+        "build it",
+        "go ahead",
+        "just build",
+        "build everything",
+        "do it",
+        "don't ask",
+        "no need to ask",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
+    {
+        return None;
+    }
+    Some("Not built yet: this is their first setup, and they haven't seen the plan. Reply with the plan as a short numbered list (the look, each app with its fields, each widget, each routine with its days and time), then ask \"Build it?\" as the last line. Build nothing in this reply.".into())
 }
 
 /// A request with several parts ("buy the domain, and grab the handle").
@@ -4007,6 +4060,18 @@ pub async fn run(
                 .to_string()
         })
         .unwrap_or_default();
+    // A plan already shown: a numbered list in one of Kestrel's replies.
+    let plan_shown = history.iter().any(|m| {
+        m.role == Role::Assistant
+            && m.content
+                .lines()
+                .filter(|l| {
+                    let t = l.trim_start();
+                    t.starts_with("1.") || t.starts_with("2.") || t.starts_with("3.")
+                })
+                .count()
+                >= 2
+    });
     // What they said lately, for checks that look past the last message (setup asks across
     // several answers, then a bare "build it").
     let user_said: String = {
@@ -4323,7 +4388,7 @@ pub async fn run(
                     task_checked = true;
                     messages.push(text_message(
                         "user",
-                        "[Kestrel system] You said you added a task, but add_task wasn't called in this reply, so it isn't on their list. Call add_task now (title and due date), then report only what was saved, once.",
+                        "[Kestrel system] Your reply reads as if a task was added to their list, but add_task wasn't called. If they asked for a task, call add_task now and report it in one line. If not (\"task\" was only a field, like the kind of work), reply with exactly [Done in this reply: nothing more] and nothing else.",
                     ));
                     continue;
                 }
@@ -4470,6 +4535,10 @@ pub async fn run(
             // Rebuilding what's already there when the latest message didn't ask for it (a weak
             // model re-running the setup from history): refused, and told what was asked.
             if let Some(why) = drops_fields(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = plan_first(call, &latest_ask, plan_shown, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }

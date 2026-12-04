@@ -132,7 +132,7 @@ test("Widget history: diff any change and undo it, even when it isn't the last o
   assert.match(d, /−\s+return <b>v1<\/b>;/);
   assert.match(d, /\+\s+return <b>v2<\/b>;/);
   await detail.getByRole("button", { name: "Undo this change" }).click();
-  await list.getByText(/undo change #102/).waitFor();
+  await list.getByText("undo of an earlier change").waitFor();
   const widgets = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).widgets.map((x) => [x.name, x.source.includes("v1")]));
   assert.deepEqual(widgets.sort(), [["Clock", true], ["Notes", false]], "older change undone; newer Notes untouched");
   // Undoing the same change twice explains instead of breaking.

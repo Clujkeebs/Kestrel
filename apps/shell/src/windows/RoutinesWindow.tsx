@@ -794,7 +794,7 @@ export function RoutinesWindow({ props = {} }: Partial<AppProps> = {}) {
                   )}
                   {open === r.id && (
                     <div
-                      className="mx-3.5 mb-3 max-h-[260px] overflow-auto rounded-[8px] bg-black/30 px-3 py-2 text-[12.5px] text-ink/90 select-text [&_p]:my-1.5"
+                      className="mx-3.5 mb-3 max-h-[420px] overflow-y-auto rounded-[8px] break-words [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto bg-black/30 px-3 py-2 text-[12.5px] text-ink/90 select-text [&_p]:my-1.5"
                       data-testid="routine-output"
                     >
                       {r.lastOutput ? <Markdown source={withoutDoneNote(r.lastOutput)} /> : "No output yet."}

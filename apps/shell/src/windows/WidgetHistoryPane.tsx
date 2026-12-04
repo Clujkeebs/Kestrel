@@ -55,7 +55,7 @@ export function WidgetHistoryPane() {
   return (
     <>
       <header className="mb-5">
-        <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Widgets</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Widget history</h2>
         <p className="mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-mute">
           Everything Kestrel has built onto your desktop, and every change it made. Each change keeps a snapshot — undo any of them, not
           just the last.
@@ -107,7 +107,12 @@ export function WidgetHistoryPane() {
                   </span>
                   <span className="truncate text-[11px] text-mute">
                     {m.status === "reverted" ? "reverted · " : ""}
-                    {m.prompt.startsWith("agent: ") ? "by Kestrel" : m.prompt || "—"} · {relativeTime(m.createdAt)}
+                    {/^(agent: )?(undo|revert)\b/i.test(m.prompt)
+                      ? "undo of an earlier change"
+                      : m.prompt.startsWith("agent: ")
+                        ? "by Kestrel"
+                        : m.prompt || "—"}{" "}
+                    · {relativeTime(m.createdAt)}
                   </span>
                 </button>
               </li>
@@ -125,20 +130,20 @@ export function WidgetHistoryPane() {
                   </button>
                 </div>
                 {(() => {
-                  const lines = diffLines(detail.before ?? "", detail.after ?? "");
-                  const added = lines.filter((l) => l.kind === "add").length;
-                  const removed = lines.filter((l) => l.kind === "del").length;
                   const said = detail.mutation.prompt.replace(/^agent: /, "").trim();
                   // Only what they actually asked, never a code name like "TodayLessons".
-                  const asked = /\s/.test(said) && said !== "removed" ? said : "";
+                  const asked = /\s/.test(said) && said !== "removed" && !/^(undo|revert)\b/i.test(said) ? said : "";
+                  const undone = /^(undo|revert)\b/i.test(said);
                   return (
                     <p className="mb-3 text-[12.5px] leading-relaxed text-mute">
-                      {detail.mutation.action === "created"
-                        ? "Kestrel built this widget"
-                        : detail.mutation.action === "removed"
-                          ? "Kestrel removed this widget"
-                          : "Kestrel changed this widget"}
-                      {asked ? <> after you asked: “{asked}”</> : null}. {added + removed > 0 && `${added + removed} lines changed.`}
+                      {undone
+                        ? "This put the widget back the way it was before an earlier change"
+                        : detail.mutation.action === "created"
+                          ? "Kestrel built this widget"
+                          : detail.mutation.action === "removed"
+                            ? "Kestrel removed this widget"
+                            : "Kestrel changed this widget"}
+                      {asked ? <> after you asked: “{asked}”</> : null}.
                     </p>
                   );
                 })()}
