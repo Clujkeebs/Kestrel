@@ -1672,7 +1672,14 @@ fn plan_first(
         "wallpaper",
         "tracker",
     ];
-    if words.iter().any(|w| named.contains(w)) && !t.contains("set up") && !t.contains("setup") {
+    // Only a short, single request: a business description that mentions a reminder still
+    // gets its plan first.
+    if t.len() < 140
+        && t.matches(['.', '!', '?']).count() <= 1
+        && words.iter().any(|w| named.contains(w))
+        && !t.contains("set up")
+        && !t.contains("setup")
+    {
         return None;
     }
     Some("Not built yet: this is their first setup, and they haven't seen the plan. Reply with the plan as a short numbered list (the look, each app with its fields, each widget, each routine with its days and time), then ask \"Build it?\" as the last line. Build nothing in this reply.".into())
@@ -5912,6 +5919,8 @@ mod tests {
         );
         assert!(plan_first(&app, "yes, build it", false, &c).is_none());
         assert!(plan_first(&app, "make an app for my grooming appointments", false, &c).is_none());
+        let long = "I sell Pokemon cards on eBay and Whatnot. Pricing and listing eats my nights. I want inventory tracked and a reminder on ship days. Dark look, green accent.";
+        assert!(plan_first(&app, long, false, &c).is_some());
         let task = call("add_task", json!({ "title": "x" }));
         assert!(plan_first(&task, about, false, &c).is_none());
     }
