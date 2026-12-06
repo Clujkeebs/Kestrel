@@ -10,6 +10,7 @@ import { appAllowed } from "../lib/server";
 const shown = appAllowed;
 import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
+import { PINNED_CHAT_W, useAppearance } from "../stores/appearanceStore";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
 import { lastOpened, openForged, useForge } from "../stores/forgeStore";
@@ -251,6 +252,11 @@ export function Dock() {
     ),
   );
   const exposeOpen = useShell((s) => s.exposeOpen);
+  // The chat beside the desktop takes its strip: the Dock fits in what's left (an iPad with the
+  // chat open cut off "Home" and "All apps").
+  const chatOpen = useShell((s) => s.drawerOpen);
+  const chatPinned = useAppearance((s) => s.appearance.chat === "pinned");
+  const chatBeside = chatOpen || chatPinned;
   const anyVisible = useWindows((s) => Object.values(s.windows).some((w) => !w.minimized && !w.closing));
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -325,7 +331,15 @@ export function Dock() {
   const [squeeze, setSqueeze] = useState(0);
   const BASE = PHONE
     ? Math.max(22, Math.min(BASE_SIZE, Math.floor((window.innerWidth - 16 - 12 - 12 - 4 * (tileCount + 1)) / tileCount)) - squeeze)
-    : BASE_SIZE;
+    : Math.max(
+        30,
+        Math.min(
+          BASE_SIZE,
+          Math.floor(
+            (window.innerWidth - (chatBeside && window.innerWidth >= 1100 ? PINNED_CHAT_W : 0) - 40 - 12 * (tileCount + 1)) / tileCount,
+          ),
+        ),
+      );
   useLayoutEffect(() => {
     const el = navRef.current;
     if (!PHONE || !el || squeeze > 16) return;
@@ -412,7 +426,7 @@ export function Dock() {
         setScales({});
       }}
       // Centered in the window area: a pinned side chat takes the right edge.
-      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[10px]"
+      className="k-glass k-shadow-pop absolute bottom-3 left-[calc((100vw-var(--k-right-inset,0px))/2)] z-[9000] flex max-w-[calc(100vw-var(--k-right-inset,0px)-16px)] items-end gap-[10px] rounded-[22px] max-sm:overflow-x-auto px-[12px] pt-[8px] pb-[6px] [scrollbar-width:none] max-sm:gap-[6px] max-sm:px-[8px] max-[499px]:gap-[4px] max-[499px]:px-[6px] max-[499px]:pt-[10px] max-[499px]:pb-[10px]"
       style={{ animation: "k-slide-up 620ms var(--ease-out-quint) 440ms both" }}
     >
       <Tile
