@@ -257,3 +257,21 @@ test("iPad and phone: apps open full screen, Home brings back Today", async () =
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("iPad: with the chat open, widgets move into Today's list instead of disappearing", async () => {
+  const { devices } = await import("playwright");
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true, device: { ...devices["iPad Pro 11 landscape"] } });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.widgets = [{ name: "Owed", source: "export default function Owed() { return <div>Owed $305</div>; }", prompt: "", version: 1, updatedAt: Date.now() }];
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.getByTestId("inline-widgets").count(), 0, "beside Today while the chat is closed");
+  await page.keyboard.press("Control+Shift+j");
+  await page.getByTestId("inline-widgets").waitFor({ timeout: 4000 });
+  assert.ok((await page.getByTestId("inline-widgets").locator("[aria-label$=' widget']").count()) > 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

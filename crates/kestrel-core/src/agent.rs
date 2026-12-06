@@ -1605,7 +1605,29 @@ fn is_narration(sentence: &str) -> bool {
         "set_app_data",
         "complete_task",
     ];
-    START.iter().any(|p| t.starts_with(p)) || ANY.iter().any(|p| t.contains(p))
+    // "I'll load the app tools first", "I need to access your data": the machinery, said
+    // in the first person.
+    let me_first = [
+        "i'll ",
+        "i will ",
+        "i need ",
+        "i'm going to ",
+        "first ",
+        "one moment",
+        "hang on",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p));
+    let machinery = t.contains("tool")
+        || t.contains(" load")
+        || t.contains("data access")
+        || t.contains("access to your");
+    START.iter().any(|p| t.starts_with(p))
+        || ANY.iter().any(|p| t.contains(p))
+        || (me_first && machinery)
+        || ["more_tools", "draft_message", "calendar_events"]
+            .iter()
+            .any(|p| t.contains(p))
 }
 
 /// End of each whole sentence in `t` (just past its stop and the space after it, or a newline).
@@ -6525,6 +6547,14 @@ mod tests {
             "Log that Ava paid $60 today, then tell me how much I've collected this month"
         ));
         assert!(!asks_something("Log that Ava paid $60 today"));
+    }
+
+    #[test]
+    fn loading_tools_is_machinery() {
+        assert!(is_narration("I'll load the app tools first."));
+        assert!(is_narration("I need to load your bookings."));
+        assert!(!is_narration("I'll text Kim tomorrow if you want."));
+        assert!(!is_narration("Turn on Find Order in your Zapier tools."));
     }
 
     #[test]

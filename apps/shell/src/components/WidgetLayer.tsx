@@ -113,13 +113,18 @@ function useGenerated(): WidgetDefinition[] {
 }
 
 function useInline(): boolean {
-  const [inline, setInline] = useState(() => widgetsInline(window.innerWidth));
+  const [vw, setVw] = useState(() => window.innerWidth);
   useEffect(() => {
-    const on = () => setInline(widgetsInline(window.innerWidth));
+    const on = () => setVw(window.innerWidth);
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  return inline;
+  // The chat beside the desktop (an 11" iPad) leaves too little room beside Today: the
+  // widgets move into Today's list instead of disappearing until the chat closes.
+  const chatOpen = useShell((s) => s.drawerOpen);
+  const chatPinned = useAppearance((s) => s.appearance.chat === "pinned");
+  const inset = (chatOpen || chatPinned) && vw >= 1100 ? PINNED_CHAT_W : 0;
+  return widgetsInline(vw) || (inset > 0 && vw - inset - (todayRight(vw) + 8) - 24 < 240);
 }
 
 export function WidgetLayer() {
@@ -139,9 +144,6 @@ export function WidgetLayer() {
   const room = window.innerWidth - inset - (todayRight(window.innerWidth) + 8) - 24;
   const cols = Math.max(1, Math.min(2, Math.floor((room + 12) / (300 + 12))));
   const colW = Math.max(240, Math.min(380, Math.floor((room - 12 * (cols - 1)) / cols)));
-  // Too little left beside Today while the chat is open (an 11" iPad): the column steps aside
-  // until the chat closes, instead of showing widgets cut off mid-word under it.
-  const squeezed = inset > 0 && room < 240;
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {all
@@ -157,7 +159,9 @@ export function WidgetLayer() {
         style={{ left: todayRight(window.innerWidth) + 8, right: "calc(var(--k-right-inset, 0px) + 24px)", top: MENU_H + 56, bottom: 120 }}
       >
         <WidgetFill.Provider value={colW}>
-          {!squeezed && flowing.map((w) => <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />)}
+          {flowing.map((w) => (
+            <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
+          ))}
         </WidgetFill.Provider>
       </div>
     </div>
