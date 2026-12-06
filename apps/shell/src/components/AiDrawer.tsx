@@ -970,7 +970,7 @@ export function AiDrawer() {
                     if (speakReplies) stopSpeaking();
                     useSettings.getState().set({ speakReplies: !speakReplies });
                   }}
-                  className={`grid size-[26px] place-items-center rounded-[8px] text-[13px] transition-colors ${speakReplies ? "bg-accent/20 text-accent" : "bg-white/[0.08] text-mute hover:text-ink"}`}
+                  className={`grid size-[26px] place-items-center rounded-[8px] text-[13px] [@media(pointer:coarse)]:size-9 transition-colors ${speakReplies ? "bg-accent/20 text-accent" : "bg-white/[0.08] text-mute hover:text-ink"}`}
                 >
                   {speakReplies ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
                 </button>
@@ -987,7 +987,7 @@ export function AiDrawer() {
                   aria-label="Stop"
                   title="Stop"
                   onClick={stop}
-                  className="grid size-[26px] place-items-center rounded-[8px] bg-white/[0.12] text-ink transition-transform active:scale-95"
+                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-9 bg-white/[0.12] text-ink transition-transform active:scale-95"
                 >
                   <Square className="size-3" fill="currentColor" />
                 </button>
@@ -996,7 +996,7 @@ export function AiDrawer() {
                   aria-label="Send"
                   onClick={() => send()}
                   disabled={!draft.trim()}
-                  className="grid size-[26px] place-items-center rounded-[8px] bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
+                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-9 bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
                 >
                   <ArrowUp className="size-3.5" strokeWidth={2.5} />
                 </button>

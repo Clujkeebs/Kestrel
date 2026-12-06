@@ -523,6 +523,14 @@ function YourData() {
 }
 
 /** Kestrel on a server: who's signed in, sign out, or delete the account and everything in it. */
+function deviceZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function AccountPane() {
   const me = serverMe();
   const [confirming, setConfirming] = useState(false);
@@ -577,6 +585,14 @@ export function AccountPane() {
           is here, and agents keep working on the server while you're away. On iPad, Share → Add to Home Screen makes it an app.
         </p>
         <div className="mt-2 font-mono text-[11.5px] text-faint">Address: {window.location.host}</div>
+      </div>
+
+      <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
+        <div className="text-[13px] font-medium text-ink">Time zone</div>
+        <div className="mt-1 text-[14px] text-ink">{deviceZone() || "Not known"}</div>
+        <p className="mt-1 text-[12px] text-mute">
+          Taken from the device you sign in on. Routines, reminders and what counts as today follow it.
+        </p>
       </div>
 
       <Invite />

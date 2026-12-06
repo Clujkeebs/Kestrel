@@ -6,6 +6,8 @@ import { canListen, listen } from "../lib/voice";
  * Tap, talk, and it sends when you stop. The words appear in the box as you speak.
  * Hidden on browsers without speech recognition.
  */
+const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 export function MicButton({
   onText,
   onDone,
@@ -51,7 +53,7 @@ export function MicButton({
       aria-label={on ? "Stop listening" : "Talk"}
       aria-pressed={on}
       title={on ? "Listening — tap to stop" : "Talk instead of typing"}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, minWidth: coarse ? 36 : undefined, minHeight: coarse ? 36 : undefined }}
       className={`grid shrink-0 place-items-center rounded-[8px] transition-[background,transform] active:scale-95 ${
         on ? "animate-k-pulse bg-danger text-[#fff]" : "bg-white/[0.08] text-ink hover:bg-white/[0.14]"
       } ${className}`}
