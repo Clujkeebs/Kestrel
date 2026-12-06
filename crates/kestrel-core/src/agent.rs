@@ -1662,6 +1662,46 @@ fn without_narration(t: &str) -> String {
         }
         from = end;
     }
+    if t.contains("```") {
+        return out;
+    }
+    plain_names(&out)
+}
+
+/// A field's code name in a sentence ("balanceOwed", `amountPaid`) read as words ("balance
+/// owed"). Brand names (iPad, eBay, macOS) and links are left alone.
+fn plain_names(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    for (i, tok) in t.split(' ').enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let bare = tok.trim_matches(|c: char| !c.is_alphanumeric());
+        let camel = {
+            let b = bare.as_bytes();
+            let lead = b.iter().take_while(|c| c.is_ascii_lowercase()).count();
+            bare.chars().all(|c| c.is_ascii_alphanumeric())
+                && lead >= 2
+                && b.get(lead).is_some_and(u8::is_ascii_uppercase)
+                && b.get(lead + 1).is_some_and(u8::is_ascii_lowercase)
+        };
+        if !camel || tok.contains('/') || tok.contains("://") {
+            out.push_str(tok);
+            continue;
+        }
+        let mut words = String::new();
+        for c in bare.chars() {
+            if c.is_ascii_uppercase() {
+                words.push(' ');
+                words.push(c.to_ascii_lowercase());
+            } else {
+                words.push(c);
+            }
+        }
+        // `amountPaid` loses its code quotes too.
+        let tok = tok.replacen(&format!("`{bare}`"), bare, 1);
+        out.push_str(&tok.replacen(bare, &words, 1));
+    }
     out
 }
 
@@ -1669,6 +1709,7 @@ fn without_narration(t: &str) -> String {
 #[derive(Default)]
 struct Narration {
     buf: String,
+    code: bool,
 }
 
 impl Narration {
@@ -1677,6 +1718,26 @@ impl Narration {
         match sentence_ends(&self.buf).last() {
             Some(&cut) => {
                 let ready: String = self.buf.drain(..cut).collect();
+                // Inside a code block nothing is reworded.
+                let was = self.code;
+                if ready.matches("```").count() % 2 == 1 {
+                    self.code = !self.code;
+                }
+                if was || self.code {
+                    let mut kept = String::new();
+                    let mut from = 0;
+                    let mut ends = sentence_ends(&ready);
+                    ends.push(ready.len());
+                    for end in ends {
+                        if end > from {
+                            if !is_narration(&ready[from..end]) {
+                                kept.push_str(&ready[from..end]);
+                            }
+                            from = end;
+                        }
+                    }
+                    return kept;
+                }
                 without_narration(&ready)
             }
             None => String::new(),
@@ -1684,7 +1745,11 @@ impl Narration {
     }
 
     fn flush(&mut self) -> String {
-        without_narration(&std::mem::take(&mut self.buf))
+        let rest = std::mem::take(&mut self.buf);
+        if self.code {
+            return rest;
+        }
+        without_narration(&rest)
     }
 }
 
@@ -6615,6 +6680,22 @@ mod tests {
             "Log that Ava paid $60 today, then tell me how much I've collected this month"
         ));
         assert!(!asks_something("Log that Ava paid $60 today"));
+    }
+
+    #[test]
+    fn field_code_names_read_as_words() {
+        assert_eq!(
+            plain_names("The app works out balanceOwed from `amountPaid`."),
+            "The app works out balance owed from amount paid."
+        );
+        assert_eq!(
+            plain_names("Sold on eBay from my iPad on macOS."),
+            "Sold on eBay from my iPad on macOS."
+        );
+        assert_eq!(
+            plain_names("See https://x.com/fooBar now"),
+            "See https://x.com/fooBar now"
+        );
     }
 
     #[test]

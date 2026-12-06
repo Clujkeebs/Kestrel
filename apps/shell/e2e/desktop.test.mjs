@@ -272,6 +272,9 @@ test("iPad: with the chat open, widgets move into Today's list instead of disapp
   await page.keyboard.press("Control+Shift+j");
   await page.getByTestId("inline-widgets").waitFor({ timeout: 4000 });
   assert.ok((await page.getByTestId("inline-widgets").locator("[aria-label$=' widget']").count()) > 0);
+  // Above the task list, in sight without scrolling.
+  const box = await page.getByTestId("inline-widgets").boundingBox();
+  assert.ok(box.y < page.viewportSize().height / 2, `widgets near the top (${box.y})`);
   assert.deepEqual(errors, []);
   await context.close();
 });

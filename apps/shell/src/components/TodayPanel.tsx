@@ -492,6 +492,8 @@ export function TodayPanel() {
               </p>
             </div>
           )}
+          {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
+          <InlineWidgets place="top" />
           {groups.map((g) => (
             <div key={g.key} className="mb-2">
               <h2
@@ -520,7 +522,7 @@ export function TodayPanel() {
           {/* Their apps stay one tap away under the list, not only while it's empty. */}
           {loaded && host && tasks.length > 0 && <BuiltForYou />}
           {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
-          <InlineWidgets />
+          <InlineWidgets place="bottom" />
           {/* Their list comes first on a small screen; what agents did sits below it. */}
           <ConnectorHealth />
           <InitiativeCard />
