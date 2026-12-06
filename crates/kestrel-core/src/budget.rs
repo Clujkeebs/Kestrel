@@ -140,6 +140,18 @@ impl RealmStore {
         ))
     }
 
+    /// Tokens this whole account spent with `provider` this month (every space).
+    pub fn provider_tokens_this_month(&self, provider: &str) -> i64 {
+        let (start, _) = month_bounds(crate::realms::now_ms());
+        self.db()
+            .query_row(
+                "SELECT COALESCE(SUM(input_tokens + cached_tokens + output_tokens), 0) FROM token_telemetry WHERE provider=?1 AND timestamp>=?2",
+                params![provider, start],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+    }
+
     /// Tokens this realm may still spend this month with `provider`; `None` = unlimited.
     /// `Err` with a human explanation when the budget is used up.
     pub fn budget_left(

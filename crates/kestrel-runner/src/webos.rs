@@ -48,6 +48,8 @@ pub struct UserOs {
     pub gateway: Arc<Gateway>,
     pub files: Option<Arc<Files>>,
     pub owner: bool,
+    /// Where the server's monthly Claude-trial ledger lives (shared by every account).
+    trial_dir: std::path::PathBuf,
     approvals: Arc<ApprovalRegistry>,
     streams: Arc<StreamRegistry>,
     pty: Option<Arc<PtyManager>>,
@@ -369,6 +371,10 @@ impl UserOs {
             live: Default::default(),
             waiting: Default::default(),
             server_cancel,
+            trial_dir: private_dir
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|| private_dir.clone()),
             events,
             push,
         });
@@ -404,6 +410,19 @@ impl UserOs {
             tokio::spawn(async move {
                 push.notify(&acct, &t, &b, &g).await;
             });
+        }
+    }
+
+    /// Lend or take back the server's trial Claude key before a model call; says so once
+    /// when this month's allowance runs out.
+    async fn refresh_trial(&self) {
+        let (v, st, dir) = (
+            self.vault.clone(),
+            self.store.clone(),
+            self.trial_dir.clone(),
+        );
+        if let Ok(Some(note)) = blocking(move || crate::trial::refresh(&v, &st, &dir)).await {
+            self.notify("Back on the free model", &note, "trial");
         }
     }
 
@@ -522,6 +541,7 @@ impl UserOs {
 
     /// Run this account's due routines (both "desktop" and "metal": the server is both).
     pub async fn tick(&self) -> usize {
+        self.refresh_trial().await;
         let host = self.routine_host();
         let mut n = 0;
         for runner in ["desktop", "metal"] {
@@ -1832,6 +1852,7 @@ impl UserOs {
         let specialist_model = agent
             .as_ref()
             .is_some_and(|a| !a.provider.is_empty() && !a.model.is_empty());
+        self.refresh_trial().await;
         let auto = if args.auto && !specialist_model {
             let job = kestrel_core::router::job_for(&text);
             let auto = self.auto_for(job, &args.realm_id).await;
@@ -1844,6 +1865,9 @@ impl UserOs {
             None
         };
         let p = provider(&args.provider)?;
+        if self.vault.is_trial(p) && args.model.contains("opus") {
+            return Err("Opus needs your own Claude key (Settings → AI models). The included Claude use covers Sonnet and Haiku — pick one of those, or Auto.".into());
+        }
         let v = self.vault.clone();
         let cred = blocking(move || v.credential(p))
             .await?

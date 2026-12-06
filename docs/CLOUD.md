@@ -134,3 +134,19 @@ owner can create:
 - **Pages:** served with a strict Content-Security-Policy and framing disabled.
 - **Limits:** 16 KB headers and 64 KB bodies, and one agent turn per account at a time.
 - **Restarts** sign everyone out, but accounts and data stay.
+
+## Included Claude use (trial)
+
+Free accounts run on Kilo's free model, which is weak at long, exact work (apps, totals).
+To give accounts without a Claude key of their own a stronger model, set on the server:
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KESTREL_TRIAL_ANTHROPIC_KEY` | The owner's Anthropic key, lent to accounts with no Claude key | unset: no trial |
+| `KESTREL_TRIAL_TOKENS` | Tokens each account may use on it per month | 1,000,000 |
+| `KESTREL_TRIAL_TOTAL_TOKENS` | Tokens the whole server lends per month | 15,000,000 |
+
+The key is never stored in an account, shown in Settings, or listed as connected. Auto uses
+Sonnet and Haiku on it (never Opus). Past either limit an account is back on the free model
+until the 1st and gets one notification saying so. A key of their own always wins.
+The server-wide count lives in `trial-YYYY-MM.txt` next to the account folders.

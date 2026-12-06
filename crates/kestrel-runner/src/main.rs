@@ -21,6 +21,7 @@ mod bridge;
 mod gallery;
 mod push;
 mod telegram;
+mod trial;
 mod webos;
 
 use kestrel_core::files::Files;

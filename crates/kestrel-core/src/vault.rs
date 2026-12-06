@@ -117,6 +117,9 @@ pub enum Credential {
 
 pub struct Vault {
     store: Box<dyn SecretStore>,
+    /// The server's trial Claude key, lent to an account with no Claude key of its own while
+    /// its trial allowance lasts. Never stored, never shown, never listed in `status()`.
+    trial: std::sync::RwLock<Option<Zeroizing<String>>>,
 }
 
 fn account(p: Provider) -> String {
@@ -175,7 +178,22 @@ pub fn validate_endpoint(raw: &str) -> Result<String, VaultError> {
 
 impl Vault {
     pub fn new(store: Box<dyn SecretStore>) -> Self {
-        Self { store }
+        Self {
+            store,
+            trial: std::sync::RwLock::new(None),
+        }
+    }
+
+    /// Lend (or take back) the server's trial Claude key.
+    pub fn set_trial(&self, key: Option<String>) {
+        *self.trial.write().unwrap_or_else(|e| e.into_inner()) = key.map(Zeroizing::new);
+    }
+
+    /// Claude answers on the trial key right now (they have no Claude key of their own).
+    pub fn is_trial(&self, provider: Provider) -> bool {
+        provider == Provider::Anthropic
+            && self.trial.read().map(|t| t.is_some()).unwrap_or(false)
+            && matches!(self.store.get(&account(provider)), Ok(None))
     }
 
     pub fn keychain() -> Self {
@@ -355,6 +373,12 @@ impl Vault {
             Some(Credential::Endpoint(
                 v.unwrap_or_else(|| DEFAULT_OLLAMA_ENDPOINT.to_string()),
             ))
+        } else if v.is_none() && self.is_trial(provider) {
+            self.trial
+                .read()
+                .ok()
+                .and_then(|t| t.clone())
+                .map(Credential::ApiKey)
         } else if v.is_none() && provider.free_without_key() {
             // Kilo's free models answer without a key (rate-limited per IP).
             Some(Credential::ApiKey(Zeroizing::new(String::new())))
@@ -367,6 +391,32 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trial_key_answers_but_is_never_shown_and_their_own_key_wins() {
+        let v = vault();
+        v.set_trial(Some("sk-ant-trial-0000000000".into()));
+        assert!(v.is_trial(Provider::Anthropic));
+        assert!(
+            matches!(v.credential(Provider::Anthropic), Ok(Some(Credential::ApiKey(k))) if k.as_str() == "sk-ant-trial-0000000000")
+        );
+        let st = v
+            .status()
+            .into_iter()
+            .find(|s| s.provider == Provider::Anthropic)
+            .unwrap();
+        assert!(!st.has_key && st.masked.is_none());
+        v.set(Provider::Anthropic, "sk-ant-own-111111111111")
+            .unwrap();
+        assert!(!v.is_trial(Provider::Anthropic));
+        assert!(
+            matches!(v.credential(Provider::Anthropic), Ok(Some(Credential::ApiKey(k))) if k.as_str() == "sk-ant-own-111111111111")
+        );
+        v.delete(Provider::Anthropic).unwrap();
+        v.set_trial(None);
+        assert!(v.credential(Provider::Anthropic).unwrap().is_none());
+        assert!(v.credential(Provider::Openai).unwrap().is_none());
+    }
 
     fn vault() -> Vault {
         Vault::new(Box::<MemoryStore>::default())

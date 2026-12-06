@@ -411,6 +411,12 @@ pub async fn gather(
                 }
             }
         };
+        // The server's trial covers Sonnet and Haiku, not Opus.
+        let models = if vault.is_trial(p) {
+            models.into_iter().filter(|m| !m.contains("opus")).collect()
+        } else {
+            models
+        };
         if p != P::Kilo && models.is_empty() {
             continue;
         }
