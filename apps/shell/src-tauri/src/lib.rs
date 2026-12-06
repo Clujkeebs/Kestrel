@@ -692,6 +692,41 @@ async fn routine_list(
 }
 
 #[tauri::command]
+async fn calendar_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<kestrel_core::calendar::Feed>, String> {
+    let st = state.realms.clone();
+    blocking(move || kestrel_core::calendar::feeds(&st)).await
+}
+
+#[tauri::command]
+async fn calendar_add(
+    state: State<'_, AppState>,
+    name: String,
+    url: String,
+) -> Result<Vec<kestrel_core::calendar::Feed>, String> {
+    kestrel_core::calendar::add(&state.vault, &state.realms, &name, &url).await
+}
+
+#[tauri::command]
+async fn calendar_remove(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<kestrel_core::calendar::Feed>, String> {
+    let (v, st) = (state.vault.clone(), state.realms.clone());
+    blocking(move || kestrel_core::calendar::remove(&v, &st, &name)).await?
+}
+
+#[tauri::command]
+async fn calendar_events(
+    state: State<'_, AppState>,
+    from: i64,
+    to: i64,
+) -> Result<kestrel_core::calendar::Events, String> {
+    Ok(kestrel_core::calendar::events(&state.vault, &state.realms, from, to).await)
+}
+
+#[tauri::command]
 async fn mail_status(state: State<'_, AppState>) -> Result<kestrel_core::mail::MailStatus, String> {
     let (v, st) = (state.vault.clone(), state.realms.clone());
     blocking(move || kestrel_core::mail::status(&v, &st)).await
@@ -2475,6 +2510,10 @@ pub fn run() {
             update_check,
             update_install,
             routine_list,
+            calendar_list,
+            calendar_add,
+            calendar_remove,
+            calendar_events,
             mail_status,
             mail_connect,
             mail_disconnect,

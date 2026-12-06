@@ -94,6 +94,11 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "read and search their email inbox (read-only)",
         &["search_email"],
     ),
+    (
+        "calendar",
+        "read their calendars (read-only)",
+        &["calendar_events"],
+    ),
     ("shell", "run a command on the computer", &["run_command"]),
 ];
 
@@ -274,6 +279,23 @@ const CUES: &[(&str, &[&str])] = &[
             "messages from",
             "invoice",
             "receipt",
+        ],
+    ),
+    (
+        "calendar",
+        &[
+            "calendar",
+            "meeting",
+            "appointment",
+            "what's on",
+            "whats on",
+            "am i free",
+            "busy",
+            "my day",
+            "my week",
+            "plan my",
+            "schedule",
+            "event",
         ],
     ),
     (

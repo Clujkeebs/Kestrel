@@ -1454,6 +1454,25 @@ impl UserOs {
                 to_value(self.connector_token(rotate)?)
             }
 
+            // ── Calendars (private iCal links) ───────────────────────────
+            "calendar_list" => {
+                let st = self.store.clone();
+                to_value(blocking(move || kestrel_core::calendar::feeds(&st)).await?)
+            }
+            "calendar_add" => {
+                let (name, url): (String, String) = (arg(&a, "name")?, arg(&a, "url")?);
+                to_value(kestrel_core::calendar::add(&self.vault, &self.store, &name, &url).await?)
+            }
+            "calendar_remove" => {
+                let name: String = arg(&a, "name")?;
+                let (v, st) = (self.vault.clone(), self.store.clone());
+                to_value(blocking(move || kestrel_core::calendar::remove(&v, &st, &name)).await??)
+            }
+            "calendar_events" => {
+                let (from, to): (i64, i64) = (arg(&a, "from")?, arg(&a, "to")?);
+                to_value(kestrel_core::calendar::events(&self.vault, &self.store, from, to).await)
+            }
+
             // ── Email triggers ───────────────────────────────────────────
             "mail_status" => {
                 let (v, st) = (self.vault.clone(), self.store.clone());

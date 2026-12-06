@@ -1,8 +1,8 @@
 import { ClaudeHistory, ConnectClaude, Telegram } from "./AccountPane";
 import { useCallback, useEffect, useState } from "react";
-import { Plug, RefreshCw, Trash2 } from "lucide-react";
-import type { CatalogEntry, CatalogIndirect, McpEntry, McpServerConfig } from "@kestrel/protocols";
-import { hasHost, inServer, mcp } from "../lib/host";
+import { CalendarDays, Plug, RefreshCw, Trash2 } from "lucide-react";
+import type { CalendarFeed, CatalogEntry, CatalogIndirect, McpEntry, McpServerConfig } from "@kestrel/protocols";
+import { calendar, hasHost, inServer, mcp } from "../lib/host";
 import { serverMe } from "../lib/server";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -269,6 +269,107 @@ function Catalog({ connected, onChange }: { connected: string[]; onChange: () =>
   );
 }
 
+/** Calendars by their private iCal link: read-only, nothing to approve with Google or Apple. */
+function Calendars() {
+  const [list, setList] = useState<CalendarFeed[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void calendar
+      .list()
+      .then(setList)
+      .catch(() => {});
+  }, []);
+  const add = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setList(await calendar.add(name.trim(), url.trim()));
+      setAdding(false);
+      setName("");
+      setUrl("");
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="mb-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" data-testid="calendars">
+      <div className="flex items-center gap-2">
+        <CalendarDays className="size-4 text-mute" />
+        <h3 className="flex-1 text-[13.5px] font-medium text-ink">Calendars</h3>
+        {!adding && (
+          <button className="k-btn !h-7 !text-[11.5px]" onClick={() => setAdding(true)}>
+            Add a calendar
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[12px] leading-snug text-mute">
+        Today shows what's on, and your agents can read your schedule to plan. Read-only: Kestrel never changes your calendar.
+      </p>
+      {list.length > 0 && (
+        <ul className="mt-3 space-y-1">
+          {list.map((f) => (
+            <li key={f.name} className="flex items-center gap-2 text-[12.5px] text-ink">
+              <span className="size-1.5 rounded-full bg-ok" />
+              <span className="flex-1">{f.name}</span>
+              <button
+                className="grid size-7 place-items-center rounded-[6px] text-faint hover:bg-white/[0.06] hover:text-danger"
+                aria-label={`Remove the ${f.name} calendar`}
+                onClick={() =>
+                  void calendar
+                    .remove(f.name)
+                    .then(setList)
+                    .catch((e) => setError(err(e)))
+                }
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <div className="mt-3 space-y-2">
+          <input
+            className="k-input w-full"
+            placeholder="Name (Work, Family…)"
+            aria-label="Calendar name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            className="k-input w-full font-mono !text-[12px]"
+            type="password"
+            autoComplete="off"
+            placeholder="Private iCal link (https://… or webcal://…)"
+            aria-label="Private calendar link"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <p className="text-[11.5px] leading-snug text-faint">
+            Google Calendar: Settings → your calendar → “Secret address in iCal format”. iPhone: Calendar app → the calendar's (i) → Public
+            Calendar → Share Link. Outlook: Settings → Calendar → Shared calendars → Publish → ICS. The link is kept in your vault.
+          </p>
+          <div className="flex gap-2">
+            <button className="k-btn k-btn-accent !h-8" disabled={busy || !name.trim() || !url.trim()} onClick={() => void add()}>
+              {busy ? "Checking the link…" : "Add"}
+            </button>
+            <button className="k-btn !h-8" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </section>
+  );
+}
+
 export function ConnectionsPane() {
   const [items, setItems] = useState<McpEntry[]>([]);
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
@@ -316,6 +417,7 @@ export function ConnectionsPane() {
           <Telegram />
         </div>
       )}
+      {desktop && <Calendars />}
       {desktop && <Catalog connected={items.filter((m) => m.state === "ready").map((m) => m.config.name)} onChange={() => void load()} />}
 
       {/* Developer tools (a program run on the server) stay out of the way until asked for. */}

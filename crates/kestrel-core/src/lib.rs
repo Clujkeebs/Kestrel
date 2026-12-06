@@ -17,6 +17,7 @@ pub mod appcalc;
 pub mod appearance;
 pub mod audit;
 pub mod budget;
+pub mod calendar;
 pub mod catalog;
 pub mod cdp;
 pub mod chats_import;

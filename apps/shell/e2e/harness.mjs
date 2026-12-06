@@ -469,6 +469,30 @@ function installFakeTauri() {
       save();
       return r;
     },
+    // Calendars — mirrors kestrel-core::calendar: the link is checked, kept back, never returned.
+    calendar_list: () => (db.calendars ?? []).map(({ name, addedAt }) => ({ name, addedAt })),
+    calendar_add: ({ name, url }) => {
+      if (!name.trim()) throw "Give the calendar a short name (e.g. Work, Family).";
+      const u = url.trim().replace(/^webcal:\/\//, "https://");
+      if (!u.startsWith("https://")) throw "Calendar links must start with https:// or webcal://.";
+      if (!u.endsWith(".ics")) throw "That link isn't a calendar. Use the private iCal address (.ics), not the web page.";
+      db.calendars = [...(db.calendars ?? []).filter((c) => c.name !== name.trim()), { name: name.trim(), addedAt: Date.now(), url: u }];
+      save();
+      return handlers.calendar_list();
+    },
+    calendar_remove: ({ name }) => {
+      db.calendars = (db.calendars ?? []).filter((c) => c.name !== name);
+      save();
+      return handlers.calendar_list();
+    },
+    // The test calendar: a lesson at 23:30 and an all-day recital, today (the window asked for).
+    calendar_events: ({ from }) => ({
+      events: (db.calendars ?? []).flatMap((c) => [
+        { calendar: c.name, title: "Recital day", start: from, end: from + 86400000, allDay: true, location: "" },
+        { calendar: c.name, title: "Piano: Ava", start: from + 23.5 * 3600000, end: from + 24 * 3600000, allDay: false, location: "Studio" },
+      ]),
+      errors: [],
+    }),
     // Email triggers — mirrors kestrel-core::mail (the password never comes back).
     mail_status: () => ({ connected: !!db.mail, user: db.mail?.user ?? "", host: db.mail?.host ?? "", lastCheck: db.mail?.at ?? null, lastError: "" }),
     mail_connect: ({ email, password, host }) => {

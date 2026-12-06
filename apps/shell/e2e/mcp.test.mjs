@@ -61,3 +61,27 @@ test("Connections: add an MCP server with a keychain secret, see its tools, remo
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Calendars: add one by its private link, it shows on Today, and the link never comes back", async () => {
+  const { page, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("connect an mcp");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
+  const cal = w.getByTestId("calendars");
+  await cal.getByRole("button", { name: "Add a calendar" }).click();
+  await cal.getByLabel("Calendar name").fill("Studio");
+  await cal.getByLabel("Private calendar link").fill("https://calendar.example.com/private-abc/basic.html");
+  await cal.getByRole("button", { name: "Add" }).click();
+  await cal.getByText(/isn't a calendar/).waitFor();
+  await cal.getByLabel("Private calendar link").fill("webcal://calendar.example.com/private-abc/basic.ics");
+  await cal.getByRole("button", { name: "Add" }).click();
+  await cal.getByRole("button", { name: "Remove the Studio calendar" }).waitFor();
+  assert.equal(await w.getByText(/private-abc/).count(), 0, "the link isn't shown back");
+  await page.reload();
+  const today = page.getByTestId("calendar-today");
+  await today.getByText("Recital day").waitFor();
+  await today.getByText("Piano: Ava").waitFor();
+  await today.getByText("All day").waitFor();
+  assert.deepEqual(errors, []);
+});

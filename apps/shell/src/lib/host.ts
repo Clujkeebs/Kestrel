@@ -65,6 +65,8 @@ import {
   type SyncInfo,
   type SyncOutcome,
   type StoredDoc,
+  type CalendarEvents,
+  type CalendarFeed,
   type MailStatus,
   type Task,
   type StoredMessage,
@@ -648,6 +650,15 @@ export const claudeHistory = {
 };
 
 /** The mailbox that email-triggered routines watch. */
+/** Calendars by private iCal link. Null/empty without a host (never fake events). */
+export const calendar = {
+  list: (): Promise<CalendarFeed[]> => (hasHost() ? call(Commands.calendarList) : Promise.resolve([])),
+  add: (name: string, url: string): Promise<CalendarFeed[]> => call(Commands.calendarAdd, { name, url }),
+  remove: (name: string): Promise<CalendarFeed[]> => call(Commands.calendarRemove, { name }),
+  events: (from: number, to: number): Promise<CalendarEvents | null> =>
+    hasHost() ? call(Commands.calendarEvents, { from, to }) : Promise.resolve(null),
+};
+
 export const mail = {
   status: (): Promise<MailStatus | null> => (hasHost() ? call(Commands.mailStatus) : Promise.resolve(null)),
   connect: (email: string, password: string, host?: string): Promise<MailStatus> =>

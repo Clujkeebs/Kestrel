@@ -147,6 +147,11 @@ export const Commands = {
   initiativeRunNow: "initiative_run_now",
   /** A "Needs you" item was handled: it leaves Today. Args: { id, text }. */
   initiativeResolve: "initiative_resolve",
+  /** Calendars by their private iCal link (read-only; the link lives in the vault). */
+  calendarList: "calendar_list",
+  calendarAdd: "calendar_add",
+  calendarRemove: "calendar_remove",
+  calendarEvents: "calendar_events",
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",
@@ -703,6 +708,27 @@ export interface UpdateInfo {
 export type RoutineKind = "recipe" | "prompt";
 export type RoutineRunner = "desktop" | "metal";
 export type RoutineStatus = "" | "ok" | "error" | "needs_you";
+
+/** A connected calendar (its private link stays in the vault). */
+export interface CalendarFeed {
+  name: string;
+  addedAt: number;
+}
+
+export interface CalendarEvent {
+  calendar: string;
+  title: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  location: string;
+}
+
+export interface CalendarEvents {
+  events: CalendarEvent[];
+  /** Calendars that couldn't be read just now, with why. */
+  errors: string[];
+}
 
 /** The mailbox email triggers read (never the password). */
 export interface MailStatus {

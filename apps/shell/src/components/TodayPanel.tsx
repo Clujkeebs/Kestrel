@@ -7,6 +7,7 @@ import { useShell } from "../stores/shellStore";
 import { MicButton } from "./MicButton";
 import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
+import { CalendarToday } from "./CalendarToday";
 import { InlineWidgets } from "./WidgetLayer";
 import { openForged, useForge } from "../stores/forgeStore";
 import { findShippable, markShipped } from "../lib/shipped";
@@ -479,6 +480,7 @@ export function TodayPanel() {
           <WaitingOnYou />
           <BudgetNotice />
           <RulesWaiting />
+          <CalendarToday />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:py-2">
