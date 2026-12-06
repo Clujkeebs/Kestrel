@@ -179,6 +179,8 @@ impl RealmStore {
     }
 
     pub fn app_data(&self, name: &str) -> Result<BTreeMap<String, String>, RealmError> {
+        // Their own day (time zone), not the server's.
+        let today = self.zone().now_wall().date();
         let db = self.db();
         let mut st = db.prepare("SELECT key, value FROM forged_app_data WHERE app=?1")?;
         let mut v = st
@@ -215,7 +217,7 @@ impl RealmStore {
                     .map(|(k, _)| k.clone())
             });
         if let Some(rows) = main.and_then(|k| v.get(&k).cloned()) {
-            let t = crate::appcalc::totals(&source, &rows, chrono::Local::now().date_naive());
+            let t = crate::appcalc::totals(&source, &rows, today);
             if !t.is_empty() {
                 let obj: serde_json::Map<String, serde_json::Value> = t
                     .into_iter()

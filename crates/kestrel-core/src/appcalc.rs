@@ -720,6 +720,46 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
             })
             .map(|_| key)
     });
+    // The date a row is booked for (lesson, appointment), when the list isn't ordered by a
+    // due date: "Owed" counts only visits that already happened, as the app itself does.
+    let is_date = |f: &String| f.contains("\"date\"") || f.contains("'date'");
+    let text_of = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let booked_key = if due_key.is_some() {
+        None
+    } else {
+        let booking = [
+            "shoot", "event", "wedding", "appoint", "session", "start", "book", "visit", "class",
+            "date of",
+        ];
+        let stamp = [
+            "paid",
+            "sent",
+            "done",
+            "completed",
+            "delivered",
+            "signed",
+            "shipped",
+            "returned",
+        ];
+        fields
+            .iter()
+            .filter(|f| is_date(f))
+            .find(|f| booking.iter().any(|w| text_of(f).contains(w)))
+            .or_else(|| {
+                fields
+                    .iter()
+                    .filter(|f| is_date(f))
+                    .find(|f| !stamp.iter().any(|w| text_of(f).contains(w)))
+            })
+            .and_then(|f| quoted_after(f, "key"))
+    };
     let money_keys: Vec<String> = fields
         .iter()
         .filter(|f| f.contains("money"))
@@ -760,6 +800,12 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         if late_only && due_key.is_none() {
             continue;
         }
+        let owed_only = {
+            let l = label.to_lowercase();
+            ["owed", "owing", "unpaid", "outstanding", "to collect"]
+                .iter()
+                .any(|w| l.contains(w))
+        } && booked_key.is_some();
         let picked: Vec<_> = rows
             .iter()
             .filter(|r| wh.iter().all(|(k, v)| same_value(r.get(k), v)))
@@ -770,6 +816,15 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                         .and_then(Value::as_str)
                         .unwrap_or("");
                     d.len() >= 10 && d[..10] < *today && !finished(r)
+                }
+            })
+            .filter(|r| {
+                !owed_only || {
+                    let d = r
+                        .get(booked_key.as_deref().unwrap_or(""))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    d.len() < 10 || d[..10] <= *today
                 }
             })
             .collect();
@@ -944,6 +999,15 @@ mod tests {
         assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
         assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
         assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn owed_counts_only_lessons_that_happened() {
+        let src = r#"<Tracker fields={[{key:"student"},{key:"when",label:"Lesson date",type:"date"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"},{key:"paidOn",label:"Date paid",type:"date"}]} totals={[{ label: "Owed", sum: "price", where: { paid: false } }]} />"#;
+        let rows = r#"[{"student":"Ava","when":"2026-12-01","price":80,"paid":false},{"student":"Ava","when":"2026-12-03","price":80,"paid":false},{"student":"Ben","when":"2026-12-10","price":80,"paid":false},{"student":"Ben","when":"2026-12-17","price":80,"paid":false}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let t = totals(src, rows, today);
+        assert_eq!(t[0], ("Owed".to_string(), "$160.00".to_string()));
     }
 
     #[test]
