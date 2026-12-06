@@ -36,6 +36,28 @@ export function BrowserWindow(_: AppProps) {
   // The page's own address; the field shows it except while you're typing a new one.
   const [pageUrl, setPageUrl] = useState("");
   const [editing, setEditing] = useState(false);
+  // The address asked for last, until the page on screen is that site: a site that never
+  // answers gets an honest line instead of the old page sitting there.
+  const [asked, setAsked] = useState<{ host: string; at: number } | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    const host = (u: string) => {
+      try {
+        return new URL(u).hostname.replace(/^www\./, "");
+      } catch {
+        return "";
+      }
+    };
+    if (pageUrl && host(pageUrl) === asked.host) return setAsked(null);
+    const t = window.setTimeout(
+      () =>
+        setNote(
+          `${asked.host} hasn't answered yet. Some sites are slow or turn away servers; try again, or ask Kestrel to look it up for you.`,
+        ),
+      Math.max(0, asked.at + 15_000 - Date.now()),
+    );
+    return () => window.clearTimeout(t);
+  }, [asked, pageUrl]);
 
   // Saved logins for the page on screen (and cards on https pages), refreshed as you browse.
   useEffect(() => {
@@ -86,6 +108,12 @@ export function BrowserWindow(_: AppProps) {
   const go = async (input: string) => {
     if (!input.trim()) return;
     const url = toUrl(input);
+    try {
+      setAsked({ host: new URL(url).hostname.replace(/^www\./, ""), at: Date.now() });
+      setNote(null);
+    } catch {
+      setAsked(null);
+    }
     setBusy(true);
     setError(null);
     setEditing(false);
@@ -175,7 +203,9 @@ export function BrowserWindow(_: AppProps) {
         <button
           type="submit"
           className={`k-btn k-btn-accent ${remote ? "!h-8" : "!h-9"}`}
-          disabled={busy || !address.trim()}
+          // Never disabled while a page loads: a disabled submit button makes the browser
+          // ignore Enter, so an address typed during a slow load was silently dropped.
+          disabled={!address.trim()}
           aria-label="Go"
           onMouseDown={(e) => e.preventDefault()}
         >

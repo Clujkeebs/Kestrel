@@ -1257,7 +1257,8 @@ fn recounts_app_total(store: &crate::realms::RealmStore, source: &str) -> Option
         let Some(app) = find_app(store, &arg[1..1 + end]) else {
             continue;
         };
-        if source.contains("useAppTotals(") {
+        // A total for this week or month is the rows' own sum: the app's totals are all-time.
+        if source.contains("useAppTotals(") || counts_a_period(source) {
             continue;
         }
         let shown: Vec<String> = crate::appcalc::total_labels(&app.source)
@@ -1279,6 +1280,81 @@ fn recounts_app_total(store: &crate::realms::RealmStore, source: &str) -> Option
         }
     }
     None
+}
+
+/// The widget picks out this week's, this month's or today's rows.
+fn counts_a_period(source: &str) -> bool {
+    ["inThisWeek(", "inThisMonth(", "dueWithin("]
+        .iter()
+        .any(|f| source.contains(f))
+}
+
+/// "Owed to me — this week" showing `useAppTotals(…).Owed`, the app's all-time total: the
+/// label would be false. Refused, with how to add up the period's rows instead.
+fn all_time_total_for_a_period(source: &str) -> Option<String> {
+    if !source.contains("useAppTotals(") {
+        return None;
+    }
+    let lower = source.to_lowercase();
+    let period = ["this week", "this month", "today", "this wk"]
+        .iter()
+        .find(|p| lower.contains(*p))?;
+    if !counts_a_period(source) && !lower.contains(period) {
+        return None;
+    }
+    Some(format!(
+        "Not saved: useAppTotals gives the app's totals for all its rows, not {period}, so a \"{period}\" number from it would be wrong. Add up only {period}'s rows instead, e.g. `money(rows.filter((r) => inThisWeek(r.date)).reduce((a, r) => a + (Number(r.owed) || 0), 0))` (use the app's real date and money fields, and inThisMonth/dueWithin for other periods), and keep that row list and the number on the same filter."
+    ))
+}
+
+/// `\u2022` → `•` (not after a backslash: `\\u2022` is meant literally).
+pub(crate) fn plain_escapes(src: &str) -> String {
+    let b: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == '\\'
+            && i + 5 < b.len()
+            && b[i + 1] == 'u'
+            && (i == 0 || b[i - 1] != '\\')
+            && b[i + 2..i + 6].iter().all(|c| c.is_ascii_hexdigit())
+        {
+            let hex: String = b[i + 2..i + 6].iter().collect();
+            if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                if !c.is_control() && c != '"' && c != '\'' && c != '`' && c != '\\' {
+                    out.push(c);
+                    i += 6;
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+#[cfg(test)]
+mod period_tests {
+    use super::*;
+    #[test]
+    fn escapes_become_characters() {
+        assert_eq!(
+            plain_escapes(r"<li>\u2022 Jen \u2014 Dec 6</li>"),
+            "<li>• Jen — Dec 6</li>"
+        );
+        assert_eq!(plain_escapes(r#"a("\\u2022")"#), r#"a("\\u2022")"#);
+        assert_eq!(plain_escapes(r#""\u0022""#), r#""\u0022""#);
+    }
+    #[test]
+    fn a_weekly_widget_cant_show_an_all_time_total() {
+        let src = r#"const t = useAppTotals("Groomings"); const rows = useAppData("Groomings","rows",[]).filter(r=>inThisWeek(r.date)); <WidgetLabel>Owed to me — this week</WidgetLabel>{t.Owed}"#;
+        assert!(all_time_total_for_a_period(src).is_some());
+        assert!(all_time_total_for_a_period(
+            r#"const t = useAppTotals("Jobs"); <WidgetLabel>Owed</WidgetLabel>{t.Owed}"#
+        )
+        .is_none());
+    }
 }
 
 fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
@@ -3341,17 +3417,23 @@ async fn execute(
                     spaced(s(i, "name"))
                 ));
             }
+            // "\u2022" written as JSX text shows those six characters on the desktop: the
+            // character itself means the same thing everywhere in the code.
+            let source = plain_escapes(s(i, "source"));
             if call.name == "create_widget" {
-                if let Some(why) = unknown_row_fields(&store, s(i, "source")) {
+                if let Some(why) = unknown_row_fields(&store, &source) {
                     return Err(why);
                 }
-                if let Some(why) = recounts_app_total(&store, s(i, "source")) {
+                if let Some(why) = all_time_total_for_a_period(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = recounts_app_total(&store, &source) {
                     return Err(why);
                 }
                 store
                     .apply_widget(
                         s(i, "name"),
-                        s(i, "source"),
+                        &source,
                         &match s(i, "_ask") {
                             "" => format!("agent: {}", s(i, "name")),
                             ask => ask.to_string(),
@@ -3439,7 +3521,7 @@ async fn execute(
                 ));
             }
             store
-                .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), s(i, "source"), &format!("agent: {}", s(i, "title")))
+                .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), &plain_escapes(s(i, "source")), &format!("agent: {}", s(i, "title")))
                 .map(|a| format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", a.title, a.version))
                 .map_err(|e| e.to_string())
         }
@@ -4695,6 +4777,16 @@ pub async fn run(
                 && messages
                     .iter()
                     .any(|m| m.to_string().contains("[Done in this reply:"));
+            // "I'll check the actual data in your apps…" and then nothing: send it back once
+            // to do the reading and answer.
+            if !did_tools && !specs.is_empty() && !nudged && stops_midway(&turn.text) {
+                nudged = true;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] You said what you'd do next, then stopped. Do it now with your tools and give the answer. Don't repeat what you said you'd do.",
+                ));
+                continue;
+            }
             if !did_tools
                 && !specs.is_empty()
                 && !recap

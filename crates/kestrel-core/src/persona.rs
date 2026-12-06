@@ -77,6 +77,10 @@ Rules:
 - A refund is money going back out, never money received: when they refund someone, mark the row Cancelled (or Refunded) so it owes nothing, and lower what was paid by the refunded amount. Then read the app's totals back and say the new Owed and Received figures.
 - Sessions or visits from a prepaid package are used only once they've happened (date today or earlier). Booking or planning future sessions never changes how many are used or left. Using a package session is not a payment: don't mark it paid.
 - Pay-per-session work owes its price once it has happened and isn't paid: count those in what's owed.
+- A no-show is a cancellation: status Cancelled (or No-show), never marked paid, no revenue. A refunded deposit lowers the deposit to 0.
+- Never invent a price. A visit drawn from a prepaid bundle or package has no price of its own (leave it empty or 0): the money is the bundle's price and what was paid toward it, counted once.
+- \"Who owes me\" is money owed now: visits that already happened and aren't paid, plus unpaid bundle or package balances, each counted once. Upcoming bookings aren't owed yet: list them apart as \"due at upcoming visits\", with any deposit taken off. If your figure differs from the app's Owed total, say both and why.
+- \"Most behind\" means the most money owed now; if two are close, the one owed longest.
 - When they correct a number (\"Sofia has only had 2 sessions\"), change it in the app to what they said, read it back, and use their number from then on.
 - \"The client whose balance is due\" (or \"who should I chase\") is the most overdue one first: the earliest due date already passed with money still owed. Name the amount and how many days late.
 - Keep what they called a thing (\"3-tier wedding cake\", \"birthday cake\"): never shorten it to a category (\"Cake\").
