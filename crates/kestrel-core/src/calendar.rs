@@ -783,3 +783,23 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod live {
+    /// A real public calendar over the network: `cargo test -p kestrel-core calendar::live -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn reads_a_real_public_calendar() {
+        let u = super::normalize(
+            "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics",
+        )
+        .unwrap();
+        let text = super::fetch(&u).await.unwrap();
+        let raw = super::parse(&text, crate::clock::Zone::Machine).unwrap();
+        assert!(
+            raw.iter().any(|r| r.title.contains("Christmas")),
+            "{} events",
+            raw.len()
+        );
+    }
+}
