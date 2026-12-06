@@ -1157,6 +1157,55 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
     out
 }
 
+/// What each person owes across an app's rows (by its first plain field: the student,
+/// client or customer), read from the rows' owed field. Empty when the app has no owed field.
+pub fn owed_by_name(source: &str, rows_json: &str) -> std::collections::BTreeMap<String, f64> {
+    let mut out = std::collections::BTreeMap::new();
+    let fields = objects_after(source, "fields");
+    let name_key = fields.iter().find_map(|f| {
+        let typed = [
+            "\"money\"",
+            "\"number\"",
+            "\"date\"",
+            "\"select\"",
+            "\"checkbox\"",
+            "compute",
+        ]
+        .iter()
+        .any(|w| f.contains(w));
+        (!typed).then(|| quoted_after(f, "key")).flatten()
+    });
+    let owed_key = fields
+        .iter()
+        .filter_map(|f| {
+            quoted_after(f, "key").map(|k| (k, quoted_after(f, "label").unwrap_or_default()))
+        })
+        .find(|(k, l)| is_owed_key(k) || is_owed_key(l))
+        .map(|(k, _)| k);
+    let (Some(name_key), Some(owed_key)) = (name_key, owed_key) else {
+        return out;
+    };
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(rows_json) else {
+        return out;
+    };
+    for r in rows.iter().filter_map(Value::as_object) {
+        let Some(name) = r.get(&name_key).and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        *out.entry(name.to_string()).or_insert(0.0) += number(r.get(&owed_key)).unwrap_or(0.0);
+    }
+    out
+}
+
+/// "$45" or "$1,240.50": how money reads in a task.
+pub fn money_short(v: f64) -> String {
+    let m = money(v);
+    m.strip_suffix(".00").map(str::to_string).unwrap_or(m)
+}
+
 /// A worked-out field that means money still owed (balance, owed, outstanding, remaining).
 pub fn is_owed_key(key: &str) -> bool {
     let k = key.to_lowercase();
@@ -1191,6 +1240,11 @@ pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
                 | "quote sent"
                 | "not booked"
                 | "lead"
+                | "package"
+                | "prepaid"
+                | "package session"
+                | "comp"
+                | "free"
         ),
         Value::Bool(true) => {
             let k = k.to_lowercase();
@@ -1419,6 +1473,9 @@ mod tests {
         assert_eq!(out[1]["owed"], 0);
         assert_eq!(out[2]["owed"], 320);
         assert!(!is_owed_key("depositPaid"));
+        let pkg = r#"[{"name":"Noah","price":70,"status":"Package"}]"#;
+        let out: Value = serde_json::from_str(&fill(SRC, pkg).unwrap()).unwrap();
+        assert_eq!(out[0]["owed"], 0);
         assert!(is_owed_key("balanceOwed"));
     }
 

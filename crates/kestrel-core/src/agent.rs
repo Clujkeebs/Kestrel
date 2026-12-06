@@ -1757,6 +1757,64 @@ fn bare_build_question(text: &str) -> bool {
 
 /// "Change the title, nothing else" answered by rewriting the whole widget: refused, with the
 /// current source, so the model edits only what was asked.
+/// Money recorded as received when their message never said anything was paid: a package
+/// session "fixed" by writing $70 paid, so the total came out right on made-up payments.
+fn unasked_payment(call: &ToolCall, latest_ask: &str) -> Option<String> {
+    let rows: Vec<&Value> = match call.name.as_str() {
+        "update_app_item" => call.input.get("changes").into_iter().collect(),
+        "add_to_app" => call
+            .input
+            .get("item")
+            .into_iter()
+            .chain(
+                call.input
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten(),
+            )
+            .collect(),
+        _ => return None,
+    };
+    let says_paid = |row: &Value| {
+        row.as_object().is_some_and(|o| {
+            o.iter().any(|(k, v)| {
+                let k = k.to_lowercase();
+                let money_in =
+                    (k.contains("paid") || k.contains("deposit") || k.contains("received"))
+                        && !k.contains("unpaid")
+                        && !k.contains("date")
+                        && !k.ends_with("at")
+                        && !k.ends_with("on");
+                let status_paid = v.as_str().is_some_and(|x| {
+                    matches!(x.trim().to_lowercase().as_str(), "paid" | "paid in full")
+                });
+                status_paid
+                    || (money_in
+                        && match v {
+                            Value::Bool(b) => *b,
+                            Value::Number(n) => n.as_f64().is_some_and(|n| n > 0.0),
+                            Value::String(x) => x.chars().any(|c| c.is_ascii_digit() && c != '0'),
+                            _ => false,
+                        })
+            })
+        })
+    };
+    if !rows.iter().any(|r| says_paid(r)) {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase();
+    let told = [
+        "pay", "paid", "venmo", "zelle", "cash", "check", "cheque", "received", "got ", "settled",
+        "deposit", "covered", "sent me", "transfer", "prepaid", "bought", "package", "$",
+    ]
+    .iter()
+    .any(|w| ask.contains(w));
+    (!told).then(|| {
+        "Refused: their message didn't say anything was paid. Never record money that wasn't received to make a total come out right. Change what's actually wrong instead (the price, the status — a package session or a cancellation — or the fee), or ask them whether it was paid.".to_string()
+    })
+}
+
 fn too_much_changed(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
     if call.name != "create_widget" || ctx.unattended {
         return None;
@@ -5042,6 +5100,10 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = unasked_payment(call, &latest_ask) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             // The widget's history says what they asked, not a code name.
             let asked;
             let call = if call.name == "create_widget" && !ctx.unattended {
@@ -5466,7 +5528,13 @@ fn unbacked_app_claims(
         let before = out.len();
         for t in &titles {
             let tl = t.to_lowercase();
-            if tl.len() >= 3 && sentence.contains(&tl) && !wrote.contains(&tl) && !out.contains(t) {
+            // "Updated Noah's package" claims a change to the Packages app.
+            let one = tl.strip_suffix('s').filter(|s| s.len() >= 4).unwrap_or(&tl);
+            if tl.len() >= 3
+                && (sentence.contains(&tl) || sentence.contains(one))
+                && !wrote.contains(&tl)
+                && !out.contains(t)
+            {
                 out.push(t.clone());
             }
         }
@@ -6959,6 +7027,31 @@ mod tests {
     }
 
     #[test]
+    fn a_total_is_never_fixed_with_made_up_payments() {
+        let call = |name: &str, input: Value| ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            input,
+        };
+        let fake = call(
+            "update_app_item",
+            json!({"app": "Sessions", "id": "n1", "changes": {"amountPaid": 70, "status": "Paid"}}),
+        );
+        assert!(unasked_payment(&fake, "Yes please fix them").is_some());
+        assert!(unasked_payment(&fake, "Jake's dad just paid $20").is_none());
+        let price = call(
+            "update_app_item",
+            json!({"app": "Sessions", "id": "n1", "changes": {"price": 0, "status": "Package"}}),
+        );
+        assert!(unasked_payment(&price, "Yes please fix them").is_none());
+        let logged = call(
+            "add_to_app",
+            json!({"app": "Sessions", "items": [{"student": "Leo", "datePaid": "2026-12-01"}]}),
+        );
+        assert!(unasked_payment(&logged, "log Leo's session").is_none());
+    }
+
+    #[test]
     fn a_claimed_write_with_no_call_behind_it_is_caught() {
         let dir = std::env::temp_dir().join(format!("kestrel-claims-{}", crate::realms::now_ms()));
         let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
@@ -6997,6 +7090,24 @@ mod tests {
             &["orders".into()]
         )
         .is_empty());
+        store
+            .save_app(
+                "Packages",
+                "Packages",
+                "packages",
+                "export default function A(){return null}",
+                "t",
+            )
+            .unwrap();
+        // Review 68: the app is "Packages"; the claim says "package".
+        assert_eq!(
+            unbacked_app_claims(
+                "Updated Noah's package: he's now used 9 of 10, so he has 1 left.",
+                &store,
+                &["orders".into()]
+            ),
+            ["Packages"]
+        );
         for fine in [
             "Want me to add it to Orders?",
             "I didn't add anything to Orders.",

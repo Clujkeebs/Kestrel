@@ -418,7 +418,9 @@ const NOT_BOOKED_ASK = /cancel|quote|estimate|declin|lost|no.?show|not booked/i;
 export function owesNothing(row: Record<string, unknown>): boolean {
   return Object.entries(row).some(([k, v]) =>
     typeof v === "string"
-      ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|lead)$/i.test(v.trim())
+      ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|lead|package|prepaid|package session|comp|free)$/i.test(
+          v.trim(),
+        )
       : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
   );
 }

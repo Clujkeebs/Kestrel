@@ -354,6 +354,43 @@ impl RealmStore {
                 }
             }
         }
+        // "Collect $45 from Jake" follows Jake's balance when it changes ($25 after a part
+        // payment); paid off, the reminder is done.
+        if let Some(old) = before.as_deref() {
+            let was = crate::appcalc::owed_by_name(&source, old);
+            let now = crate::appcalc::owed_by_name(&source, value);
+            for (who, from) in &was {
+                let to = now.get(who).copied().unwrap_or(0.0);
+                if (to - from).abs() < 0.005 || *from <= 0.0 {
+                    continue;
+                }
+                let first = who.split_whitespace().next().unwrap_or(who).to_lowercase();
+                if first.chars().count() < 3 {
+                    continue;
+                }
+                let from_s = crate::appcalc::money_short(*from);
+                for t in self.tasks(0).unwrap_or_default() {
+                    let low = t.title.to_lowercase();
+                    if t.done_at.is_some()
+                        || !low
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| w == first)
+                    {
+                        continue;
+                    }
+                    let Some(title) =
+                        requote(&t.title, "", &from_s, &crate::appcalc::money_short(to))
+                    else {
+                        continue;
+                    };
+                    if to <= 0.0 {
+                        let _ = self.set_task_done(&t.id, true);
+                    } else {
+                        let _ = self.edit_task(&t.id, Some(&title), None);
+                    }
+                }
+            }
+        }
         // A bill just marked paid: the reminder to chase it is done too.
         for who in newly_paid(before.as_deref().unwrap_or("[]"), value) {
             for t in self.tasks(0).unwrap_or_default() {
@@ -628,6 +665,37 @@ mod tests {
     }
 
     #[test]
+    fn a_task_for_one_person_follows_their_balance() {
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function S() { return <Tracker storageKey="sessions" fields={[{key:"student",label:"Student"},{key:"price",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.amountPaid}]} />; }"#;
+        s.save_app("Sessions", "Sessions", "", src, "s").unwrap();
+        let rows = |paid: u32| {
+            format!("[{{\"student\":\"Jake Lin\",\"price\":45,\"amountPaid\":{paid}}},{{\"student\":\"Priya\",\"price\":45,\"amountPaid\":0}}]")
+        };
+        s.set_app_data("Sessions", "sessions", Some(&rows(0)))
+            .unwrap();
+        let jake = s
+            .add_task("realm_ebay", "Collect $45 from Jake", "", "", "agent")
+            .unwrap();
+        let priya = s
+            .add_task("realm_ebay", "Collect $45 from Priya", "", "", "agent")
+            .unwrap();
+        s.set_app_data("Sessions", "sessions", Some(&rows(20)))
+            .unwrap();
+        assert_eq!(
+            s.task(&jake.id).unwrap().unwrap().title,
+            "Collect $25 from Jake"
+        );
+        assert_eq!(
+            s.task(&priya.id).unwrap().unwrap().title,
+            "Collect $45 from Priya"
+        );
+        s.set_app_data("Sessions", "sessions", Some(&rows(45)))
+            .unwrap();
+        assert!(s.task(&jake.id).unwrap().unwrap().done_at.is_some());
+    }
+
+    #[test]
     fn forge_update_undo_remove() {
         let s = RealmStore::in_memory().unwrap();
         let a = s
@@ -757,7 +825,7 @@ mod plain_date_tests {
 fn requote(title: &str, label: &str, from: &str, to: &str) -> Option<String> {
     let low = title.to_lowercase();
     let about = low.contains("total")
-        || low.contains(&label.to_lowercase())
+        || (!label.is_empty() && low.contains(&label.to_lowercase()))
         || ["owe", "owed", "unpaid", "collect", "outstanding"]
             .iter()
             .any(|w| low.contains(w));
