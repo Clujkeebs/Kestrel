@@ -127,6 +127,11 @@ export function WidgetLayer() {
   if (inline) return null;
   const all = [...widgets.map((d) => ({ d, handle: false })), ...genDefs.map((d) => ({ d, handle: true }))];
   const flowing = all.filter((w) => !placed[w.d.id]);
+  // One width for every widget beside Today (like a dashboard's cards), so the column lines up
+  // and a widget with little to show doesn't shrink to one word per line.
+  const room = window.innerWidth - (todayRight(window.innerWidth) + 8) - 24;
+  const cols = Math.max(1, Math.min(2, Math.floor((room + 12) / (300 + 12))));
+  const colW = Math.max(240, Math.min(380, Math.floor((room - 12 * (cols - 1)) / cols)));
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {all
@@ -140,9 +145,11 @@ export function WidgetLayer() {
         className="pointer-events-none absolute flex flex-row flex-wrap content-start items-start gap-3"
         style={{ left: todayRight(window.innerWidth) + 8, right: "calc(var(--k-right-inset, 0px) + 24px)", top: MENU_H + 56, bottom: 120 }}
       >
-        {flowing.map((w) => (
-          <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
-        ))}
+        <WidgetFill.Provider value={colW}>
+          {flowing.map((w) => (
+            <WidgetFrame key={w.d.id} def={w.d} handle={w.handle} flow />
+          ))}
+        </WidgetFill.Provider>
       </div>
     </div>
   );

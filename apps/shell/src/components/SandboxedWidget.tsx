@@ -183,6 +183,20 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const lastChange = useMutations((st) =>
     st.history.find((x) => x.widget === widget.name && x.status === "applied" && x.action === "updated"),
   );
+  const brokeIt = blank && ready && widget.version > 1 && !!lastChange;
+  // Right after an agent changes a widget, say so out loud if it now shows nothing, so a
+  // reply that calls it fixed isn't the last word.
+  const toldFor = useRef(0);
+  useEffect(() => {
+    if (!brokeIt || !lastChange || toldFor.current === lastChange.id) return;
+    if (Date.now() - lastChange.createdAt > 5 * 60_000) return;
+    toldFor.current = lastChange.id;
+    useShell.getState().toast({
+      tone: "danger",
+      title: `${spaced(widget.name)} shows nothing`,
+      body: "Since its last change it shows nothing. Undo the change on the widget, or ask Kestrel to look again.",
+    });
+  }, [brokeIt, lastChange, widget.name]);
   if (error) {
     return (
       <div role="alert" className="k-glass w-[280px] rounded-[14px] p-3 text-[12px]">
@@ -205,7 +219,6 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     );
   }
 
-  const brokeIt = blank && ready && widget.version > 1 && !!lastChange;
   const frameEl = (
     <iframe
       ref={frame}
