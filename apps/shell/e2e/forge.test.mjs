@@ -158,3 +158,36 @@ test("A built app keeps its Dock tile after it closes, with a menu like every ot
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("A no-show owes its fee: the app's Owed total and its row agree with Kestrel's math", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const source = [
+      'import { Tracker } from "@kestrel/widget-sdk";',
+      "export default function Grooms() {",
+      '  return <Tracker storageKey="grooms" title="Grooms" fields={[{key:"dog",label:"Dog",required:true},{key:"date",label:"Date",type:"date"},{key:"status",label:"Status",type:"select",options:["Booked","Done","No-show"]},{key:"price",label:"Price",type:"money"},{key:"fee",label:"No-show fee",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price + r.fee}]} totals={[{label:"Owed",sum:"owed",where:{status:"Done"}}]} />;',
+      "}",
+    ].join("\n");
+    db.apps = [{ name: "Grooms", title: "Grooms", blurb: "", source, prompt: "", version: 1, updatedAt: Date.now() }];
+    const rows = [
+      { id: "a", createdAt: 1, dog: "Biscuit", date: "2026-01-05", status: "Done", price: 65, fee: "" },
+      { id: "b", createdAt: 2, dog: "Rex", date: "2026-01-06", status: "No-show", price: 85, fee: 30 },
+    ];
+    db.appData = { Grooms: { grooms: JSON.stringify(rows) } };
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("grooms");
+  await page.keyboard.press("Enter");
+  const frame = page.frameLocator('iframe[title="Grooms app"]');
+  await frame.getByText("Rex").first().waitFor({ timeout: 15000 });
+  const body = await frame.locator("body").innerText();
+  // $65 for Biscuit's groom + Rex's $30 no-show fee — not $65, and not Rex's $85 groom + fee.
+  assert.match(body, /\$95(\.00)?/);
+  assert.doesNotMatch(body, /\$115/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

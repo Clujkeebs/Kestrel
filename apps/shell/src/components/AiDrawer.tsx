@@ -227,6 +227,14 @@ function parseDraft(out: string | null | undefined): Draft | null {
 const smsHref = (phone: string, body: string) =>
   `sms:${phone}${/iPad|iPhone|Macintosh/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(body)}`;
 
+/** 5550142 → 555-0142, 5551234567 → (555) 123-4567; anything else as typed. */
+const showPhone = (p: string) => {
+  const us = p.replace(/^\+?1(?=\d{10}$)/, "");
+  if (/^\d{10}$/.test(us)) return `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}`;
+  if (/^\d{7}$/.test(us)) return `${us.slice(0, 3)}-${us.slice(3)}`;
+  return p;
+};
+
 function MessageDraftCard({ d }: { d: Draft }) {
   const [copied, setCopied] = useState(false);
   const href =
@@ -237,7 +245,7 @@ function MessageDraftCard({ d }: { d: Draft }) {
     <div className="rounded-[10px] bg-white/[0.04] p-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]" data-testid="draft-card">
       <div className="text-[11.5px] text-faint">
         {d.channel === "email" ? "Email" : "Text"} to <span className="text-mute">{d.to}</span>
-        {(d.phone || d.email) && <span> · {d.channel === "email" ? d.email : d.phone}</span>}
+        {(d.phone || d.email) && <span> · {d.channel === "email" ? d.email : showPhone(d.phone)}</span>}
       </div>
       {d.subject && <div className="mt-1 text-[12.5px] font-medium text-ink">{d.subject}</div>}
       <p className="mt-1.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink select-text">{d.body}</p>

@@ -176,8 +176,8 @@ export function Section({
   return (
     <section className={cx("rounded-[14px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] max-sm:p-3", className)}>
       {(title || action) && (
-        <div className="mb-3 flex items-center gap-2">
-          {title && <h2 className="flex-1 text-[11px] font-semibold tracking-[0.07em] text-faint uppercase">{title}</h2>}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {title && <h2 className="flex-1 text-[11px] whitespace-nowrap font-semibold tracking-[0.07em] text-faint uppercase">{title}</h2>}
           {action}
         </div>
       )}
@@ -372,7 +372,7 @@ export type TotalDef = {
 
 /** A field where blank means none: a deposit, an amount paid, a discount, a tip. */
 function zeroWhenBlank(f: { key: string; label: string }): boolean {
-  return /deposit|paid|discount|tip|credit|adjust|extra|refund/i.test(`${f.key} ${f.label}`);
+  return /deposit|paid|discount|tip|credit|adjust|extra|refund|fee|add.?on/i.test(`${f.key} ${f.label}`);
 }
 
 /** A tick box that's off, in words: "Final paid" → "Final not paid", "Deposit non-refundable" →
@@ -562,14 +562,41 @@ export function Tracker({
   };
 
   const num0 = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
+  // A no-show or late cancel owes its fee (less what was paid), never the visit's price: the
+  // same rule Kestrel applies to the stored rows (`appcalc::fee_owed`).
+  const feeOwed = useMemo(() => {
+    const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
+    const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
+    const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
+    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    return (x: Record<string, unknown>): number | null => {
+      if (!fees.length) return null;
+      const off = Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show|noshow/i.test(v));
+      if (!off) return null;
+      const marked = Object.entries(x).some(([k, v]) =>
+        typeof v === "string"
+          ? /^(paid|paid in full|fully paid)$/i.test(v.trim())
+          : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
+      );
+      if (marked) return 0;
+      const sum = (fs: FieldDef[]) => fs.reduce((a, f) => a + num0(x[f.key]), 0);
+      return Math.max(0, sum(fees) - sum(paid));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fields]);
   // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
   const rows = useMemo(
     () =>
       list.items.map((x) => {
         const r: Record<string, unknown> = { ...x };
         const settled = owesNothing(x);
+        const fee = feeOwed(x);
         for (const f of fields) {
           if (!f.compute) continue;
+          if (fee !== null && isOwedKey(`${f.key} ${f.label}`)) {
+            r[f.key] = fee;
+            continue;
+          }
           // Paid, only quoted, or called off: nothing owed on it, whatever the arithmetic says
           // (the same rule Kestrel applies to the stored rows, so widgets and agents agree).
           if (settled && isOwedKey(`${f.key} ${f.label}`)) {
@@ -598,7 +625,7 @@ export function Tracker({
         }
         return r as (typeof list.items)[number];
       }),
-    [list.items, fields],
+    [list.items, fields, feeOwed],
   );
   // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that
   // means it's finished (paid, done, shipped…). No setup needed in the app's code.
@@ -714,10 +741,17 @@ export function Tracker({
     };
     // A cancelled booking isn't counted (not a shoot, not money) unless this total asks for it.
     const wantsCancelled = Object.values(t.where ?? {}).some((v) => NOT_BOOKED_ASK.test(String(v))) || NOT_BOOKED_ASK.test(t.label);
+    // "Owed" counts a no-show's fee too, even when the total only asks for done visits.
+    const sumDef = t.sum ? fields.find((f) => f.key === t.sum) : undefined;
+    const owedTotal =
+      /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) || (!!sumDef && isOwedKey(`${sumDef.key} ${sumDef.label ?? ""}`));
+    const feeRow = (x: Record<string, unknown>) => owedTotal && !lateOnly && (feeOwed(x) ?? 0) > 0;
     const picked = rows.filter(
       (x) =>
-        (wantsCancelled || !isCancelled(x)) &&
-        Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) &&
+        (wantsCancelled || feeRow(x) || !isCancelled(x)) &&
+        Object.entries(t.where ?? {}).every(
+          ([k, v]) => sameValue(x[k], v) || (feeRow(x) && fields.find((f) => f.key === k)?.type === "select"),
+        ) &&
         (!lateOnly || isLate(x)) &&
         (!owedOnly || happened(x)) &&
         (!inOnly || sameValue(x[paidBox.key], true)),

@@ -189,6 +189,11 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
             || (section == 2 && (low.contains("you asked") || low.contains("you requested")))
             // An offer ("if you want cash vs card added, say so") isn't something waiting on them.
             || (section == 2 && (low.starts_with("if you want") || low.contains("say so") || low.starts_with("if you'd like")))
+            // "Nothing else — the reminders are ready" isn't waiting on them either.
+            || (section == 2
+                && ["nothing", "none", "no action", "all set", "n/a"]
+                    .iter()
+                    .any(|w| low.trim_start_matches(['*', ' ']).starts_with(w)))
             // Not work: restating what's in an app ("Supplies — 5 entries, $314.75 spent") or
             // saying something is already in place.
             || (section == 1

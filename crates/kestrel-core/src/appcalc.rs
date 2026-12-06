@@ -215,7 +215,8 @@ fn number_fields(source: &str) -> std::collections::HashMap<String, bool> {
             let label = quoted_after(f, "label").unwrap_or_default();
             let text = format!("{key} {label}").to_lowercase();
             let zero = [
-                "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund",
+                "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund", "fee",
+                "addon", "add-on", "add on",
             ]
             .iter()
             .any(|w| text.contains(w));
@@ -554,6 +555,85 @@ fn value_of(
 }
 
 /// `value` (an app's stored JSON) with its computed fields filled in, if any changed.
+/// Money fields holding a fee (no-show fee, late-cancel fee) and money already paid against a
+/// row (deposit, amount paid).
+fn fee_and_paid_keys(source: &str) -> (Vec<String>, Vec<String>) {
+    let mut fees = Vec::new();
+    let mut paid = Vec::new();
+    for f in objects_after(source, "fields") {
+        if !(f.contains("\"money\"") || f.contains("'money'") || f.contains("\"number\"")) {
+            continue;
+        }
+        let Some(key) = quoted_after(&f, "key") else {
+            continue;
+        };
+        if f.contains("compute") {
+            continue;
+        }
+        let text =
+            format!("{key} {}", quoted_after(&f, "label").unwrap_or_default()).to_lowercase();
+        if text.contains("fee") && !text.contains("coffee") {
+            fees.push(key);
+        } else if (text.contains("deposit") || text.contains("paid")) && !text.contains("unpaid") {
+            paid.push(key);
+        }
+    }
+    (fees, paid)
+}
+
+/// A visit that didn't happen: a no-show or a cancellation.
+fn called_off(row: &serde_json::Map<String, Value>) -> bool {
+    row.values().any(|v| {
+        v.as_str().is_some_and(|t| {
+            let t = t.trim().to_lowercase();
+            t.len() <= 30
+                && (t.contains("cancel")
+                    || t.contains("no-show")
+                    || t.contains("no show")
+                    || t == "noshow")
+        })
+    })
+}
+
+/// Marked paid: a paid tick or a "Paid" status.
+fn marked_paid(row: &serde_json::Map<String, Value>) -> bool {
+    row.iter().any(|(k, v)| match v {
+        Value::String(t) => matches!(
+            t.trim().to_lowercase().as_str(),
+            "paid" | "paid in full" | "fully paid"
+        ),
+        Value::Bool(true) => {
+            let k = k.to_lowercase();
+            k.contains("paid") && !k.contains("deposit") && !k.contains("part")
+        }
+        _ => false,
+    })
+}
+
+/// What a no-show or late cancel owes: its fee, less what was already paid — never the price
+/// of the visit that didn't happen. None when the row isn't called off or has no fee.
+fn fee_owed(row: &serde_json::Map<String, Value>, fees: &[String], paid: &[String]) -> Option<f64> {
+    // With a fee field, a called-off visit owes the fee (waived: $0). Without one, the app's
+    // own arithmetic stands (the price may be the fee).
+    if fees.is_empty() || !called_off(row) {
+        return None;
+    }
+    let fee: f64 = fees.iter().filter_map(|k| number(row.get(k))).sum();
+    if marked_paid(row) {
+        return Some(0.0);
+    }
+    let already: f64 = paid.iter().filter_map(|k| number(row.get(k))).sum();
+    Some((fee - already).max(0.0))
+}
+
+fn money_value(n: f64) -> Value {
+    if n.fract() == 0.0 {
+        Value::from(n as i64)
+    } else {
+        Value::from((n * 100.0).round() / 100.0)
+    }
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -563,13 +643,24 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
         return None;
     };
     let nums = number_fields(source);
+    let (fees, paid) = fee_and_paid_keys(source);
     let mut changed = false;
     for row in rows.iter_mut() {
         let Some(obj) = row.as_object_mut() else {
             continue;
         };
         let nothing_owed = owes_nothing(obj);
+        let fee = fee_owed(obj, &fees, &paid);
         for c in &calcs {
+            // A no-show owes its fee, not the groom that never happened.
+            if let (Some(f), true) = (fee, is_owed_key(&c.key)) {
+                let v = money_value(f);
+                if obj.get(&c.key) != Some(&v) {
+                    obj.insert(c.key.clone(), v);
+                    changed = true;
+                }
+                continue;
+            }
             // Paid (or only quoted, or cancelled): nothing is owed on it, whatever the
             // arithmetic says, so every total, widget and agent reads the same $0.
             if nothing_owed && is_owed_key(&c.key) {
@@ -898,6 +989,8 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         .filter_map(|f| quoted_after(f, "key"))
         .collect();
     let today = today.format("%Y-%m-%d").to_string();
+    let (fees, paid) = fee_and_paid_keys(source);
+    let selects: Vec<String> = select_options(source).into_iter().map(|(k, _)| k).collect();
     let finished = |r: &serde_json::Map<String, Value>| {
         r.values().any(|v| {
             v.as_str().is_some_and(|t| {
@@ -988,11 +1081,26 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                     })
             })
         };
+        // "Owed" counts a no-show's fee too, even when the total only asks for done visits.
+        let sum_key = quoted_after(&d, "sum");
+        let owed_total = {
+            let l = label.to_lowercase();
+            ["owed", "owing", "unpaid", "outstanding", "to collect"]
+                .iter()
+                .any(|w| l.contains(w))
+                || sum_key.as_deref().is_some_and(is_owed_key)
+        };
+        let fee_row = |r: &&serde_json::Map<String, Value>| {
+            owed_total && !late_only && fee_owed(r, &fees, &paid).is_some_and(|f| f > 0.0)
+        };
         let picked: Vec<_> = rows
             .iter()
-            .filter(|r| wants_cancelled || !cancelled(r))
+            .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r))
             .filter(|r| !late_only || !owes_nothing(r))
-            .filter(|r| wh.iter().all(|(k, v)| same_value(r.get(k), v)))
+            .filter(|r| {
+                wh.iter()
+                    .all(|(k, v)| same_value(r.get(k), v) || (fee_row(r) && selects.contains(k)))
+            })
             .filter(|r| {
                 !late_only || {
                     let d = r
@@ -1022,9 +1130,15 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 }
             })
             .collect();
-        let shown = match quoted_after(&d, "sum") {
+        let shown = match sum_key {
             Some(f) => {
-                let s: f64 = picked.iter().filter_map(|r| number(r.get(&f))).sum();
+                let s: f64 = picked
+                    .iter()
+                    .filter_map(|r| match fee_owed(r, &fees, &paid) {
+                        Some(owed) if is_owed_key(&f) => Some(owed),
+                        _ => number(r.get(&f)),
+                    })
+                    .sum();
                 if money_keys.contains(&f) || is_owed_key(&f) {
                     money(s)
                 } else {
@@ -1255,6 +1369,20 @@ mod tests {
         let rows = r#"[{"student":"Leo","date":"2026-12-01","status":"Done","price":70,"paid":0,"owed":70},{"student":"Leo","date":"2026-12-07","status":"Cancelled (fee)","price":45,"paid":0,"owed":45},{"student":"Ava","date":"2026-12-11","status":"Booked","price":45,"paid":0,"owed":45}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$115.00");
+    }
+
+    #[test]
+    fn a_no_show_owes_its_fee_not_the_groom() {
+        let src = r#"<Tracker fields={[{key:"dog"},{key:"date",label:"Date",type:"date"},{key:"status",type:"select",options:["Booked","Done","No-show","Late cancel"]},{key:"price",type:"money"},{key:"fee",label:"No-show fee",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price + r.fee - r.deposit}]} totals={[{ label: "Owed", sum: "owed", where: { status: "Done" } }]} />"#;
+        let rows = r#"[{"dog":"Biscuit","date":"2026-12-01","status":"Done","price":65,"fee":0,"deposit":0},{"dog":"Rex","date":"2026-12-02","status":"No-show","price":85,"fee":30,"deposit":0},{"dog":"Moose","date":"2026-12-03","status":"Late cancel","price":85,"fee":0,"deposit":0}]"#;
+        let filled: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(filled[1]["owed"], 30);
+        assert_eq!(filled[0]["owed"], 65);
+        assert_eq!(filled[2]["owed"], 0);
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        // Rows saved before the fix still say $115 for Rex: the total reads the fee anyway.
+        let stale = r#"[{"dog":"Biscuit","date":"2026-12-01","status":"Done","price":65,"fee":0,"deposit":0,"owed":65},{"dog":"Rex","date":"2026-12-02","status":"No-show","price":85,"fee":30,"deposit":0,"owed":115},{"dog":"Moose","date":"2026-12-03","status":"Late cancel","price":85,"fee":0,"deposit":0,"owed":85}]"#;
+        assert_eq!(totals(src, stale, today)[0].1, "$95.00");
     }
 
     #[test]

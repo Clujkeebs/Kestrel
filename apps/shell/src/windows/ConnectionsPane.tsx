@@ -346,8 +346,8 @@ function Calendars() {
             className="k-input w-full font-mono !text-[12px]"
             type="password"
             autoComplete="off"
-            placeholder="Private iCal link (https://… or webcal://…)"
-            aria-label="Private calendar link"
+            placeholder="Calendar link (https://… or webcal://… ending in .ics)"
+            aria-label="Calendar link"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
           />
@@ -409,6 +409,8 @@ export function ConnectionsPane() {
           and every action that changes something asks first unless you trust it.
         </p>
       </header>
+      {/* Calendars first: the one everyone has. */}
+      {desktop && <Calendars />}
       {/* Claude and Telegram (account-level links on a Kestrel server) sit with the rest. */}
       {inServer() && (
         <div className="mb-6">
@@ -417,7 +419,6 @@ export function ConnectionsPane() {
           <Telegram />
         </div>
       )}
-      {desktop && <Calendars />}
       {desktop && <Catalog connected={items.filter((m) => m.state === "ready").map((m) => m.config.name)} onChange={() => void load()} />}
 
       {/* Developer tools (a program run on the server) stay out of the way until asked for. */}
