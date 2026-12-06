@@ -663,6 +663,9 @@ pub enum RemoteInput {
     Resize {
         width: u32,
         height: u32,
+        /// The viewer's pixel density (2 on an iPad), so text is sharp there. 1 if not sent.
+        #[serde(default)]
+        scale: Option<f64>,
     },
 }
 
@@ -990,7 +993,7 @@ impl GhostManager {
         let mut events = page.subscribe();
         page.cmd(
             "Page.startScreencast",
-            json!({ "format": "jpeg", "quality": 60, "maxWidth": 1600, "maxHeight": 1600, "everyNthFrame": 1 }),
+            json!({ "format": "jpeg", "quality": 72, "maxWidth": 2560, "maxHeight": 2560, "everyNthFrame": 1 }),
         )
         .await?;
         let mut url = page
@@ -1283,12 +1286,17 @@ impl GhostManager {
                 .await
                 .map(|_| ())
             }
-            RemoteInput::Resize { width, height } => {
+            RemoteInput::Resize {
+                width,
+                height,
+                scale,
+            } => {
                 let (w, h) = (width.clamp(320, 2560), height.clamp(240, 1600));
+                let dpr = scale.unwrap_or(1.0).clamp(1.0, 2.0);
                 page.cmd(
                     "Emulation.setDeviceMetricsOverride",
                     // Narrow windows get the site's phone layout, as a phone would.
-                    json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": w < 600 }),
+                    json!({ "width": w, "height": h, "deviceScaleFactor": dpr, "mobile": w < 600 }),
                 )
                 .await
                 .map(|_| ())

@@ -195,7 +195,7 @@ export function RemoteBrowser({
       if (width < 200 || height < 150) return;
       if (Math.abs(width - sent.width) < 8 && Math.abs(height - sent.height) < 8) return;
       sent = { width, height };
-      send({ kind: "resize", width, height });
+      send({ kind: "resize", width, height, scale: Math.min(2, window.devicePixelRatio || 1) });
     };
     const ro = new ResizeObserver(() => {
       window.clearTimeout(t);
