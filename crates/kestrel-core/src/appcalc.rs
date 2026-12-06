@@ -692,6 +692,14 @@ fn money(v: f64) -> String {
     )
 }
 
+/// The labels of an app's own totals ("Owed", "To buy").
+pub fn total_labels(source: &str) -> Vec<String> {
+    objects_after(source, "totals")
+        .iter()
+        .filter_map(|d| quoted_after(d, "label"))
+        .collect()
+}
+
 /// The totals an app shows at its top (`totals={[{label:"Owed", sum:"balance", where:{…}}]}`),
 /// worked out from its rows the way the app does — so a widget or an agent quoting "Owed"
 /// shows the app's own number. `(label, shown value)`.

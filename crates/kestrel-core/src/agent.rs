@@ -1227,6 +1227,60 @@ fn with_weekdays(text: &str) -> String {
 
 /// A widget reading an app's rows by names the app doesn't have shows empty rows with no
 /// error (`w.couple` where the app saved `names`). Returns why, with the real field names.
+/// A widget showing "To buy" or "Owed" by counting an app's rows itself, when the app already
+/// shows that total: the two drift apart ("0 to buy" beside the app's 37). It reads the app's
+/// own number instead.
+fn recounts_app_total(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    const MONEYISH: [&str; 10] = [
+        "owed",
+        "unpaid",
+        "outstanding",
+        "to buy",
+        "to collect",
+        "spent",
+        "earned",
+        "late",
+        "overdue",
+        "total",
+    ];
+    let lower = source.to_lowercase();
+    let mut rest = source;
+    while let Some(at) = rest.find("useAppData(") {
+        rest = &rest[at + 11..];
+        let arg = rest.trim_start();
+        let Some(q) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            continue;
+        };
+        let Some(end) = arg[1..].find(q) else {
+            continue;
+        };
+        let Some(app) = find_app(store, &arg[1..1 + end]) else {
+            continue;
+        };
+        if source.contains("useAppTotals(") {
+            continue;
+        }
+        let shown: Vec<String> = crate::appcalc::total_labels(&app.source)
+            .into_iter()
+            .filter(|l| {
+                let l = l.to_lowercase();
+                l.len() >= 3 && MONEYISH.iter().any(|m| l.contains(m)) && lower.contains(&l)
+            })
+            .collect();
+        if !shown.is_empty() {
+            return Some(format!(
+                "Not saved: {} already shows {} at its top. Read that number with useAppTotals(\"{}\") (e.g. `const t = useAppTotals(\"{}\"); t[\"{}\"]`) instead of adding up its rows, so the widget and the app always agree. Rows are still fine for the list itself.",
+                app.title,
+                shown.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join(" and "),
+                app.name,
+                app.name,
+                shown[0]
+            ));
+        }
+    }
+    None
+}
+
 fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
     let mut keys: Vec<String> = vec!["id".into(), "createdAt".into(), "updatedAt".into()];
     let mut apps = Vec::new();
@@ -3289,6 +3343,9 @@ async fn execute(
             }
             if call.name == "create_widget" {
                 if let Some(why) = unknown_row_fields(&store, s(i, "source")) {
+                    return Err(why);
+                }
+                if let Some(why) = recounts_app_total(&store, s(i, "source")) {
                     return Err(why);
                 }
                 store
@@ -7219,6 +7276,26 @@ mod tests {
         assert!(a.contains("2026-09-15: 77 days, 11 weeks ago"), "{a}");
         assert!(a.contains("2026-12-04: in 3 days"), "{a}");
         assert!(date_ages("no dates, id 12026-09-150", today).is_none());
+    }
+
+    #[test]
+    fn widgets_show_the_apps_own_totals() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let app = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function A() { return <Tracker storageKey="items" fields={[{key:"item"},{key:"got",type:"checkbox"}]} totals={[{ label: "To buy", count: true, where: { got: false } }]} />; }"#;
+        store
+            .save_app("Shopping", "Shopping", "", app, "w")
+            .unwrap();
+        let recount = r#"const rows = useAppData("Shopping", "items", []); <b>{rows.filter(r => r.bought).length} to buy</b>"#;
+        assert!(recount_msg(&store, recount).contains("useAppTotals"));
+        let good = r#"const rows = useAppData("Shopping", "items", []); const t = useAppTotals("Shopping"); <b>{t["To buy"]} to buy</b>"#;
+        assert!(recounts_app_total(&store, good).is_none());
+        let list = r#"const rows = useAppData("Shopping", "items", []); <ul>{rows.map(r => <li>{r.item}</li>)}</ul>"#;
+        assert!(recounts_app_total(&store, list).is_none());
+    }
+
+    fn recount_msg(store: &crate::realms::RealmStore, src: &str) -> String {
+        recounts_app_total(store, src).unwrap_or_default()
     }
 
     #[test]
