@@ -51,7 +51,7 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/wedding|bride|couple|engage/i, Heart],
   [/event|party|venue/i, PartyPopper],
   [/project|deadline|milestone|design/i, Briefcase],
-  [/shoot|photo|gallery/i, Camera],
+  [/shoot|photo|gallery|gear|camera|lens|equipment/i, Camera],
   [/salon|groom|hair|barber/i, Scissors],
   [/student|pupil|tutor|school/i, GraduationCap],
   [/lesson|class|course/i, BookOpen],

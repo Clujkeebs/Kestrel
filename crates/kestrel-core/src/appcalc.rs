@@ -822,8 +822,31 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                     quoted_after(f, "key").as_deref() == Some(k.as_str()) && f.contains("compute")
                 })
             });
+        // A cancelled booking isn't counted unless this total asks for cancelled ones.
+        let wants_cancelled = d.to_lowercase().contains("cancel");
+        let cancelled = |r: &&serde_json::Map<String, Value>| {
+            r.values().any(|v| {
+                v.as_str().is_some_and(|t| {
+                    matches!(t.trim().to_lowercase().as_str(), "cancelled" | "canceled")
+                })
+            })
+        };
+        // Nothing left owing is never late.
+        let owes_nothing = |r: &&serde_json::Map<String, Value>| {
+            r.iter().any(|(k, v)| {
+                (is_owed_key(k) && number(Some(v)).is_some_and(|n| n <= 0.0))
+                    || v.as_str().is_some_and(|t| {
+                        matches!(
+                            t.trim().to_lowercase().as_str(),
+                            "paid" | "paid in full" | "fully paid"
+                        )
+                    })
+            })
+        };
         let picked: Vec<_> = rows
             .iter()
+            .filter(|r| wants_cancelled || !cancelled(r))
+            .filter(|r| !late_only || !owes_nothing(r))
             .filter(|r| wh.iter().all(|(k, v)| same_value(r.get(k), v)))
             .filter(|r| {
                 !late_only || {
@@ -1032,6 +1055,16 @@ mod tests {
         let rows = r#"[{"who":"Jas","pickup":"2026-12-08","price":120,"deposit":60,"owed":60},{"who":"Pri","pickup":"2026-12-12","price":250,"deposit":125,"owed":125}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$185.00");
+    }
+
+    #[test]
+    fn cancelled_and_paid_up_rows_stay_out() {
+        let src = r#"<Tracker fields={[{key:"who"},{key:"due",label:"Balance due",type:"date"},{key:"price",type:"money"},{key:"status",type:"select"},{key:"owed",label:"Balance owed",type:"money"}]} totals={[{ label: "Shoots", count: true }, { label: "Late", sum: "owed" }]} />"#;
+        let rows = r#"[{"who":"Kim","due":"2026-11-01","price":700,"status":"Cancelled","owed":350},{"who":"Patel","due":"2026-11-20","price":900,"status":"Booked","owed":0},{"who":"Avery","due":"2026-11-28","price":3200,"status":"Booked","owed":2240}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let t = totals(src, rows, today);
+        assert_eq!(t[0].1, "2");
+        assert_eq!(t[1].1, "$2,240.00");
     }
 
     #[test]

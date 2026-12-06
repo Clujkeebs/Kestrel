@@ -404,6 +404,10 @@ export function isOwedKey(text: string): boolean {
 }
 
 /** A row nobody owes anything on: marked paid, only quoted, or called off. */
+export function isCancelled(row: Record<string, unknown>): boolean {
+  return Object.values(row).some((v) => typeof v === "string" && /^cancell?ed$/i.test(v.trim()));
+}
+
 export function owesNothing(row: Record<string, unknown>): boolean {
   return Object.entries(row).some(([k, v]) =>
     typeof v === "string"
@@ -598,6 +602,12 @@ export function Tracker({
     if (!dueField) return false;
     const d = String(x[dueField.key] ?? "");
     if (!/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) >= today) return false;
+    // Paid in full (or nothing left owing) is never late, whatever the due date says.
+    if (owesNothing(x)) return false;
+    if (
+      fields.some((f) => isOwedKey(`${f.key} ${f.label}`) && (f.compute || f.type === "money") && !isBlank(x[f.key]) && num0(x[f.key]) <= 0)
+    )
+      return false;
     return !fields.some((f) => f.type === "select" && finished.test(String(x[f.key] ?? "").trim()));
   };
   const lateCount = rows.filter(isLate).length;
@@ -699,8 +709,11 @@ export function Tracker({
       const d = String(x[sortField?.key ?? ""] ?? "");
       return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
     };
+    // A cancelled booking isn't counted (not a shoot, not money) unless this total asks for it.
+    const wantsCancelled = Object.values(t.where ?? {}).some((v) => /cancel/i.test(String(v)));
     const picked = rows.filter(
       (x) =>
+        (wantsCancelled || !isCancelled(x)) &&
         Object.entries(t.where ?? {}).every(([k, v]) => sameValue(x[k], v)) &&
         (!lateOnly || isLate(x)) &&
         (!owedOnly || happened(x)) &&
