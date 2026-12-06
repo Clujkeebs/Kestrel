@@ -700,6 +700,32 @@ pub fn total_labels(source: &str) -> Vec<String> {
         .collect()
 }
 
+/// A total that narrows on a field the app doesn't have (`where: { status: "Paid" }` in an
+/// app that records payment with a "Paid" checkbox) counts nothing, forever: "Paid 0".
+/// `Some(reason)` naming the total, the missing key and the real fields.
+pub fn total_on_missing_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    if fields.is_empty() {
+        return None;
+    }
+    let keys: Vec<String> = fields
+        .iter()
+        .filter_map(|f| quoted_after(f, "key"))
+        .collect();
+    for d in objects_after(source, "totals") {
+        let label = quoted_after(&d, "label").unwrap_or_default();
+        for (k, v) in where_pairs(&d) {
+            if !keys.contains(&k) {
+                return Some(format!(
+                    "Not saved: the \"{label}\" total narrows on \"{k}\" ({v}), but the app has no such field, so it would always show 0. Its fields are: {}. Narrow on one of those (a checkbox reads true or false, e.g. where: {{ paid: true }}).",
+                    keys.join(", ")
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// The totals an app shows at its top (`totals={[{label:"Owed", sum:"balance", where:{…}}]}`),
 /// worked out from its rows the way the app does — so a widget or an agent quoting "Owed"
 /// shows the app's own number. `(label, shown value)`.
@@ -1038,6 +1064,14 @@ mod tests {
         assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
         assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
         assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn a_total_on_a_missing_field_is_caught() {
+        let bad = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{ label: "Paid", count: true, where: { status: "Paid" } }]} />"#;
+        assert!(total_on_missing_field(bad).unwrap().contains("status"));
+        let good = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{ label: "Paid", count: true, where: { paid: true } }]} />"#;
+        assert!(total_on_missing_field(good).is_none());
     }
 
     #[test]

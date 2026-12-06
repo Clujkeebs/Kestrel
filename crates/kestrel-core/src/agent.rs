@@ -3520,6 +3520,9 @@ async fn execute(
                     s(i, "name")
                 ));
             }
+            if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source")) {
+                return Err(why);
+            }
             store
                 .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), &plain_escapes(s(i, "source")), &format!("agent: {}", s(i, "title")))
                 .map(|a| format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", a.title, a.version))
