@@ -1601,9 +1601,15 @@ impl Bridge {
                     .filter(|k| !k.provider.uses_endpoint())
                     .map(|k| json!({ "provider": k.provider.id(), "hasKey": k.has_key, "masked": k.masked }))
                     .collect();
+                let owner = self.accounts.owner_id().as_deref() == Some(acct.id.as_str());
+                // Same rule as the account's OS (webos): a browser for everyone unless turned off.
+                let browser = kestrel_core::ghost::GhostManager::browser_path().is_some()
+                    && (owner
+                        || std::env::var("KESTREL_SHARED_BROWSERS")
+                            .map_or(true, |v| v.trim() != "0"));
                 (
                     200,
-                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": self.accounts.owner_id().as_deref() == Some(acct.id.as_str()) }),
+                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": owner, "browser": browser }),
                 )
             }
             ("POST", "/v1/keys") => {

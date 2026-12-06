@@ -271,8 +271,7 @@ const NO_SYNC: &str =
     "This Kestrel is the server: your data already lives here, so folder sync isn't used.";
 const NO_UPDATE: &str =
     "The server's owner updates this Kestrel; there's nothing to install from the browser.";
-const NO_GHOST: &str =
-    "Ghost-Tabs on this server are for its owner, and need a browser installed on the server.";
+const NO_GHOST: &str = "The browser isn't turned on for this account on this server.";
 const LOCAL_CONNECTOR_OWNER_ONLY: &str = "Connectors that run a program on the server are for its owner. Add a remote connector instead: its https address (most services have one).";
 const OWNER_ONLY: &str =
     "Only the owner of this Kestrel server can do that — it runs programs on the server itself.";
@@ -292,17 +291,36 @@ impl UserOs {
     ) -> Arc<Self> {
         let events = broadcast::channel(1024).0;
         // Browser profiles (with saved logins) live outside the Files area, so the agent's
-        // file tools can never read them. Only the owner gets a browser on the server.
-        let ghost = (owner && GhostManager::browser_path().is_some()).then(|| {
+        // file tools can never read them. Every account gets a browser: the owner's goes
+        // anywhere; everyone else's reaches only the public internet, shares a few slots with
+        // the other accounts, and closes after 10 idle minutes. KESTREL_SHARED_BROWSERS=0 keeps
+        // it to the owner.
+        let shared_ok = std::env::var("KESTREL_SHARED_BROWSERS").map_or(true, |v| v.trim() != "0");
+        let ghost = ((owner || shared_ok) && GhostManager::browser_path().is_some()).then(|| {
             let tx: broadcast::Sender<(String, String)> = events.clone();
-            Arc::new(GhostManager::new(
-                private_dir.join("ghost-profiles"),
-                Arc::new(move |ev: GhostEvent| {
-                    if let Ok(p) = serde_json::to_string(&ev) {
-                        let _ = tx.send(("kestrel:ghost".into(), p));
+            let emit: kestrel_core::ghost::Emit = Arc::new(move |ev: GhostEvent| {
+                if let Ok(p) = serde_json::to_string(&ev) {
+                    let _ = tx.send(("kestrel:ghost".into(), p));
+                }
+            });
+            let dir = private_dir.join("ghost-profiles");
+            if owner {
+                Arc::new(GhostManager::new(dir, emit))
+            } else {
+                let g = Arc::new(GhostManager::new_shared(dir, emit));
+                let (weak, stop) = (Arc::downgrade(&g), server_cancel.clone());
+                tokio::spawn(async move {
+                    loop {
+                        tokio::select! {
+                            _ = stop.cancelled() => return,
+                            _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                        }
+                        let Some(g) = weak.upgrade() else { return };
+                        g.close_idle(std::time::Duration::from_secs(600)).await;
                     }
-                }),
-            ))
+                });
+                g
+            }
         });
         let file_index = files
             .as_ref()

@@ -32,6 +32,7 @@ pub struct Browser {
     next: AtomicU64,
     child: tokio::sync::Mutex<Option<Child>>,
     events: broadcast::Sender<CdpEvent>,
+    _slot: Option<SharedSlot>,
 }
 
 /// A virtual screen for "headless" browsers on Linux servers: starts `Xvfb` once (1920×1080)
@@ -132,6 +133,189 @@ fn proxy_forwarder(upstream: String, login: String) -> Option<String> {
     Some(format!("http://{addr}"))
 }
 
+/// The way out for browsers of accounts that don't own the server: a local proxy that only
+/// reaches the public internet. Every connection's host is looked up here and refused when it
+/// is (or resolves to) a loopback, private, link-local or metadata address, so a page can't
+/// reach the server itself, its private network or the cloud's metadata service. Only ports
+/// 80 and 443. Goes on through `KESTREL_BROWSER_PROXY` when one is set.
+pub fn public_only_proxy() -> Option<String> {
+    use std::sync::OnceLock;
+    static PROXY: OnceLock<Option<String>> = OnceLock::new();
+    PROXY.get_or_init(start_public_only_proxy).clone()
+}
+
+/// `CONNECT host:443` or `GET http://host/path` → (host, port, rest of the request line for a
+/// plain request in origin form).
+fn proxy_target(line: &str) -> Option<(String, u16, Option<String>)> {
+    let mut parts = line.split_whitespace();
+    let method = parts.next()?;
+    let target = parts.next()?;
+    let version = parts.next().unwrap_or("HTTP/1.1");
+    if method.eq_ignore_ascii_case("CONNECT") {
+        let (host, port) = target.rsplit_once(':')?;
+        let host = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string();
+        return Some((host, port.parse().ok()?, None));
+    }
+    let u = reqwest::Url::parse(target).ok()?;
+    if u.scheme() != "http" {
+        return None;
+    }
+    let host = u
+        .host_str()?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
+    let port = u.port_or_known_default()?;
+    let path = match u.query() {
+        Some(q) => format!("{}?{q}", u.path()),
+        None => u.path().to_string(),
+    };
+    Some((host, port, Some(format!("{method} {path} {version}"))))
+}
+
+async fn public_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
+    if port != 80 && port != 443 {
+        return None;
+    }
+    let h = host.trim_end_matches('.').to_lowercase();
+    if h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".internal")
+        || h.ends_with(".local")
+    {
+        return None;
+    }
+    let addrs: Vec<_> = tokio::net::lookup_host((host, port)).await.ok()?.collect();
+    // Every address must be public: one private answer means the name points inside.
+    if addrs.is_empty() || addrs.iter().any(|a| crate::ghost::private_ip(a.ip())) {
+        return None;
+    }
+    addrs.into_iter().next()
+}
+
+fn start_public_only_proxy() -> Option<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let upstream = browser_proxy();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    listener.set_nonblocking(true).ok()?;
+    let addr = listener.local_addr().ok()?;
+    let listener = tokio::net::TcpListener::from_std(listener).ok()?;
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut client, _)) = listener.accept().await else {
+                continue;
+            };
+            let upstream = upstream.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::with_capacity(1024);
+                let mut buf = [0u8; 4096];
+                let split = loop {
+                    let n = client.read(&mut buf).await.ok()?;
+                    if n == 0 {
+                        return None;
+                    }
+                    head.extend_from_slice(&buf[..n]);
+                    if let Some(i) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i;
+                    }
+                    if head.len() > 32 * 1024 {
+                        return None;
+                    }
+                };
+                let text = String::from_utf8_lossy(&head[..split]).to_string();
+                let mut lines = text.split("\r\n");
+                let first = lines.next()?.to_string();
+                let refuse =
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let Some((host, port, origin_line)) = proxy_target(&first) else {
+                    let _ = client.write_all(refuse).await;
+                    return None;
+                };
+                let Some(target) = public_addr(&host, port).await else {
+                    let _ = client.write_all(refuse).await;
+                    return None;
+                };
+                // One request per connection, so a reused connection can't carry a request
+                // for a host that wasn't checked.
+                let headers: Vec<&str> = lines
+                    .filter(|l| {
+                        let l = l.to_ascii_lowercase();
+                        !l.starts_with("connection:") && !l.starts_with("proxy-connection:")
+                    })
+                    .collect();
+                let body = &head[split + 4..];
+                if let Some(up) = upstream {
+                    // Through their proxy: it only reaches the public internet anyway.
+                    let up = up.trim_start_matches("http://").to_string();
+                    let mut server = tokio::net::TcpStream::connect(&up).await.ok()?;
+                    let mut out = format!("{first}\r\n");
+                    for h in &headers {
+                        out.push_str(h);
+                        out.push_str("\r\n");
+                    }
+                    if origin_line.is_some() {
+                        out.push_str("Connection: close\r\n");
+                    }
+                    out.push_str("\r\n");
+                    server.write_all(out.as_bytes()).await.ok()?;
+                    server.write_all(body).await.ok()?;
+                    return tokio::io::copy_bidirectional(&mut client, &mut server)
+                        .await
+                        .ok();
+                }
+                let mut server = tokio::net::TcpStream::connect(target).await.ok()?;
+                match origin_line {
+                    None => {
+                        client
+                            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                            .await
+                            .ok()?;
+                        server.write_all(body).await.ok()?;
+                    }
+                    Some(line) => {
+                        let mut out = format!("{line}\r\n");
+                        for h in headers
+                            .iter()
+                            .filter(|h| !h.to_ascii_lowercase().starts_with("proxy-authorization:"))
+                        {
+                            out.push_str(h);
+                            out.push_str("\r\n");
+                        }
+                        out.push_str("Connection: close\r\n\r\n");
+                        server.write_all(out.as_bytes()).await.ok()?;
+                        server.write_all(body).await.ok()?;
+                    }
+                }
+                tokio::io::copy_bidirectional(&mut client, &mut server)
+                    .await
+                    .ok()
+            });
+        }
+    });
+    Some(format!("http://{addr}"))
+}
+
+/// Browsers of accounts that don't own the server, running at once (all accounts together).
+static SHARED_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn shared_cap() -> usize {
+    std::env::var("KESTREL_SHARED_BROWSERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3)
+}
+
+/// Holds one of the shared slots until the browser is gone.
+struct SharedSlot;
+impl Drop for SharedSlot {
+    fn drop(&mut self) {
+        SHARED_LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn virtual_display() -> Option<String> {
     use std::sync::OnceLock;
     static DISPLAY: OnceLock<Option<String>> = OnceLock::new();
@@ -210,6 +394,26 @@ impl Browser {
         profile: &Path,
         headless: bool,
     ) -> Result<Arc<Browser>, String> {
+        Self::launch_as(exe, profile, headless, false).await
+    }
+
+    /// `shared`: an account that doesn't own the server — public internet only, and one of a
+    /// few browsers the server runs for everyone at once.
+    pub async fn launch_as(
+        exe: &Path,
+        profile: &Path,
+        headless: bool,
+        shared: bool,
+    ) -> Result<Arc<Browser>, String> {
+        let slot = if shared {
+            if SHARED_LIVE.fetch_add(1, Ordering::SeqCst) >= shared_cap() {
+                SHARED_LIVE.fetch_sub(1, Ordering::SeqCst);
+                return Err("The server's browsers are all in use by other accounts right now. Try again in a few minutes.".into());
+            }
+            Some(SharedSlot)
+        } else {
+            None
+        };
         tokio::fs::create_dir_all(profile)
             .await
             .map_err(|e| format!("profile dir: {e}"))?;
@@ -237,7 +441,13 @@ impl Browser {
             ]);
         // Sites (Google sign-in above all) refuse browsers that look automated.
         cmd.arg("--disable-blink-features=AutomationControlled");
-        if let Some(proxy) = browser_proxy() {
+        if shared {
+            let proxy = public_only_proxy().ok_or("The browser's network guard didn't start.")?;
+            // Chrome skips the proxy for localhost unless told not to; WebRTC can leak around it.
+            cmd.arg(format!("--proxy-server={proxy}"))
+                .arg("--proxy-bypass-list=<-loopback>")
+                .arg("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+        } else if let Some(proxy) = browser_proxy() {
             cmd.arg(format!("--proxy-server={proxy}"));
         }
         if headless {
@@ -339,6 +549,7 @@ impl Browser {
             next: AtomicU64::new(1),
             child: tokio::sync::Mutex::new(Some(child)),
             events,
+            _slot: slot,
         }))
     }
 
@@ -638,4 +849,49 @@ pub fn find_browser() -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn requests_name_their_target() {
+        assert_eq!(
+            proxy_target("CONNECT example.com:443 HTTP/1.1"),
+            Some(("example.com".into(), 443, None))
+        );
+        assert_eq!(
+            proxy_target("GET http://example.com/a?b=1 HTTP/1.1"),
+            Some(("example.com".into(), 80, Some("GET /a?b=1 HTTP/1.1".into())))
+        );
+        assert_eq!(proxy_target("GET ftp://x/ HTTP/1.1"), None);
+    }
+
+    #[tokio::test]
+    async fn the_shared_browser_cannot_reach_inside() {
+        for (h, p) in [
+            ("127.0.0.1", 443),
+            ("localhost", 80),
+            ("10.0.0.5", 443),
+            ("169.254.169.254", 80),
+            ("[::1]", 443),
+            ("::ffff:127.0.0.1", 443),
+            ("metadata.google.internal", 80),
+            ("example.com", 22),
+        ] {
+            assert!(public_addr(h, p).await.is_none(), "{h}:{p} must be refused");
+        }
+        let proxy = public_only_proxy().unwrap();
+        let mut c = tokio::net::TcpStream::connect(proxy.trim_start_matches("http://"))
+            .await
+            .unwrap();
+        c.write_all(b"CONNECT 127.0.0.1:443 HTTP/1.1\r\nHost: 127.0.0.1:443\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buf = vec![0u8; 64];
+        let n = c.read(&mut buf).await.unwrap();
+        assert!(String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 403"));
+    }
 }

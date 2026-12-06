@@ -227,8 +227,8 @@ function Studio() {
             {inServer() ? (
               <>
                 <p>
-                  Background tabs run on the server's own browser, which only its owner can use. Kestrel's agents still look things up for
-                  you with web search, and give you links to open here.
+                  This server doesn't run a browser for your account right now. Kestrel's agents still look things up for you with web
+                  search, and give you links to open here.
                 </p>
                 <OpenHere />
               </>

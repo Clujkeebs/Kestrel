@@ -3014,7 +3014,7 @@ async fn execute(
                     let ghost = ctx.ghost.clone().ok_or_else(|| {
                         let url = s(i, "url");
                         format!(
-                            "Opening whole pages isn't part of this account: on a shared Kestrel server only its owner has the server browser. Don't try again. Answer from web_search results instead (say they come from search results), and give them the link to open on their own device{}.",
+                            "Opening whole pages isn't turned on for this account. Don't try again. Answer from web_search results instead (say they come from search results), and give them the link to open on their own device{}.",
                             if url.is_empty() { String::new() } else { format!(": {url}") }
                         )
                     })?;

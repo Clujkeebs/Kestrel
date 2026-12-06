@@ -25,10 +25,12 @@ const MAX_TEXT: usize = 20_000;
 
 // ── URL policy ───────────────────────────────────────────────────────────────
 
-fn private_ip(ip: IpAddr) -> bool {
+pub(crate) fn private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
-            v.is_loopback()
+            v.octets()[0] == 0
+                || v.is_multicast()
+                || v.is_loopback()
                 || v.is_private()
                 || v.is_link_local()
                 || v.is_unspecified()
@@ -36,7 +38,11 @@ fn private_ip(ip: IpAddr) -> bool {
                 || v.octets()[0] == 100 && (64..128).contains(&v.octets()[1])
         }
         IpAddr::V6(v) => {
-            v.is_loopback()
+            if let Some(m) = v.to_ipv4_mapped() {
+                return private_ip(IpAddr::V4(m));
+            }
+            v.is_multicast()
+                || v.is_loopback()
                 || v.is_unspecified()
                 || (v.segments()[0] & 0xfe00) == 0xfc00
                 || (v.segments()[0] & 0xffc0) == 0xfe80
@@ -681,6 +687,10 @@ pub struct GhostManager {
     emit: Emit,
     next: std::sync::atomic::AtomicU64,
     recordings: tokio::sync::Mutex<HashMap<String, Recording>>,
+    /// An account that doesn't own the server: public internet only, few at once, closed
+    /// when idle.
+    shared: bool,
+    last_used: std::sync::Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl GhostManager {
@@ -692,6 +702,50 @@ impl GhostManager {
             emit,
             next: Default::default(),
             recordings: Default::default(),
+            shared: false,
+            last_used: Default::default(),
+        }
+    }
+
+    /// For an account that doesn't own the server (see `Browser::launch_as`).
+    pub fn new_shared(profiles: PathBuf, emit: Emit) -> Self {
+        Self {
+            shared: true,
+            ..Self::new(profiles, emit)
+        }
+    }
+
+    fn touch(&self, realm_id: &str) {
+        self.last_used
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(realm_id.to_string(), std::time::Instant::now());
+    }
+
+    /// Closes browsers nobody has used for `idle` (no running tab, no one watching a
+    /// window), so a shared server's memory goes back to the accounts using it.
+    pub async fn close_idle(&self, idle: std::time::Duration) {
+        let stale: Vec<String> = {
+            let used = self.last_used.lock().unwrap_or_else(|p| p.into_inner());
+            used.iter()
+                .filter(|(_, t)| t.elapsed() > idle)
+                .map(|(r, _)| r.clone())
+                .collect()
+        };
+        for realm in stale {
+            if self.lock().values().any(|s| s.realm_id == realm) {
+                continue;
+            }
+            if let Some(b) = self.browsers.lock().await.remove(&realm) {
+                b.shutdown().await;
+            }
+            if let Some(r) = self.recordings.lock().await.remove(&realm) {
+                r.browser.shutdown().await;
+            }
+            self.last_used
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&realm);
         }
     }
 
@@ -712,6 +766,7 @@ impl GhostManager {
     }
 
     async fn browser(&self, realm_id: &str) -> Result<Arc<Browser>, String> {
+        self.touch(realm_id);
         if let Some(rec) = self.recordings.lock().await.get(realm_id) {
             // An open Browser window shares its browser: background tabs open next to it,
             // with the same signed-in sessions. Only a recipe recording needs it alone.
@@ -734,7 +789,7 @@ impl GhostManager {
         let exe = find_browser().ok_or(
             "Ghost-Tabs need Chrome, Edge, Chromium or Brave installed. Install one (or set KESTREL_BROWSER to its path) and try again.",
         )?;
-        let b = Browser::launch(&exe, &self.profile(realm_id), true).await?;
+        let b = Browser::launch_as(&exe, &self.profile(realm_id), true, self.shared).await?;
         map.insert(realm_id.to_string(), b.clone());
         Ok(b)
     }
@@ -761,6 +816,7 @@ impl GhostManager {
         record: bool,
         headless: bool,
     ) -> Result<(), String> {
+        self.touch(realm_id);
         let mut recs = self.recordings.lock().await;
         if recs.contains_key(realm_id) {
             return Err("A sign-in or recording window is already open for this realm.".into());
@@ -771,7 +827,8 @@ impl GhostManager {
         }
         let exe =
             find_browser().ok_or("Ghost-Tabs need Chrome, Edge, Chromium or Brave installed.")?;
-        let browser = Browser::launch(&exe, &self.profile(realm_id), headless).await?;
+        let browser =
+            Browser::launch_as(&exe, &self.profile(realm_id), headless, self.shared).await?;
         let page = browser.first_page().await?;
         let steps = Arc::new(Mutex::new(vec![Step::Goto {
             url: url.to_string(),
@@ -891,6 +948,7 @@ impl GhostManager {
     /// A snapshot of the open sign-in/recording window, for remote control when the
     /// browser runs on a server (headless) and the operator is on a phone or tablet.
     pub async fn remote_frame(&self, realm_id: &str) -> Result<RemoteFrame, String> {
+        self.touch(realm_id);
         let recs = self.recordings.lock().await;
         let rec = recs
             .get(realm_id)
@@ -1140,6 +1198,7 @@ impl GhostManager {
     /// address) to the open window. These are real input events, so recording mode
     /// captures them as steps just like clicks in a visible window.
     pub async fn remote_input(&self, realm_id: &str, input: RemoteInput) -> Result<(), String> {
+        self.touch(realm_id);
         let recs = self.recordings.lock().await;
         let page = &recs
             .get(realm_id)

@@ -10,6 +10,8 @@ export interface ServerMe {
   username: string;
   /** The server's owner (its first account) also gets the terminal and MCP servers. */
   owner: boolean;
+  /** This account has a browser on the server (the owner's, or a shared one). */
+  browser?: boolean;
 }
 
 export interface ServerInfo {
@@ -23,12 +25,15 @@ export interface ServerInfo {
 let me: ServerMe | null = null;
 
 /**
- * On a shared server the Browser and Terminal run as the owner only, so other accounts
- * don't see them anywhere (dock, Spotlight, menus) rather than opening a dead end.
+ * On a shared server the Terminal is the owner's only, and the Browser shows where the server
+ * runs one for this account, so nobody sees a dead end (dock, Spotlight, menus).
  */
 export function appAllowed(id: string): boolean {
   // `me` is only ever set when signed in to a server.
-  return !(me && !me.owner && (id === "browser" || id === "terminal"));
+  if (!me || me.owner) return true;
+  if (id === "terminal") return false;
+  if (id === "browser") return me.browser !== false;
+  return true;
 }
 
 /** The signed-in account (after `loadMe`), or null. */
