@@ -1003,7 +1003,17 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 }
             })
             .filter(|r| {
-                !owed_only || {
+                // A late cancellation or a no-show fee is owed now, whatever the visit's date.
+                let fee = r.values().any(|v| {
+                    v.as_str().is_some_and(|t| {
+                        let t = t.to_lowercase();
+                        t.contains("cancel")
+                            || t.contains("no-show")
+                            || t.contains("no show")
+                            || t.split(|c: char| !c.is_alphanumeric()).any(|w| w == "fee")
+                    })
+                });
+                !owed_only || fee || {
                     let d = r
                         .get(booked_key.as_deref().unwrap_or(""))
                         .and_then(Value::as_str)
@@ -1237,6 +1247,14 @@ mod tests {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
         let t = totals(src, rows, today);
         assert_eq!(t[0], ("Owed".to_string(), "$160.00".to_string()));
+    }
+
+    #[test]
+    fn a_late_cancel_fee_is_owed_now() {
+        let src = r#"<Tracker fields={[{key:"student"},{key:"date",label:"Date",type:"date"},{key:"status",type:"select"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.paid}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"student":"Leo","date":"2026-12-01","status":"Done","price":70,"paid":0,"owed":70},{"student":"Leo","date":"2026-12-07","status":"Cancelled (fee)","price":45,"paid":0,"owed":45},{"student":"Ava","date":"2026-12-11","status":"Booked","price":45,"paid":0,"owed":45}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$115.00");
     }
 
     #[test]

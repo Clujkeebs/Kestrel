@@ -707,6 +707,8 @@ export function Tracker({
     const deposits = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
     const owedOnly = /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) && !!sortField && sortField !== dueField && !deposits;
     const happened = (x: Record<string, unknown>) => {
+      // A late cancellation or a no-show fee is owed now, whatever the lesson's date was.
+      if (Object.values(x).some((v) => typeof v === "string" && /cancel|no.?show|\bfee\b/i.test(v))) return true;
       const d = String(x[sortField?.key ?? ""] ?? "");
       return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
     };

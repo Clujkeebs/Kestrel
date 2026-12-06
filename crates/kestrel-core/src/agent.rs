@@ -3466,6 +3466,9 @@ async fn execute(
                         .collect()
                 })
                 .unwrap_or_default();
+            if let Some(why) = schedule_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule")) {
+                return Err(why);
+            }
             let runner = match s(i, "runner") {
                 "" => "desktop",
                 r => r,
@@ -5382,6 +5385,43 @@ fn unbacked_app_claims(
     out
 }
 
+/// "Weekly payment reminders — every Monday" saved as `daily:09:00` runs seven times a week:
+/// the routine's own name or instructions name the days, so the schedule must too.
+fn schedule_mismatch(name: &str, target: &str, schedule: &str) -> Option<String> {
+    if !schedule.starts_with("daily:") {
+        return None;
+    }
+    let words = format!("{name} {target}").to_lowercase();
+    let days = [
+        ("monday", "mon"),
+        ("tuesday", "tue"),
+        ("wednesday", "wed"),
+        ("thursday", "thu"),
+        ("friday", "fri"),
+        ("saturday", "sat"),
+        ("sunday", "sun"),
+    ];
+    let named: Vec<&str> = days
+        .iter()
+        .filter(|(d, _)| words.contains(d))
+        .map(|(_, a)| *a)
+        .collect();
+    let weekly =
+        words.contains("weekly") || words.contains("every week") || words.contains("once a week");
+    if named.is_empty() && !weekly {
+        return None;
+    }
+    let time = schedule.trim_start_matches("daily:");
+    let fix = if named.is_empty() {
+        format!("days:mon:{time}")
+    } else {
+        format!("days:{}:{time}", named.join(","))
+    };
+    Some(format!(
+        "Not saved: this routine says it runs weekly or on certain days, but the schedule \"{schedule}\" runs every day. Use \"{fix}\" (or the days they asked for)."
+    ))
+}
+
 /// A reply that says a widget was built, changed or fixed ("the widget now lists each session").
 fn claims_widget_changed(text: &str) -> bool {
     let t = text.to_lowercase();
@@ -5425,7 +5465,23 @@ fn claims_widget_changed(text: &str) -> bool {
 
 #[cfg(test)]
 mod widget_claim_tests {
-    use super::claims_widget_changed;
+    use super::{claims_widget_changed, schedule_mismatch};
+
+    #[test]
+    fn a_weekly_routine_needs_a_weekly_schedule() {
+        let why = schedule_mismatch(
+            "Unpaid lesson reminders",
+            "Every Monday, list who owes",
+            "daily:09:00",
+        )
+        .unwrap();
+        assert!(why.contains("days:mon:09:00"), "{why}");
+        assert!(schedule_mismatch("Weekly review", "", "daily:17:00")
+            .unwrap()
+            .contains("days:mon:17:00"));
+        assert!(schedule_mismatch("Morning brief", "Summarise today", "daily:08:00").is_none());
+        assert!(schedule_mismatch("Monday reminders", "", "days:mon:09:00").is_none());
+    }
     #[test]
     fn a_widget_claim_is_recognized() {
         assert!(claims_widget_changed(

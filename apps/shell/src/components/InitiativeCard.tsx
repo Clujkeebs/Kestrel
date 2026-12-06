@@ -15,7 +15,9 @@ function split(item: string): [string, string] {
     .replace(/\*\*/g, "")
     .replace(/`/g, "")
     // "the UpcomingWeddings widget" → "the Upcoming Weddings widget": code names read as words.
-    .replace(/\b((?:[A-Z][a-z]+){2,})(?= (?:widgets?|apps?|routines?|box)\b)/g, (m) => m.replace(/([a-z])([A-Z])/g, "$1 $2"));
+    .replace(/\b((?:[A-Z][a-z]+){2,})(?= (?:(?:desktop|home|home screen|Today) )?(?:widgets?|apps?|routines?|box)\b)/g, (m) =>
+      m.replace(/([a-z])([A-Z])/g, "$1 $2"),
+    );
   const i = t.search(/ — | - |: /);
   return i > 0 && i < 90 ? [t.slice(0, i), t.slice(i).replace(/^ ?[—:-] ?/, "")] : [t, ""];
 }
