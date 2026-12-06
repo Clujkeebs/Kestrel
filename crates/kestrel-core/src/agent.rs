@@ -2064,7 +2064,7 @@ Rules (violations are rejected):
     totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Profit\",sum:\"profit\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
   Field types: text, number, money, date, select (with options), note, checkbox. Anything that can be worked out (profit, totals, days left) is a field with compute — never a box they type into.
   A price that follows from another choice (30 min → $45, 1 hour → $70) is a compute field from that choice, never typed in each time. Anything booked (lessons, appointments, visits) has a date and a time field.
-  Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. A deposit or part payment is one money field (\"Deposit\"), never a checkbox for the same thing as well. The balance owed is a compute field that never goes below zero and is 0 for a cancelled booking: (r)=>r.paidInFull || r.status === \"Cancelled\" ? 0 : Math.max(0, r.price - (r.deposit || 0) - (r.paid || 0)). Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking. An app can't read another app's rows, so never give Clients a field that needs the bookings (balance owed, visits, last visit): it would stay empty forever. What a client owes is the bookings app's own Owed total for that client. When a booking is paid by one person and pays out to another (client pays, cleaner gets paid), each side gets its own checkbox and date with plain labels (\"Client paid\" + \"Date client paid\", \"Cleaner paid\" + \"Date cleaner paid\").
+  Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. A deposit or part payment is one money field (\"Deposit\"), never a checkbox for the same thing as well. The balance owed is a compute field that never goes below zero and is 0 for a cancelled booking: (r)=>r.paidInFull || r.status === \"Cancelled\" ? 0 : Math.max(0, r.price - (r.deposit || 0) - (r.paid || 0)). Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking. An app can't read another app's rows, so never give Clients a field that needs the bookings (balance owed, visits, last visit): it would stay empty forever. What a client owes is the bookings app's own Owed total for that client. Pay-per-session work (lessons, single sessions, visits) is one row per session with its own price and paid checkbox, so taught-but-unpaid sessions show in the Owed total. A package (sessions bought upfront) gets \"Sessions bought\" and \"Sessions used\" number fields and a \"Sessions left\" compute field (bought − used, never below 0); its money is the package price and what was paid, never a paid tick per session. When a booking is paid by one person and pays out to another (client pays, cleaner gets paid), each side gets its own checkbox and date with plain labels (\"Client paid\" + \"Date client paid\", \"Cleaner paid\" + \"Date cleaner paid\").
   Changing an existing app: keep its storageKey and every existing field key (add fields, don't rename them) — saved entries are matched by key, and a renamed key loses its data. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
 - Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
@@ -4485,6 +4485,10 @@ pub async fn run(
     let mut task_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
+    // Widget changes this turn: whether one saved, and why the last refused one was refused.
+    let mut widget_saved = false;
+    let mut widget_refused: Option<String> = None;
+    let mut widget_checked = false;
     let mut model: String = model.to_string();
     let mut p = p;
     let mut cred: &Credential = cred;
@@ -4735,6 +4739,23 @@ pub async fn run(
                         && !crate::context::request_covered(&latest_ask, &called)));
             // Sent back once already and it called nothing new: it's done (or the check was
             // wrong). Sending it back again only makes it write the same report again.
+            // "The widget now lists each session" after every widget change was refused: send
+            // it back once to fix the call; if it still claims it, tell them the truth.
+            if !widget_saved && claims_widget_changed(&turn.text) {
+                if let Some(why) = &widget_refused {
+                    if !widget_checked && step + 1 < MAX_STEPS {
+                        widget_checked = true;
+                        messages.push(text_message(
+                            "user",
+                            &format!("[Kestrel system] The widget was NOT changed — Kestrel refused the call: {why} Fix the call and save it now, or say plainly in one line that the widget is unchanged and why. Never say it's done when it isn't."),
+                        ));
+                        continue;
+                    }
+                    let note = "\n\n_The widget wasn't changed: Kestrel refused the change, so it still shows what it did before. Ask again and say exactly what it should show._";
+                    events.text(note);
+                    text.push_str(note);
+                }
+            }
             let stalled = kept_going > 0 && called.len() == calls_at_sendback;
             if unfinished && !stalled && kept_going < 3 && step + 1 < MAX_STEPS {
                 kept_going += 1;
@@ -5025,6 +5046,15 @@ pub async fn run(
         // and the operator didn't ask a question — Kestrel reports it, no second model call.
         for c in &turn.calls {
             called.push(c.name.clone());
+            if c.name == "create_widget" {
+                match results.iter().find(|r| r.0 == c.id) {
+                    Some((_, _, false)) => widget_saved = true,
+                    Some((_, out, true)) => {
+                        widget_refused = Some(out.lines().next().unwrap_or("").to_string())
+                    }
+                    None => {}
+                }
+            }
         }
         // Only the base agent, and only once every kind of work the request asked for has had
         // a call: "set up my shop and build an inventory app" must not stop after `remember`.
@@ -5226,6 +5256,64 @@ fn unbacked_app_claims(
         }
     }
     out
+}
+
+/// A reply that says a widget was built, changed or fixed ("the widget now lists each session").
+fn claims_widget_changed(text: &str) -> bool {
+    let t = text.to_lowercase();
+    if !t.contains("widget") {
+        return false;
+    }
+    t.split(['.', '\n', '!']).any(|s| {
+        s.contains("widget")
+            && !s.contains('?')
+            && ![
+                "not ",
+                "n't",
+                "unchanged",
+                "refused",
+                "blocked",
+                "want me",
+                "shall i",
+            ]
+            .iter()
+            .any(|n| s.contains(n))
+            && [
+                "now shows",
+                "now lists",
+                "now pulls",
+                "now reads",
+                "now displays",
+                "now counts",
+                "updated",
+                "fixed",
+                "rebuilt",
+                "built",
+                "changed",
+                "done",
+                "now in sync",
+                "it shows",
+            ]
+            .iter()
+            .any(|c| s.contains(c))
+    })
+}
+
+#[cfg(test)]
+mod widget_claim_tests {
+    use super::claims_widget_changed;
+    #[test]
+    fn a_widget_claim_is_recognized() {
+        assert!(claims_widget_changed(
+            "Done — the Sessions This Week widget now lists each session."
+        ));
+        assert!(claims_widget_changed("Fixed the Who owes you widget."));
+        assert!(!claims_widget_changed(
+            "The widget wasn't changed: it already exists."
+        ));
+        assert!(!claims_widget_changed("Want me to rebuild the widget?"));
+        assert!(!claims_widget_changed("Added Jack to Students."));
+    }
 }
 
 /// A line that reports a to-do as added ("Added: … — due Fri", "I've added … to your list").

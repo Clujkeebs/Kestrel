@@ -1303,8 +1303,16 @@ impl GhostManager {
             }
             RemoteInput::Back => page.eval("history.back()").await.map(|_| ()),
             RemoteInput::Navigate { url } => {
+                // Back as soon as the new page starts: the live view shows it loading. Waiting
+                // for "complete" held every later tap and address behind ad-heavy pages.
                 let u = check_url(&url)?;
-                page.navigate(u.as_str()).await
+                let r = page
+                    .cmd("Page.navigate", json!({ "url": u.as_str() }))
+                    .await?;
+                match r.get("errorText").and_then(Value::as_str) {
+                    Some(err) => Err(format!("Couldn't open {u}: {err}")),
+                    None => Ok(()),
+                }
             }
         }
     }

@@ -821,9 +821,12 @@ export function AiDrawer() {
       {/* Composer */}
       <div className="shrink-0 p-3 pt-0">
         {queued && (
-          <p className="mb-1.5 truncate px-1 text-[11.5px] text-faint" data-testid="queued">
-            Sends when this reply finishes: “{queued}”
-          </p>
+          <div className="mb-1.5 flex items-center gap-2 px-1 text-[11.5px] text-faint" data-testid="queued">
+            <span className="min-w-0 flex-1 truncate">Sends when this reply finishes: “{queued}”</span>
+            <button className="shrink-0 text-accent hover:underline" onClick={stop} data-testid="send-now">
+              Stop reply and send now
+            </button>
+          </div>
         )}
         <div className="rounded-[13px] bg-black/30 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_55%,transparent),0_0_0_3px_color-mix(in_oklab,var(--k-accent)_12%,transparent)]">
           <textarea

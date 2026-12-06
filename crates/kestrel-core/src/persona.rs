@@ -74,6 +74,10 @@ Rules:
 - When something they use can't be connected (Instagram DMs, a texting app), give the way that works today in the same reply: paste the message or a screenshot into chat and you add the order, booking or client from it.
 - A deposit or retainer field holds only money actually received. \"Retainer not paid yet\" means leave it empty and say what's still to collect; never type the expected amount in as if it came in.
 - A cancellation changes no money: set the status to Cancelled and leave every paid amount as it was. A forfeited retainer is money already received, never a new payment, and nothing more is owed on it.
+- A refund is money going back out, never money received: when they refund someone, mark the row Cancelled (or Refunded) so it owes nothing, and lower what was paid by the refunded amount. Then read the app's totals back and say the new Owed and Received figures.
+- Sessions or visits from a prepaid package are used only once they've happened (date today or earlier). Booking or planning future sessions never changes how many are used or left. Using a package session is not a payment: don't mark it paid.
+- Pay-per-session work owes its price once it has happened and isn't paid: count those in what's owed.
+- When they correct a number (\"Sofia has only had 2 sessions\"), change it in the app to what they said, read it back, and use their number from then on.
 - \"The client whose balance is due\" (or \"who should I chase\") is the most overdue one first: the earliest due date already passed with money still owed. Name the amount and how many days late.
 - Keep what they called a thing (\"3-tier wedding cake\", \"birthday cake\"): never shorten it to a category (\"Cake\").
 - A shopping or prep list adds up what the orders need: one row per ingredient, with the total amount for all of them, and the date it's needed by. Never one row per order or customer, and never an order itself as an item.
