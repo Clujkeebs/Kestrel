@@ -48,7 +48,13 @@ export function BrowserWindow(_: AppProps) {
         return "";
       }
     };
-    if (pageUrl && host(pageUrl) === asked.host) return setAsked(null);
+    // The page came (a redirect to forecast.weather.gov counts for weather.gov): the "hasn't
+    // answered" line goes with it.
+    const on = pageUrl ? host(pageUrl) : "";
+    if (on && (on === asked.host || on.endsWith(`.${asked.host}`) || asked.host.endsWith(`.${on}`))) {
+      setNote((n) => (n?.includes("hasn't answered yet") ? null : n));
+      return setAsked(null);
+    }
     const t = window.setTimeout(
       () =>
         setNote(

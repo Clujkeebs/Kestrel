@@ -69,8 +69,18 @@ export function RemoteBrowser({
   useEffect(() => {
     let alive = true;
     let poll = 0;
+    let refit = 0;
     const show = (f: Live) => {
       size.current = { width: f.width || size.current.width, height: f.height || size.current.height };
+      // A page laid out at another width than this window (a new tab, a site that opened its
+      // own window) comes out small and soft: size it to the window again, at this screen's
+      // sharpness.
+      const w = wrap.current?.offsetWidth ?? 0;
+      if (f.width && w >= 200 && Math.abs(f.width - w) > 16 && Date.now() - refit > 3000) {
+        refit = Date.now();
+        const h = wrap.current?.offsetHeight ?? 0;
+        if (h >= 150) send({ kind: "resize", width: w, height: h, scale: Math.min(2, window.devicePixelRatio || 1) });
+      }
       if (img.current) img.current.src = `data:image/jpeg;base64,${f.frame}`;
       setHas(true);
       setUrl(f.url);
