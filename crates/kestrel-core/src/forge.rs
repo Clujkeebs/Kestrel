@@ -331,6 +331,29 @@ impl RealmStore {
             params![name, key, value, now_ms()],
         )?;
         drop(db);
+        // A task that quotes the app's total ("Collect unpaid grooms — $255 total") follows
+        // the total when the data changes, instead of keeping yesterday's figure.
+        if let Some(old) = before.as_deref() {
+            let day = self.zone().now_wall().date();
+            let was = crate::appcalc::totals(&source, old, day);
+            let now = crate::appcalc::totals(&source, value, day);
+            for (label, from) in &was {
+                let Some((_, to)) = now.iter().find(|(l, _)| l == label) else {
+                    continue;
+                };
+                if from == to || !from.starts_with('$') {
+                    continue;
+                }
+                for t in self.tasks(0).unwrap_or_default() {
+                    if t.done_at.is_some() {
+                        continue;
+                    }
+                    if let Some(title) = requote(&t.title, label, from, to) {
+                        let _ = self.edit_task(&t.id, Some(&title), None);
+                    }
+                }
+            }
+        }
         // A bill just marked paid: the reminder to chase it is done too.
         for who in newly_paid(before.as_deref().unwrap_or("[]"), value) {
             for t in self.tasks(0).unwrap_or_default() {
@@ -580,6 +603,31 @@ mod tests {
     }
 
     #[test]
+    fn a_task_quoting_the_total_follows_it() {
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk"; export default function G() { return <Tracker storageKey="grooms" fields={[{key:"dog"},{key:"status",type:"select",options:["Done","No-show"]},{key:"price",type:"money"},{key:"fee",label:"No-show fee",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price + r.fee}]} totals={[{label:"Owed",sum:"owed"}]} />; }"#;
+        s.save_app("Grooms", "Grooms", "", src, "grooms").unwrap();
+        let rows = |price: u32| {
+            format!("[{{\"dog\":\"Biscuit\",\"status\":\"Done\",\"price\":{price},\"fee\":0}},{{\"dog\":\"Rex\",\"status\":\"No-show\",\"price\":85,\"fee\":30}}]")
+        };
+        s.set_app_data("Grooms", "grooms", Some(&rows(65))).unwrap();
+        let t = s
+            .add_task(
+                "realm_ebay",
+                "Collect unpaid grooms — $95 total",
+                "",
+                "",
+                "agent",
+            )
+            .unwrap();
+        s.set_app_data("Grooms", "grooms", Some(&rows(85))).unwrap();
+        assert_eq!(
+            s.task(&t.id).unwrap().unwrap().title,
+            "Collect unpaid grooms — $115 total"
+        );
+    }
+
+    #[test]
     fn forge_update_undo_remove() {
         let s = RealmStore::in_memory().unwrap();
         let a = s
@@ -700,6 +748,65 @@ mod plain_date_tests {
         assert_eq!(
             super::plain_dates(r#"[{"when":"2026-12-07 (Mon)","n":"(Mon)"}]"#),
             r#"[{"when":"2026-12-07","n":"(Mon)"}]"#
+        );
+    }
+}
+
+/// `title` with the old total swapped for the new one, when it quotes that total ("$255" or
+/// "$255.00") as money owed or as the total itself. None when it doesn't.
+fn requote(title: &str, label: &str, from: &str, to: &str) -> Option<String> {
+    let low = title.to_lowercase();
+    let about = low.contains("total")
+        || low.contains(&label.to_lowercase())
+        || ["owe", "owed", "unpaid", "collect", "outstanding"]
+            .iter()
+            .any(|w| low.contains(w));
+    if !about {
+        return None;
+    }
+    let short = from.strip_suffix(".00").unwrap_or(from);
+    let to_short = to.strip_suffix(".00").unwrap_or(to);
+    for (old, new) in [(from, to), (short, to_short)] {
+        if let Some(at) = title.find(old) {
+            // "$255" must not match inside "$2,550".
+            let next = title[at + old.len()..].chars().next();
+            if next.is_some_and(|c| c.is_ascii_digit() || c == ',' || c == '.') && old == short {
+                continue;
+            }
+            return Some(format!(
+                "{}{}{}",
+                &title[..at],
+                new,
+                &title[at + old.len()..]
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod requote_tests {
+    use super::requote;
+
+    #[test]
+    fn a_task_follows_the_apps_total() {
+        assert_eq!(
+            requote(
+                "Collect unpaid grooms — $255 total",
+                "Owed",
+                "$255.00",
+                "$305.00"
+            )
+            .as_deref(),
+            Some("Collect unpaid grooms — $305 total")
+        );
+        assert_eq!(
+            requote("Buy clippers for $255", "Owed", "$255.00", "$305.00"),
+            None
+        );
+        assert_eq!(
+            requote("Collect $2,550 owed", "Owed", "$255.00", "$305.00"),
+            None
         );
     }
 }
