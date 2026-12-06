@@ -349,6 +349,27 @@ pub fn more_tools_help(loaded: &[&str]) -> String {
 
 /// Whether every group of work the request is about (build, look, schedule…) has had at
 /// least one call this turn. Groups that only read (none today) don't count.
+#[cfg(test)]
+mod data_ask_tests {
+    use super::request_covered;
+    #[test]
+    fn data_to_add_or_change_needs_a_write() {
+        let built = vec!["create_app".to_string()];
+        assert!(!request_covered(
+            "Add these jobs: Lee, Nov 30, $3,200",
+            &built
+        ));
+        assert!(!request_covered(
+            "Novak cancelled. I refunded their $540 deposit.",
+            &["read_app".to_string()]
+        ));
+        assert!(request_covered(
+            "Garcia just paid the rest.",
+            &["update_app_item".to_string()]
+        ));
+    }
+}
+
 pub fn request_covered(ask: &str, called: &[String]) -> bool {
     // Only groups that mean "make something" must have had a call; reading data or a web
     // page may or may not be needed.
@@ -369,6 +390,19 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         "i sold",
         "sold the",
         "sold my",
+        // Changes to rows they already have: "Novak cancelled", "Garcia just paid".
+        "refund",
+        " cancelled",
+        " canceled",
+        "just paid",
+        "paid the rest",
+        "paid in full",
+        "paid me",
+        "no-show",
+        "no show",
+        "moved to",
+        "move the",
+        "reschedul",
     ];
     // "an app to log my mileage" says what the app is for, not that there's data to add.
     let lower = ask
@@ -390,6 +424,17 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
             .iter()
             .any(|c| c == "add_task" || c == "schedule_routine")
     {
+        return false;
+    }
+    // Data to add or change: done only once something wrote it ("add these jobs: …" after a
+    // build that only made the app ran one request behind for the rest of the chat).
+    let writes = |c: &String| {
+        matches!(
+            c.as_str(),
+            "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
+        )
+    };
+    if data_act && !called.iter().any(writes) {
         return false;
     }
     route(&[ask])

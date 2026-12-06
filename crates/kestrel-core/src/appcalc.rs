@@ -726,6 +726,38 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
     None
 }
 
+/// A worked-out field Kestrel can't work out itself (a block body with `const`/`if`/`return`,
+/// or a call it doesn't know): the app would show one number while widgets and agents, which
+/// read Kestrel's own calculation, show another. `Some(reason)` naming the field.
+pub fn uncomputable(source: &str) -> Option<String> {
+    let nums = number_fields(source);
+    let mut row = serde_json::Map::new();
+    for f in objects_after(source, "fields") {
+        let Some(k) = quoted_after(&f, "key") else {
+            continue;
+        };
+        let v = if nums.contains_key(&k) {
+            Value::from(1)
+        } else if f.contains("checkbox") {
+            Value::Bool(false)
+        } else if f.contains("\"date\"") || f.contains("'date'") {
+            Value::from("2026-01-01")
+        } else {
+            Value::from("x")
+        };
+        row.insert(k, v);
+    }
+    for c in calcs(source) {
+        if value_of(&c, &row, &nums).is_none() {
+            return Some(format!(
+                "Not saved: Kestrel can't work out \"{}\" as written, so the app would show one number while widgets and agents show another. Write each worked-out field as one expression, no braces, const or return — e.g. compute: (r) => r.status === \"Cancelled\" ? 0 : Math.max(0, Number(r.price || 0) - Number(r.deposit || 0) - Number(r.paid || 0)) — and keep every other field and total as it was.",
+                c.key
+            ));
+        }
+    }
+    None
+}
+
 /// A balance formula that can't be right: tried on a $1,000 job with a $300 deposit and $500
 /// paid, a balance owed comes out above the price or below zero (a rebuild once turned
 /// `price - deposit - paid` into `price - deposit + paid`). `Some(reason)` to send back.
@@ -1156,6 +1188,14 @@ mod tests {
         assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
         assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
         assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn a_formula_kestrel_cant_read_is_caught() {
+        let block = r#"fields={[{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"paid",type:"money"},{key:"status",type:"select"},{key:"balanceOwed",type:"money",compute:(r) => { if (r.status === "Cancelled") return 0; const p = Number(r.price || 0); return Math.max(0, p - Number(r.deposit || 0) - Number(r.paid || 0)); }}]}"#;
+        assert!(uncomputable(block).unwrap().contains("balanceOwed"));
+        let expr = r#"fields={[{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"paid",type:"money"},{key:"status",type:"select"},{key:"balanceOwed",type:"money",compute:(r) => r.status === "Cancelled" ? 0 : Math.max(0, Number(r.price || 0) - Number(r.deposit || 0) - Number(r.paid || 0))}]}"#;
+        assert!(uncomputable(expr).is_none(), "{:?}", uncomputable(expr));
     }
 
     #[test]

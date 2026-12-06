@@ -4,6 +4,7 @@
 //! success, steps, tokens and time, then totals.
 //!
 //!   cargo run --release -p kestrel-core --example eval -- [model] [trials]
+//!   SUITE=jobs …  one painting business end to end (refund, payment, rebuild, totals)
 //!
 //! Network required; not part of `cargo test`.
 
@@ -76,7 +77,105 @@ fn open_tasks(w: &World) -> Vec<kestrel_core::tasks::Task> {
         .collect()
 }
 
+type Row = serde_json::Map<String, serde_json::Value>;
+
+/// The Jobs app's rows (filled in as the app shows them) and its shown totals.
+fn jobs(w: &World) -> Result<(Vec<Row>, Row), String> {
+    let app = w
+        .store
+        .apps()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.title.to_lowercase().contains("job") || a.name.to_lowercase().contains("job"))
+        .ok_or("no Jobs app")?;
+    let data = w.store.app_data(&app.name).map_err(|e| e.to_string())?;
+    let rows = data
+        .iter()
+        .filter(|(k, _)| !k.starts_with("__"))
+        .find_map(|(_, v)| serde_json::from_str::<Vec<serde_json::Value>>(v).ok())
+        .ok_or("no rows")?
+        .into_iter()
+        .filter_map(|r| r.as_object().cloned())
+        .collect();
+    let totals = data
+        .get("__totals")
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        .and_then(|t| t.as_object().cloned())
+        .unwrap_or_default();
+    Ok((rows, totals))
+}
+
+fn row_for<'a>(
+    rows: &'a [serde_json::Map<String, serde_json::Value>],
+    who: &str,
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, String> {
+    rows.iter()
+        .find(|r| {
+            r.values()
+                .any(|v| v.as_str().is_some_and(|s| s.contains(who)))
+        })
+        .ok_or(format!("no {who} row"))
+}
+
+fn owed_of(r: &serde_json::Map<String, serde_json::Value>) -> Option<f64> {
+    r.iter()
+        .find(|(k, _)| kestrel_core::appcalc::is_owed_key(k))
+        .and_then(|(_, v)| {
+            v.as_f64().or_else(|| {
+                v.as_str()
+                    .and_then(|s| s.replace(['$', ','], "").parse().ok())
+            })
+        })
+}
+
+fn owed_total(w: &World) -> Result<String, String> {
+    let (_, t) = jobs(w)?;
+    t.iter()
+        .find(|(k, _)| k.to_lowercase().contains("owed"))
+        .and_then(|(_, v)| v.as_str().map(str::to_string))
+        .ok_or(format!("no Owed total: {t:?}"))
+}
+
+/// One painting business, start to finish: the long run where reviews found totals breaking.
+fn job_tasks() -> Vec<(&'static str, &'static str, Check)> {
+    vec![
+        ("jobs app", "Build me a Jobs app for my painting business: client, job date, price, deposit, paid (money received after the deposit), status (Quote, Booked, Done, Cancelled), and a balance owed worked out as price minus deposit minus paid, never below zero. Show Owed at the top.", |w, _| {
+            // Built, or a plan shown first (the next message then says yes by adding data).
+            match jobs(w) { Ok(_) => Ok(()), Err(e) if e == "no rows" || e == "no Jobs app" => Ok(()), Err(e) => Err(e) }
+        }),
+        ("add jobs", "Add these jobs: Lee, Nov 30 2026, $3,200, deposit $960, paid $2,240, Done. Garcia, Dec 2 2026, $5,000, deposit $1,500, Done. Brooks, Nov 24 2026, $1,200, deposit $360, Done. Kim, Dec 21 2026, $4,000, deposit $1,200, Booked. Novak, Dec 9 2026, $1,800, deposit $540, Booked. Park, $2,600, Quote.", |w, _| {
+            let (rows, _) = jobs(w)?;
+            if rows.len() != 6 { return Err(format!("{} rows", rows.len())); }
+            let lee = owed_of(row_for(&rows, "Lee")?).unwrap_or(-1.0);
+            if lee.abs() > 0.01 { return Err(format!("Lee owes {lee}")); }
+            Ok(())
+        }),
+        ("cancel", "Novak cancelled. I refunded their $540 deposit.", |w, _| {
+            let (rows, _) = jobs(w)?;
+            let n = row_for(&rows, "Novak")?;
+            if !n.values().any(|v| v.as_str().is_some_and(|s| s.to_lowercase().starts_with("cancel"))) { return Err("Novak not cancelled".into()); }
+            match owed_of(n) { Some(o) if o.abs() < 0.01 => Ok(()), o => Err(format!("Novak owes {o:?}")) }
+        }),
+        ("payment", "Garcia just paid the rest of their balance.", |w, _| {
+            let (rows, _) = jobs(w)?;
+            match owed_of(row_for(&rows, "Garcia")?) { Some(o) if o.abs() < 0.01 => {}, o => return Err(format!("Garcia owes {o:?}")) }
+            match owed_of(row_for(&rows, "Lee")?) { Some(o) if o.abs() < 0.01 => Ok(()), o => Err(format!("Lee changed: owes {o:?}")) }
+        }),
+        ("rebuild", "Add a notes field to the Jobs app.", |w, _| {
+            let t = owed_total(w)?;
+            if t == "$3,640.00" { Ok(()) } else { Err(format!("Owed {t}, want $3,640.00 (Brooks 840 + Kim 2,800)")) }
+        }),
+        ("who owes", "Who owes me money right now, and what's due at upcoming jobs?", |_, a| {
+            let a = a.replace(',', "");
+            if a.contains("840") && a.contains("2800") && !a.contains("3500") { Ok(()) } else { Err(format!("answer: {}", short(&a))) }
+        }),
+    ]
+}
+
 fn tasks() -> Vec<(&'static str, &'static str, Check)> {
+    if std::env::var("SUITE").as_deref() == Ok("jobs") {
+        return job_tasks();
+    }
     vec![
         ("task+date", "Remind me Friday to order hoodie samples.", |w, _| {
             let fri = next_weekday(chrono::Weekday::Fri);
