@@ -359,6 +359,19 @@ impl RealmStore {
             .any(|m| m.created_at >= run_start);
         if !changed_widget {
             done.retain(|d| !d.to_lowercase().contains("widget"));
+        } else {
+            // That a widget was built is checked; what it says it shows isn't ("lists Dec 7–13"
+            // over a widget showing last week). Today keeps only the checked part.
+            for d in done.iter_mut() {
+                if let Some(w) = d.find("widget").or_else(|| d.find("Widget")) {
+                    let after = w + "widget".len();
+                    if let Some(cut) = d[after..].find([':', '—', '(']).map(|i| after + i) {
+                        d.truncate(cut);
+                        let t = d.trim_end_matches([' ', '-', ',', '.']).len();
+                        d.truncate(t);
+                    }
+                }
+            }
         }
         // A step it already put on your task list isn't repeated under Needs you.
         let hour_ago = now_ms() - 3_600_000;
@@ -835,6 +848,27 @@ mod tests {
         );
         let (d, _) = parse_report("- one\n- two");
         assert_eq!(d, vec!["one", "two"]);
+    }
+
+    #[test]
+    fn a_built_widget_keeps_only_what_was_checked() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        s.apply_widget(
+            "ThisWeeksLessons",
+            "import React from \"react\";\nexport default function A() { return null; }\n",
+            "lessons",
+        )
+        .unwrap();
+        let e = s
+            .add_initiative(
+                &realm,
+                "ok",
+                "## Done for you\n- Built the This Week's Lessons widget — lists Dec 7–13: Leo Mon, Ava Fri\n- Drafted the recital email — Kestrel/Drafts/recital.md",
+            )
+            .unwrap();
+        assert_eq!(e.done[0], "Built the This Week's Lessons widget");
+        assert!(e.done[1].contains("Kestrel/Drafts/recital.md"));
     }
 
     #[test]
