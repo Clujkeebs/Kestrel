@@ -704,14 +704,8 @@ export function Tracker({
     // booked for next week doesn't owe anything yet.
     // Not when it's a balance after a deposit (an order picked up next week owes its balance
     // now): only a price billed per visit waits for the visit.
-    const sumDef = fields.find((x) => x.key === t.sum);
     const deposits = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
-    const owedOnly =
-      /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) &&
-      !!sortField &&
-      sortField !== dueField &&
-      !sumDef?.compute &&
-      !deposits;
+    const owedOnly = /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) && !!sortField && sortField !== dueField && !deposits;
     const happened = (x: Record<string, unknown>) => {
       const d = String(x[sortField?.key ?? ""] ?? "");
       return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;

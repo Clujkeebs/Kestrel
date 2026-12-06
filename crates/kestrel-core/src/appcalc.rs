@@ -938,12 +938,7 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 .iter()
                 .any(|w| l.contains(w))
         } && booked_key.is_some()
-            && !deposits
-            && !quoted_after(&d, "sum").is_some_and(|k| {
-                fields.iter().any(|f| {
-                    quoted_after(f, "key").as_deref() == Some(k.as_str()) && f.contains("compute")
-                })
-            });
+            && !deposits;
         // A cancelled booking isn't counted unless this total asks for cancelled ones.
         // Quotes, lost leads and no-shows aren't jobs or money either.
         let wants_cancelled = {
@@ -1242,6 +1237,14 @@ mod tests {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
         let t = totals(src, rows, today);
         assert_eq!(t[0], ("Owed".to_string(), "$160.00".to_string()));
+    }
+
+    #[test]
+    fn a_worked_out_balance_waits_for_the_visit() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.paid}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"client":"Okafor","date":"2026-12-02","price":120,"paid":0,"owed":120},{"client":"Chen","date":"2026-12-15","price":95,"paid":0,"owed":95}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$120.00");
     }
 
     #[test]

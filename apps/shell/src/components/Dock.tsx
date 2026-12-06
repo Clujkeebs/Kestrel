@@ -12,7 +12,7 @@ import { anchorRef } from "../lib/anchors";
 import { useShell } from "../stores/shellStore";
 import { useDocs } from "../stores/docsStore";
 import { useWindows } from "../stores/windowStore";
-import { openForged, useForge } from "../stores/forgeStore";
+import { lastOpened, openForged, useForge } from "../stores/forgeStore";
 import { AppMark } from "../lib/appMark";
 import { PopMenu, type MenuItem } from "./PopMenu";
 
@@ -312,7 +312,7 @@ export function Dock() {
   }
   const pinned = [...built]
     .filter((a) => !hidden.includes(a.name))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .sort((a, b) => (PHONE ? lastOpened(b.name) - lastOpened(a.name) : 0) || b.updatedAt - a.updatedAt)
     .slice(0, PHONE ? 3 : 6)
     .map((a) => ({ name: a.name, title: a.title }));
   // On a phone, apps beyond the newest three open from All apps.

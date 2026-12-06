@@ -5337,7 +5337,19 @@ fn unbacked_app_claims(
         // An action they're told about ("Added to Orders: …", "I've marked Lee paid"), not a
         // description of the data ("Deposits recorded in Bookings this week: $400").
         let s = sentence.trim_start_matches(|c: char| !c.is_alphanumeric());
-        let claims = ["added", "recorded", "logged", "marked"].iter().any(|v| {
+        let claims = [
+            "added",
+            "recorded",
+            "logged",
+            "marked",
+            "updated",
+            "moved",
+            "rescheduled",
+            "corrected",
+            "changed",
+        ]
+        .iter()
+        .any(|v| {
             s.starts_with(v)
                 || ["i ", "i've ", "i have ", "and ", "also "]
                     .iter()
@@ -5346,11 +5358,25 @@ fn unbacked_app_claims(
         if !claims {
             continue;
         }
+        let before = out.len();
         for t in &titles {
             let tl = t.to_lowercase();
             if tl.len() >= 3 && sentence.contains(&tl) && !wrote.contains(&tl) && !out.contains(t) {
                 out.push(t.clone());
             }
+        }
+        // "Moved Wei Chen's Dec 8 groom to Tuesday, Dec 15" names no app, but a booking was
+        // said to move: with nothing written anywhere this reply, it didn't.
+        let moved =
+            ["moved", "rescheduled"].iter().any(|v| s.starts_with(v)) || sentence.contains("(id ");
+        let generic = "your app".to_string();
+        if out.len() == before
+            && moved
+            && wrote.is_empty()
+            && !titles.is_empty()
+            && !out.contains(&generic)
+        {
+            out.push(generic);
         }
     }
     out
@@ -6716,6 +6742,29 @@ mod tests {
         let said = "Added to Orders (unshipped, ship by Thursday): Umbreon VMAX, eBay, $780.";
         assert_eq!(unbacked_app_claims(said, &store, &[]), ["Orders"]);
         assert!(unbacked_app_claims(said, &store, &["orders".into()]).is_empty());
+        // Review 65: a move and a correction reported with only reads behind them.
+        assert_eq!(
+            unbacked_app_claims(
+                "Updated Ana Rivera (Dec 1) in Orders: price $110.",
+                &store,
+                &[]
+            ),
+            ["Orders"]
+        );
+        assert_eq!(
+            unbacked_app_claims(
+                "Moved Wei Chen's Dec 8 groom (id 1a2dd907) to Tuesday, Dec 15.",
+                &store,
+                &[]
+            ),
+            ["your app"]
+        );
+        assert!(unbacked_app_claims(
+            "Moved Wei Chen's groom to Dec 15.",
+            &store,
+            &["orders".into()]
+        )
+        .is_empty());
         for fine in [
             "Want me to add it to Orders?",
             "I didn't add anything to Orders.",

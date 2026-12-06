@@ -402,7 +402,11 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         "no show",
         "moved to",
         "move the",
+        "to move",
         "reschedul",
+        "correction",
+        "was $",
+        "not $",
     ];
     // "an app to log my mileage" says what the app is for, not that there's data to add.
     let lower = ask

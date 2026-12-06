@@ -24,7 +24,28 @@ export const useForge = create<ForgeState>()((set) => ({
 }));
 
 /** Open (or focus) a forged app's window. */
+/** When each built app was last opened on this device (a per-viewer convenience: the phone's
+ * dock keeps the apps you use, not just the newest). */
+export function lastOpened(name: string): number {
+  try {
+    return Number(JSON.parse(localStorage.getItem("kestrel.appOpened") ?? "{}")[name]) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markOpened(name: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem("kestrel.appOpened") ?? "{}") as Record<string, number>;
+    all[name] = Date.now();
+    localStorage.setItem("kestrel.appOpened", JSON.stringify(all));
+  } catch {
+    /* private window: the dock falls back to newest first */
+  }
+}
+
 export function openForged(name: string, find?: string) {
+  markOpened(name);
   const app = useForge.getState().apps.find((a) => a.name === name);
   const wins = useWindows.getState();
   const existing = Object.values(wins.windows).find((w) => w.appId === "forged" && w.props.name === name);
