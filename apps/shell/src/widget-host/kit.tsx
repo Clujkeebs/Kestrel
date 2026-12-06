@@ -79,12 +79,16 @@ export function daysUntil(d: unknown): number | null {
   return Math.round((day.getTime() - t.getTime()) / 86400000);
 }
 
-/** d is in this calendar week, Monday to Sunday, including the days before today. */
+/** d is in this calendar week, Monday to Sunday, including the days before today; on a weekend, through next Sunday too. */
 export function inThisWeek(d: unknown): boolean {
   const n = daysUntil(d);
   if (n === null) return false;
-  const sinceMonday = (new Date().getDay() + 6) % 7;
-  return n >= -sinceMonday && n <= 6 - sinceMonday;
+  const day = new Date().getDay();
+  const sinceMonday = (day + 6) % 7;
+  // On a weekend "this week" also means the coming Monday to Sunday (what they'll plan for):
+  // on a Sunday, a "sessions this week" box was empty though Monday was full.
+  const ahead = day === 0 || day === 6 ? 7 : 0;
+  return n >= -sinceMonday && n <= 6 - sinceMonday + ahead;
 }
 
 /** d is in this calendar month. */
