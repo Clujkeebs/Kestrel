@@ -99,6 +99,11 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         "read their calendars (read-only)",
         &["calendar_events"],
     ),
+    (
+        "message",
+        "draft a text or email for them to send from their own phone",
+        &["draft_message"],
+    ),
     ("shell", "run a command on the computer", &["run_command"]),
 ];
 
@@ -279,6 +284,22 @@ const CUES: &[(&str, &[&str])] = &[
             "messages from",
             "invoice",
             "receipt",
+        ],
+    ),
+    (
+        "message",
+        &[
+            "text ",
+            "texts",
+            "message",
+            "email",
+            "send a reminder",
+            "chase",
+            "follow up",
+            "draft",
+            "write to",
+            "let them know",
+            "tell ",
         ],
     ),
     (

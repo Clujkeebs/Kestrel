@@ -129,3 +129,20 @@ test("realms can be created and deleted from Settings", async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("a drafted text shows as a card that opens Messages filled in — never sent for you", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+j");
+  await page.waitForTimeout(450);
+  await drawer(page).getByLabel("Message").fill("Text Leo's family that Tuesday's lesson is $60");
+  await page.keyboard.press("Enter");
+  const card = drawer(page).getByTestId("draft-card");
+  await card.waitFor({ timeout: 4000 });
+  assert.match(await card.innerText(), /Leo's lesson on Tuesday is \$60/);
+  assert.match(await card.innerText(), /never sends as you/);
+  const href = await card.getByRole("link", { name: /Open in Messages/ }).getAttribute("href");
+  assert.match(href, /^sms:\+15551234567[?&]body=Hi/);
+  assert.doesNotMatch(await drawer(page).innerText(), /KESTREL_DRAFT/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

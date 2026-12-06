@@ -825,6 +825,17 @@ function installFakeTauri() {
       if (!db.realms.some((r) => r.id === args.realmId)) throw "No realm with id '" + args.realmId + "'.";
       addMsg(args.realmId, { role: "user", content: args.text });
       // My Apps path: the agent calls create_app.
+      // Drafts: the agent never sends as you; it hands over a filled-in message.
+      if (args.text.startsWith("Text Leo's family")) {
+        const rid = args.requestId;
+        setTimeout(() => {
+          const card = { channel: "text", to: "Leo's family", phone: "+15551234567", email: "", subject: "", body: "Hi! Leo's lesson on Tuesday is $60. Thanks!" };
+          emit("kestrel:tool", { requestId: rid, callId: "d1", name: "draft_message", summary: "Draft a text to Leo's family", risk: "create", status: "done", output: `KESTREL_DRAFT ${JSON.stringify(card)}\nShown to them as a card.` });
+          emit("kestrel:token", { requestId: rid, delta: "Here's the text, ready to send.", done: false });
+          finish(rid, { usage: { inputTokens: 5, cachedTokens: 0, outputTokens: 5 } });
+        }, 60);
+        return;
+      }
       if (args.text.startsWith("Build an app with create_app")) {
         const rid = args.requestId;
         streams.set(rid, null);

@@ -204,6 +204,64 @@ export function ToolCard({ t }: { t: ToolEvent }) {
   return <ToolStep t={t} />;
 }
 
+interface Draft {
+  channel: "text" | "email";
+  to: string;
+  phone: string;
+  email: string;
+  subject: string;
+  body: string;
+}
+
+function parseDraft(out: string | null | undefined): Draft | null {
+  const m = /^KESTREL_DRAFT (\{.*\})$/m.exec(out ?? "");
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]!) as Draft;
+  } catch {
+    return null;
+  }
+}
+
+/** iPhone and iPad take `sms:number&body=`; everything else `sms:number?body=`. */
+const smsHref = (phone: string, body: string) =>
+  `sms:${phone}${/iPad|iPhone|Macintosh/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(body)}`;
+
+function MessageDraftCard({ d }: { d: Draft }) {
+  const [copied, setCopied] = useState(false);
+  const href =
+    d.channel === "email"
+      ? `mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`
+      : smsHref(d.phone, d.body);
+  return (
+    <div className="rounded-[10px] bg-white/[0.04] p-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]" data-testid="draft-card">
+      <div className="text-[11.5px] text-faint">
+        {d.channel === "email" ? "Email" : "Text"} to <span className="text-mute">{d.to}</span>
+        {(d.phone || d.email) && <span> · {d.channel === "email" ? d.email : d.phone}</span>}
+      </div>
+      {d.subject && <div className="mt-1 text-[12.5px] font-medium text-ink">{d.subject}</div>}
+      <p className="mt-1.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink select-text">{d.body}</p>
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        <a href={href} className="k-btn k-btn-accent !h-8 !text-[12px] no-underline">
+          {d.channel === "email" ? "Open in Mail" : "Open in Messages"}
+        </a>
+        <button
+          className="k-btn !h-8 !text-[12px]"
+          onClick={() =>
+            void navigator.clipboard?.writeText(d.body).then(
+              () => setCopied(true),
+              () => {},
+            )
+          }
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p className="mt-1.5 text-[11px] text-faint">You send it yourself — Kestrel never sends as you.</p>
+    </div>
+  );
+}
+
 function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
   // Auto changed model for this step: a quiet line, not an action.
   if (t.name === "switch_model") {
@@ -225,6 +283,10 @@ function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
             : CircleAlert;
   const tone =
     t.status === "done" ? "text-ok" : t.status === "error" ? "text-danger" : t.status === "denied" ? "text-faint" : "text-accent";
+  // A message drafted for them: the card with the text and a button into their own Messages or
+  // Mail app. They send it themselves.
+  const draft = t.name === "draft_message" && t.status === "done" ? parseDraft(t.output) : null;
+  if (draft) return <MessageDraftCard d={draft} />;
   // A connector sign-in started here: the button is right on the step, whatever the reply says.
   const signIn = t.name === "connect_service" && t.status === "done" ? /https:\/\/\S+/.exec(t.output ?? "")?.[0] : undefined;
   if (signIn) {
