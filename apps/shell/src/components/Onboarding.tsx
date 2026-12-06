@@ -90,10 +90,19 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // "Ready" means something was really built: an app, a widget, a space, a routine, the look
   // or a specialist — not a saved memory or a to-do.
   const BUILDS = ["create_app", "create_widget", "create_realm", "schedule_routine", "set_appearance", "create_agent"];
-  const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && BUILDS.includes(t.name)));
+  // The look alone isn't a setup: something they'll use (an app, a widget, a routine…) is.
+  const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && BUILDS.includes(t.name) && t.name !== "set_appearance"));
   // Built something but still asking ("confirm before I build the rest?"): not ready yet.
   const last = mine.at(-1);
-  const asking = last?.role === "assistant" && /\?\s*$/.test(withoutDoneNote(last.content ?? ""));
+  // Asking anywhere in its last paragraph ("what should I call you? It signs your drafts.").
+  const asking =
+    last?.role === "assistant" &&
+    /\?/.test(
+      withoutDoneNote(last.content ?? "")
+        .trim()
+        .split(/\n\s*\n/)
+        .at(-1) ?? "",
+    );
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
