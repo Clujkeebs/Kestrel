@@ -129,7 +129,7 @@ export function BrowserWindow(_: AppProps) {
             {!hasHost()
               ? "This preview has no Kestrel behind it. Open Kestrel on your server or desktop app to browse."
               : inServer()
-                ? "The Browser is for this server's owner and needs Chromium on the server. Kestrel installs it when the server starts."
+                ? "This server doesn't run a browser for your account right now. Kestrel's agents can still look things up for you with web search."
                 : "Install Chrome, Edge, Chromium or Brave, then reopen the Browser."}
           </p>
         </div>
@@ -153,10 +153,15 @@ export function BrowserWindow(_: AppProps) {
         value={editing || !remote ? address : pageUrl || address}
         onChange={(e) => setAddress(e.target.value)}
         onFocus={(e) => {
+          const shown = remote && pageUrl ? pageUrl : address;
           if (remote && pageUrl) setAddress(pageUrl);
           setEditing(true);
           const el = e.currentTarget;
-          requestAnimationFrame(() => el.select());
+          // Select the address to replace it, unless they've already started typing: a fast
+          // first keystroke would otherwise be selected and lost ("nstagram.com").
+          requestAnimationFrame(() => {
+            if (el.value === shown) el.select();
+          });
         }}
         onBlur={() => setEditing(false)}
         placeholder="Search or type an address"

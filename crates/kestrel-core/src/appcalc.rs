@@ -760,6 +760,8 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
             })
             .and_then(|f| quoted_after(f, "key"))
     };
+    // A balance after a deposit is owed now, whatever the pickup date.
+    let deposits = fields.iter().any(|f| text_of(f).contains("deposit"));
     let money_keys: Vec<String> = fields
         .iter()
         .filter(|f| f.contains("money"))
@@ -805,7 +807,13 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
             ["owed", "owing", "unpaid", "outstanding", "to collect"]
                 .iter()
                 .any(|w| l.contains(w))
-        } && booked_key.is_some();
+        } && booked_key.is_some()
+            && !deposits
+            && !quoted_after(&d, "sum").is_some_and(|k| {
+                fields.iter().any(|f| {
+                    quoted_after(f, "key").as_deref() == Some(k.as_str()) && f.contains("compute")
+                })
+            });
         let picked: Vec<_> = rows
             .iter()
             .filter(|r| wh.iter().all(|(k, v)| same_value(r.get(k), v)))
@@ -1008,6 +1016,14 @@ mod tests {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
         let t = totals(src, rows, today);
         assert_eq!(t[0], ("Owed".to_string(), "$160.00".to_string()));
+    }
+
+    #[test]
+    fn a_balance_after_a_deposit_is_owed_before_pickup() {
+        let src = r#"<Tracker fields={[{key:"who"},{key:"pickup",label:"Pickup date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance",type:"money",compute:(r)=>Math.max(0, r.price - r.deposit)}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"who":"Jas","pickup":"2026-12-08","price":120,"deposit":60,"owed":60},{"who":"Pri","pickup":"2026-12-12","price":250,"deposit":125,"owed":125}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$185.00");
     }
 
     #[test]

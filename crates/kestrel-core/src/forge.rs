@@ -97,6 +97,17 @@ impl RealmStore {
         let blurb: String = blurb.trim().chars().take(140).collect();
         let prompt: String = prompt.chars().take(2000).collect();
         let db = self.db();
+        // Rebuilding "Orders" under a new internal name updates the Orders app they have
+        // rather than adding a second app with the same title.
+        let same_title: Option<String> = db
+            .query_row(
+                "SELECT name FROM forged_apps WHERE lower(title)=lower(?2)
+                 AND NOT EXISTS (SELECT 1 FROM forged_apps WHERE name=?1)",
+                params![name, title],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let name = same_title.as_deref().unwrap_or(name);
         let existing: Option<String> = db
             .query_row(
                 "SELECT source FROM forged_apps WHERE name=?1",

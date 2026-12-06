@@ -142,7 +142,8 @@ export function WidgetLayer() {
       {/* Widgets nobody has placed yet sit in a grid right beside Today, like a dashboard:
           never on top of each other, never stranded at the far edge. */}
       <div
-        className="pointer-events-none absolute flex flex-row flex-wrap content-start items-start gap-3"
+        // Scrolls inside its own area (above the Dock) when there are more widgets than fit.
+        className="pointer-events-none absolute flex flex-row flex-wrap content-start items-start gap-3 overflow-x-hidden overflow-y-auto overscroll-contain [&>*]:pointer-events-auto"
         style={{ left: todayRight(window.innerWidth) + 8, right: "calc(var(--k-right-inset, 0px) + 24px)", top: MENU_H + 56, bottom: 120 }}
       >
         <WidgetFill.Provider value={colW}>
