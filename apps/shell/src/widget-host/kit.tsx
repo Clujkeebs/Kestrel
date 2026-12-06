@@ -409,8 +409,11 @@ export function isOwedKey(text: string): boolean {
 
 /** A row nobody owes anything on: marked paid, only quoted, or called off. */
 export function isCancelled(row: Record<string, unknown>): boolean {
-  return Object.values(row).some((v) => typeof v === "string" && /^cancell?ed$/i.test(v.trim()));
+  return Object.values(row).some((v) => typeof v === "string" && NOT_BOOKED.test(v.trim()));
 }
+/** Called off or never booked: a quote, a lost lead or a no-show isn't a job or money. */
+const NOT_BOOKED = /^(cancell?ed|quote|quoted|quote sent|estimate|not booked|declined|lost|no-show|no show)$/i;
+const NOT_BOOKED_ASK = /cancel|quote|estimate|declin|lost|no.?show|not booked/i;
 
 export function owesNothing(row: Record<string, unknown>): boolean {
   return Object.entries(row).some(([k, v]) =>
@@ -714,7 +717,7 @@ export function Tracker({
       return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
     };
     // A cancelled booking isn't counted (not a shoot, not money) unless this total asks for it.
-    const wantsCancelled = Object.values(t.where ?? {}).some((v) => /cancel/i.test(String(v)));
+    const wantsCancelled = Object.values(t.where ?? {}).some((v) => NOT_BOOKED_ASK.test(String(v))) || NOT_BOOKED_ASK.test(t.label);
     const picked = rows.filter(
       (x) =>
         (wantsCancelled || !isCancelled(x)) &&

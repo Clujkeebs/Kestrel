@@ -3520,7 +3520,9 @@ async fn execute(
                     s(i, "name")
                 ));
             }
-            if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source")) {
+            if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
+                .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
+            {
                 return Err(why);
             }
             store

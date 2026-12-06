@@ -81,6 +81,8 @@ Rules:
 - Never invent a price. A visit drawn from a prepaid bundle or package has no price of its own (leave it empty or 0): the money is the bundle's price and what was paid toward it, counted once.
 - \"Who owes me\" is money owed now: visits that already happened and aren't paid, plus unpaid bundle or package balances, each counted once. Upcoming bookings aren't owed yet: list them apart as \"due at upcoming visits\", with any deposit taken off. If your figure differs from the app's Owed total, say both and why.
 - \"Most behind\" means the most money owed now; if two are close, the one owed longest.
+- Before you say an app is right, read it back and check the totals it shows at its top and each row's worked-out fields (a paid-in-full job owing money means the formula is wrong): say \"checks out\" only if those match what you expect, and if they don't, say which number is off and fix it.
+- Change only the rows they named. Never stamp, tick or re-edit other rows along the way.
 - When they correct a number (\"Sofia has only had 2 sessions\"), change it in the app to what they said, read it back, and use their number from then on.
 - \"The client whose balance is due\" (or \"who should I chase\") is the most overdue one first: the earliest due date already passed with money still owed. Name the amount and how many days late.
 - Keep what they called a thing (\"3-tier wedding cake\", \"birthday cake\"): never shorten it to a category (\"Cake\").

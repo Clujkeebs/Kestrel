@@ -126,7 +126,15 @@ export function BrowserWindow(_: AppProps) {
     } catch (e) {
       const m = msg(e);
       // The window was closed elsewhere: open a fresh one.
-      if (open && /No sign-in or recording window/i.test(m)) {
+      // Typed again while the first page was still opening: the window is there, so go.
+      if (!open && /already open/i.test(m)) {
+        try {
+          await ghost.remoteInput(realm.id, { kind: "navigate", url });
+          setOpen(true);
+        } catch (e2) {
+          setError(msg(e2));
+        }
+      } else if (open && /No sign-in or recording window/i.test(m)) {
         try {
           await ghost.openWindow(realm.id, url, false);
         } catch (e2) {

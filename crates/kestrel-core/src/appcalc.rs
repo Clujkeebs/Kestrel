@@ -726,6 +726,70 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
     None
 }
 
+/// A balance formula that can't be right: tried on a $1,000 job with a $300 deposit and $500
+/// paid, a balance owed comes out above the price or below zero (a rebuild once turned
+/// `price - deposit - paid` into `price - deposit + paid`). `Some(reason)` to send back.
+pub fn balance_formula_problem(source: &str) -> Option<String> {
+    let nums = number_fields(source);
+    let fields = objects_after(source, "fields");
+    let text = |k: &str| {
+        fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(k))
+            .map(|f| format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase())
+            .unwrap_or_else(|| k.to_lowercase())
+    };
+    let mut row = serde_json::Map::new();
+    let mut price_key = None;
+    for k in nums.keys() {
+        let t = text(k);
+        let v = if t.contains("deposit") || t.contains("retainer") {
+            300.0
+        } else if t.contains("paid") || t.contains("received") || t.contains("payment") {
+            500.0
+        } else if is_owed_key(k)
+            || t.contains("profit")
+            || t.contains("cost")
+            || t.contains("hour")
+            || t.contains("paint")
+            || t.contains("labour")
+            || t.contains("labor")
+            || t.contains("material")
+        {
+            0.0
+        } else if [
+            "price", "total", "quote", "amount", "fee", "contract", "job",
+        ]
+        .iter()
+        .any(|w| t.contains(w))
+            && price_key.is_none()
+        {
+            price_key = Some(k.clone());
+            1000.0
+        } else {
+            0.0
+        };
+        row.insert(k.clone(), Value::from(v));
+    }
+    let price = price_key?;
+    // Only a formula that reads the price and a payment is judged.
+    for c in calcs(source).iter().filter(|c| is_owed_key(&c.key)) {
+        if !c.body.contains(price.as_str()) {
+            continue;
+        }
+        let Some(n) = value_of(c, &row, &nums).and_then(|v| v.as_f64()) else {
+            continue;
+        };
+        if !(-0.005..=1000.005).contains(&n) {
+            return Some(format!(
+                "Not saved: the \"{}\" formula gives {n} for a $1,000 job with a $300 deposit and $500 paid — a balance is never more than the price or below zero. Use price minus everything paid, never below 0, e.g. Math.max(0, r.{price} - (r.deposit || 0) - (r.paid || 0)) with the app's real keys, and keep every other field and total as it was.",
+                c.key
+            ));
+        }
+    }
+    None
+}
+
 /// The totals an app shows at its top (`totals={[{label:"Owed", sum:"balance", where:{…}}]}`),
 /// worked out from its rows the way the app does — so a widget or an agent quoting "Owed"
 /// shows the app's own number. `(label, shown value)`.
@@ -849,11 +913,39 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 })
             });
         // A cancelled booking isn't counted unless this total asks for cancelled ones.
-        let wants_cancelled = d.to_lowercase().contains("cancel");
+        // Quotes, lost leads and no-shows aren't jobs or money either.
+        let wants_cancelled = {
+            let l = d.to_lowercase();
+            [
+                "cancel",
+                "quote",
+                "estimate",
+                "declin",
+                "lost",
+                "no-show",
+                "no show",
+                "not booked",
+            ]
+            .iter()
+            .any(|w| l.contains(w))
+        };
         let cancelled = |r: &&serde_json::Map<String, Value>| {
             r.values().any(|v| {
                 v.as_str().is_some_and(|t| {
-                    matches!(t.trim().to_lowercase().as_str(), "cancelled" | "canceled")
+                    matches!(
+                        t.trim().to_lowercase().as_str(),
+                        "cancelled"
+                            | "canceled"
+                            | "quote"
+                            | "quoted"
+                            | "quote sent"
+                            | "estimate"
+                            | "not booked"
+                            | "declined"
+                            | "lost"
+                            | "no-show"
+                            | "no show"
+                    )
                 })
             })
         };
@@ -1064,6 +1156,35 @@ mod tests {
         assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
         assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
         assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn quotes_stay_out_of_money_totals() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"status",type:"select",options:["Quote","Booked","Done"]},{key:"profit",label:"Profit",type:"money"}]} totals={[{ label: "Profit", sum: "profit" }, { label: "Quotes", count: true, where: { status: "Quote" } }]} />"#;
+        let rows = r#"[{"client":"A","status":"Quote","profit":6000},{"client":"B","status":"Done","profit":700}]"#;
+        let t = totals(
+            src,
+            rows,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+        );
+        assert_eq!(t[0], ("Profit".to_string(), "$700.00".to_string()), "{t:?}");
+        assert_eq!(t[1].1, "1");
+    }
+
+    #[test]
+    fn a_flipped_balance_formula_is_caught() {
+        let bad = r#"fields={[{key:"client"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"money"},{key:"balance",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit + r.paid}]}"#;
+        assert!(balance_formula_problem(bad).is_some());
+        let good = bad.replace(
+            "r.price - r.deposit + r.paid",
+            "Math.max(0, r.price - r.deposit - r.paid)",
+        );
+        assert!(balance_formula_problem(&good).is_none());
+        let paid_total = bad.replace(
+            "r.price - r.deposit + r.paid",
+            "Math.max(0, r.price - r.paid)",
+        );
+        assert!(balance_formula_problem(&paid_total).is_none());
     }
 
     #[test]
