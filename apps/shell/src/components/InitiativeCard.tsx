@@ -23,7 +23,7 @@ function split(item: string): [string, string] {
 /** A file it mentions ("Kestrel/Drafts/launch.md"), to open from Today. */
 const FILE = /\b((?:Kestrel|Context)\/[^\s,;:)`"']+\.[A-Za-z0-9]{1,6})/;
 
-function Item({ text, needs }: { text: string; needs?: boolean }) {
+function Item({ text, needs, onHandled }: { text: string; needs?: boolean; onHandled?: () => void }) {
   const [head, rest] = split(text);
   const file = FILE.exec(text.replace(/`/g, ""))?.[1];
   const [open, setOpen] = useState(false);
@@ -56,16 +56,27 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
       {needs && (
         <button
           className="mt-0.5 h-6 shrink-0 rounded-[6px] bg-white/[0.06] px-2 text-[11.5px] text-ink hover:bg-white/[0.1]"
-          onClick={() =>
+          onClick={() => {
             useShell
               .getState()
               .askDrawer(
                 `You raised this while working on your own: "${text}". Let's handle it now — do every part you can, and ask me only for what truly needs me.`,
                 true,
-              )
-          }
+              );
+            // It's in the chat now: Today stops asking.
+            onHandled?.();
+          }}
         >
           {/\?|^(confirm|decide|choose|tell me|which)\b/i.test(text.trim()) ? "Answer" : "Do it"}
+        </button>
+      )}
+      {needs && onHandled && (
+        <button
+          className="mt-0.5 h-6 shrink-0 rounded-[6px] px-2 text-[11.5px] text-mute hover:bg-white/[0.06] hover:text-ink"
+          onClick={onHandled}
+          title="You already handled this: it leaves Today"
+        >
+          Done
         </button>
       )}
     </div>
@@ -75,7 +86,13 @@ function Item({ text, needs }: { text: string; needs?: boolean }) {
 function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newest: boolean }) {
   const [open, setOpen] = useState(first);
   const [all, setAll] = useState(false);
-  const count = `${e.done.length} done${newest && e.needs.length ? ` · ${e.needs.length} need you` : ""}`;
+  const [handled, setHandled] = useState<string[]>([]);
+  const needs = e.needs.filter((n) => !handled.includes(n));
+  const resolve = (n: string) => {
+    setHandled((h) => [...h, n]);
+    void initiative.resolve(e.id, n).catch(() => setHandled((h) => h.filter((x) => x !== n)));
+  };
+  const count = `${e.done.length} done${newest && needs.length ? ` · ${needs.length} need you` : ""}`;
   return (
     <div className="px-2 py-1.5" data-testid="initiative-entry">
       <button className="flex w-full items-center gap-1.5 text-left text-[11.5px] text-faint" onClick={() => setOpen(!open)}>
@@ -99,8 +116,8 @@ function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newes
                 </button>
               )}
               {/* Older runs' asks were usually handled since: only the newest run asks. */}
-              {newest && e.needs.map((d, i) => <Item key={`n${i}`} text={d} needs />)}
-              {e.done.length === 0 && e.needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
+              {newest && needs.map((d) => <Item key={`n${d}`} text={d} needs onHandled={() => resolve(d)} />)}
+              {e.done.length === 0 && needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
             </>
           )}
         </div>

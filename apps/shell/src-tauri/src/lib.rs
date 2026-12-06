@@ -1236,6 +1236,18 @@ async fn initiative_set(state: State<'_, AppState>, enabled: bool) -> Result<(),
 }
 
 #[tauri::command]
+async fn initiative_resolve(
+    state: State<'_, AppState>,
+    id: i64,
+    text: String,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.resolve_need(id, &text))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn initiative_run_now() -> Result<(), String> {
     Err("On the desktop app, Kestrel works on its own from your Kestrel server (kestrel-runner --serve). The desktop runner ships in sprint 13.".into())
 }
@@ -2388,6 +2400,7 @@ pub fn run() {
             initiative_status,
             initiative_set,
             initiative_run_now,
+            initiative_resolve,
             wallet_list,
             wallet_save_login,
             wallet_save_card,

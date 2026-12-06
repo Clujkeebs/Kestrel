@@ -660,6 +660,7 @@ export const initiative = {
   status: (): Promise<InitiativeStatus | null> => (hasHost() ? call(Commands.initiativeStatus) : Promise.resolve(null)),
   set: (enabled: boolean): Promise<void> => call(Commands.initiativeSet, { enabled }),
   runNow: (): Promise<void> => call(Commands.initiativeRunNow),
+  resolve: (id: number, text: string): Promise<void> => call(Commands.initiativeResolve, { id, text }),
 };
 
 export interface ModelUsage {

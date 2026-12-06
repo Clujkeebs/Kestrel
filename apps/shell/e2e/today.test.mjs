@@ -84,6 +84,9 @@ test("Today: Kestrel works on its own — a run's Done for you and Needs you sho
   await card.getByTestId("initiative-needs").getByRole("button", { name: "Do it" }).click();
   await page.getByText(/You raised this while working on your own: "Pick the hoodie blank/).waitFor();
   await page.keyboard.press("Escape");
+  // Handed to the chat, it leaves Today instead of asking again for something already done.
+  await card.getByTestId("initiative-needs").waitFor({ state: "detached" });
+  await card.getByText(/^2 done$/).waitFor();
   await card.getByRole("switch", { name: "Kestrel works on its own" }).click();
   await card.getByText(/^Off\. Turn it on/).waitFor();
   assert.equal(await card.getByRole("button", { name: /Now/ }).count(), 0);

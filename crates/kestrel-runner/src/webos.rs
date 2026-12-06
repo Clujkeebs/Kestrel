@@ -1438,6 +1438,11 @@ impl UserOs {
                 let on: bool = arg(&a, "enabled")?;
                 db!(move |r: &RealmStore| r.set_initiative(on))
             }
+            "initiative_resolve" => {
+                let id: i64 = arg(&a, "id")?;
+                let text: String = arg(&a, "text")?;
+                db!(move |r: &RealmStore| r.resolve_need(id, &text))
+            }
             "initiative_run_now" => {
                 let rr = r.clone();
                 blocking(move || rr.initiative_soon()).await?.map_err(s)?;

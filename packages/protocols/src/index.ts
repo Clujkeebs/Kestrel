@@ -145,6 +145,8 @@ export const Commands = {
   initiativeStatus: "initiative_status",
   initiativeSet: "initiative_set",
   initiativeRunNow: "initiative_run_now",
+  /** A "Needs you" item was handled: it leaves Today. Args: { id, text }. */
+  initiativeResolve: "initiative_resolve",
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",

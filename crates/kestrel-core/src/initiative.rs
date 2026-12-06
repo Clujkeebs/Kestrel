@@ -394,6 +394,26 @@ impl RealmStore {
         )?)
     }
 
+    /// A "Needs you" item was handled (done in chat, or answered): it leaves Today instead of
+    /// asking again for something already done.
+    pub fn resolve_need(&self, id: i64, text: &str) -> Result<(), RealmError> {
+        let db = self.db();
+        let needs: String = db.query_row(
+            "SELECT needs_json FROM initiative_log WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        let mut v: Vec<String> = serde_json::from_str(&needs).unwrap_or_default();
+        if let Some(i) = v.iter().position(|n| n == text) {
+            v.remove(i);
+            db.execute(
+                "UPDATE initiative_log SET needs_json=?1 WHERE id=?2",
+                params![serde_json::to_string(&v).unwrap_or_default(), id],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn initiative_status(&self, default: bool) -> Result<InitiativeStatus, RealmError> {
         let enabled = self.initiative_enabled(default);
         Ok(InitiativeStatus {
@@ -815,6 +835,27 @@ mod tests {
         );
         let (d, _) = parse_report("- one\n- two");
         assert_eq!(d, vec!["one", "two"]);
+    }
+
+    #[test]
+    fn a_handled_need_leaves_today() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        let e = s
+            .add_initiative(
+                &realm,
+                "needs_you",
+                "## Needs you\n- Move Wei Chen's groom to Dec 15\n- Renew the van insurance by Dec 20",
+            )
+            .unwrap();
+        assert_eq!(e.needs.len(), 2);
+        s.resolve_need(e.id, "Move Wei Chen's groom to Dec 15")
+            .unwrap();
+        s.resolve_need(e.id, "not one of them").unwrap();
+        assert_eq!(
+            s.initiative_log(1).unwrap()[0].needs,
+            vec!["Renew the van insurance by Dec 20".to_string()]
+        );
     }
 
     #[test]

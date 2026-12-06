@@ -696,6 +696,13 @@ function installFakeTauri() {
       save();
       return null;
     },
+    initiative_resolve: ({ id, text }) => {
+      const e = (db.initiative?.entries ?? []).find((x) => x.id === id);
+      const i = e ? e.needs.indexOf(text) : -1;
+      if (i >= 0) e.needs.splice(i, 1);
+      save();
+      return null;
+    },
     initiative_run_now: () => {
       const entries = db.initiative?.entries ?? [];
       const entry = {
