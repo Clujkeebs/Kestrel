@@ -65,7 +65,6 @@ pub const CATALOG: &[CatalogEntry] = &[
     e("todoist", "Todoist", "Tasks", "Your Todoist tasks and projects.", "https://ai.todoist.net/mcp", "oauth", "", false),
     e("stripe", "Stripe", "Money", "Payments, customers, invoices and payouts.", "https://mcp.stripe.com", "oauth", "", false),
     e("paypal", "PayPal", "Money", "Orders, invoices and transactions.", "https://mcp.paypal.com/mcp", "oauth", "", false),
-    e("square", "Square", "Money", "Payments, catalog, orders and customers (beta).", "https://mcp.squareup.com/mcp", "oauth", "", false),
     e("dropbox", "Dropbox", "Files", "Find and read files in your Dropbox.", "https://mcp.dropbox.com/mcp", "oauth", "", false),
     e("github", "GitHub", "Code", "Repositories, issues and pull requests.", "https://api.githubcopilot.com/mcp/", "bearer", "A personal access token from github.com → Settings → Developer settings → Personal access tokens.", false),
     e("supabase", "Supabase", "Code", "Your Supabase projects and databases.", "https://mcp.supabase.com/mcp", "oauth", "", false),
@@ -84,6 +83,7 @@ pub const INDIRECT: &[Indirect] = &[
     Indirect { name: "eBay", category: "Selling", via: "zapier", why: "eBay has no hosted connector; its open-source one runs on the server owner's computer." },
     Indirect { name: "Slack", category: "Messages", via: "zapier", why: "Slack's connector needs an app approved by your workspace admin." },
     Indirect { name: "HubSpot", category: "Customers", via: "zapier", why: "HubSpot's connector needs a registered app." },
+    Indirect { name: "Square", category: "Money", via: "zapier", why: "Square's connector only signs in apps on its approved list, and Kestrel isn't on it yet." },
     Indirect { name: "Instagram & TikTok", category: "Social", via: "zapier", why: "Neither has an official connector for posting yet." },
 ];
 

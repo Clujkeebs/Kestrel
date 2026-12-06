@@ -199,7 +199,7 @@ export function Field({ label, children, className }: { label: ReactNode; childr
 
 type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 export function Input({ className, ...p }: InputProps) {
-  return <input {...p} className={cx("k-input h-9 w-full min-w-0", className)} />;
+  return <input {...p} className={cx("k-input h-9 w-full min-w-0 [@media(pointer:coarse)]:h-11", className)} />;
 }
 
 export function TextArea({ className, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -220,7 +220,11 @@ export function Select({
   placeholder?: string;
 }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx("k-input h-9 w-full min-w-0", className)}>
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cx("k-input h-9 w-full min-w-0 [@media(pointer:coarse)]:h-11", className)}
+    >
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => {
         const v = typeof o === "string" ? o : o.value;
@@ -250,7 +254,11 @@ export function Button({
     <button
       type="button"
       {...p}
-      className={cx("inline-flex h-9 items-center justify-center gap-1.5 px-3.5 text-[12.5px] font-medium", look, className)}
+      className={cx(
+        "inline-flex h-9 items-center justify-center gap-1.5 px-3.5 text-[12.5px] font-medium [@media(pointer:coarse)]:h-11",
+        look,
+        className,
+      )}
     >
       {children}
     </button>
@@ -697,9 +705,8 @@ export function Tracker({
     return picked.length.toLocaleString();
   };
 
-  // Phones: the list first, the form behind "+ Add" (until there's nothing in the list yet).
-  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
-  const [adding, setAdding] = useState(() => !narrow || list.items.length === 0);
+  // The list first, the form behind "+ Add" (open by itself only while the list is empty).
+  const [adding, setAdding] = useState(() => list.items.length === 0);
   const add = () => {
     const missing = missingIn(draft);
     if (missing) return setError(`Add the ${rowLabel(missing).toLowerCase()} first${neededFor(missing)}.`);
@@ -710,7 +717,7 @@ export function Tracker({
     list.add(clean);
     setDraft(blank());
     setError("");
-    if (narrow) setAdding(false);
+    setAdding(false);
   };
 
   // Editing a row in place: the same fields as adding, saved over that row.
@@ -741,6 +748,39 @@ export function Tracker({
     setEditing(null);
     setError("");
   };
+
+  // "Date paid" beside a "Paid" tick fills itself in: adding a row never asks for it.
+  const stampDate = (f: FieldDef) =>
+    f.type === "date" &&
+    fields.some((c) => {
+      if (c.type !== "checkbox") return false;
+      const w = /paid|sent|done|completed|delivered|signed|shipped|returned/i.exec(`${c.key} ${c.label}`)?.[0];
+      return !!w && new RegExp(w, "i").test(`${f.key} ${f.label}`);
+    });
+  // One form layout for adding and editing: an even grid, ticks beside their label.
+  const formFields = (value: Record<string, unknown>, set: (k: string, v: unknown) => void, onEnter: () => void, skipStamps: boolean) => (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] items-end gap-x-2.5 gap-y-3">
+      {fields
+        .filter((f) => !f.compute && !(skipStamps && stampDate(f)))
+        .map((f) =>
+          f.type === "checkbox" ? (
+            <label key={f.key} className="flex h-9 cursor-pointer items-center gap-2 text-[13px] text-ink [@media(pointer:coarse)]:h-11">
+              <input
+                type="checkbox"
+                className="size-5 accent-[var(--k-accent)]"
+                checked={!!value[f.key]}
+                onChange={(e) => set(f.key, e.target.checked)}
+              />
+              {f.label}
+            </label>
+          ) : (
+            <Field key={f.key} label={f.label} className={f.type === "note" ? "col-span-full" : "min-w-0"}>
+              {control(f, value[f.key], (v) => set(f.key, v), onEnter)}
+            </Field>
+          ),
+        )}
+    </div>
+  );
 
   const control = (f: FieldDef, value: unknown, set: (v: unknown) => void, onEnter: () => void = add) => {
     if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} onChange={set} />;
@@ -793,7 +833,6 @@ export function Tracker({
         </Stats>
       )}
       {!adding ? (
-        // On a phone the list comes first: the add form opens when asked for.
         <div className="mb-3">
           <Button variant="primary" onClick={() => setAdding(true)}>
             + Add {itemName}
@@ -801,19 +840,24 @@ export function Tracker({
         </div>
       ) : (
         <Section title={`Add ${itemName}`}>
-          <Row>
-            {fields
-              .filter((f) => !f.compute)
-              .map((f) => (
-                <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
-                  {control(f, draft[f.key], (v) => setDraft((d) => ({ ...d, [f.key]: v })))}
-                </Field>
-              ))}
-            <Button variant="primary" onClick={add}>
-              Add
-            </Button>
-          </Row>
+          {formFields(draft, (k, v) => setDraft((d) => ({ ...d, [k]: v })), add, true)}
           {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+          <div className="mt-3 flex justify-end gap-2">
+            {list.items.length > 0 && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setAdding(false);
+                  setError("");
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+            <Button variant="primary" onClick={add}>
+              Add {itemName}
+            </Button>
+          </div>
         </Section>
       )}
       <Section
@@ -837,18 +881,10 @@ export function Tracker({
           <ul className="divide-y divide-white/[0.06]">
             {shown.map((x) =>
               editing === x.id ? (
-                <li key={x.id} className="py-2.5" aria-label={`Edit ${String(x[main.key] ?? itemName)}`}>
-                  <Row>
-                    {fields
-                      .filter((f) => !f.compute)
-                      .map((f) => (
-                        <Field key={f.key} label={f.label} className={f.type === "note" ? "basis-full" : undefined}>
-                          {control(f, edit[f.key], (v) => setEdit((d) => ({ ...d, [f.key]: v })), save)}
-                        </Field>
-                      ))}
-                    <Button variant="primary" onClick={save}>
-                      Save
-                    </Button>
+                <li key={x.id} className="py-3" aria-label={`Edit ${String(x[main.key] ?? itemName)}`}>
+                  {formFields(edit, (k, v) => setEdit((d) => ({ ...d, [k]: v })), save, false)}
+                  {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+                  <div className="mt-3 flex justify-end gap-2">
                     <Button
                       variant="ghost"
                       onClick={() => {
@@ -858,8 +894,10 @@ export function Tracker({
                     >
                       Cancel
                     </Button>
-                  </Row>
-                  {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+                    <Button variant="primary" onClick={save}>
+                      Save
+                    </Button>
+                  </div>
                 </li>
               ) : (
                 <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
@@ -883,7 +921,7 @@ export function Tracker({
                   {fields
                     .filter((f) => f.type === "select")
                     .map((f) => (
-                      <div key={f.key} className="w-fit min-w-[130px] max-w-[260px]">
+                      <div key={f.key} className="w-[140px] shrink-0">
                         <Select
                           options={f.options ?? []}
                           value={String(x[f.key] ?? "")}

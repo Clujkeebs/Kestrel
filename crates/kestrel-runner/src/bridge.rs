@@ -763,6 +763,14 @@ impl Bridge {
                     immutable: false,
                 };
             }
+            // Who Kestrel is, for sign-in servers that identify apps by an address they can
+            // read (Dropbox) instead of letting apps register.
+            ("GET", "/v1/oauth/client.json") => {
+                return match UserOs::oauth_redirect() {
+                    Ok(r) => Reply::json(200, kestrel_core::mcp_oauth::client_document(&r)),
+                    Err(e) => Reply::json(404, json!({ "error": e })),
+                };
+            }
             // A connector's sign-in page sends the person back here with a code.
             ("GET", p) if p.starts_with("/v1/oauth/callback") => {
                 let q = |k: &str| query_param(p, k).map(pct_decode).unwrap_or_default();

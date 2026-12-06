@@ -150,6 +150,27 @@ pub async fn discover(resource: &str, hint: Option<&str>) -> Result<Value, Strin
 
 /// Start signing in: register Kestrel with the sign-in server and build the address to open.
 /// Returns (the address, what's needed to finish).
+/// Where Kestrel's client document lives: beside the sign-in return address.
+pub fn client_document_url(redirect_uri: &str) -> String {
+    let origin = split_origin(redirect_uri)
+        .map(|(o, _)| o)
+        .unwrap_or_default();
+    format!("{origin}/v1/oauth/client.json")
+}
+
+/// Kestrel described for sign-in servers that read an app's details from an address
+/// (OAuth client ID metadata documents).
+pub fn client_document(redirect_uri: &str) -> Value {
+    serde_json::json!({
+        "client_id": client_document_url(redirect_uri),
+        "client_name": "Kestrel",
+        "redirect_uris": [redirect_uri],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none"
+    })
+}
+
 pub async fn begin(
     server: &str,
     resource: &str,
@@ -169,37 +190,72 @@ pub async fn begin(
         s("token_endpoint"),
         s("registration_endpoint"),
     );
-    if reg_ep.is_empty() {
-        return Err(
-            "This connector needs an app registered by hand. Add it with an API key instead."
-                .into(),
-        );
+    let doc_ok = meta
+        .get("client_id_metadata_document_supported")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && redirect_uri.starts_with("https://");
+    // Register when the server lets apps register; otherwise (or when registering is refused)
+    // name Kestrel by the address of its client document, which the server reads.
+    let mut registered: Option<(String, Option<String>)> = None;
+    let mut refusal = String::new();
+    if !reg_ep.is_empty() {
+        let c = http()?;
+        let reg: Value = c
+            .post(&reg_ep)
+            .json(&serde_json::json!({
+                "client_name": "Kestrel",
+                "redirect_uris": [redirect_uri],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "none"
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("couldn't register with the sign-in server: {e}"))?
+            .json()
+            .await
+            .unwrap_or(Value::Null);
+        match reg.get("client_id").and_then(Value::as_str) {
+            Some(id) => {
+                registered = Some((
+                    id.to_string(),
+                    reg.get("client_secret")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                ))
+            }
+            None => {
+                refusal = reg
+                    .get("error_description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .chars()
+                    .take(160)
+                    .collect()
+            }
+        }
     }
-    let c = http()?;
-    let reg: Value = c
-        .post(&reg_ep)
-        .json(&serde_json::json!({
-            "client_name": "Kestrel",
-            "redirect_uris": [redirect_uri],
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none"
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("couldn't register with the sign-in server: {e}"))?
-        .json()
-        .await
-        .map_err(|_| "the sign-in server's registration answer wasn't readable".to_string())?;
-    let client_id = reg
-        .get("client_id")
-        .and_then(Value::as_str)
-        .ok_or("The sign-in server didn't give Kestrel a client id.")?
-        .to_string();
-    let client_secret = reg
-        .get("client_secret")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let (client_id, client_secret) = match registered {
+        Some(r) => r,
+        None if doc_ok => (client_document_url(redirect_uri), None),
+        None if reg_ep.is_empty() => {
+            return Err(
+                "This connector needs an app registered by hand. Add it with an API key instead."
+                    .into(),
+            )
+        }
+        None => {
+            return Err(format!(
+                "This service only lets apps it has approved sign in{}. Reach it through Zapier for now.",
+                if refusal.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (it said: {refusal})")
+                }
+            ))
+        }
+    };
     let (verifier, challenge) = pkce();
     let scope = meta
         .get("scopes_supported")

@@ -720,7 +720,7 @@ impl UserOs {
     }
 
     /// The address sign-in pages send people back to (this server's public https address).
-    fn oauth_redirect() -> Result<String, String> {
+    pub fn oauth_redirect() -> Result<String, String> {
         let base = std::env::var("KESTREL_PUBLIC_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
