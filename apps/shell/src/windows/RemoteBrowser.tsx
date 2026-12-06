@@ -28,6 +28,7 @@ const TOOL =
 interface Live {
   frame: string;
   url: string;
+  title?: string;
   width: number;
   height: number;
 }
@@ -37,6 +38,10 @@ interface Live {
  * screencast, pushed as it changes) that you use directly — tap to click, drag to scroll, and
  * type with the keyboard straight into the page. Logins stay in this realm's profile.
  */
+/** Bot checks and block pages, by their title. */
+const BOT_WALL =
+  /just a moment|security verification|attention required|access denied|are you a robot|verify you are human|unusual traffic|you have been blocked|captcha/i;
+
 export function RemoteBrowser({
   realmId,
   addressBar,
@@ -49,6 +54,7 @@ export function RemoteBrowser({
   onUrl?: (url: string) => void;
 }) {
   const [url, setUrl] = useState("");
+  const [wall, setWall] = useState(false);
   const [has, setHas] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyboard, setKeyboard] = useState(false);
@@ -68,6 +74,7 @@ export function RemoteBrowser({
       if (img.current) img.current.src = `data:image/jpeg;base64,${f.frame}`;
       setHas(true);
       setUrl(f.url);
+      setWall(BOT_WALL.test(f.title ?? ""));
       onUrlRef.current?.(f.url);
     };
     const snapshots = () => {
@@ -250,6 +257,17 @@ export function RemoteBrowser({
           <Keyboard className="size-4" />
         </button>
       </div>
+      {wall && (
+        <div role="status" className="flex flex-wrap items-center gap-2 bg-accent/10 px-3 py-2 text-[12px] text-ink">
+          <span className="min-w-0 flex-1">
+            This site is checking whether a person is visiting. Tap its checkbox if one shows. Many sites refuse servers outright: then open
+            it on this device.
+          </span>
+          <button className="k-btn !h-7 shrink-0 !text-[11.5px]" onClick={() => url && window.open(url, "_blank", "noopener")}>
+            Open on this device
+          </button>
+        </div>
+      )}
       <div
         ref={wrap}
         tabIndex={0}

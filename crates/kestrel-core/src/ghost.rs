@@ -77,6 +77,8 @@ fn block_kind(page: &Value) -> Option<Block> {
         "just a moment",
         "checking your browser",
         "checking if the site connection is secure",
+        "performing security verification",
+        "verifying you are human",
     ]
     .iter()
     .any(|k| both.contains(k))
@@ -619,6 +621,8 @@ pub struct LiveFrame {
     /// The page's viewport in CSS pixels (taps use these).
     pub width: u32,
     pub height: u32,
+    /// The page's title (so the viewer can say when a site's bot check is up).
+    pub title: String,
 }
 
 /// What the remote viewer shows: the current page as a JPEG plus where it is.
@@ -999,6 +1003,8 @@ impl GhostManager {
         let gap = Duration::from_millis(1000 / u64::from(max_fps.clamp(1, 30)));
         tokio::spawn(async move {
             let mut last = tokio::time::Instant::now() - gap;
+            let mut title = String::new();
+            let mut title_at = tokio::time::Instant::now() - Duration::from_secs(10);
             loop {
                 let ev = match tokio::time::timeout(Duration::from_secs(20), events.recv()).await {
                     Ok(Ok(ev)) => ev,
@@ -1038,6 +1044,23 @@ impl GhostManager {
                     continue;
                 }
                 last = tokio::time::Instant::now();
+                if title_at.elapsed() > Duration::from_secs(2) {
+                    title_at = tokio::time::Instant::now();
+                    if let Ok(v) = page
+                        .cmd(
+                            "Runtime.evaluate",
+                            json!({ "expression": "document.title", "returnByValue": true }),
+                        )
+                        .await
+                    {
+                        title = v["result"]["value"]
+                            .as_str()
+                            .unwrap_or("")
+                            .chars()
+                            .take(200)
+                            .collect();
+                    }
+                }
                 let meta = p.get("metadata");
                 let num = |k: &str| {
                     meta.and_then(|m| m.get(k))
@@ -1053,6 +1076,7 @@ impl GhostManager {
                     url: url.clone(),
                     width: num("deviceWidth").round() as u32,
                     height: num("deviceHeight").round() as u32,
+                    title: title.clone(),
                 };
                 match tx.try_send(frame) {
                     Ok(()) => {}

@@ -123,7 +123,7 @@ export function LookPane() {
         <Sparkles className="size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <input
           className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-faint"
-          placeholder="Describe a look: “calm forest green, rounder, bigger text, chat on the side”"
+          placeholder="Describe a look, like “calm forest green”"
           value={ask}
           onChange={(e) => setAsk(e.target.value)}
           aria-label="Describe a look for Kestrel"
@@ -153,7 +153,10 @@ export function LookPane() {
                 on ? "bg-white/[0.08] text-ink shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.16)]" : "bg-black/20 text-mute hover:text-ink"
               }`}
             >
-              <span className="relative grid size-6 place-items-center overflow-hidden rounded-[7px]" style={{ background: SWATCH[p][0] }}>
+              <span
+                className="relative grid size-6 place-items-center overflow-hidden rounded-[7px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.28)]"
+                style={{ background: SWATCH[p][0] }}
+              >
                 <span className="absolute right-0 bottom-0 size-3 rounded-tl-[4px]" style={{ background: SWATCH[p][1] }} />
                 {on && <Check className="relative size-3 text-ink" strokeWidth={3} />}
               </span>
