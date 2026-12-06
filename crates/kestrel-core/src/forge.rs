@@ -195,6 +195,9 @@ impl RealmStore {
             )
             .unwrap_or_default();
         for value in v.values_mut() {
+            if value.contains(" (") {
+                *value = plain_dates(value);
+            }
             if let Some(filled) = crate::appcalc::fill(&source, value) {
                 *value = filled;
             }
@@ -257,6 +260,8 @@ impl RealmStore {
         {
             return Err(RealmError::NotFound(name.into()));
         }
+        let value = value.map(plain_dates);
+        let value = value.as_deref();
         let Some(value) = value else {
             db.execute(
                 "DELETE FROM forged_app_data WHERE app=?1 AND key=?2",
@@ -643,5 +648,47 @@ mod tests {
         s.set_app_data("Tally", "k", Some("{\"a\":1}")).unwrap();
         s.set_app_data("Tally", "k", None).unwrap();
         assert!(s.app_data("Tally").unwrap().is_empty());
+    }
+}
+
+/// `"2026-12-07 (Mon)"` → `"2026-12-07"`: a date an agent copied with its weekday label
+/// reads as no date at all to the app and its widgets.
+pub fn plain_dates(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < b.len() {
+        // "YYYY-MM-DD (Ddd)" inside quotes: 1 + 10 + 6 + 1.
+        if b[i] == b'"'
+            && i + 17 < b.len()
+            && b[i + 17] == b'"'
+            && b[i + 11] == b' '
+            && b[i + 12] == b'('
+            && b[i + 16] == b')'
+        {
+            let d = &text[i + 1..i + 11];
+            if chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok() {
+                out.push('"');
+                out.push_str(d);
+                out.push('"');
+                i += 18;
+                continue;
+            }
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(test)]
+mod plain_date_tests {
+    #[test]
+    fn weekday_labels_are_dropped_from_saved_dates() {
+        assert_eq!(
+            super::plain_dates(r#"[{"when":"2026-12-07 (Mon)","n":"(Mon)"}]"#),
+            r#"[{"when":"2026-12-07","n":"(Mon)"}]"#
+        );
     }
 }

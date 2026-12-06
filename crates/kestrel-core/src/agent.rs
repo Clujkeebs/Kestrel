@@ -1212,7 +1212,8 @@ fn with_weekdays(text: &str) -> String {
         if b[i] == b'"' && i + 11 < b.len() && b[i + 11] == b'"' {
             let d = &text[i + 1..i + 11];
             if let Ok(day) = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d") {
-                out.push_str(&format!("\"{d} ({})\"", day.format("%a")));
+                // Outside the quotes, so a model copying the value back copies only the date.
+                out.push_str(&format!("\"{d}\" ({})", day.format("%a")));
                 i += 12;
                 continue;
             }
@@ -1971,7 +1972,7 @@ Rules (violations are rejected):
     totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Profit\",sum:\"profit\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
   Field types: text, number, money, date, select (with options), note, checkbox. Anything that can be worked out (profit, totals, days left) is a field with compute — never a box they type into.
   A price that follows from another choice (30 min → $45, 1 hour → $70) is a compute field from that choice, never typed in each time. Anything booked (lessons, appointments, visits) has a date and a time field.
-  Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking.
+  Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking. An app can't read another app's rows, so never give Clients a field that needs the bookings (balance owed, visits, last visit): it would stay empty forever. What a client owes is the bookings app's own Owed total for that client. When a booking is paid by one person and pays out to another (client pays, cleaner gets paid), each side gets its own checkbox and date with plain labels (\"Client paid\" + \"Date client paid\", \"Cleaner paid\" + \"Date cleaner paid\").
   Changing an existing app: keep its storageKey and every existing field key (add fields, don't rename them) — saved entries are matched by key, and a renamed key loses its data. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
 - Style with Tailwind and the OS tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, border-white/10, font-mono, tabular-nums; helpers k-glass, k-label, k-btn, k-input. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients, no emoji clutter, no lorem ipsum or fake data — start empty and let the operator fill it.";
@@ -2228,8 +2229,9 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "connect_service".into(),
             description: format!(
-                "Connect one of their services so you (and their agents) can use it. `service` is one of: {}. Gmail, Google Calendar and Sheets, Shopify, Etsy, eBay, Slack and HubSpot connect through \"zapier\". Returns a sign-in link to give them (they tap it and sign in — you never see a password), or the API key it needs (they paste it in Settings → Connections). Empty `service` lists what's connected. Don't ask first: connecting only starts a sign-in.",
-                crate::catalog::CATALOG.iter().map(|c| c.id).collect::<Vec<_>>().join(", ")
+                "Connect one of their services so you (and their agents) can use it. `service` is one of: {}. Gmail, Google Calendar and Sheets, Shopify, Etsy, eBay, Slack, HubSpot and {} connect through \"zapier\" — pass the service's own name and Kestrel routes it; never tell them a service can't be connected. Zapier is its own free account they sign in to or create on the sign-in page: say so. Returns a sign-in link to give them (they tap it and sign in — you never see a password), or the API key it needs (they paste it in Settings → Connections). Empty `service` lists what's connected. Don't ask first: connecting only starts a sign-in.",
+                crate::catalog::CATALOG.iter().map(|c| c.id).collect::<Vec<_>>().join(", "),
+                crate::catalog::INDIRECT.iter().map(|c| c.name).collect::<Vec<_>>().join(", ")
             )
             .into(),
             schema: obj(json!({ "service": { "type": "string" } }), &[]),
@@ -2890,6 +2892,19 @@ async fn execute(
                         .join(", ")
                 ));
             }
+            if let Some(ind) = crate::catalog::INDIRECT
+                .iter()
+                .find(|x| x.name.eq_ignore_ascii_case(&id))
+            {
+                let via = crate::catalog::entry(ind.via)
+                    .map(|e| e.name)
+                    .unwrap_or(ind.via);
+                let r = c.connect(ind.via.to_string()).await?;
+                return Ok(format!(
+                    "{} connects through {via} for now ({}) {via} is its own free account: they sign in to it, or create one, on the sign-in page, then pick {} there. {r}",
+                    ind.name, ind.why.trim_end_matches('.'), ind.name
+                ));
+            }
             c.connect(id).await
         }
         "search_email" => {
@@ -2997,7 +3012,11 @@ async fn execute(
                 }
                 _ => {
                     let ghost = ctx.ghost.clone().ok_or_else(|| {
-                        "No browser is available for Ghost-Tabs on this machine.".to_string()
+                        let url = s(i, "url");
+                        format!(
+                            "Opening whole pages isn't part of this account: on a shared Kestrel server only its owner has the server browser. Don't try again. Answer from web_search results instead (say they come from search results), and give them the link to open on their own device{}.",
+                            if url.is_empty() { String::new() } else { format!(": {url}") }
+                        )
                     })?;
                     if call.name == "browse" {
                         let v = ghost.browse(&realm, s(i, "url"), Some(cancel)).await?;
@@ -5936,7 +5955,7 @@ mod tests {
     fn dates_carry_their_weekday() {
         assert_eq!(
             with_weekdays(r#"[{"date":"2026-12-01","who":"Tom"},{"date":"2026-12-03T10:00"}]"#),
-            r#"[{"date":"2026-12-01 (Tue)","who":"Tom"},{"date":"2026-12-03T10:00"}]"#
+            r#"[{"date":"2026-12-01" (Tue),"who":"Tom"},{"date":"2026-12-03T10:00"}]"#
         );
     }
 

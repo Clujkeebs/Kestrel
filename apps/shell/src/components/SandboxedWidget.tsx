@@ -219,9 +219,14 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   );
   if (!brokeIt) return frameEl;
   return (
-    <div className="flex flex-col gap-1.5">
+    // The note sits inside the widget's own box: a bar hanging below it ran under windows
+    // and into the Dock.
+    <div className="relative" style={{ width: Math.max(size.w, 240), height: Math.max(size.h, 64) }}>
       {frameEl}
-      <div role="status" className="k-glass flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute">
+      <div
+        role="status"
+        className="k-glass absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute"
+      >
         Shows nothing since its last change.
         <button
           className="k-btn !h-7 !text-[11px]"

@@ -155,45 +155,47 @@ function Studio() {
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <form
-          className="flex h-11 shrink-0 items-center gap-2 border-b border-white/[0.06] px-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (url.trim()) void run(() => ghost.browse(realm.id, /^https?:\/\//.test(url) ? url : `https://${url}`));
-          }}
-        >
-          <Globe className="size-4 shrink-0 text-faint" />
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Quick look — open any public page in a background tab"
-            aria-label="Background tab URL"
-            autoFocus
-            spellCheck={false}
-            className="k-input !h-[28px] flex-1 font-mono !text-[12px]"
-          />
-          <button type="submit" disabled={busy || !url.trim() || !browser || recording} className="k-btn !h-7">
-            Open
-          </button>
-          <button
-            type="button"
-            title="Open a window to sign in — background runs reuse the sign-in"
-            disabled={!browser || recording}
-            onClick={() => void openWindow(false)}
-            className="k-btn !h-7"
+        {browser !== null && (
+          <form
+            className="flex h-11 shrink-0 items-center gap-2 border-b border-white/[0.06] px-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (url.trim()) void run(() => ghost.browse(realm.id, /^https?:\/\//.test(url) ? url : `https://${url}`));
+            }}
           >
-            <KeyRound className="size-3.5" /> Sign in
-          </button>
-          <button
-            type="button"
-            title="Do the task once in a visible window; Kestrel turns it into a recipe"
-            disabled={!browser || recording}
-            onClick={() => void openWindow(true)}
-            className="k-btn !h-7"
-          >
-            <Circle className="size-3 fill-danger text-danger" /> Record
-          </button>
-        </form>
+            <Globe className="size-4 shrink-0 text-faint" />
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Quick look — open any public page in a background tab"
+              aria-label="Background tab URL"
+              autoFocus
+              spellCheck={false}
+              className={`k-input !h-[28px] min-w-0 flex-1 !text-[12px] ${url ? "font-mono" : ""}`}
+            />
+            <button type="submit" disabled={busy || !url.trim() || !browser || recording} className="k-btn !h-7">
+              Open
+            </button>
+            <button
+              type="button"
+              title="Open a window to sign in — background runs reuse the sign-in"
+              disabled={!browser || recording}
+              onClick={() => void openWindow(false)}
+              className="k-btn !h-7"
+            >
+              <KeyRound className="size-3.5" /> Sign in
+            </button>
+            <button
+              type="button"
+              title="Do the task once in a visible window; Kestrel turns it into a recipe"
+              disabled={!browser || recording}
+              onClick={() => void openWindow(true)}
+              className="k-btn !h-7"
+            >
+              <Circle className="size-3 fill-danger text-danger" /> Record
+            </button>
+          </form>
+        )}
         {recording && (
           <div className="m-3 mb-0 flex items-center gap-3 rounded-[10px] bg-accent/[0.09] px-3.5 py-2.5 text-[12px] text-ink shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_30%,transparent)]">
             <span className="relative flex size-2">
@@ -223,7 +225,13 @@ function Studio() {
         {browser === null && (
           <div className="m-3 rounded-[10px] bg-accent/[0.08] px-3.5 py-2.5 text-[12px] text-ink/85">
             {inServer() ? (
-              "Background tabs on this Kestrel server are for its owner, and need a browser installed on the server."
+              <>
+                <p>
+                  Background tabs run on the server's own browser, which only its owner can use. Kestrel's agents still look things up for
+                  you with web search, and give you links to open here.
+                </p>
+                <OpenHere />
+              </>
             ) : (
               <>
                 background tabs need Chrome, Edge, Chromium or Brave. Install one (or set <span className="font-mono">KESTREL_BROWSER</span>
@@ -364,6 +372,30 @@ function Studio() {
           </aside>
         </div>
       </section>
+    </div>
+  );
+}
+
+/** On a shared server without its browser: open a site on this device instead. */
+function OpenHere() {
+  const [site, setSite] = useState("");
+  const go = () => {
+    const t = site.trim();
+    if (t) window.open(/^https?:\/\//.test(t) ? t : `https://${t}`, "_blank", "noopener");
+  };
+  return (
+    <div className="mt-2 flex gap-2">
+      <input
+        value={site}
+        onChange={(e) => setSite(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && go()}
+        placeholder="A site, e.g. target.com"
+        aria-label="Site to open on this device"
+        className="k-input !h-8 min-w-0 flex-1"
+      />
+      <button className="k-btn !h-8 shrink-0" disabled={!site.trim()} onClick={go}>
+        Open on this device
+      </button>
     </div>
   );
 }
