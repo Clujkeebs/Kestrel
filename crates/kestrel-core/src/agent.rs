@@ -765,14 +765,43 @@ fn app_data_tool_on(
     let name = s("app");
     if tool == "read_app" && name.trim().is_empty() {
         let apps = store.apps().map_err(|e| e.to_string())?;
-        return Ok(if apps.is_empty() {
-            "No apps yet.".into()
-        } else {
-            apps.iter()
-                .map(|a| format!("- {} (name {})", a.title, a.name))
-                .collect::<Vec<_>>()
-                .join("\n")
-        });
+        if apps.is_empty() {
+            return Ok("No apps yet.".into());
+        }
+        // A list of names alone reads as "no lessons entered yet": a few apps come back whole,
+        // more come back with how many entries each holds.
+        if apps.len() <= 3 {
+            let mut out = String::new();
+            for a in &apps {
+                let one = json!({ "app": a.name });
+                out.push_str(&app_data_tool_on(store, "read_app", &one, today)?);
+                out.push('\n');
+            }
+            return Ok(out);
+        }
+        let entries = |name: &str| -> usize {
+            store
+                .app_data(name)
+                .unwrap_or_default()
+                .iter()
+                .filter(|(k, _)| k.as_str() != "__totals")
+                .filter_map(|(_, v)| serde_json::from_str::<Value>(v).ok())
+                .filter_map(|v| v.as_array().map(Vec::len))
+                .sum()
+        };
+        let mut out: Vec<String> = apps
+            .iter()
+            .map(|a| {
+                format!(
+                    "- {} (name {}): {} entries",
+                    a.title,
+                    a.name,
+                    entries(&a.name)
+                )
+            })
+            .collect();
+        out.push("These are only names and counts. Call read_app with an app's name to see its entries before saying anything about them.".into());
+        return Ok(out.join("\n"));
     }
     let app = find_app(store, name).ok_or_else(|| {
         let names: Vec<String> = store
@@ -1602,7 +1631,29 @@ fn too_much_changed(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option
     }
     let (store, _) = ctx.memory.as_ref()?;
     let name = s(&call.input, "name");
-    let old = store.widgets().ok()?.into_iter().find(|w| w.name == name)?;
+    let widgets = store.widgets().ok()?;
+    // "Rename the Unpaid this month widget": a new widget beside the old one is not a rename.
+    if !widgets.iter().any(|w| w.name == name) {
+        let squash = |x: &str| {
+            x.chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+                .to_lowercase()
+        };
+        let asked = squash(&t);
+        return widgets
+            .iter()
+            .find(|w| w.name.len() >= 5 && asked.contains(&squash(&w.name)))
+            .map(|w| {
+                format!(
+                    "Not built: they asked to change the existing {} widget. Call create_widget with name \"{}\" and its current source below, changing only what they asked — never a new widget beside it.\n\n{}",
+                    spaced(&w.name),
+                    w.name,
+                    w.source.chars().take(8000).collect::<String>()
+                )
+            });
+    }
+    let old = widgets.into_iter().find(|w| w.name == name)?;
     let lines = |src: &str| -> Vec<String> {
         src.lines()
             .map(|l| l.trim().to_string())
@@ -1919,6 +1970,7 @@ Rules (violations are rejected):
     fields={[{key:\"name\",label:\"Card\",required:true},{key:\"paid\",label:\"Paid\",type:\"money\"},{key:\"price\",label:\"Sold for\",type:\"money\"},{key:\"platform\",label:\"Where\",type:\"select\",options:[\"eBay\",\"Whatnot\"]},{key:\"status\",label:\"Status\",type:\"select\",options:[\"In stock\",\"Listed\",\"Sold\",\"Shipped\"]},{key:\"shipBy\",label:\"Ship by\",type:\"date\"},{key:\"profit\",label:\"Profit\",type:\"money\",compute:(r)=>r.price !== \"\" && r.paid !== \"\" ? r.price - r.paid : \"\"}]}
     totals={[{label:\"Paid\",sum:\"paid\"},{label:\"Profit\",sum:\"profit\",tone:\"good\"},{label:\"To ship\",count:true,where:{status:\"Sold\"},tone:\"accent\"}]} />; }
   Field types: text, number, money, date, select (with options), note, checkbox. Anything that can be worked out (profit, totals, days left) is a field with compute — never a box they type into.
+  A price that follows from another choice (30 min → $45, 1 hour → $70) is a compute field from that choice, never typed in each time. Anything booked (lessons, appointments, visits) has a date and a time field.
   Whether something is paid (sent, done) is a checkbox (\"Paid\") with a date field beside it (\"Date paid\") — Kestrel fills and clears that date with the tick. Never a Paid/Unpaid select. Facts that belong to a person or pet and don't change per visit (breed, temperament, address) go in their own app (Clients, Dogs), not on every booking.
   Changing an existing app: keep its storageKey and every existing field key (add fields, don't rename them) — saved entries are matched by key, and a renamed key loses its data. Only write custom layout when a Tracker can't do it, and then build it from App/Section/Row/Field/Button.
 - Also available: WidgetCard, WidgetLabel, useRealm(), useAccent(), useClock(ms), useClock24(), useReducedMotion(), openApp(id), askKestrel(text).
@@ -5904,6 +5956,20 @@ mod tests {
         let big = call("create_widget", json!({ "name": "Today", "source": big }));
         assert!(too_much_changed(&big, ask, &c).is_some());
         assert!(too_much_changed(&big, "show the dog names and who paid", &c).is_none());
+        let beside = call(
+            "create_widget",
+            json!({ "name": "WhoOwesMe", "source": old }),
+        );
+        assert!(too_much_changed(
+            &beside,
+            "rename the title of the Today widget to Who owes me, only that",
+            &c
+        )
+        .is_some());
+        store
+            .apply_widget("UnpaidThisMonth", old, "make it")
+            .unwrap();
+        assert!(too_much_changed(&beside, "rename the title of the Unpaid this month widget to Who owes me. Don't change anything else.", &c).is_some());
     }
 
     #[test]

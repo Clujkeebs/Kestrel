@@ -46,6 +46,58 @@ fn private_ip(ip: IpAddr) -> bool {
 
 /// Only public http(s) URLs. Blocks localhost, LAN and link-local targets so an
 /// agent can't probe your router or local services.
+#[derive(Debug, PartialEq)]
+enum Block {
+    /// A bot check that clears itself ("Just a moment…").
+    Checking,
+    /// Refused outright, or wants a puzzle solved.
+    Refused,
+}
+
+fn proxy_set() -> bool {
+    std::env::var("KESTREL_BROWSER_PROXY").is_ok_and(|v| !v.trim().is_empty())
+}
+
+/// A page that is a site's bot wall, not its content. Only short pages count: a real article
+/// that happens to mention "captcha" is long.
+fn block_kind(page: &Value) -> Option<Block> {
+    let title = page["title"].as_str().unwrap_or("").to_lowercase();
+    let text = page["text"].as_str().unwrap_or("").to_lowercase();
+    if text.len() > 3000 {
+        return None;
+    }
+    let both = format!("{title}\n{text}");
+    if [
+        "just a moment",
+        "checking your browser",
+        "checking if the site connection is secure",
+    ]
+    .iter()
+    .any(|k| both.contains(k))
+    {
+        return Some(Block::Checking);
+    }
+    [
+        "access denied",
+        "access to this page has been denied",
+        "robot or human",
+        "are you a robot",
+        "verify you are human",
+        "unusual traffic",
+        "press & hold",
+        "press and hold",
+        "blocked - ",
+        "you have been blocked",
+        "request blocked",
+        "captcha",
+        "whoa there, pardner",
+        "pardon our interruption",
+    ]
+    .iter()
+    .any(|k| both.contains(k))
+    .then_some(Block::Refused)
+}
+
 pub fn check_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|_| format!("'{raw}' isn't a valid URL."))?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -1273,7 +1325,16 @@ impl GhostManager {
             let page = browser.new_page().await?;
             let r = tokio::select! {
                 _ = cancel.cancelled() => Err("Stopped.".to_string()),
-                r = async { page.navigate(u.as_str()).await?; page.eval(DISTILL_JS).await } => r,
+                r = async {
+                    page.navigate(u.as_str()).await?;
+                    let first = page.eval(DISTILL_JS).await?;
+                    // "Just a moment…" checks usually clear by themselves in a few seconds.
+                    if block_kind(&first) == Some(Block::Checking) {
+                        tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+                        return page.eval(DISTILL_JS).await;
+                    }
+                    Ok(first)
+                } => r,
             };
             self.frame(
                 &page,
@@ -1307,6 +1368,18 @@ impl GhostManager {
             }
         }
         v["url"] = json!(u.as_str());
+        if block_kind(&v).is_some() {
+            v["blocked"] = json!(true);
+            v["note"] = json!(format!(
+                "{} blocked Kestrel's browser: it treats server addresses as bots. This is not the page's content — don't describe or guess it. Get the facts another way (web_search, or another site), and tell them plainly the site blocked it. {}",
+                u.host_str().unwrap_or("This site"),
+                if proxy_set() {
+                    "The browser already goes out through their proxy, so the site blocks that address too."
+                } else {
+                    "A home or residential proxy (KESTREL_BROWSER_PROXY on their server) gets past this."
+                }
+            ));
+        }
         Ok(v)
     }
 
@@ -1448,6 +1521,16 @@ const FILL_CARD_JS: &str = r#"function (c) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bot_walls_are_not_content() {
+        let wall = json!({ "title": "Robot or human?", "text": "Activate and hold the button to confirm that you're human." });
+        assert_eq!(block_kind(&wall), Some(Block::Refused));
+        let wait = json!({ "title": "Just a moment...", "text": "Checking your browser before accessing example.com" });
+        assert_eq!(block_kind(&wait), Some(Block::Checking));
+        let real = json!({ "title": "Dog shampoo", "text": "Oatmeal shampoo for sensitive skin. ".repeat(100) + "captcha" });
+        assert_eq!(block_kind(&real), None);
+    }
+
     use super::*;
 
     #[test]

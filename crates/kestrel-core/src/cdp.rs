@@ -36,6 +36,102 @@ pub struct Browser {
 
 /// A virtual screen for "headless" browsers on Linux servers: starts `Xvfb` once (1920×1080)
 /// and returns its DISPLAY, or `None` where there's no Xvfb (or KESTREL_XVFB=off).
+/// The connection the server's browser goes out through. Sites (Google, Reddit, Walmart,
+/// Zillow, Indeed) block data-center addresses whatever the browser looks like; a home or
+/// residential proxy is what gets through. `KESTREL_BROWSER_PROXY` is
+/// `http://user:pass@host:port` (or without the login). Chrome can't send a proxy login by
+/// itself, so a login goes through a small forwarder on 127.0.0.1 that adds it.
+fn browser_proxy() -> Option<String> {
+    use std::sync::OnceLock;
+    static PROXY: OnceLock<Option<String>> = OnceLock::new();
+    PROXY
+        .get_or_init(|| {
+            let raw = std::env::var("KESTREL_BROWSER_PROXY").ok()?;
+            let u = reqwest::Url::parse(raw.trim()).ok()?;
+            let host = u.host_str()?.to_string();
+            let port = u.port_or_known_default().unwrap_or(8080);
+            if u.username().is_empty() {
+                return Some(format!("{}://{host}:{port}", u.scheme()));
+            }
+            let login = format!(
+                "{}:{}",
+                percent_decode(u.username()),
+                percent_decode(u.password().unwrap_or(""))
+            );
+            proxy_forwarder(format!("{host}:{port}"), login)
+        })
+        .clone()
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Adds the proxy login to each connection Chrome opens, then just pipes bytes.
+fn proxy_forwarder(upstream: String, login: String) -> Option<String> {
+    use base64::Engine;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    listener.set_nonblocking(true).ok()?;
+    let addr = listener.local_addr().ok()?;
+    let auth = format!(
+        "Proxy-Authorization: Basic {}\r\n",
+        base64::engine::general_purpose::STANDARD.encode(login)
+    );
+    let listener = tokio::net::TcpListener::from_std(listener).ok()?;
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut client, _)) = listener.accept().await else {
+                continue;
+            };
+            let (upstream, auth) = (upstream.clone(), auth.clone());
+            tokio::spawn(async move {
+                // The request head, up to the blank line.
+                let mut head = Vec::with_capacity(1024);
+                let mut buf = [0u8; 4096];
+                let split = loop {
+                    let n = client.read(&mut buf).await.ok()?;
+                    if n == 0 {
+                        return None;
+                    }
+                    head.extend_from_slice(&buf[..n]);
+                    if let Some(i) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i;
+                    }
+                    if head.len() > 32 * 1024 {
+                        return None;
+                    }
+                };
+                let line_end = head.windows(2).position(|w| w == b"\r\n")?;
+                let mut out = head[..line_end + 2].to_vec();
+                out.extend_from_slice(auth.as_bytes());
+                out.extend_from_slice(&head[line_end + 2..split + 4]);
+                out.extend_from_slice(&head[split + 4..]);
+                let mut server = tokio::net::TcpStream::connect(&upstream).await.ok()?;
+                server.write_all(&out).await.ok()?;
+                tokio::io::copy_bidirectional(&mut client, &mut server)
+                    .await
+                    .ok()
+            });
+        }
+    });
+    Some(format!("http://{addr}"))
+}
+
 fn virtual_display() -> Option<String> {
     use std::sync::OnceLock;
     static DISPLAY: OnceLock<Option<String>> = OnceLock::new();
@@ -141,6 +237,9 @@ impl Browser {
             ]);
         // Sites (Google sign-in above all) refuse browsers that look automated.
         cmd.arg("--disable-blink-features=AutomationControlled");
+        if let Some(proxy) = browser_proxy() {
+            cmd.arg(format!("--proxy-server={proxy}"));
+        }
         if headless {
             // A server has no screen: run a normal Chrome on a virtual one (Xvfb) instead of
             // headless mode, which announces itself as "HeadlessChrome" with an impossible

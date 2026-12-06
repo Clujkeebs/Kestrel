@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { ArrowLeft, Keyboard, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeft, Keyboard, LoaderCircle, RotateCw, ExternalLink } from "lucide-react";
 import type { GhostRemoteInput } from "@kestrel/protocols";
 import { ghost } from "../lib/host";
 
@@ -225,6 +225,16 @@ export function RemoteBrowser({
           <RotateCw className="size-4" />
         </button>
         {addressBar ?? <span className="min-w-0 flex-1 truncate text-mute">{url || "Opening…"}</span>}
+        {/* A site that blocks the server opens fine from their own device and connection. */}
+        <button
+          className={TOOL}
+          aria-label="Open on this device"
+          title="Open on this device (for sites that block the server)"
+          disabled={!url || !/^https?:/.test(url)}
+          onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+        >
+          <ExternalLink className="size-4" />
+        </button>
         <button
           title="Keyboard"
           className={`${TOOL} [@media(pointer:fine)]:hidden ${keyboard ? "!bg-accent/20 !text-ink" : ""}`}
