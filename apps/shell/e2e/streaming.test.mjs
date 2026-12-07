@@ -74,7 +74,8 @@ test("vault saves a key, clears the field, and only ever shows a masked preview"
   const field = page.getByLabel("OpenAI API key");
   await field.fill("sk-proj-SUPERSECRETVALUE-1234");
   await field.press("Enter");
-  await page.waitForTimeout(300);
+  // Wait for the save to land (the masked preview), not a fixed delay: a busy runner is slow.
+  await page.waitForFunction(() => document.documentElement.outerHTML.includes("sk-p…1234"), null, { timeout: 5000 });
   assert.equal(await field.inputValue(), "", "field cleared after save");
   const html = await page.content();
   assert.ok(!html.includes("SUPERSECRETVALUE"), "raw key never rendered");
