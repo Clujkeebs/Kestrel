@@ -799,6 +799,59 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// The most profit these rows can show from `from` to `today`: each row with a date in that span
+/// brings its largest money value (price, total — never a cost, balance or profit field); one
+/// called off or only quoted brings what was paid on it. A widget showing more counts orders not
+/// picked up yet (review 81: "Profit this month $990" when $430 had come in).
+pub fn profit_ceiling(
+    source: &str,
+    value: &str,
+    from: chrono::NaiveDate,
+    today: chrono::NaiveDate,
+) -> Option<f64> {
+    let fields = objects_after(source, "fields");
+    let dates: Vec<String> = fields
+        .iter()
+        .filter(|f| f.contains("\"date\"") || f.contains("'date'"))
+        .filter_map(|f| quoted_after(f, "key"))
+        .collect();
+    let costs = cost_keys(source);
+    let money: Vec<String> = fields
+        .iter()
+        .filter(|f| f.contains("\"money\"") || f.contains("'money'"))
+        .filter_map(|f| quoted_after(f, "key"))
+        .filter(|k| !costs.contains(k) && !is_owed_key(k) && !is_profit_key(k))
+        .collect();
+    if dates.is_empty() || money.is_empty() {
+        return None;
+    }
+    let (_, paid) = fee_and_paid_keys(source);
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(value) else {
+        return None;
+    };
+    let mut total = 0.0;
+    for r in rows.iter().filter_map(Value::as_object) {
+        let inside = dates.iter().any(|k| {
+            r.get(k)
+                .and_then(Value::as_str)
+                .and_then(|d| chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok())
+                .is_some_and(|d| d >= from && d <= today)
+        });
+        if !inside {
+            continue;
+        }
+        total += if not_done_work(r) {
+            paid.iter().filter_map(|k| number(r.get(k))).sum::<f64>()
+        } else {
+            money
+                .iter()
+                .filter_map(|k| number(r.get(k)))
+                .fold(0.0, f64::max)
+        };
+    }
+    Some(total)
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -1927,6 +1980,15 @@ mod tests {
         let rows = r#"[{"client":"Tom","date":"2026-12-02","price":95,"deposit":40,"owed":55},{"client":"Sam","date":"2026-12-11","price":95,"deposit":0,"owed":95},{"client":"Bea","date":"2026-12-12","price":120,"deposit":60,"owed":60}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$115.00");
+    }
+
+    #[test]
+    fn profit_cant_beat_work_done_or_money_in() {
+        let src = r#"<Tracker fields={[{key:"customer"},{key:"pickup",label:"Pickup date",type:"date"},{key:"deposit_on",label:"Deposit paid on",type:"date"},{key:"status",type:"select"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} />"#;
+        let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","status":"Done","price":150,"deposit":0},{"customer":"Okafor","pickup":"2026-12-12","status":"Booked","price":110,"deposit":0},{"customer":"Diaz","pickup":"2026-12-10","deposit_on":"2026-12-03","status":"Cancelled","price":90,"deposit":40},{"customer":"Rossi","pickup":"2025-12-23","status":"Booked","price":140}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let month = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        assert_eq!(profit_ceiling(src, rows, month, today), Some(190.0));
     }
 
     #[test]

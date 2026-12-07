@@ -6416,6 +6416,10 @@ pub async fn run(
                         Some(text) if raw_iso_date(&text) => format!("\nOn their screen it now shows:\n{text}\nIt shows a raw date like 2026-12-07: write every date with shortDate() (\"Dec 7\") and fix it now with create_widget, then report what it shows."),
                         Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today() and written with shortDate()) with create_widget now, then report what it shows."),
                         Some(text) if text.contains("$0.00") && widget_period_sums(store, s(&call.input, "source"), ctx.today()).is_some() => format!("\nOn their screen it now shows:\n{text}\nIt shows $0.00, but Kestrel's own sums from the app's rows are:\n{}\nIf a number on it should match one of these, its filter or field keys are wrong: fix it now with create_widget (read_app shows the real keys), then report what it shows.", widget_period_sums(store, s(&call.input, "source"), ctx.today()).unwrap_or_default()),
+                        Some(text) if widget_profit_too_high(store, s(&call.input, "source"), &text, ctx.today()).is_some() => {
+                            let (shown, most) = widget_profit_too_high(store, s(&call.input, "source"), &text, ctx.today()).unwrap_or_default();
+                            format!("\nOn their screen it now shows:\n{text}\nIts profit ${shown:.2} is more than all the work done and money taken in for that period (${most:.2}): it counts orders not picked up or paid yet. Profit is money in (or work already done) minus costs: fix it now with create_widget, then report what it shows.")
+                        }
                         Some(text) => format!("\nOn their screen it now shows:\n{text}\nReport only what it shows. If that isn't what they asked for, it isn't fixed: say so, or fix it."),
                         None => "\nNo screen has drawn it yet, so you haven't seen what it shows: don't quote its lines or numbers as if you had.".to_string(),
                     });
@@ -6906,6 +6910,61 @@ fn widget_period_sums(
         }
     }
     (!out.is_empty()).then(|| out.join("\n"))
+}
+
+/// A Profit figure on a widget above what the work done and money in for its period could
+/// make: it's counting orders not picked up or paid yet. Gives (shown, ceiling).
+fn widget_profit_too_high(
+    store: &crate::realms::RealmStore,
+    source: &str,
+    text: &str,
+    today: chrono::NaiveDate,
+) -> Option<(f64, f64)> {
+    use chrono::Datelike;
+    let lower = text.to_lowercase();
+    let at = lower.find("profit")?;
+    let after = &text[at..];
+    let dollar = after.find('$').filter(|i| *i <= 60)?;
+    let digits: String = after[dollar + 1..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+        .filter(|c| *c != ',')
+        .collect();
+    let shown: f64 = digits.trim_end_matches('.').parse().ok()?;
+    let from = if source.contains("inThisWeek(") || lower.contains("week") {
+        today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64)
+    } else if source.contains("inThisMonth(") || lower.contains("month") {
+        today.with_day(1)?
+    } else {
+        chrono::NaiveDate::from_ymd_opt(2000, 1, 1)?
+    };
+    let mut ceiling = None;
+    for (i, _) in source.match_indices("useAppData(") {
+        let rest = source[i + "useAppData(".len()..].trim_start();
+        let Some(q) = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '"' | '\'' | '`'))
+        else {
+            continue;
+        };
+        let Some(app) = rest[1..].split(q).next().and_then(|n| find_app(store, n)) else {
+            continue;
+        };
+        let Ok(data) = store.app_data(&app.name) else {
+            continue;
+        };
+        for (k, v) in &data {
+            if k.starts_with("__") {
+                continue;
+            }
+            if let Some(c) = crate::appcalc::profit_ceiling(&app.source, v, from, today) {
+                *ceiling.get_or_insert(0.0) += c;
+            }
+        }
+    }
+    let ceiling = ceiling?;
+    (shown > ceiling + 0.5).then_some((shown, ceiling))
 }
 
 /// "Received: $740" when the app's own Received tile shows $640: a total quoted wrong.
@@ -9046,6 +9105,30 @@ mod tests {
             json!({"app": "Sessions", "id": "n1", "changes": {"price": 0, "status": "Package"}}),
         );
         assert!(unasked_payment(&fix, "Yes please fix them", &c).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_widget_profit_counting_future_orders_is_caught() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let (store, _) = c.memory.clone().unwrap();
+        store
+            .save_app("Orders", "Orders", "", r#"export default function O() { return <Tracker storageKey="orders" fields={[{key:"customer"},{key:"pickup",label:"Pickup date",type:"date"},{key:"price",type:"money"}]} />; }"#, "t")
+            .unwrap();
+        store
+            .set_app_data(
+                "Orders",
+                "orders",
+                Some(r#"[{"id":"a","customer":"Chen","pickup":"2026-12-05","price":150},{"id":"b","customer":"Okafor","pickup":"2026-12-12","price":110}]"#),
+            )
+            .unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let src = r#"const o = useAppData("Orders"); inThisMonth(o)"#;
+        assert_eq!(
+            widget_profit_too_high(&store, src, "Profit this month $260.00 · 2 orders", today),
+            Some((260.0, 150.0))
+        );
+        assert!(widget_profit_too_high(&store, src, "Profit this month $120.00", today).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
