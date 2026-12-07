@@ -1077,6 +1077,61 @@ pub fn profit_formula_problem(source: &str) -> Option<String> {
     None
 }
 
+/// A new entry (or one change) that puts the same money in both the deposit field and the
+/// amount-paid field, in an app whose balance takes off both: the $40 deposit would count
+/// twice (review 79: "Owed $120" for a $200 job with only a $40 deposit).
+pub fn same_money_twice(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    let nums = number_fields(source);
+    let fields = objects_after(source, "fields");
+    let text = |k: &str| {
+        fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(k))
+            .map(|f| format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase())
+            .unwrap_or_else(|| k.to_lowercase())
+    };
+    let amount = |k: &str| {
+        match row.get(k) {
+            Some(Value::Number(n)) => n.as_f64(),
+            Some(Value::String(x)) => x.replace(['$', ','], "").trim().parse::<f64>().ok(),
+            _ => None,
+        }
+        .filter(|n| *n > 0.0)
+    };
+    let deposit = nums.keys().find(|k| {
+        let t = text(k);
+        t.contains("deposit") || t.contains("retainer")
+    })?;
+    let paid = nums.keys().find(|k| {
+        let t = text(k);
+        k != &deposit
+            && (t.contains("paid") || t.contains("received") || t.contains("payment"))
+            && !t.contains("unpaid")
+            && !t.contains("deposit")
+    })?;
+    let (d, p) = (amount(deposit)?, amount(paid)?);
+    if (d - p).abs() > 0.005 {
+        return None;
+    }
+    let reads = |body: &str, k: &str| {
+        body.match_indices(k).any(|(at, _)| {
+            let before = body[..at].chars().last();
+            let after = body[at + k.len()..].chars().next();
+            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    };
+    calcs(source)
+        .iter()
+        .filter(|c| is_owed_key(&c.key))
+        .any(|c| reads(&c.body, deposit) && reads(&c.body, paid))
+        .then(|| {
+            format!(
+                "Not saved: \"{deposit}\" and \"{paid}\" are both ${d:.2}, and the balance takes off both, so the same money would count twice. If only the deposit came in, leave {paid} empty (it's money paid beyond the deposit). If they really paid ${d:.2} on top of the deposit, save the deposit first, then the payment as a change."
+            )
+        })
+}
+
 pub fn balance_formula_problem(source: &str) -> Option<String> {
     let nums = number_fields(source);
     let fields = objects_after(source, "fields");
@@ -1259,6 +1314,13 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 .any(|w| l.contains(w))
         } || quoted_after(&d, "sum").as_deref().is_some_and(is_owed_key))
             && booked_key.is_some();
+        // Profit is for work done: a booking next week hasn't earned anything yet (review 79:
+        // "Profit $1,075" counted three future jobs with nothing collected).
+        let done_only = (label.to_lowercase().contains("profit")
+            || quoted_after(&d, "sum")
+                .as_deref()
+                .is_some_and(is_profit_key))
+            && booked_key.is_some();
         // A cancelled booking isn't counted unless this total asks for cancelled ones.
         // Quotes, lost leads and no-shows aren't jobs or money either.
         let wants_cancelled = {
@@ -1398,13 +1460,21 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                         k.to_lowercase().contains("deposit")
                             && number(Some(v)).is_some_and(|n| n > 0.0)
                     });
-                !owed_only || fee || deposit_paid || {
+                let not_yet = done_only && {
                     let d = r
                         .get(booked_key.as_deref().unwrap_or(""))
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    d.len() < 10 || d[..10] <= *today
-                }
+                    d.len() >= 10 && d[..10] > *today
+                };
+                !not_yet
+                    && (!owed_only || fee || deposit_paid || {
+                        let d = r
+                            .get(booked_key.as_deref().unwrap_or(""))
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        d.len() < 10 || d[..10] <= *today
+                    })
             })
             .collect();
         let shown = match sum_key {
@@ -1759,6 +1829,18 @@ mod tests {
     }
 
     #[test]
+    fn the_same_deposit_is_not_also_saved_as_paid() {
+        let src = r#"fields={[{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0,r.price-(r.deposit||0)-(r.paid||0))}]}"#;
+        let row = |v: Value| v.as_object().unwrap().clone();
+        use serde_json::json;
+        assert!(same_money_twice(src, &row(json!({"price":200,"deposit":40,"paid":40}))).is_some());
+        assert!(same_money_twice(src, &row(json!({"price":200,"deposit":40}))).is_none());
+        assert!(
+            same_money_twice(src, &row(json!({"price":200,"deposit":40,"paid":160}))).is_none()
+        );
+    }
+
+    #[test]
     fn a_cancelled_order_keeps_its_deposit_less_what_was_spent() {
         let src = r#"<Tracker fields={[{key:"who"},{key:"status",type:"select",options:["Inquiry","Confirmed","Picked up","Cancelled"]},{key:"price",type:"money"},{key:"ingredients",label:"Ingredient cost",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.price - r.ingredients}]} />"#;
         let rows = r#"[{"who":"Kai","status":"Cancelled","price":180,"ingredients":40,"deposit":90},{"who":"Ana","status":"Inquiry","price":120,"ingredients":0},{"who":"Jo","status":"Cancelled","price":80}]"#;
@@ -1828,6 +1910,14 @@ mod tests {
         let rows = r#"[{"yard":"Ali","date":"2026-12-03","price":40,"amount_paid":0,"balance":40},{"yard":"Sara","date":"2026-12-10","price":90,"amount_paid":0,"balance":90}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$40.00");
+    }
+
+    #[test]
+    fn profit_counts_only_work_already_done() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"},{key:"supplies",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.price - (r.supplies || 0)}]} totals={[{ label: "Profit", sum: "profit" }]} />"#;
+        let rows = r#"[{"client":"Chen","date":"2026-12-07","price":120,"supplies":0,"profit":120},{"client":"Ito","date":"2026-12-15","price":175,"supplies":0,"profit":175}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$120.00");
     }
 
     #[test]

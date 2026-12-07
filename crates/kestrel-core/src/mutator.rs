@@ -506,6 +506,18 @@ impl RealmStore {
         Ok(name)
     }
 
+    /// Mark changes as undone, so a later undo goes further back instead of redoing them.
+    pub fn mark_reverted(&self, ids: &[i64]) -> Result<(), RealmError> {
+        let db = self.db();
+        for id in ids {
+            db.execute(
+                "UPDATE mutation_snapshots SET status='reverted' WHERE id=?1",
+                [id],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn mutations(&self, limit: u32) -> Result<Vec<Mutation>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(

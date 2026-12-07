@@ -4377,6 +4377,9 @@ async fn execute(
                         }
                     }
                     for row in rows {
+                        if let Some(why) = crate::appcalc::same_money_twice(&app.source, row) {
+                            return Err(why);
+                        }
                         for (k, v) in row.iter_mut() {
                             match crate::appcalc::check_choice(&choices, k, v) {
                                 Ok(Some(fixed)) => *v = Value::String(fixed),
@@ -4440,18 +4443,35 @@ async fn execute(
                 return Err("Needs you: undoing a change to their widget needs them. List it under Needs you instead.".into());
             }
             let want = s(i, "name").to_lowercase().replace([' ', '-', '_'], "");
-            let last = store
+            // One "change" is everything done to the widget in one go (a reply often saves it
+            // two or three times: content, then a title fix). Undo all of it, and never count
+            // an earlier undo as the change to undo (review 79: undo flipped only the title,
+            // a second undo flipped it back).
+            let mine: Vec<_> = store
                 .mutations(500)
                 .map_err(|e| e.to_string())?
                 .into_iter()
-                .find(|m| {
+                .filter(|m| {
                     m.status == "applied"
+                        && !m.prompt.starts_with("undo change #")
                         && m.widget.to_lowercase().replace([' ', '-', '_'], "") == want
                 })
-                .ok_or_else(|| {
-                    format!("{} has no earlier change to undo.", spaced(s(i, "name")))
-                })?;
-            let name = store.undo_mutation(last.id).map_err(|e| e.to_string())?;
+                .collect();
+            let last = mine.first().ok_or_else(|| {
+                format!("{} has no earlier change to undo.", spaced(s(i, "name")))
+            })?;
+            let mut group = vec![last];
+            for m in mine.iter().skip(1) {
+                let prev = group.last().expect("group starts with one");
+                if m.action == "created" || prev.created_at - m.created_at > 180_000 {
+                    break;
+                }
+                group.push(m);
+            }
+            let first = group.last().expect("group starts with one");
+            let name = store.undo_mutation(first.id).map_err(|e| e.to_string())?;
+            let ids: Vec<i64> = group.iter().map(|m| m.id).collect();
+            store.mark_reverted(&ids).map_err(|e| e.to_string())?;
             Ok(format!(
                 "{} is back to how it was before its last change. Don't rebuild or change it again: tell them it's back, and what it shows now if you know.",
                 spaced(&name)
@@ -6145,7 +6165,9 @@ pub async fn run(
                     let name = s(&call.input, "name");
                     out.push_str(&match rendered_after(store, name, started).await {
                         Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this), or tell them plainly it failed.", &text[7..]),
-                        Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today()) with create_widget now, then report what it shows."),
+                        Some(text) if raw_iso_date(&text) => format!("\nOn their screen it now shows:\n{text}\nIt shows a raw date like 2026-12-07: write every date with shortDate() (\"Dec 7\") and fix it now with create_widget, then report what it shows."),
+                        Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today() and written with shortDate()) with create_widget now, then report what it shows."),
+                        Some(text) if text.contains("$0.00") && widget_period_sums(store, s(&call.input, "source"), ctx.today()).is_some() => format!("\nOn their screen it now shows:\n{text}\nIt shows $0.00, but Kestrel's own sums from the app's rows are:\n{}\nIf a number on it should match one of these, its filter or field keys are wrong: fix it now with create_widget (read_app shows the real keys), then report what it shows.", widget_period_sums(store, s(&call.input, "source"), ctx.today()).unwrap_or_default()),
                         Some(text) => format!("\nOn their screen it now shows:\n{text}\nReport only what it shows. If that isn't what they asked for, it isn't fixed: say so, or fix it."),
                         None => "\nNo screen has drawn it yet, so you haven't seen what it shows: don't quote its lines or numbers as if you had.".to_string(),
                     });
@@ -6576,6 +6598,66 @@ fn claims_rebuild(text: &str) -> bool {
             .iter()
             .any(|w| s.contains(w)))
     })
+}
+
+/// "2026-12-07" on a widget: dates people read are "Dec 7".
+fn raw_iso_date(text: &str) -> bool {
+    let b = text.as_bytes();
+    b.windows(10).any(|w| {
+        w[..4].iter().all(u8::is_ascii_digit)
+            && w[4] == b'-'
+            && w[5..7].iter().all(u8::is_ascii_digit)
+            && w[7] == b'-'
+            && w[8..].iter().all(u8::is_ascii_digit)
+    })
+}
+
+/// Kestrel's own this-week / this-month sums for the apps a period widget reads, so a
+/// widget stuck at $0 (review 79: "Taken this week $0.00" while $230 came in) gets fixed
+/// instead of reported.
+fn widget_period_sums(
+    store: &crate::realms::RealmStore,
+    source: &str,
+    today: chrono::NaiveDate,
+) -> Option<String> {
+    if !["inThisWeek(", "inThisMonth("]
+        .iter()
+        .any(|w| source.contains(w))
+    {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (at, _) in source.match_indices("useAppData(") {
+        let rest = source[at + "useAppData(".len()..].trim_start();
+        let Some(q) = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '"' | '\'' | '`'))
+        else {
+            continue;
+        };
+        let Some(name) = rest[1..].split(q).next() else {
+            continue;
+        };
+        let Some(app) = find_app(store, name) else {
+            continue;
+        };
+        let Ok(data) = store.app_data(&app.name) else {
+            continue;
+        };
+        for (k, v) in &data {
+            if k.starts_with("__") {
+                continue;
+            }
+            if let Some(sums) = crate::appcalc::period_sums(&app.source, v, today) {
+                let line = format!("{}: {sums}", app.title);
+                if !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+    }
+    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 /// "Received: $740" when the app's own Received tile shows $640: a total quoted wrong.

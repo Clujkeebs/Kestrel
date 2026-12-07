@@ -843,6 +843,12 @@ export function Tracker({
       const d = String(x[sortField?.key ?? ""] ?? "");
       return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
     };
+    // Profit is for work done: a job booked for next week hasn't earned anything yet.
+    const profitOnly = (/profit/i.test(t.label) || (!!t.sum && /profit|margin/i.test(t.sum))) && !!sortField && sortField !== dueField;
+    const notAhead = (x: Record<string, unknown>) => {
+      const d = String(x[sortField?.key ?? ""] ?? "");
+      return !/^\d{4}-\d{2}-\d{2}/.test(d) || d.slice(0, 10) <= today;
+    };
     // A cancelled booking isn't counted (not a shoot, not money) unless this total asks for it.
     const wantsCancelled = Object.values(t.where ?? {}).some((v) => NOT_BOOKED_ASK.test(String(v))) || NOT_BOOKED_ASK.test(t.label);
     // "Owed" counts a no-show's fee too, even when the total only asks for done visits.
@@ -873,6 +879,7 @@ export function Tracker({
         ) &&
         (!lateOnly || isLate(x)) &&
         (!owedOnly || happened(x)) &&
+        (!profitOnly || notAhead(x)) &&
         (!inOnly || sameValue(x[paidBox.key], true)),
     );
     if (t.sum) {
