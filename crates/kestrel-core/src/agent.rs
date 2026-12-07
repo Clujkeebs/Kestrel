@@ -851,6 +851,8 @@ fn add_booked_tasks(
             "order",
             "occasion",
             "description",
+            // Last: "Standard clean" kept in the notes (review 84: tasks were a bare "Park").
+            "notes",
         ]
         .iter()
         .find_map(|k| {

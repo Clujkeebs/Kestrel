@@ -215,10 +215,37 @@ fn number_fields(source: &str) -> std::collections::HashMap<String, bool> {
             let label = quoted_after(f, "label").unwrap_or_default();
             let text = format!("{key} {label}").to_lowercase();
             let zero = [
-                "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund", "fee",
-                "addon", "add-on", "add on", "cost", "supplies", "supply", "expense", "labor",
-                "labour", "helper", "hours", "mileage", "material", "wage", "custom", "override",
-                "special", "manual",
+                "deposit",
+                "paid",
+                "discount",
+                "tip",
+                "credit",
+                "adjust",
+                "extra",
+                "refund",
+                "fee",
+                "addon",
+                "add-on",
+                "add on",
+                "cost",
+                "supplies",
+                "supply",
+                "expense",
+                "labor",
+                "labour",
+                "helper",
+                "hours",
+                "mileage",
+                "material",
+                "wage",
+                "custom",
+                "override",
+                "special",
+                "manual",
+                "taken",
+                "received",
+                "collected",
+                "payment",
             ]
             .iter()
             .any(|w| text.contains(w));
@@ -759,7 +786,11 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
     };
     let received = |k: &str, l: &str| {
         let t = format!("{k} {l}").to_lowercase();
-        (t.contains("paid") || t.contains("deposit") || t.contains("received"))
+        (t.contains("paid")
+            || t.contains("deposit")
+            || t.contains("received")
+            || t.contains("taken in")
+            || t.contains("collected"))
             && !t.contains("unpaid")
             && !is_profit_key(k)
     };
@@ -2028,6 +2059,17 @@ mod tests {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_blank_taken_in_still_owes_the_price() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"price",type:"money"},{key:"taken_in",label:"Taken in",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.taken_in}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"client":"Ruiz","date":"2026-12-03","price":90,"taken_in":30},{"client":"Park","date":"2026-12-09","price":90}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let filled = fill(src, rows).unwrap();
+        // Park's row owes its $90 (it was blank: review 84); the total waits for its day.
+        assert!(filled.contains(r#""owed":90"#), "{filled}");
+        assert_eq!(totals(src, &filled, today)[0].1, "$60.00");
     }
 
     #[test]
