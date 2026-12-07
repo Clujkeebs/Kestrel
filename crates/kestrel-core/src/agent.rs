@@ -3635,6 +3635,10 @@ async fn execute(
             .mkdir(s(i, "parent"), s(i, "name"))
             .map(|p| format!("Created {}", home(&p)))
             .map_err(|e| e.to_string()),
+        "write_file" if !bad_sums(s(i, "content")).is_empty() => Err(format!(
+            "Not written: its arithmetic doesn't add up ({}). Work it out again from the app's own numbers and write it once it's right.",
+            bad_sums(s(i, "content")).join("; ")
+        )),
         "write_file" if ctx.unattended => files()?
             .write_keep(s(i, "path"), s(i, "content"))
             .map(|p| format!("Wrote {}", home(&p)))
@@ -5435,6 +5439,7 @@ pub async fn run(
     // A widget whose total disagrees with its app after this reply changed the app's data
     // (review 76: "Owed $0.00" on the desktop while the app said $215.50).
     let mut widgets_checked = false;
+    let mut sums_checked = false;
     let reply_started = crate::realms::now_ms();
     let mut rebuild_checked = false;
     let mut blocked_checked = false;
@@ -5649,6 +5654,15 @@ pub async fn run(
                         "user",
                         "[Kestrel system] Your reply says the app wouldn't let you make a change, but no change was tried in this reply: nothing refused it. Make the change now with the tool (update_app_item for an entry, add_to_app for a new one), then report what was saved. Only if the tool itself refuses, say what it said.",
                     ));
+                continue;
+            }
+            let sums = bad_sums(&turn.text);
+            if !sums.is_empty() && !sums_checked && step + 1 < MAX_STEPS {
+                sums_checked = true;
+                messages.push(text_message(
+                    "user",
+                    &format!("[Kestrel system] Your reply's arithmetic doesn't add up: {}. Give the answer again with the right numbers, without dwelling on the slip.", sums.join("; ")),
+                ));
                 continue;
             }
             // "Received: $740 — the app shows $740" while its tile reads $640: send it back once
@@ -6329,6 +6343,66 @@ fn recaps_earlier(text: &str) -> bool {
 
 /// The words a widget shows, once a device has drawn the version saved at `since` (up to 8
 /// seconds; none when no screen is open).
+/// Written-out sums that don't add up: "$225 − $66.49 = $153.51" → "$225 − $66.49 is $158.51,
+/// not $153.51". Only money sums written with "=" are checked.
+fn bad_sums(text: &str) -> Vec<String> {
+    let num = |t: &str| -> Option<(f64, usize)> {
+        let t2 = t.trim_start();
+        let lead = t.len() - t2.len();
+        let t3 = t2.strip_prefix('$')?;
+        let end = t3
+            .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+            .unwrap_or(t3.len());
+        let raw = t3[..end].trim_end_matches(['.', ',']);
+        let v = raw.replace(',', "").parse().ok()?;
+        Some((v, lead + 1 + raw.len()))
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut at = 0;
+        while let Some(off) = line[at..].find('$') {
+            let start = at + off;
+            let Some((first, used)) = num(&line[start..]) else {
+                at = start + 1;
+                continue;
+            };
+            let mut pos = start + used;
+            let mut total = first;
+            let mut terms = 1;
+            let mut expr = line[start..pos].to_string();
+            loop {
+                let rest = line[pos..].trim_start();
+                let skip = line[pos..].len() - rest.len();
+                let (sign, op_len) = match rest.chars().next() {
+                    Some('+') => (1.0, 1),
+                    Some('-') => (-1.0, 1),
+                    Some('−') | Some('–') => (-1.0, rest.chars().next().unwrap().len_utf8()),
+                    _ => break,
+                };
+                let Some((v, u)) = num(&rest[op_len..]) else {
+                    break;
+                };
+                total += sign * v;
+                terms += 1;
+                let len = skip + op_len + u;
+                expr.push_str(&line[pos..pos + len]);
+                pos += len;
+            }
+            let rest = line[pos..].trim_start();
+            if terms >= 2 && rest.starts_with('=') {
+                if let Some((said, u)) = num(&rest[1..]) {
+                    if (said - total).abs() >= 0.01 {
+                        out.push(format!("{} is ${:.2}, not ${said:.2}", expr.trim(), total));
+                    }
+                    pos = line.len() - rest.len() + 1 + u;
+                }
+            }
+            at = pos.max(start + 1);
+        }
+    }
+    out
+}
+
 /// The text names a day of the month ("Dec 7", "7 Dec", "12/7").
 fn shows_dates(text: &str) -> bool {
     const MONTHS: [&str; 12] = [
@@ -6911,6 +6985,17 @@ mod widget_claim_tests {
             super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
             "Great. What do you wish would just happen on its own each week?"
         );
+    }
+
+    #[test]
+    fn sums_that_dont_add_up_are_caught() {
+        assert_eq!(
+            super::bad_sums("Made this month: $225 − $66.49 = $153.51"),
+            vec!["$225 − $66.49 is $158.51, not $153.51".to_string()]
+        );
+        assert!(super::bad_sums("$45 + $80 = $125 this week").is_empty());
+        assert!(super::bad_sums("Owed $130, paid $45").is_empty());
+        assert_eq!(super::bad_sums("$1,200 - $340 = $870").len(), 1);
     }
 
     #[test]
