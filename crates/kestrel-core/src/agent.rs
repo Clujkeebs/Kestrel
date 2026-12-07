@@ -5422,6 +5422,10 @@ pub async fn run(
     let mut build_checked = false;
     let mut claim_checked = false;
     let mut quote_checked = false;
+    // A widget whose total disagrees with its app after this reply changed the app's data
+    // (review 76: "Owed $0.00" on the desktop while the app said $215.50).
+    let mut widgets_checked = false;
+    let reply_started = crate::realms::now_ms();
     let mut rebuild_checked = false;
     let mut blocked_checked = false;
     // Widget changes this turn: whether one saved, and why the last refused one was refused.
@@ -5662,6 +5666,26 @@ pub async fn run(
                 if !ctx.unattended {
                     events.text(&note);
                     text.push_str(&note);
+                }
+            }
+            if !widgets_checked && !ctx.unattended && step + 1 < MAX_STEPS && !wrote_apps.is_empty()
+            {
+                widgets_checked = true;
+                if let Some((store, _)) = ctx
+                    .memory
+                    .as_ref()
+                    .filter(|(st, _)| !st.widgets().unwrap_or_default().is_empty())
+                {
+                    // Open screens redraw within a second or two of the change.
+                    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                    let wrong = widgets_off_their_apps(store, reply_started);
+                    if !wrong.is_empty() {
+                        messages.push(text_message(
+                            "user",
+                            &format!("[Kestrel system] After this change their desktop shows numbers their apps don't: {}. Fix that widget now with create_widget so it shows the app's own number (useAppTotals, or the same rows and filter the app uses), then tell them in one line. Don't change the app's data.", wrong.join("; ")),
+                        ));
+                        continue;
+                    }
                 }
             }
             // "Added: cull the Okafor gallery — due Friday" with no add_task in this reply: the
@@ -6431,6 +6455,52 @@ fn misquoted_totals(text: &str, totals: &[(String, String)]) -> Vec<(String, Str
     out
 }
 
+/// Widgets that drew after `since` and show a total ("Owed $0.00") that the app with that
+/// total disagrees with: "<widget> shows Owed $0, the app $215.50".
+fn widgets_off_their_apps(store: &crate::realms::RealmStore, since: i64) -> Vec<String> {
+    let totals = app_totals_now(store);
+    if totals.is_empty() {
+        return Vec::new();
+    }
+    store
+        .widgets()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|w| {
+            let (text, at) = store.widget_text(&w.name)?;
+            (at >= since).then_some((w.name.clone(), text))
+        })
+        .flat_map(|(name, text)| {
+            misquoted_totals(&label_value_lines(&text), &totals)
+                .into_iter()
+                .map(move |(l, said, real)| {
+                    format!(
+                        "the {} widget shows {l} {said}, the app {real}",
+                        spaced(&name)
+                    )
+                })
+        })
+        .collect()
+}
+
+/// A widget's text with each label joined to the amount on the line under it ("Owed\n$0.00"
+/// → "Owed $0.00").
+fn label_value_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if i + 1 < lines.len() && !lines[i].contains('$') && lines[i + 1].starts_with('$') {
+            out.push(format!("{} {}", lines[i], lines[i + 1]));
+            i += 2;
+        } else {
+            out.push(lines[i].to_string());
+            i += 1;
+        }
+    }
+    out.join("\n")
+}
+
 /// Every app's totals as the app shows them now.
 fn app_totals_now(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
     store
@@ -6726,6 +6796,15 @@ mod widget_claim_tests {
             super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
             "Great. What do you wish would just happen on its own each week?"
         );
+    }
+
+    #[test]
+    fn a_widget_total_is_read_with_its_label() {
+        let shown = super::label_value_lines("Lessons\nOwed\n$0.00\nNo one owes anything");
+        let off = super::misquoted_totals(&shown, &[("Owed".into(), "$215.50".into())]);
+        assert_eq!(off.len(), 1);
+        let ok = super::label_value_lines("Owed\n$215.50");
+        assert!(super::misquoted_totals(&ok, &[("Owed".into(), "$215.50".into())]).is_empty());
     }
 
     #[test]
