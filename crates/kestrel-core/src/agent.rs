@@ -5500,6 +5500,7 @@ pub async fn run(
         }
         let mut prepared: Vec<String> = Vec::new();
         let mut narration = Narration::default();
+        let model_started = std::time::Instant::now();
         let turn = {
             let mut on_delta = |d: &str| match crate::turn::parse_tool_mark(d) {
                 // The model started a tool call: show the step now, while its input is written.
@@ -5555,6 +5556,13 @@ pub async fn run(
         };
         let (turn, used) = turn;
         model = used;
+        // Where a slow reply's time goes: one line per model step (no message content).
+        eprintln!(
+            "kestrel step={step} model={model} model_ms={} calls={} msgs={}",
+            model_started.elapsed().as_millis(),
+            turn.calls.len(),
+            messages.len()
+        );
         // A step shown early that the finished turn doesn't hold (a retry on another model).
         for id in prepared
             .iter()
@@ -6108,7 +6116,13 @@ pub async fn run(
             }
             handled.push(call.id.clone());
             let started = crate::realms::now_ms();
+            let tool_started = std::time::Instant::now();
             let (mut out, err) = handle_call(call, ctx, cancel, events).await;
+            eprintln!(
+                "kestrel tool={} tool_ms={} err={err}",
+                call.name,
+                tool_started.elapsed().as_millis()
+            );
             // A widget it just built: wait (briefly) for their screen to draw it, and hand the
             // agent what it really shows, so it can't quote a fix it never saw.
             if !err && call.name == "create_widget" && !ctx.unattended {
