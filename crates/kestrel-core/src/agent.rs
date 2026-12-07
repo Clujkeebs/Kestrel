@@ -743,10 +743,11 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
-/// Booked work in the next 7 days with no task for it yet: Today should show it without being
-/// asked (review 79: "Nothing on your to-do list" with two cleans booked this week).
-fn booked_soon_note(
+/// Booked work in the next 7 days with no task for it yet goes on Today by itself, due that
+/// day: a safe, reversible step done in Rust, so it can't be skipped or leak as the reply (review 79: "Nothing on your to-do list" with two cleans booked this week).
+fn add_booked_tasks(
     store: &crate::realms::RealmStore,
+    realm: &str,
     input: &Value,
     today: chrono::NaiveDate,
 ) -> Option<String> {
@@ -808,14 +809,33 @@ fn booked_soon_note(
         if first.len() >= 2 && open.iter().any(|t| t.contains(&first)) {
             continue;
         }
-        soon.push(format!("{name} ({})", crate::tasks::day_label(day, today)));
+        let what = ["service", "type", "job", "pet", "dog", "item", "event"]
+            .iter()
+            .find_map(|k| {
+                o.iter()
+                    .find(|(f, _)| f.to_lowercase().contains(k))
+                    .and_then(|(_, v)| v.as_str())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && v.len() <= 40)
+            });
+        let title = match what {
+            Some(w) => format!("{name} — {w}"),
+            None => name.clone(),
+        };
+        if store
+            .add_task(
+                realm,
+                &title,
+                &day.format("%Y-%m-%d").to_string(),
+                "",
+                "agent",
+            )
+            .is_ok()
+        {
+            soon.push(format!("{title} ({})", crate::tasks::day_label(day, today)));
+        }
     }
-    (!soon.is_empty()).then(|| {
-        format!(
-            "\nBooked in the next 7 days with no task yet: {}. Add each now with add_task, due that day, so it shows on Today — unless they said they don't want tasks.",
-            soon.join(", ")
-        )
-    })
+    (!soon.is_empty()).then(|| format!(" Added to Today: {}.", soon.join(", ")))
 }
 
 /// A row that sums other rows ("Monthly total — November 2026", "Week summary"), by its text.
@@ -2455,6 +2475,59 @@ fn unasked_payment(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option
         return None;
     }
     Some("Refused: they never said this one was paid. Never record money that wasn't received to make a total come out right. Change what's actually wrong instead (the price, the status — a package session or a cancellation — or the fee), or ask them whether it was paid.".to_string())
+}
+
+/// "On the this week's money widget, add a line … call it Money this week" is a change to that
+/// widget, not a second one (review 80 built a bare copy next to it). A new name for a widget
+/// that shows the same app and period, when they asked for a change, is refused.
+fn widget_copy(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "create_widget" || ctx.unattended {
+        return None;
+    }
+    let t = latest_ask.to_lowercase();
+    let change = t.contains("widget")
+        && [
+            "add a line",
+            "add a ",
+            "change",
+            "update",
+            "edit",
+            "rename",
+            "call it",
+            "instead",
+            "remove",
+            "move",
+            "make it",
+            "on the ",
+        ]
+        .iter()
+        .any(|w| t.contains(w));
+    let fresh = [
+        "new widget",
+        "another widget",
+        "second widget",
+        "separate widget",
+    ]
+    .iter()
+    .any(|w| t.contains(w));
+    if !change || fresh {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    let name = s(&call.input, "name");
+    if store
+        .widgets()
+        .unwrap_or_default()
+        .iter()
+        .any(|w| w.name == name)
+    {
+        return None;
+    }
+    let other = same_view_widget(store, name, s(&call.input, "source"))?;
+    Some(format!(
+        "Not built: they asked to change {} — save it with create_widget under its own name \"{other}\" (put any new title inside it) so it changes in place instead of a second widget appearing. Keep every line it has unless they asked to remove one.",
+        spaced(&other)
+    ))
 }
 
 fn too_much_changed(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
@@ -4510,8 +4583,10 @@ async fn execute(
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
             if call.name == "add_to_app" && !ctx.unattended {
-                if let Some(note) = booked_soon_note(&store, &checked, ctx.today()) {
-                    out.push_str(&note);
+                if let Some((_, realm)) = &ctx.memory {
+                    if let Some(note) = add_booked_tasks(&store, realm, &checked, ctx.today()) {
+                        out.push_str(&note);
+                    }
                 }
             }
             Ok(
@@ -6065,6 +6140,10 @@ pub async fn run(
                 continue;
             }
             if let Some(why) = too_much_changed(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = widget_copy(call, &latest_ask, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -7843,6 +7922,15 @@ fn promises_action(t: &str) -> bool {
         "let me record",
         "i'll change",
         "let me change",
+        "i'll restore",
+        "let me restore",
+        "i'll undo",
+        "let me undo",
+        "i'll put",
+        "let me put",
+        "i'll remove",
+        "let me remove",
+        "i'll redo",
         "doing it now",
         "adding it now",
         "adding them now",
@@ -8946,16 +9034,18 @@ mod tests {
             { "client": "Ito", "date": "2026-12-15", "price": 175, "status": "Booked" },
             { "client": "Garcia", "date": "2026-12-10", "price": 220, "status": "Quote" }
         ] });
-        let note = booked_soon_note(&store, &input, today).unwrap();
+        let realm = store.list().unwrap()[0].id.clone();
+        let note = add_booked_tasks(&store, &realm, &input, today).unwrap();
         assert!(
             note.contains("Dunn (") && !note.contains("Ito") && !note.contains("Garcia"),
             "{note}"
         );
-        let realm = store.list().unwrap()[0].id.clone();
-        store
-            .add_task(&realm, "Clean for Dunn", "2026-12-09", "", "agent")
-            .unwrap();
-        assert!(booked_soon_note(&store, &input, today).is_none());
+        let tasks = store.tasks(0).unwrap();
+        assert!(
+            tasks.len() == 1 && tasks[0].due == "2026-12-09",
+            "{tasks:?}"
+        );
+        assert!(add_booked_tasks(&store, &realm, &input, today).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
