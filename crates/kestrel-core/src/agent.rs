@@ -6102,6 +6102,7 @@ pub async fn run(
                     let name = s(&call.input, "name");
                     out.push_str(&match rendered_after(store, name, started).await {
                         Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this), or tell them plainly it failed.", &text[7..]),
+                        Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today()) with create_widget now, then report what it shows."),
                         Some(text) => format!("\nOn their screen it now shows:\n{text}\nReport only what it shows. If that isn't what they asked for, it isn't fixed: say so, or fix it."),
                         None => "\nNo screen has drawn it yet, so you haven't seen what it shows: don't quote its lines or numbers as if you had.".to_string(),
                     });
@@ -6328,6 +6329,26 @@ fn recaps_earlier(text: &str) -> bool {
 
 /// The words a widget shows, once a device has drawn the version saved at `since` (up to 8
 /// seconds; none when no screen is open).
+/// The text names a day of the month ("Dec 7", "7 Dec", "12/7").
+fn shows_dates(text: &str) -> bool {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let l = text.to_lowercase();
+    let words: Vec<&str> = l
+        .split(|c: char| !c.is_alphanumeric() && c != '/')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.windows(2).any(|w| {
+        let month = |x: &str| MONTHS.iter().any(|m| x.starts_with(m) && x.len() <= 9);
+        let day = |x: &str| x.parse::<u32>().is_ok_and(|d| (1..=31).contains(&d));
+        (month(w[0]) && day(w[1])) || (day(w[0]) && month(w[1]))
+    }) || words.iter().any(|w| {
+        let p: Vec<&str> = w.split('/').collect();
+        p.len() >= 2 && p.iter().all(|x| x.parse::<u32>().is_ok())
+    })
+}
+
 async fn rendered_after(
     store: &crate::realms::RealmStore,
     name: &str,
@@ -6890,6 +6911,15 @@ mod widget_claim_tests {
             super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
             "Great. What do you wish would just happen on its own each week?"
         );
+    }
+
+    #[test]
+    fn a_week_says_its_dates() {
+        assert!(super::shows_dates("Taken Dec 7–Dec 13\n$125.00"));
+        assert!(super::shows_dates("Taken 12/7 to 12/13"));
+        assert!(!super::shows_dates(
+            "Taken in this week\nCash $45\nVenmo $80"
+        ));
     }
 
     #[test]
