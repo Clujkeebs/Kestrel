@@ -414,7 +414,7 @@ export function isCancelled(row: Record<string, unknown>): boolean {
   return Object.values(row).some((v) => typeof v === "string" && NOT_BOOKED.test(v.trim()));
 }
 /** Called off or never booked: a quote, a lost lead or a no-show isn't a job or money. */
-const NOT_BOOKED = /^(cancell?ed|quote|quoted|quote sent|estimate|not booked|declined|lost|no-show|no show)$/i;
+const NOT_BOOKED = /^(cancell?ed|quote|quoted|quote sent|estimate|not booked|inquiry|enquiry|declined|lost|no-show|no show)$/i;
 const NOT_BOOKED_ASK = /cancel|quote|estimate|declin|lost|no.?show|not booked/i;
 
 export function owesNothing(row: Record<string, unknown>): boolean {
@@ -422,7 +422,7 @@ export function owesNothing(row: Record<string, unknown>): boolean {
   const amountPaid = Object.entries(row).some(([k, v]) => /paid/i.test(k) && !/unpaid|date/i.test(k) && typeof v === "number" && v > 0);
   return Object.entries(row).some(([k, v]) =>
     typeof v === "string"
-      ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|lead|package|prepaid|package session|comp|free)$/i.test(
+      ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|inquiry|enquiry|lead|package|prepaid|package session|comp|free)$/i.test(
           v.trim(),
         )
       : v === true && !amountPaid && /paid/i.test(k) && !/deposit|part/i.test(k),
@@ -614,6 +614,29 @@ export function Tracker({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields]);
+  // What a cancelled or no-show row made: the deposit or fee kept, less materials already
+  // bought. Null when the row wasn't called off, or nothing was kept or spent.
+  const keptLessSpent = useMemo(() => {
+    const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
+    const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
+    const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
+    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    const costs = money.filter((f) => /material|ingredient|cost|suppl|parts|expense|spent/.test(text(f)));
+    return (x: Record<string, unknown>): number | null => {
+      const off = Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show|noshow/i.test(v));
+      if (!off) return null;
+      const sum = (fs: FieldDef[]) => fs.reduce((a, f) => a + num0(x[f.key]), 0);
+      const marked = Object.entries(x).some(([k, v]) =>
+        typeof v === "string"
+          ? /^(paid|paid in full|fully paid)$/i.test(v.trim())
+          : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
+      );
+      const kept = marked && fees.length ? Math.max(sum(fees), sum(paid)) : sum(paid);
+      const spent = sum(costs);
+      return kept > 0 || spent > 0 ? kept - spent : null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fields]);
   // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
   const rows = useMemo(
     () =>
@@ -633,12 +656,23 @@ export function Tracker({
             r[f.key] = 0;
             continue;
           }
+          // A called-off job made what was kept (deposit, fee) less what was already spent on
+          // it (mirrors appcalc::kept_less_spent).
+          if (/profit|margin|\bnet\b/i.test(f.key)) {
+            const kept = keptLessSpent(x);
+            if (kept !== null) {
+              r[f.key] = kept;
+              continue;
+            }
+          }
           // A quote hasn't made anything, and a cancelled job's price never came in: its profit
           // is blank, not price minus materials (mirrors appcalc::fill).
           if (
             /profit|margin|\bnet\b/i.test(f.key) &&
             Object.values(x).some(
-              (v) => typeof v === "string" && /^(quote|quoted|quote sent|estimate|declined|lost|not booked|cancel+ed)$/i.test(v.trim()),
+              (v) =>
+                typeof v === "string" &&
+                /^(quote|quoted|quote sent|estimate|declined|lost|not booked|inquiry|enquiry|cancel+ed)$/i.test(v.trim()),
             )
           ) {
             r[f.key] = "";
@@ -666,7 +700,7 @@ export function Tracker({
         }
         return r as (typeof list.items)[number];
       }),
-    [list.items, fields, feeOwed],
+    [list.items, fields, feeOwed, keptLessSpent],
   );
   // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that
   // means it's finished (paid, done, shipped…). No setup needed in the app's code.

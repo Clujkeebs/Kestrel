@@ -628,6 +628,58 @@ fn fee_owed(row: &serde_json::Map<String, Value>, fees: &[String], paid: &[Strin
     Some((fee - already).max(0.0))
 }
 
+/// Amounts spent on a job: materials, ingredients, supplies, parts, costs.
+fn cost_keys(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for f in objects_after(source, "fields") {
+        if !(f.contains("\"money\"") || f.contains("'money'") || f.contains("\"number\"")) {
+            continue;
+        }
+        if f.contains("compute") {
+            continue;
+        }
+        let Some(key) = quoted_after(&f, "key") else {
+            continue;
+        };
+        let text =
+            format!("{key} {}", quoted_after(&f, "label").unwrap_or_default()).to_lowercase();
+        if [
+            "material",
+            "ingredient",
+            "cost",
+            "suppl",
+            "parts",
+            "expense",
+            "spent",
+        ]
+        .iter()
+        .any(|w| text.contains(w))
+        {
+            out.push(key);
+        }
+    }
+    out
+}
+
+/// What a called-off job made: the money kept (its fee once paid, or the deposit and part
+/// payments) less what was spent on it. None when nothing was kept or spent.
+fn kept_less_spent(
+    row: &serde_json::Map<String, Value>,
+    fees: &[String],
+    paid: &[String],
+    costs: &[String],
+) -> Option<f64> {
+    let sum = |ks: &[String]| -> f64 { ks.iter().filter_map(|k| number(row.get(k))).sum() };
+    let part = sum(paid);
+    let kept = if marked_paid(row) && !fees.is_empty() {
+        sum(fees).max(part)
+    } else {
+        part
+    };
+    let spent = sum(costs);
+    (kept > 0.0 || spent > 0.0).then_some(kept - spent)
+}
+
 fn money_value(n: f64) -> Value {
     if n.fract() == 0.0 {
         Value::from(n as i64)
@@ -655,6 +707,8 @@ fn not_done_work(row: &serde_json::Map<String, Value>) -> bool {
                     | "declined"
                     | "lost"
                     | "not booked"
+                    | "inquiry"
+                    | "enquiry"
                     | "cancelled"
                     | "canceled"
             )
@@ -672,6 +726,7 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
     };
     let nums = number_fields(source);
     let (fees, paid) = fee_and_paid_keys(source);
+    let costs = cost_keys(source);
     let mut changed = false;
     for row in rows.iter_mut() {
         let Some(obj) = row.as_object_mut() else {
@@ -697,6 +752,18 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
                     changed = true;
                 }
                 continue;
+            }
+            // A called-off job made what was kept (a deposit, a fee) less what was already
+            // spent on it: a cancelled cake keeps its deposit, the ingredients are gone.
+            if is_profit_key(&c.key) && called_off(obj) {
+                if let Some(n) = kept_less_spent(obj, &fees, &paid, &costs) {
+                    let v = money_value(n);
+                    if obj.get(&c.key) != Some(&v) {
+                        obj.insert(c.key.clone(), v);
+                        changed = true;
+                    }
+                    continue;
+                }
             }
             // A quote hasn't made anything yet, and a cancelled job's price never came in:
             // "profit $2,400" on a quote (review 74) read as money made. Blank, not a guess.
@@ -1098,6 +1165,8 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                             | "quote sent"
                             | "estimate"
                             | "not booked"
+                            | "inquiry"
+                            | "enquiry"
                             | "declined"
                             | "lost"
                             | "no-show"
@@ -1324,6 +1393,8 @@ pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
                 | "quote sent"
                 | "not booked"
                 | "lead"
+                | "inquiry"
+                | "enquiry"
                 | "package"
                 | "prepaid"
                 | "package session"
@@ -1549,6 +1620,17 @@ mod tests {
         let rows = r#"[{"client":"Lee","status":"Done","price":1200,"materials":340},{"client":"Priya","status":"Quote","price":600,"materials":0},{"client":"Mike","status":"Cancelled","price":350,"materials":45}]"#;
         let filled: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
         assert_eq!(filled[0]["profit"], 860);
+        assert_eq!(filled[1]["profit"], "");
+        // Called off after buying materials: those are a loss, not a blank.
+        assert_eq!(filled[2]["profit"], -45);
+    }
+
+    #[test]
+    fn a_cancelled_order_keeps_its_deposit_less_what_was_spent() {
+        let src = r#"<Tracker fields={[{key:"who"},{key:"status",type:"select",options:["Inquiry","Confirmed","Picked up","Cancelled"]},{key:"price",type:"money"},{key:"ingredients",label:"Ingredient cost",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.price - r.ingredients}]} />"#;
+        let rows = r#"[{"who":"Kai","status":"Cancelled","price":180,"ingredients":40,"deposit":90},{"who":"Ana","status":"Inquiry","price":120,"ingredients":0},{"who":"Jo","status":"Cancelled","price":80}]"#;
+        let filled: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(filled[0]["profit"], 50);
         assert_eq!(filled[1]["profit"], "");
         assert_eq!(filled[2]["profit"], "");
     }
