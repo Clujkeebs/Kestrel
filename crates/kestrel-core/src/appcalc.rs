@@ -938,6 +938,30 @@ pub fn profit_ceiling(
     Some(total)
 }
 
+/// A row's price: its first typed-in money field named like one (price, rate, fee, total).
+fn price_of(source: &str, row: &serde_json::Map<String, Value>) -> Option<f64> {
+    let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
+    objects_after(source, "fields").iter().find_map(|f| {
+        if !(f.contains("money") || f.contains("number")) {
+            return None;
+        }
+        let key = quoted_after(f, "key")?;
+        let t = format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
+        let pricey = ["price", "rate", "total", "charge", "amount", "fee"]
+            .iter()
+            .any(|w| t.contains(w));
+        let other = [
+            "paid", "deposit", "owed", "balance", "cost", "profit", "tip", "taken",
+        ]
+        .iter()
+        .any(|w| t.contains(w));
+        (pricey && !other && !worked_out.contains(&key))
+            .then(|| number(row.get(&key)))
+            .flatten()
+            .filter(|n| *n > 0.0)
+    })
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -996,7 +1020,18 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
                 }
                 continue;
             }
-            if let Some(v) = value_of(c, obj, &nums) {
+            let mut got = value_of(c, obj, &nums);
+            // An Owed formula that leaves a booked, unpaid job blank (review 86: Eve's $80
+            // dropped out of Owed): it owes its price less what was paid, like every other row.
+            let blank = matches!(&got, None | Some(Value::Null))
+                || matches!(&got, Some(Value::String(t)) if t.trim().is_empty());
+            if blank && is_owed_key(&c.key) && !not_done_work(obj) {
+                if let Some(p) = price_of(source, obj) {
+                    let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
+                    got = Some(money_value((p - paid_in).max(0.0)));
+                }
+            }
+            if let Some(v) = got {
                 if obj.get(&c.key) != Some(&v) {
                     obj.insert(c.key.clone(), v);
                     changed = true;
@@ -2180,6 +2215,15 @@ mod tests {
         assert!(no_name_field(bad).is_some());
         let good = r#"<Tracker fields={[{key:"item",label:"Item"},{key:"date",type:"date"},{key:"amount",type:"money"}]} />"#;
         assert!(no_name_field(good).is_none());
+    }
+
+    #[test]
+    fn a_blank_owed_on_a_booked_job_is_filled_in() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"status",type:"select",options:["Booked","Done","Cancelled"]},{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.deposit > 0 ? r.price - r.deposit : ""}]} />"#;
+        let rows = r#"[{"client":"Eve","status":"Booked","price":80},{"client":"Dan","status":"Booked","price":80,"deposit":30}]"#;
+        let filled = fill(src, rows).unwrap();
+        assert!(filled.contains(r#""owed":80"#), "{filled}");
+        assert!(filled.contains(r#""owed":50"#), "{filled}");
     }
 
     #[test]

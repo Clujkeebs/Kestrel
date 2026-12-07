@@ -731,6 +731,35 @@ export function Tracker({
                 }),
               );
             r[f.key] = missing && typeof value === "number" ? "" : value;
+            // An Owed formula that leaves a booked, unpaid job blank (review 86): it owes its price
+            // less what was paid, the same as Kestrel's Rust side works it out.
+            const notWork = Object.values(r).some(
+              (v) =>
+                typeof v === "string" &&
+                /^(quote|quoted|quote sent|estimate|declined|lost|not booked|inquiry|enquiry|cancel+ed|no.?show)$/i.test(v.trim()),
+            );
+            if (!notWork && isOwedKey(`${f.key} ${f.label ?? ""}`) && (r[f.key] === "" || r[f.key] == null)) {
+              const priceDef = fields.find(
+                (d) =>
+                  !d.compute &&
+                  (d.type === "money" || d.type === "number") &&
+                  /price|rate|total|charge|amount|fee/i.test(`${d.key} ${d.label ?? ""}`) &&
+                  !/paid|deposit|owed|balance|cost|profit|tip|taken/i.test(`${d.key} ${d.label ?? ""}`),
+              );
+              const price = priceDef ? num0(r[priceDef.key]) : 0;
+              if (price > 0) {
+                const paidIn = fields
+                  .filter(
+                    (d) =>
+                      !d.compute &&
+                      d.type === "money" &&
+                      /deposit|paid/i.test(`${d.key} ${d.label ?? ""}`) &&
+                      !/unpaid/i.test(`${d.key} ${d.label ?? ""}`),
+                  )
+                  .reduce((a, d) => a + num0(r[d.key]), 0);
+                r[f.key] = Math.max(0, price - paidIn);
+              }
+            }
           } catch {
             r[f.key] = "";
           }
