@@ -638,6 +638,18 @@ export function Tracker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields]);
   // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
+  // The day a visit or job happens (not a due date, not a paid-on stamp), and whether the app
+  // takes deposits: both decide when a visit's balance is owed.
+  const bookedOn = fields.some((f) => f.type === "date" && /due|deadline|ship|by\b|until|expires/i.test(`${f.key} ${f.label ?? ""}`))
+    ? undefined
+    : fields.find(
+        (f) =>
+          f.type === "date" &&
+          !/due|deadline|ship|by\b|until|expires|paid|sent|done|completed|delivered|signed|shipped|returned/i.test(
+            `${f.key} ${f.label ?? ""}`,
+          ),
+      );
+  const hasDeposit = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
   const rows = useMemo(
     () =>
       list.items.map((x) => {
@@ -649,6 +661,16 @@ export function Tracker({
           if (fee !== null && isOwedKey(`${f.key} ${f.label}`)) {
             r[f.key] = fee;
             continue;
+          }
+          // A booked visit that hasn't happened yet owes nothing yet: its balance shows "—", as
+          // the Owed total already leaves it out (review 77: future mows read "Balance owed $40").
+          // Not when it takes a deposit: an order picked up next week owes its balance now.
+          if (isOwedKey(`${f.key} ${f.label}`) && !hasDeposit && bookedOn) {
+            const d = String(x[bookedOn.key] ?? "");
+            if (/^\d{4}-\d{2}-\d{2}/.test(d) && d.slice(0, 10) > todayLocal() && !fee) {
+              r[f.key] = "";
+              continue;
+            }
           }
           // Paid, only quoted, or called off: nothing owed on it, whatever the arithmetic says
           // (the same rule Kestrel applies to the stored rows, so widgets and agents agree).
@@ -700,6 +722,7 @@ export function Tracker({
         }
         return r as (typeof list.items)[number];
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [list.items, fields, feeOwed, keptLessSpent],
   );
   // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that

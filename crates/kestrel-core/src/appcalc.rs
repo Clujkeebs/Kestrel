@@ -1167,12 +1167,15 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         if late_only && due_key.is_none() {
             continue;
         }
-        let owed_only = {
+        // A sum of an owed field ("Balance") waits for the visit too: its rows show "—" until
+        // then, so the total agrees with them.
+        let owed_only = ({
             let l = label.to_lowercase();
             ["owed", "owing", "unpaid", "outstanding", "to collect"]
                 .iter()
                 .any(|w| l.contains(w))
-        } && booked_key.is_some()
+        } || quoted_after(&d, "sum").as_deref().is_some_and(is_owed_key))
+            && booked_key.is_some()
             && !deposits;
         // A cancelled booking isn't counted unless this total asks for cancelled ones.
         // Quotes, lost leads and no-shows aren't jobs or money either.
@@ -1698,6 +1701,14 @@ mod tests {
         let rows = r#"[{"client":"Alvarez","status":"Done","price":90,"paid":true},{"client":"Brooks","status":"Done","price":140,"amount_paid":100,"paid":false},{"client":"Chen","status":"Done","price":90,"paid":false},{"client":"Evans","status":"Done","price":140,"paid":true},{"client":"Fischer","status":"Late cancel","price":90,"fee":30,"paid":true}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$360.00");
+    }
+
+    #[test]
+    fn a_balance_total_waits_for_the_visit() {
+        let src = r#"<Tracker fields={[{key:"yard"},{key:"date",label:"Mow date",type:"date"},{key:"price",type:"money"},{key:"amount_paid",type:"money"},{key:"balance",label:"Balance",type:"money",compute:(r)=>r.price - r.amount_paid}]} totals={[{ label: "Balance", sum: "balance" }]} />"#;
+        let rows = r#"[{"yard":"Ali","date":"2026-12-03","price":40,"amount_paid":0,"balance":40},{"yard":"Sara","date":"2026-12-10","price":90,"amount_paid":0,"balance":90}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$40.00");
     }
 
     #[test]
