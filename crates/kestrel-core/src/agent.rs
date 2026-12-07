@@ -743,6 +743,81 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
+/// Booked work in the next 7 days with no task for it yet: Today should show it without being
+/// asked (review 79: "Nothing on your to-do list" with two cleans booked this week).
+fn booked_soon_note(
+    store: &crate::realms::RealmStore,
+    input: &Value,
+    today: chrono::NaiveDate,
+) -> Option<String> {
+    let items: Vec<&serde_json::Map<String, Value>> = input
+        .get("item")
+        .into_iter()
+        .chain(
+            input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let open: Vec<String> = store
+        .tasks(0)
+        .ok()?
+        .into_iter()
+        .filter(|t| t.done_at.is_none())
+        .map(|t| t.title.to_lowercase())
+        .collect();
+    let mut soon = Vec::new();
+    for o in items {
+        let not_work = o.values().filter_map(Value::as_str).any(|v| {
+            let v = v.trim().to_lowercase();
+            v.len() <= 30
+                && [
+                    "cancel", "quote", "inquir", "enquir", "declin", "done", "complete", "lost",
+                ]
+                .iter()
+                .any(|w| v.contains(w))
+        });
+        if not_work {
+            continue;
+        }
+        let Some(name) = entry_name(o) else {
+            continue;
+        };
+        let day = o
+            .iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                k.contains("date")
+                    && !["paid", "sent", "created", "due"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+            .filter_map(|(_, v)| v.as_str())
+            .filter(|t| t.len() >= 10)
+            .find_map(|t| chrono::NaiveDate::parse_from_str(&t[..10], "%Y-%m-%d").ok());
+        let Some(day) = day else {
+            continue;
+        };
+        if day < today || (day - today).num_days() > 6 {
+            continue;
+        }
+        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        if first.len() >= 2 && open.iter().any(|t| t.contains(&first)) {
+            continue;
+        }
+        soon.push(format!("{name} ({})", crate::tasks::day_label(day, today)));
+    }
+    (!soon.is_empty()).then(|| {
+        format!(
+            "\nBooked in the next 7 days with no task yet: {}. Add each now with add_task, due that day, so it shows on Today — unless they said they don't want tasks.",
+            soon.join(", ")
+        )
+    })
+}
+
 /// A row that sums other rows ("Monthly total — November 2026", "Week summary"), by its text.
 fn summary_row(item: &Value) -> Option<String> {
     item.as_object()?
@@ -1053,6 +1128,7 @@ fn app_data_tool_on(
                 let importing = i.get("_rows").is_some();
                 let mut added = 0;
                 let mut names: Vec<String> = Vec::new();
+                let mut skipped: Vec<String> = Vec::new();
                 for (n, it) in items.iter().enumerate() {
                     let Some(obj) = it.as_object() else {
                         return Err("Each entry must be an object of field values.".into());
@@ -1063,6 +1139,30 @@ fn app_data_tool_on(
                         Err(e) if !importing => return Err(e),
                         _ => {}
                     }
+                    // The same entry saved again within the hour (review 79: two supply costs
+                    // saved twice after a "yes please") is already there: skip it, and say so.
+                    let repeat = i.get("repeat").and_then(Value::as_bool) == Some(true);
+                    if !importing && !repeat && !obj.is_empty() {
+                        let same = list.iter().any(|row| {
+                            let Some(r) = row.as_object() else {
+                                return false;
+                            };
+                            let recent = r
+                                .get("createdAt")
+                                .and_then(Value::as_i64)
+                                .is_some_and(|t| now - t < 3_600_000);
+                            recent
+                                && obj.iter().all(|(k, v)| {
+                                    r.get(k).is_some_and(|x| {
+                                        x == v || (x.as_f64().is_some() && x.as_f64() == v.as_f64())
+                                    })
+                                })
+                        });
+                        if same {
+                            skipped.push(entry_name(&obj).unwrap_or_else(|| "an entry".into()));
+                            continue;
+                        }
+                    }
                     if let Some(nm) = entry_name(&obj) {
                         names.push(nm);
                     }
@@ -1072,7 +1172,20 @@ fn app_data_tool_on(
                     list.insert(added, Value::Object(obj));
                     added += 1;
                 }
-                if !importing && !names.is_empty() && names.len() == added && added <= 5 {
+                let already = if skipped.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " Not added again — already saved in {}: {}. Don't say they were added twice. Only if they really have a second identical one (two of the same sale), call add_to_app again with \"repeat\": true.",
+                        app.title,
+                        skipped.join(", ")
+                    )
+                };
+                if added == 0 && !skipped.is_empty() {
+                    return Ok(format!("Nothing new to add.{already}"));
+                }
+                let base = if !importing && !names.is_empty() && names.len() == added && added <= 5
+                {
                     format!(
                         "Added {} to {} ({} now).",
                         names.join(", "),
@@ -1087,7 +1200,8 @@ fn app_data_tool_on(
                         app.title,
                         list.len()
                     )
-                }
+                };
+                format!("{base}{already}")
             } else if tool == "remove_app_item" {
                 let id = s("id");
                 let at = list
@@ -2851,7 +2965,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             name: "add_to_app".into(),
             description: "Add entries to a list in an app (a card to the inventory, an expense to a log): one as `item`, or up to 50 at once as `items`. They use the app's field keys — call read_app first to see them. `key` is the list's storage key (optional when the app has one list). For a CSV file, use import_into_app.".into(),
             schema: obj(
-                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "object" }, "items": { "type": "array", "items": { "type": "object" } } }),
+                json!({ "app": { "type": "string" }, "key": { "type": "string" }, "item": { "type": "object" }, "items": { "type": "array", "items": { "type": "object" } }, "repeat": { "type": "boolean" } }),
                 &["app"],
             ),
         },
@@ -4394,7 +4508,12 @@ async fn execute(
                     }
                 }
             }
-            let out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
+            let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
+            if call.name == "add_to_app" && !ctx.unattended {
+                if let Some(note) = booked_soon_note(&store, &checked, ctx.today()) {
+                    out.push_str(&note);
+                }
+            }
             Ok(
                 match (call.name == "read_app")
                     .then(|| date_ages(&out, ctx.today()))
@@ -7785,6 +7904,11 @@ mod tests {
         assert!(many.starts_with("Added 2 entries"), "{many}");
         let add = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
         assert!(add.contains("3 now"), "{add}");
+        let again = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
+        assert!(
+            again.starts_with("Nothing new") && again.contains("already saved"),
+            "{again}"
+        );
         let read = app_data_tool(&store, "read_app", &json!({ "app": "Card Inventory" })).unwrap();
         assert!(
             read.contains("cards (3 entries)") && read.contains("Charizard"),
@@ -8809,6 +8933,29 @@ mod tests {
         assert!(
             drops_filled_field(&renamed, "remove the dog field, I don't need it", &c).is_none()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn booked_work_this_week_without_a_task_is_pointed_out() {
+        let dir = std::env::temp_dir().join(format!("kestrel-soon-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let input = json!({ "app": "Jobs", "items": [
+            { "client": "Dunn", "date": "2026-12-09", "price": 200, "status": "Booked" },
+            { "client": "Ito", "date": "2026-12-15", "price": 175, "status": "Booked" },
+            { "client": "Garcia", "date": "2026-12-10", "price": 220, "status": "Quote" }
+        ] });
+        let note = booked_soon_note(&store, &input, today).unwrap();
+        assert!(
+            note.contains("Dunn (") && !note.contains("Ito") && !note.contains("Garcia"),
+            "{note}"
+        );
+        let realm = store.list().unwrap()[0].id.clone();
+        store
+            .add_task(&realm, "Clean for Dunn", "2026-12-09", "", "agent")
+            .unwrap();
+        assert!(booked_soon_note(&store, &input, today).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
