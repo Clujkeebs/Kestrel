@@ -1182,7 +1182,7 @@ fn app_data_tool_on(
                     wrong.dedup();
                     if !wrong.is_empty() {
                         return Err(format!(
-                            "{} has no field {}. Its fields are: {}. Add the entry again with these keys.",
+                            "{} has no field {}. Its fields are: {}. Add the entry again with these keys; anything they told you that has no field (like the day a deposit was paid) goes in the notes field, never dropped.",
                             app.title,
                             wrong.join(", "),
                             known
