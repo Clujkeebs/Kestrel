@@ -231,6 +231,84 @@ fn list_key(
     (lists.len() == 1).then(|| lists[0].clone())
 }
 
+/// The field keys their saved rows hold, and those a new app source no longer has.
+fn held_and_dropped<'a>(
+    rows: &'a [Value],
+    old_source: &str,
+    new_source: &str,
+) -> (Vec<&'a str>, Vec<&'a str>) {
+    let held: std::collections::BTreeSet<&'a str> = rows
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(|o| {
+            o.iter()
+                .filter(|(k, v)| {
+                    !k.starts_with('_')
+                        && k.as_str() != "id"
+                        && !v.is_null()
+                        && v.as_str() != Some("")
+                })
+                .map(|(k, _)| k.as_str())
+        })
+        .collect();
+    // Only the app's own fields: a key the app stamps by itself (the date a tick was set)
+    // was never a field to keep.
+    let has_key = |src: &str, k: &str| {
+        let squeezed: String = src.chars().filter(|c| !c.is_whitespace()).collect();
+        [
+            format!("key:\"{k}\""),
+            format!("key:'{k}'"),
+            format!("\"key\":\"{k}\""),
+            format!("key:`{k}`"),
+        ]
+        .iter()
+        .any(|p| squeezed.contains(p.as_str()))
+    };
+    let held: std::collections::BTreeSet<&'a str> = held
+        .into_iter()
+        .filter(|k| has_key(old_source, k))
+        .collect();
+    let gone: Vec<&'a str> = held
+        .iter()
+        .copied()
+        .filter(|k| !has_key(new_source, k))
+        .collect();
+    (held.into_iter().collect(), gone)
+}
+
+/// A rebuild that drops a field their entries fill in ("call the dog field Pup" renamed the key,
+/// and every owner box showed empty). Allowed when they asked to remove a field.
+fn drops_filled_field(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "create_app" {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    let old = store.app(s(&call.input, "name")).ok().flatten()?;
+    let data = store.app_data(&old.name).ok()?;
+    let key = list_key(&old, &data, "")?;
+    let rows: Vec<Value> = serde_json::from_str(data.get(&key)?).ok()?;
+    let source = plain_escapes(s(&call.input, "source"));
+    let (_, gone) = held_and_dropped(&rows, &old.source, &source);
+    let low = recent_asks.to_lowercase();
+    let asked = [
+        "remove",
+        "delete",
+        "drop",
+        "get rid of",
+        "don't need",
+        "do not need",
+        "no longer need",
+    ]
+    .iter()
+    .any(|w| low.contains(w));
+    (!gone.is_empty() && !asked).then(|| {
+        format!(
+            "Not saved: their entries fill in {}, and this version drops that key, so those boxes would show empty. To rename what they see, change the field's label and keep its key. Then call create_app again.",
+            gone.join(", ")
+        )
+    })
+}
+
 /// A rebuild that would hide their saved rows: the list moves to a new storage key, or most of
 /// the fields their rows hold vanish from the new source. Rows are matched by key, so either
 /// one shows an empty app (review 72: "0 lessons, Owed $0.00" after a rebuild).
@@ -256,39 +334,11 @@ fn rebuild_hides_rows(
             rows.len()
         ));
     }
-    let held: std::collections::BTreeSet<&str> = rows
-        .iter()
-        .filter_map(Value::as_object)
-        .flat_map(|o| {
-            o.iter()
-                .filter(|(k, v)| {
-                    !k.starts_with('_')
-                        && k.as_str() != "id"
-                        && !v.is_null()
-                        && v.as_str() != Some("")
-                })
-                .map(|(k, _)| k.as_str())
-        })
-        .collect();
-    let squeezed: String = new_source.chars().filter(|c| !c.is_whitespace()).collect();
-    let gone: Vec<&str> = held
-        .iter()
-        .copied()
-        .filter(|k| {
-            ![
-                format!("key:\"{k}\""),
-                format!("key:'{k}'"),
-                format!("\"key\":\"{k}\""),
-                format!("key:`{k}`"),
-            ]
-            .iter()
-            .any(|p| squeezed.contains(p.as_str()))
-        })
-        .collect();
+    let (held, gone) = held_and_dropped(&rows, &old.source, new_source);
     if held.len() >= 2 && gone.len() * 2 > held.len() {
         return Some(format!(
             "Not saved: their saved entries hold {}, and this version drops {} — the app would show them empty. Keep every existing field key (add new fields, don't rename) and call create_app again.",
-            held.iter().copied().collect::<Vec<_>>().join(", "),
+            held.join(", "),
             gone.join(", ")
         ));
     }
@@ -2090,6 +2140,71 @@ fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
 fn bare_build_question(text: &str) -> bool {
     let t = text.trim().trim_matches('*').trim().to_lowercase();
     t.len() <= 40 && t.contains("build it?") && !t.contains('\n')
+}
+/// A payment they recorded, switched off without them saying so: building a widget once
+/// marked two paid walks "not paid", and $110 of payments vanished. Allowed only when a recent
+/// message of theirs says it wasn't paid (or was a mistake).
+fn unasked_unpay(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "update_app_item" {
+        return None;
+    }
+    let changes = call.input.get("changes")?.as_object()?;
+    let (store, _) = ctx.memory.as_ref()?;
+    let id = s(&call.input, "id");
+    let row = store
+        .app_data(s(&call.input, "app"))
+        .ok()?
+        .values()
+        .filter_map(|v| serde_json::from_str::<Value>(v).ok())
+        .filter_map(|v| v.as_array().cloned())
+        .flatten()
+        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))?;
+    let paid_key = |k: &str| {
+        let k = k.to_lowercase();
+        (k.contains("paid") || k.contains("deposit") || k.contains("received") || k == "status")
+            && !k.contains("unpaid")
+            && !k.contains("date")
+    };
+    let truthy = |v: &Value| match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|n| n > 0.0),
+        Value::String(x) => {
+            let x = x.trim().to_lowercase();
+            x == "paid" || x == "paid in full" || x == "yes"
+        }
+        _ => false,
+    };
+    let undone = changes.iter().find(|(k, new)| {
+        paid_key(k)
+            && row.get(k.as_str()).is_some_and(truthy)
+            && !truthy(new)
+            // A smaller part payment is still a payment, but a status moved to "Unpaid" isn't.
+            && !matches!(new, Value::Number(n) if n.as_f64().is_some_and(|n| n > 0.0))
+    })?;
+    let low = recent_asks.to_lowercase();
+    let told = [
+        "didn't pay",
+        "did not pay",
+        "hasn't paid",
+        "has not paid",
+        "not paid",
+        "unpaid",
+        "never paid",
+        "bounced",
+        "refund",
+        "mistake",
+        "undo",
+        "take back",
+        "reversed",
+    ]
+    .iter()
+    .any(|w| low.contains(w));
+    (!told).then(|| {
+        format!(
+            "Not changed: that entry is recorded as paid (\"{}\"), and they haven't said it wasn't. Leave payments as they recorded them. If a total looks off, tell them which entries you think are wrong and ask.",
+            undone.0
+        )
+    })
 }
 
 /// "Change the title, nothing else" answered by rewriting the whole widget: refused, with the
@@ -4019,7 +4134,24 @@ async fn execute(
                             ask => ask.to_string(),
                         },
                     )
-                    .map(|w| format!("The {} widget is on the desktop{}. They can revert it from the menu bar.", spaced(&w.name), if w.version > 1 { " (updated)" } else { "" }))
+                    .map(|w| {
+                        let mut out = format!("The {} widget is on the desktop{}. They can revert it from the menu bar.", spaced(&w.name), if w.version > 1 { " (updated)" } else { "" });
+                        // A new one beside an old one that shows the same thing: Today showed
+                        // "Still owed $180" and "Still owed $310" at once.
+                        if w.version == 1 {
+                            let others: Vec<String> = store
+                                .widgets()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter(|o| o.name != w.name)
+                                .map(|o| spaced(&o.name))
+                                .collect();
+                            if !others.is_empty() {
+                                out.push_str(&format!(" This is a new widget: {} still show on Today too. If it replaces one of them, remove the old one with remove_widget now, and never call it \"updated\" or \"fixed\" while the old one is still there.", others.join(", ")));
+                            }
+                        }
+                        out
+                    })
                     .map_err(|e| e.to_string())
             } else {
                 store
@@ -4280,7 +4412,7 @@ async fn execute(
             };
             let before = totals(&store);
             let back = store.undo_app(&app.name).map_err(|e| e.to_string())?;
-            let mut out = format!("{} is back to version {}, as it was before its last change. Their saved entries were kept.", back.title, back.version);
+            let mut out = format!("{} is back to version {}, as it was before its last change. Their saved entries were kept. Don't redo the change: tell them it's back.", back.title, back.version);
             if let Some(line) = totals_change(before.as_deref(), totals(&store).as_deref()) {
                 out.push_str(&line);
             }
@@ -5639,7 +5771,27 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) = unasked_payment(call, &recent_asks, ctx) {
+            // "Done — both apps are back… Now I'll rename the field" redid what they had just
+            // asked to undo. An undo in this reply ends changes to the app for this reply.
+            if call.name == "create_app"
+                && (called.iter().any(|c| c == "undo_app")
+                    || turn
+                        .calls
+                        .iter()
+                        .take_while(|c| c.id != call.id)
+                        .any(|c| c.name == "undo_app"))
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not saved: you undid this app's last change in this reply because they asked. Don't redo it. Tell them it's back and stop.".into(),
+                    true,
+                ));
+                continue;
+            }
+            if let Some(why) = unasked_payment(call, &recent_asks, ctx)
+                .or_else(|| unasked_unpay(call, &recent_asks, ctx))
+                .or_else(|| drops_filled_field(call, &recent_asks, ctx))
+            {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -6685,11 +6837,50 @@ pub(crate) fn list_only_ask(ask: &str) -> bool {
     reads && !writes_words(&a)
 }
 
+/// A message that states money changing hands in a sentence that isn't the question.
+fn tells_payments(a: &str) -> bool {
+    let mut from = 0;
+    for (i, c) in a.char_indices() {
+        if matches!(c, '.' | '!' | '?' | '\n' | '—' | ';') {
+            let sentence = &a[from..i];
+            from = i + c.len_utf8();
+            if c == '?' {
+                continue;
+            }
+            let money = sentence.contains('$') || sentence.chars().any(|c| c.is_ascii_digit());
+            let pay = [
+                " paid",
+                "venmo",
+                "zelle",
+                "cash",
+                "sent me",
+                "gave me",
+                "got $",
+                "deposit",
+                "owes me",
+                "didn't pay",
+                "hasn't paid",
+            ]
+            .iter()
+            .any(|w| sentence.contains(w));
+            if money && pay {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// A question in chat that asks nothing to be done: "Did I buy that?", "Who still owes me?".
 /// ("Can you add Sam for Friday?" is a request, not a question.)
 pub(crate) fn plain_question(ask: &str) -> bool {
     let a = ask.trim().to_lowercase();
     if !a.ends_with('?') {
+        return false;
+    }
+    // "Ben paid me $60 and Erin $50 on Dec 6 — so what did I take in?" tells them something to
+    // record before asking: not a plain question (it refused to save the payments).
+    if tells_payments(&a) {
         return false;
     }
     let asks_for = [
@@ -7067,6 +7258,8 @@ mod tests {
         assert!(plain_question("Who still owes me?"));
         assert!(!plain_question("Can you put Sam in for Friday?"));
         assert!(!plain_question("Mark Lee as paid?"));
+        assert!(!plain_question("Ben paid me $60 and Erin $50 on Dec 6, and Hugo $20 on Dec 5 — I told you that. So what did I take in?"));
+        assert!(plain_question("How much has Ben paid me so far?"));
         assert!(
             summary_row(&json!({"item": "Monthly total — November 2026", "amount": 32.5}))
                 .is_some()
@@ -7882,6 +8075,68 @@ mod tests {
             json!({"app": "Sessions", "id": "n1", "changes": {"price": 0, "status": "Package"}}),
         );
         assert!(unasked_payment(&fix, "Yes please fix them", &c).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_recorded_payment_is_never_switched_off_unasked() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        store
+            .save_app("Walks", "Walks", "", r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"owner"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} />; }"#, "t")
+            .unwrap();
+        store
+            .set_app_data(
+                "Walks",
+                "walks",
+                Some(r#"[{"id":"w1","owner":"Ben Cole","price":60,"paid":true}]"#),
+            )
+            .unwrap();
+        let unpay = ToolCall {
+            id: "c".into(),
+            name: "update_app_item".into(),
+            input: json!({"app": "Walks", "id": "w1", "changes": {"paid": false}}),
+        };
+        let widget_ask =
+            "Make me a widget on Today that lists what each person owes. That $180 total is wrong";
+        assert!(unasked_unpay(&unpay, widget_ask, &c).is_some());
+        assert!(unasked_unpay(&unpay, "Ben's Venmo bounced, he hasn't paid", &c).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn renaming_a_filled_field_keeps_its_key() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        store
+            .save_app("Walks", "Walks", "", r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"dog",label:"Dog"},{key:"owner"},{key:"paid",type:"checkbox"}]} />; }"#, "t")
+            .unwrap();
+        store
+            .set_app_data(
+                "Walks",
+                "walks",
+                Some(
+                    r#"[{"id":"w1","dog":"Kona","owner":"Ben","paid":true,"paidOn":"2026-12-01"}]"#,
+                ),
+            )
+            .unwrap();
+        let build = |src: &str| ToolCall {
+            id: "c".into(),
+            name: "create_app".into(),
+            input: json!({"name": "Walks", "title": "Walks", "source": src}),
+        };
+        let renamed = build(
+            r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"pup",label:"Pup"},{key:"owner"},{key:"paid",type:"checkbox"}]} />; }"#,
+        );
+        let why = drops_filled_field(&renamed, "call the dog field Pup", &c).unwrap();
+        assert!(why.contains("dog"), "{why}");
+        let relabeled = build(
+            r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"dog",label:"Pup"},{key:"owner"},{key:"paid",type:"checkbox"}]} />; }"#,
+        );
+        assert!(drops_filled_field(&relabeled, "call the dog field Pup", &c).is_none());
+        assert!(
+            drops_filled_field(&renamed, "remove the dog field, I don't need it", &c).is_none()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
