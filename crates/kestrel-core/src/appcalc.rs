@@ -757,6 +757,12 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
             .and_then(Value::as_str)
             .and_then(|d| chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok())
     };
+    let received = |k: &str, l: &str| {
+        let t = format!("{k} {l}").to_lowercase();
+        (t.contains("paid") || t.contains("deposit") || t.contains("received"))
+            && !t.contains("unpaid")
+            && !is_profit_key(k)
+    };
     let mut lines = Vec::new();
     for (dk, dl) in &dates {
         let mut parts = Vec::new();
@@ -769,13 +775,13 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
                 ),
                 // Up to today only: a pickup next Saturday isn't money or profit yet (review
                 // 82: "this month" profit $1,405 counted every order still to come).
-                Box::new(|d: chrono::NaiveDate| d >= monday && d <= sunday && d <= today)
+                Box::new(|d: chrono::NaiveDate| d >= monday && d <= sunday)
                     as Box<dyn Fn(chrono::NaiveDate) -> bool>,
             ),
             (
                 format!("this month up to today ({})", today.format("%B")),
                 Box::new(|d: chrono::NaiveDate| {
-                    d.year() == today.year() && d.month() == today.month() && d <= today
+                    d.year() == today.year() && d.month() == today.month()
                 }),
             ),
         ] {
@@ -784,7 +790,11 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
                 .filter_map(|(mk, ml)| {
                     let n: f64 = rows
                         .iter()
-                        .filter(|r| day(r, dk).is_some_and(&keep))
+                        // Money already received (a deposit on next week's booking, review
+                        // 83) counts now; a price or profit only once its day has come.
+                        .filter(|r| {
+                            day(r, dk).is_some_and(|d| keep(d) && (received(mk, ml) || d <= today))
+                        })
                         .filter_map(|r| number(r.get(mk)))
                         .sum();
                     (n != 0.0).then(|| format!("{ml} {}", money(n)))
@@ -1968,6 +1978,14 @@ mod tests {
         assert!(
             paid.contains("this month up to today (December): Price $130.00, Amount paid $130.00"),
             "{s}"
+        );
+        // A deposit paid on a booking still to come is money in already (review 83).
+        let src2 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"}]} />"#;
+        let rows2 = r#"[{"client":"Ava","date":"2026-12-02","price":95,"deposit":0},{"client":"Eli","date":"2026-12-10","price":120,"deposit":30}]"#;
+        let s2 = period_sums(src2, rows2, today).unwrap();
+        assert!(
+            s2.contains("this month up to today (December): Price $95.00, Deposit $30.00"),
+            "{s2}"
         );
         // The inquiry (Dec 8) isn't booked work: nothing this week by groom date.
         assert!(

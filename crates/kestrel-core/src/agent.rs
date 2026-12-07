@@ -6868,15 +6868,20 @@ async fn rendered_after(
     name: &str,
     since: i64,
 ) -> Option<String> {
+    // Blank first is normal while its data loads: only a widget still blank at the end is.
+    let mut blank = false;
     for _ in 0..32 {
         if let Some((text, at)) = store.widget_text(name) {
             if at >= since {
-                return Some(text.chars().take(900).collect());
+                if !text.trim().is_empty() {
+                    return Some(text.chars().take(900).collect());
+                }
+                blank = true;
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    None
+    blank.then(String::new)
 }
 
 /// "I rebuilt both widgets" / "the app now counts part payments" said in a reply that called

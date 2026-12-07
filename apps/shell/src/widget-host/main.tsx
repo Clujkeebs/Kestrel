@@ -34,7 +34,7 @@ html.k-fill:not(.k-app) #root > * { width: var(--k-fill); min-width: 0; max-widt
 .k-glass { background: var(--color-raised); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.08), inset 0 1px 0 rgb(var(--k-hi) / 0.06); }
 html.k-app * { overflow-anchor: none; }
 html.k-empty #root > * { display: none; }
-html.k-empty #root::before { content: attr(data-empty); display: block; padding: 10px 12px; font-size: 12px; color: var(--color-mute); }
+html.k-empty #root::before { content: attr(data-empty); display: block; min-width: 220px; padding: 10px 12px; font-size: 12px; color: var(--color-mute); }
 .k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-mute); }
 .k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); outline: none; }
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
@@ -227,7 +227,9 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
         rootEl.dataset.empty = `${label || "This widget"} · nothing to show yet`;
         let lastBlank = false;
         // Its words, once they settle: Kestrel keeps them so an agent can read what it shows.
-        let lastText = "";
+        // null, not "": a widget that stays blank reports that too, so the agent that built it
+        // hears it shows nothing (review 83: a blank profit widget reported as "on your desktop").
+        let lastText: string | null = null;
         let textTimer = 0;
         const sendText = () => {
           window.clearTimeout(textTimer);
