@@ -1095,7 +1095,7 @@ fn app_data_tool_on(
                 ));
                 if let Some(sums) = crate::appcalc::period_sums(&app.source, v, today) {
                     out.push_str(&format!(
-                        "Worked out by Kestrel from these rows (quote these for \"this week\" or \"this month\"; never add rows up yourself):\n{sums}\n"
+                        "Worked out by Kestrel from these rows, up to today (quote these for \"this week\" or \"this month\"; never add rows up yourself; rows dated later are work still to come, never money in or profit yet):\n{sums}\n"
                     ));
                 }
                 if let Some((first, last)) = date_span(v) {
@@ -1184,6 +1184,17 @@ fn app_data_tool_on(
                     let mut obj = obj.clone();
                     // A file's rows keep what they say; what an agent writes must fit the app.
                     match fit_entry(&mut obj, &meta, today) {
+                        // One bad entry in a batch fails the batch: say which, and that nothing
+                        // went in, so the whole batch is sent again (not one entry per reply).
+                        Err(e) if !importing && items.len() > 1 => {
+                            return Err(format!(
+                                "Nothing was added. Entry {} of {} ({}): {e} Fix that entry and send all {} entries again in one call.",
+                                n + 1,
+                                items.len(),
+                                entry_name(&obj).unwrap_or_else(|| "unnamed".into()),
+                                items.len()
+                            ))
+                        }
                         Err(e) if !importing => return Err(e),
                         _ => {}
                     }
@@ -2751,6 +2762,36 @@ fn plan_first(
 }
 
 /// A request with several parts ("buy the domain, and grab the handle").
+/// How many entries a message lists: one per line that looks like a row ("- Maria, $120,
+/// Dec 9" or "2. Tom Reed …"), or one per "; "-separated part with an amount. 1 otherwise.
+fn asked_entries(ask: &str) -> usize {
+    let rows = |parts: Vec<&str>| {
+        parts
+            .iter()
+            .map(|l| l.trim())
+            .filter(|l| {
+                let marked = l.starts_with(['-', '*', '•'])
+                    || l.split_once(['.', ')']).is_some_and(|(n, _)| {
+                        !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit())
+                    });
+                marked && l.chars().any(|c| c.is_ascii_digit() || c == '$') && l.len() > 6
+            })
+            .count()
+    };
+    let lines = rows(ask.lines().collect());
+    if lines >= 2 {
+        return lines;
+    }
+    let parts = ask
+        .split(';')
+        .filter(|p| p.contains('$') && p.trim().len() > 6)
+        .count();
+    if parts >= 2 {
+        return parts;
+    }
+    1
+}
+
 fn compound(ask: &str) -> bool {
     let t = ask.to_lowercase();
     [" and ", ", ", "; ", "\n", " also ", " then ", " plus "]
@@ -5706,6 +5747,8 @@ pub async fn run(
     let mut calls_at_sendback = 0;
     // One line per action that succeeded this turn (for a reply cut off by the network).
     let mut done: Vec<String> = Vec::new();
+    // Entries sent to add_to_app this turn, to hold a reply that saved fewer than they listed.
+    let mut entries_sent = 0usize;
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
     // Apps whose data a call really changed this reply (titles), and whether the model was
@@ -6413,6 +6456,9 @@ pub async fn run(
                     let name = s(&call.input, "name");
                     out.push_str(&match rendered_after(store, name, started).await {
                         Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this), or tell them plainly it failed.", &text[7..]),
+                        // Review 82: an edit left it blank and the reply still said "Built it".
+                        Some(text) if text.trim().is_empty() => "\nOn their screen it now shows nothing at all (a blank box with \"Shows nothing since its last change\"). It isn't working, so never say it was built or changed: fix it now with create_widget (most often a field key or filter that matches no rows, or a value that crashed into nothing), then report what it shows; or tell them plainly it shows nothing and they can undo it.".to_string(),
+                        Some(text) if text.contains("$$") => format!("\nOn their screen it now shows:\n{text}\nIt shows \"$$\": money() already writes the $, so drop the extra \"$\" in front of it and fix it now with create_widget, then report what it shows."),
                         Some(text) if raw_iso_date(&text) => format!("\nOn their screen it now shows:\n{text}\nIt shows a raw date like 2026-12-07: write every date with shortDate() (\"Dec 7\") and fix it now with create_widget, then report what it shows."),
                         Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today() and written with shortDate()) with create_widget now, then report what it shows."),
                         Some(text) if text.contains("$0.00") && widget_period_sums(store, s(&call.input, "source"), ctx.today()).is_some() => format!("\nOn their screen it now shows:\n{text}\nIt shows $0.00, but Kestrel's own sums from the app's rows are:\n{}\nIf a number on it should match one of these, its filter or field keys are wrong: fix it now with create_widget (read_app shows the real keys), then report what it shows.", widget_period_sums(store, s(&call.input, "source"), ctx.today()).unwrap_or_default()),
@@ -6466,6 +6512,13 @@ pub async fn run(
                         wrote_apps.push(app.title.to_lowercase());
                     }
                 }
+            }
+            if !err && call.name == "add_to_app" {
+                entries_sent += call
+                    .input
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .map_or(1, Vec::len);
             }
             if !err {
                 done.push(
@@ -6524,6 +6577,22 @@ pub async fn run(
             let reports = reports.filter(|_| {
                 turn.calls.len() > 1 || turn.calls[0].name != "add_task" || !compound(&latest_ask)
             });
+            // Eight orders listed, one saved (review 82): the rest still need saving, so the
+            // model goes on instead of Kestrel calling it done.
+            let listed = asked_entries(&latest_ask);
+            let short = turn.calls.iter().any(|c| c.name == "add_to_app") && listed > entries_sent;
+            if short {
+                if let Some(r) = results.iter_mut().rev().find(|r| {
+                    turn.calls
+                        .iter()
+                        .any(|c| c.id == r.0 && c.name == "add_to_app")
+                }) {
+                    r.1.push_str(&format!(
+                        "\nTheir message seems to list {listed} entries and {entries_sent} went in. If any entry they listed isn't saved yet, add every missing one now in a single add_to_app call with `items`; if all are saved, just reply.",
+                    ));
+                }
+            }
+            let reports = reports.filter(|_| !short);
             if let Some(mut lines) = reports {
                 // Earlier steps did work too ("added 2 cards", then "built the widget"): the
                 // report covers the whole turn, not just the last step.
@@ -7205,8 +7274,18 @@ fn unbacked_app_claims(
             let tl = t.to_lowercase();
             // "Updated Noah's package" claims a change to the Packages app.
             let one = tl.strip_suffix('s').filter(|s| s.len() >= 4).unwrap_or(&tl);
+            // "Added the $140 purchase to Materials" for an app called "Materials & Costs".
+            let head = tl
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+                .filter(|w| w.len() >= 5 && tl.len() > w.len());
+            let named_head = head.is_some_and(|w| {
+                ["to ", "in ", "into "]
+                    .iter()
+                    .any(|p| sentence.contains(&format!("{p}{w}")))
+            });
             if tl.len() >= 3
-                && (sentence.contains(&tl) || sentence.contains(one))
+                && (sentence.contains(&tl) || sentence.contains(one) || named_head)
                 && !wrote.contains(&tl)
                 && !out.contains(t)
             {
@@ -7963,8 +8042,17 @@ fn stops_midway(text: &str) -> bool {
         "i'm going to",
         "now, let me",
         "then i'll",
+        // "I'll confirm the exact total labels … before building the widget." (review 82)
+        "before building",
+        "before i build",
+        "i'll confirm",
+        "i'll check",
+        "i'll first",
+        "first i'll",
     ];
-    ahead.iter().any(|k| last.contains(k)) || promises_action(&last)
+    // "Now the widgets:" — a heading for work that never came.
+    let dangling = last.ends_with(':') && last.len() < 60;
+    dangling || ahead.iter().any(|k| last.contains(k)) || promises_action(&last)
 }
 
 /// "Adding both now." / "I'll set that up." — a promise to act, then the turn ends with no
@@ -9289,7 +9377,37 @@ mod tests {
         ] {
             assert!(unbacked_app_claims(fine, &store, &[]).is_empty(), "{fine}");
         }
+        // Review 82: a two-word app named by its first word.
+        store
+            .save_app(
+                "Materials",
+                "Materials & Costs",
+                "box",
+                "export default function A(){return null}",
+                "t",
+            )
+            .unwrap();
+        assert_eq!(
+            unbacked_app_claims(
+                "Added the $140 wholesaler purchase to Materials (Dec 2).",
+                &store,
+                &[]
+            ),
+            ["Materials & Costs"]
+        );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_list_of_orders_is_counted() {
+        let ask = "Here are my orders:\n1. Maria Lopez, bouquet $120, pickup Dec 9\n2. Tom Reed, event $400, Dec 12\n- Janet Kim $220 Wed\nThanks";
+        assert_eq!(asked_entries(ask), 3);
+        assert_eq!(
+            asked_entries("Maria $120 Dec 9; Tom $400 Dec 12; Leo $90"),
+            3
+        );
+        assert_eq!(asked_entries("Add Maria, $120 bouquet, Dec 9"), 1);
+        assert_eq!(asked_entries("Build me an orders app"), 1);
     }
 
     #[tokio::test]
@@ -9803,6 +9921,10 @@ mod tests {
         ));
         assert!(!stops_midway("Built it. Want me to add a chart too?"));
         assert!(!stops_midway("All set: 3 tasks added."));
+        assert!(stops_midway(
+            "I'll confirm the exact total labels in both apps before building the widget."
+        ));
+        assert!(stops_midway("Set up your Orders app.\n\nNow the widgets:"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

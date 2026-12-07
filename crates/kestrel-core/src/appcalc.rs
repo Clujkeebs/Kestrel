@@ -763,17 +763,19 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
         for (name, keep) in [
             (
                 format!(
-                    "this week ({}–{})",
+                    "this week up to today ({}–{})",
                     monday.format("%b %-d"),
                     sunday.format("%b %-d")
                 ),
-                Box::new(|d: chrono::NaiveDate| d >= monday && d <= sunday)
+                // Up to today only: a pickup next Saturday isn't money or profit yet (review
+                // 82: "this month" profit $1,405 counted every order still to come).
+                Box::new(|d: chrono::NaiveDate| d >= monday && d <= sunday && d <= today)
                     as Box<dyn Fn(chrono::NaiveDate) -> bool>,
             ),
             (
-                format!("this month ({})", today.format("%B")),
+                format!("this month up to today ({})", today.format("%B")),
                 Box::new(|d: chrono::NaiveDate| {
-                    d.year() == today.year() && d.month() == today.month()
+                    d.year() == today.year() && d.month() == today.month() && d <= today
                 }),
             ),
         ] {
@@ -1960,11 +1962,11 @@ mod tests {
         let s = period_sums(src, rows, today).unwrap();
         let paid = s.lines().find(|l| l.starts_with("by Date paid")).unwrap();
         assert!(
-            paid.contains("this week (Dec 7–Dec 13): Price $75.00, Amount paid $75.00"),
+            paid.contains("this week up to today (Dec 7–Dec 13): Price $75.00, Amount paid $75.00"),
             "{s}"
         );
         assert!(
-            paid.contains("this month (December): Price $130.00, Amount paid $130.00"),
+            paid.contains("this month up to today (December): Price $130.00, Amount paid $130.00"),
             "{s}"
         );
         // The inquiry (Dec 8) isn't booked work: nothing this week by groom date.
