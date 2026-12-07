@@ -2064,7 +2064,7 @@ fn is_narration(sentence: &str) -> bool {
         "let's check ",
         "let's look ",
     ];
-    const ANY: [&str; 30] = [
+    const ANY: &[&str] = &[
         // Review 81: the checks and the rebuild steps, said out loud.
         "the validator",
         "i need to match",
@@ -2086,6 +2086,11 @@ fn is_narration(sentence: &str) -> bool {
         "computed expression",
         "the system needs",
         "i shouldn't set those",
+        // Review 85: "The duration field needs standard values."
+        "field needs standard",
+        "needs standard values",
+        "field needs a valid",
+        "reads live data",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -2116,6 +2121,8 @@ fn is_narration(sentence: &str) -> bool {
         || t.contains("re-read")
         || t.contains("read it first")
         || t.contains("rebuild")
+        || t.contains("check the app")
+        || t.contains("check your app")
         || t.contains("data access")
         || t.contains("access to your");
     START.iter().any(|p| t.starts_with(p))
@@ -6193,6 +6200,22 @@ pub async fn run(
                 ));
                 continue;
             }
+            // It did the work but its last words were "Adding all five now." (review 85): say
+            // what was really done, from Kestrel's own record of the calls.
+            let said = without_narration(&turn.text);
+            if did_tools && (said.trim().is_empty() || stops_midway(&said)) {
+                let mut lines: Vec<String> = Vec::new();
+                for l in done.iter().filter(|l| !l.starts_with("Done: ")) {
+                    if !lines.contains(l) && !text.contains(l.as_str()) {
+                        lines.push(l.clone());
+                    }
+                }
+                if !lines.is_empty() {
+                    let note = format!("\n\n{}", lines.join("\n"));
+                    events.text(&note);
+                    text.push_str(&note);
+                }
+            }
             return Ok((text, total));
         }
         // Budget brake between steps: never start another paid step past the realm's budget.
@@ -8779,6 +8802,11 @@ mod tests {
 
     #[test]
     fn loading_tools_is_machinery() {
+        assert!(is_narration("The duration field needs standard values."));
+        assert!(is_narration(
+            "I'll check the apps first so the widget reads live data correctly."
+        ));
+        assert!(!is_narration("Ivy still owes $90 for her Dec 4 lesson."));
         assert!(is_narration("I'll load the app tools first."));
         assert!(is_narration("I need to load your bookings."));
         assert!(!is_narration("I'll text Kim tomorrow if you want."));

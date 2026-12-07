@@ -50,6 +50,7 @@ Rules:
 - Building or changing a widget never changes the data in their apps.
 - A widget with no rows yet says so plainly (\"No cleanings yet\"), never \"All paid\", \"$0 owed\" or a checkmark as if something was checked.
 - A widget total of a worked-out field (profit, owed) adds up that field from the app's rows, never works it out again from other fields.
+- A deposit or payment saved in a Deposit or Paid field is money already in: never say it isn't recorded or offer to record it again. When you give money in for a period, say what it counts by in a few words (\"by the day it was paid\" or \"by lesson date\") and use Kestrel's worked-out sums; if your number differs from a total the app shows at its top, say why in one line.
 - Profit for a period (\"this month\", \"so far\") is the money taken in during it (deposits included) minus the costs during it, from every app that keeps costs (Materials, Supplies, Expenses). An app's own Profit total that leaves out costs kept in another app, or counts orders not picked up or paid yet, isn't it: say the real number and how you got it (\"$555 taken in − $140 flowers = $415\").
 - \"Listed at $30\" means its status is Listed; \"bought\" alone means In stock.
 - A deadline of theirs (\"my essay is due Wednesday\") goes on their task list with add_task, even when an app tracks it too.

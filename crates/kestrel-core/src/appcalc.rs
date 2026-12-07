@@ -1304,6 +1304,48 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
             ));
         }
     }
+    // A booked job with nothing paid owes its whole price (review 85: Zoe's booked lesson
+    // showed no Owed at all, so the Owed total and the Upcoming widget disagreed).
+    let mut unpaid = serde_json::Map::new();
+    for k in nums.keys() {
+        unpaid.insert(k.clone(), Value::from(0.0));
+    }
+    unpaid.insert(price.clone(), Value::from(1000.0));
+    let statuses: Vec<(String, String)> = select_options(source)
+        .into_iter()
+        .flat_map(|(k, opts)| opts.into_iter().map(move |o| (k.clone(), o)))
+        .filter(|(_, o)| {
+            let o = o.to_lowercase();
+            ["book", "confirm", "schedul", "upcoming"]
+                .iter()
+                .any(|w| o.contains(w))
+        })
+        .collect();
+    let mut cases: Vec<serde_json::Map<String, Value>> = vec![unpaid.clone()];
+    for (k, o) in statuses {
+        let mut r = unpaid.clone();
+        r.insert(k, Value::from(o));
+        cases.push(r);
+    }
+    for c in calcs(source).iter().filter(|c| is_owed_key(&c.key)) {
+        if !c.body.contains(price.as_str()) {
+            continue;
+        }
+        for r in &cases {
+            let v = value_of(c, r, &nums);
+            let blank = match &v {
+                Some(Value::String(t)) => t.trim().is_empty(),
+                Some(Value::Null) => true,
+                _ => false,
+            };
+            if blank {
+                return Some(format!(
+                    "Not saved: the \"{}\" formula leaves a booked $1,000 job with nothing paid blank, so it drops out of what's owed. Owed is the price minus everything paid for every row that isn't cancelled, e.g. Math.max(0, r.{price} - (r.deposit || 0) - (r.paid || 0)) with the app's real keys; keep every other field and total as it was.",
+                    c.key
+                ));
+            }
+        }
+    }
     None
 }
 
@@ -2085,6 +2127,18 @@ mod tests {
         assert!(no_name_field(bad).is_some());
         let good = r#"<Tracker fields={[{key:"item",label:"Item"},{key:"date",type:"date"},{key:"amount",type:"money"}]} />"#;
         assert!(no_name_field(good).is_none());
+    }
+
+    #[test]
+    fn owed_isnt_blank_for_a_booked_unpaid_job() {
+        let bad = r#"<Tracker fields={[{key:"student"},{key:"status",type:"select",options:["Booked","Done","Cancelled"]},{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Done" || r.deposit > 0 ? r.price - r.deposit : ""}]} />"#;
+        assert!(balance_formula_problem(bad).is_some());
+        let good = r#"<Tracker fields={[{key:"student"},{key:"status",type:"select",options:["Booked","Done","Cancelled"]},{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Cancelled" ? 0 : Math.max(0, r.price - r.deposit)}]} />"#;
+        assert!(
+            balance_formula_problem(good).is_none(),
+            "{:?}",
+            balance_formula_problem(good)
+        );
     }
 
     #[test]
