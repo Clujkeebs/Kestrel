@@ -718,7 +718,18 @@ export function Tracker({
                 return t[k];
               },
             });
-            const value = f.compute(proxy);
+            let value = f.compute(proxy);
+            // "price − deposit − paid" on a row where paid is blank or a tick box gives NaN, and
+            // the row showed no Owed at all (review 83: Dev's $25). Read those as 0 instead.
+            if (typeof value === "number" && Number.isNaN(value))
+              value = f.compute(
+                new Proxy(proxy, {
+                  get: (t, k: string) => {
+                    const v = t[k];
+                    return v === undefined || v === null || v === "" || typeof v === "boolean" ? 0 : v;
+                  },
+                }),
+              );
             r[f.key] = missing && typeof value === "number" ? "" : value;
           } catch {
             r[f.key] = "";
@@ -861,10 +872,14 @@ export function Tracker({
       /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) || (!!sumDef && isOwedKey(`${sumDef.key} ${sumDef.label ?? ""}`));
     const feeRow = (x: Record<string, unknown>) => owedTotal && !lateOnly && (feeOwed(x) ?? 0) > 0;
     // Money in counts part payments too (Brooks paid $100 of $140): the paid tick isn't the filter.
-    const moneyIn = /\b(received|collected|taken in|takings|cash in)\b/i.test(t.label);
     const paidKeyed = (k: string, v: unknown) => /paid/i.test(k) || typeof v === "boolean" || /^paid$/i.test(String(v));
     // Summing "Amount paid" alone would leave the deposits out: money in is both.
     const depositField = fields.some((f) => !f.compute && f.type === "money" && /deposit/i.test(`${f.key} ${f.label ?? ""}`));
+    // A bare "Paid" total beside a deposit field is money in too (review 83: "Paid $145" left
+    // $70 of deposits out, so the app, chat and widget showed three numbers).
+    const moneyIn =
+      /\b(received|collected|taken in|takings|cash in)\b/i.test(t.label) ||
+      (depositField && /^(total |amount )?paid( so far| to date)?$/i.test(t.label.trim()));
     const sumText = sumDef ? `${sumDef.key} ${sumDef.label ?? ""}` : "";
     if (moneyIn && paidIn && t.sum && sumDef && (!/deposit|paid/i.test(sumText) || (depositField && !/deposit/i.test(sumText)))) {
       const s = rows

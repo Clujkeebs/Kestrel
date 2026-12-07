@@ -1477,9 +1477,20 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         // payment on a $140 clean is money in, whatever the tick says.
         let money_in = {
             let l = label.to_lowercase();
+            // A bare "Paid" total beside a deposit field reads as money in too (review 83:
+            // "Paid $145" left $70 of deposits out, so app, chat and widget disagreed).
+            let bare_paid = [
+                "paid",
+                "total paid",
+                "amount paid",
+                "paid so far",
+                "paid to date",
+            ]
+            .contains(&l.trim());
             ["received", "collected", "taken in", "takings", "cash in"]
                 .iter()
                 .any(|w| l.contains(w))
+                || (bare_paid && paid.len() > 1)
         };
         if let Some(f) = sum_key
             .as_ref()
@@ -2017,6 +2028,14 @@ mod tests {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_bare_paid_total_counts_deposits_too() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"money"}]} totals={[{ label: "Paid", sum: "paid" }]} />"#;
+        let rows = r#"[{"client":"Ava","date":"2026-12-02","price":95,"paid":95},{"client":"Cara","date":"2026-12-05","price":110,"deposit":40},{"client":"Eli","date":"2026-12-10","price":120,"deposit":30}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$165.00");
     }
 
     #[test]
