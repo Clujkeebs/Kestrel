@@ -372,7 +372,9 @@ export type TotalDef = {
 
 /** A field where blank means none: a deposit, an amount paid, a discount, a tip. */
 function zeroWhenBlank(f: { key: string; label: string }): boolean {
-  return /deposit|paid|discount|tip|credit|adjust|extra|refund|fee|add.?on/i.test(`${f.key} ${f.label}`);
+  return /deposit|paid|discount|tip|credit|adjust|extra|refund|fee|add.?on|cost|suppl|expense|labou?r|helper|hours|mileage|material|wage/i.test(
+    `${f.key} ${f.label}`,
+  );
 }
 
 /** A tick box that's off, in words: "Final paid" → "Final not paid", "Deposit non-refundable" →

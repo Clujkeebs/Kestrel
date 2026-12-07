@@ -1362,6 +1362,109 @@ mod period_tests {
     }
 }
 
+/// A widget reading a total the app doesn't have (`t.Owed` when the app's total is "Balance
+/// owed"): the box would show nothing. Checked against the app's real total labels.
+fn unknown_totals(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    let mut rest = source;
+    while let Some(at) = rest.find("useAppTotals(") {
+        let before = &rest[..at];
+        rest = &rest[at + 13..];
+        let arg = rest.trim_start();
+        let Some(q) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            continue;
+        };
+        let Some(end) = arg[1..].find(q) else {
+            continue;
+        };
+        let asked = &arg[1..1 + end];
+        let app = find_app(store, asked)?;
+        let labels = crate::appcalc::total_labels(&app.source);
+        // `const t = useAppTotals("Events")` → read `t.X` / `t["X"]`; or `useAppTotals("Events").X`.
+        let var: String = before
+            .trim_end()
+            .strip_suffix('=')
+            .map(|b| {
+                b.trim_end()
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut read: Vec<String> = Vec::new();
+        let after_call = &arg[1 + end + 1..];
+        let mut probes: Vec<(usize, &str)> = Vec::new();
+        if let Some(close) = after_call.find(')') {
+            probes.push((0, &after_call[close + 1..]));
+        }
+        let mut uses = Vec::new();
+        if !var.is_empty() {
+            for (i, _) in source.match_indices(&format!("{var}.")) {
+                let ok_start = i == 0
+                    || !source[..i]
+                        .chars()
+                        .last()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+                if ok_start {
+                    uses.push(&source[i + var.len()..]);
+                }
+            }
+            for (i, _) in source.match_indices(&format!("{var}[")) {
+                let ok_start = i == 0
+                    || !source[..i]
+                        .chars()
+                        .last()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+                if ok_start {
+                    uses.push(&source[i + var.len()..]);
+                }
+            }
+        }
+        for (_, p) in probes.iter() {
+            uses.push(p);
+        }
+        for u in uses {
+            let label = if let Some(dot) = u.strip_prefix('.') {
+                dot.chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect::<String>()
+            } else if let Some(br) = u.strip_prefix('[') {
+                let br = br.trim_start();
+                let Some(q) = br.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+                    continue;
+                };
+                br[1..].split(q).next().unwrap_or("").to_string()
+            } else {
+                continue;
+            };
+            if !label.is_empty() && !labels.contains(&label) && !read.contains(&label) {
+                read.push(label);
+            }
+        }
+        if !read.is_empty() {
+            return Some(if labels.is_empty() {
+                format!(
+                    "Not saved: the widget reads the total {} from {}, which has no totals at its top, so the box would show nothing. Add that total to the app first (create_app with the same name and a totals entry), then build the widget.",
+                    read.join(", "),
+                    app.title
+                )
+            } else {
+                format!(
+                    "Not saved: the widget reads the total {} from {}, which has no such total, so the box would show nothing. Its totals are: {}. Read one of those exactly (t[\"{}\"]).",
+                    read.join(", "),
+                    app.title,
+                    labels.join(", "),
+                    labels[0]
+                )
+            });
+        }
+    }
+    None
+}
+
 fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
     let mut keys: Vec<String> = vec!["id".into(), "createdAt".into(), "updatedAt".into()];
     let mut apps = Vec::new();
@@ -3752,6 +3855,9 @@ async fn execute(
                 if let Some(why) = unknown_row_fields(&store, &source) {
                     return Err(why);
                 }
+                if let Some(why) = unknown_totals(&store, &source) {
+                    return Err(why);
+                }
                 if let Some(why) = all_time_total_for_a_period(&source) {
                     return Err(why);
                 }
@@ -5779,9 +5885,13 @@ fn draft_message(i: &Value) -> Result<String, String> {
         "subject": s(i, "subject").trim(),
         "body": body,
     });
+    let app = if channel == "email" {
+        "Mail"
+    } else {
+        "Messages"
+    };
     Ok(format!(
-        "KESTREL_DRAFT {card}\nShown to them as a card with a button that opens their {} app filled in; they press send. Don't repeat the message, and don't say it was sent.",
-        if channel == "email" { "Mail" } else { "Messages" }
+        "KESTREL_DRAFT {card}\nThe card is in the chat now, with a button that opens their {app} app filled in. Tell them in one line, speaking to them as \"you\": \"Tap Open in {app} to send it.\" Don't repeat the message, and don't say it was sent."
     ))
 }
 
@@ -8090,6 +8200,20 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
 
     fn recount_msg(store: &crate::realms::RealmStore, src: &str) -> String {
         recounts_app_total(store, src).unwrap_or_default()
+    }
+
+    #[test]
+    fn widgets_read_totals_the_app_really_has() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let app = r#"export default function A() { return <Tracker storageKey="events" fields={[{key:"client"},{key:"owed",label:"Balance owed",type:"money"}]} totals={[{ label: "Balance owed", sum: "owed" }]} />; }"#;
+        store.save_app("Events", "Events", "", app, "e").unwrap();
+        let bad = r#"const t = useAppTotals("Events"); return <Stat label="Owed" value={t.Owed ?? "$0.00"} />;"#;
+        let why = unknown_totals(&store, bad).unwrap();
+        assert!(why.contains("Balance owed"), "{why}");
+        let good = r#"const t = useAppTotals("Events"); return <Stat label="Owed" value={t["Balance owed"]} />;"#;
+        assert_eq!(unknown_totals(&store, good), None);
+        let inline = r#"<Stat value={useAppTotals("Events").Profit} />"#;
+        assert!(unknown_totals(&store, inline).is_some());
     }
 
     #[test]

@@ -216,7 +216,8 @@ fn number_fields(source: &str) -> std::collections::HashMap<String, bool> {
             let text = format!("{key} {label}").to_lowercase();
             let zero = [
                 "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund", "fee",
-                "addon", "add-on", "add on",
+                "addon", "add-on", "add on", "cost", "supplies", "supply", "expense", "labor",
+                "labour", "helper", "hours", "mileage", "material", "wage",
             ]
             .iter()
             .any(|w| text.contains(w));
@@ -1432,6 +1433,16 @@ mod tests {
         let rows = r#"[{"student":"Leo","date":"2026-12-01","status":"Done","price":70,"paid":0,"owed":70},{"student":"Leo","date":"2026-12-07","status":"Cancelled (fee)","price":45,"paid":0,"owed":45},{"student":"Ava","date":"2026-12-11","status":"Booked","price":45,"paid":0,"owed":45}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$115.00");
+    }
+
+    #[test]
+    fn no_helpers_means_no_labor_cost() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"guests",type:"number"},{key:"perHead",type:"money"},{key:"supplies",label:"Supplies cost",type:"money"},{key:"helpers",label:"Helpers",type:"number"},{key:"hours",label:"Helper hours",type:"number"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.guests * r.perHead - r.supplies - r.helpers * r.hours * 20}]} />"#;
+        let rows = r#"[{"client":"Nguyen","guests":25,"perHead":25,"supplies":250,"helpers":"","hours":""},{"client":"Lee","guests":"","perHead":22,"supplies":0}]"#;
+        let out: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(out[0]["profit"], 375);
+        // No headcount yet: profit waits for it, not "0 minus supplies".
+        assert!(out[1].get("profit").is_none_or(|p| p == "" || p.is_null()));
     }
 
     #[test]
