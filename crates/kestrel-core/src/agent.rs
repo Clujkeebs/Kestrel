@@ -856,6 +856,11 @@ fn app_data_tool_on(
                     "{k}{count}: {shown}{}\n",
                     if v.len() > 6000 { " …" } else { "" }
                 ));
+                if let Some((first, last)) = date_span(v) {
+                    out.push_str(&format!(
+                        "{k} covers {first} to {last}. Nothing is recorded before {first}: a question about earlier days (\"last month\") has no data here — say records start {first}, never $0 or a total for days that aren't recorded.\n"
+                    ));
+                }
             }
             Ok(out)
         }
@@ -1554,6 +1559,25 @@ fn fix_schedule(call: &ToolCall, said: &str) -> Option<ToolCall> {
         name: call.name.clone(),
         input,
     })
+}
+
+/// The first and last calendar dates (YYYY-MM-DD) among a list's rows.
+fn date_span(list_json: &str) -> Option<(String, String)> {
+    let rows = serde_json::from_str::<Value>(list_json).ok()?;
+    let mut dates: Vec<String> = rows
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(|o| o.iter())
+        .filter(|(k, _)| k.as_str() != "createdAt" && k.as_str() != "id")
+        .filter_map(|(_, v)| v.as_str())
+        .filter(|v| {
+            v.len() >= 10 && chrono::NaiveDate::parse_from_str(&v[..10], "%Y-%m-%d").is_ok()
+        })
+        .map(|v| v[..10].to_string())
+        .collect();
+    dates.sort();
+    Some((dates.first()?.clone(), dates.last()?.clone()))
 }
 
 /// A sentence that narrates the machinery instead of telling them something: "First let me see
@@ -6775,6 +6799,16 @@ mod tests {
             "Log that Ava paid $60 today, then tell me how much I've collected this month"
         ));
         assert!(!asks_something("Log that Ava paid $60 today"));
+    }
+
+    #[test]
+    fn a_list_says_where_its_records_start() {
+        let rows = r#"[{"client":"Kim","date":"2026-11-23","price":120},{"client":"Ana","date":"2026-12-04"},{"client":"Bo"}]"#;
+        assert_eq!(
+            date_span(rows),
+            Some(("2026-11-23".to_string(), "2026-12-04".to_string()))
+        );
+        assert_eq!(date_span(r#"[{"client":"Kim"}]"#), None);
     }
 
     #[test]
