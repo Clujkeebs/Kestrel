@@ -2133,6 +2133,16 @@ fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
     if ASKS.iter().any(|k| t.contains(k)) || t.trim().len() < 25 {
         return None;
     }
+    // Booked work they just told you about, due in the next 7 days ("Ali Tue Dec 8"), goes on
+    // Today without being asked (review 77 refused it).
+    let today = ctx.today();
+    let due = crate::tasks::resolve_due(s(&call.input, "due"), today)
+        .ok()
+        .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok());
+    let dated_ask = crate::tasks::named_day(latest_ask, today).is_some() || t.contains("tomorrow");
+    if dated_ask && due.is_some_and(|d| d >= today && d <= today + chrono::Duration::days(7)) {
+        return None;
+    }
     Some("Not added: their message didn't ask for a task. Do only what they asked; if a follow-up would help, offer it in one short line instead.".into())
 }
 
@@ -6097,6 +6107,25 @@ pub async fn run(
                     });
                 }
             }
+            // Put back: what it shows now, so it never says "check your desktop" (review 77).
+            if !err && call.name == "undo_widget" && !ctx.unattended {
+                if let Some((store, _)) = &ctx.memory {
+                    let want = s(&call.input, "name")
+                        .to_lowercase()
+                        .replace([' ', '-', '_'], "");
+                    let real = store
+                        .widgets()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find(|w| w.name.to_lowercase().replace([' ', '-', '_'], "") == want)
+                        .map(|w| w.name);
+                    if let Some(name) = real {
+                        if let Some(text) = rendered_after(store, &name, started).await {
+                            out.push_str(&format!("\nOn their screen it now shows:\n{text}"));
+                        }
+                    }
+                }
+            }
             did_tools |= !err;
             if !err
                 && matches!(
@@ -6421,6 +6450,38 @@ fn misquoted_totals(text: &str, totals: &[(String, String)]) -> Vec<(String, Str
             if lab.len() < 4 {
                 continue;
             }
+            // "Spent this month: $66.49" next to the app's all-time "Spent $107.49" is a
+            // different number, not a misquote (review 77 took the right one back).
+            const PERIODS: &[&str] = &[
+                "this month",
+                "this week",
+                "today",
+                "yesterday",
+                "this year",
+                "last month",
+                "last week",
+                "january",
+                "february",
+                "march",
+                "april",
+                "june",
+                "july",
+                "august",
+                "september",
+                "october",
+                "november",
+                "december",
+                " dec ",
+                " nov ",
+                "–",
+                " - ",
+            ];
+            if PERIODS
+                .iter()
+                .any(|p| l.contains(p) && !lab.contains(p) && !shown.to_lowercase().contains(p))
+            {
+                continue;
+            }
             let Some(real) = amount(shown) else { continue };
             let heads = [
                 format!("{lab}:"),
@@ -6468,7 +6529,21 @@ fn widgets_off_their_apps(store: &crate::realms::RealmStore, since: i64) -> Vec<
         .iter()
         .filter_map(|w| {
             let (text, at) = store.widget_text(&w.name)?;
-            (at >= since).then_some((w.name.clone(), text))
+            // A widget for a period ("this month", "Dec 7–13") isn't the app's all-time tile.
+            let l = text.to_lowercase();
+            let period = [
+                "this month",
+                "this week",
+                "today",
+                "month",
+                "week",
+                "–",
+                " - ",
+                "all time",
+            ]
+            .iter()
+            .any(|p| l.contains(p));
+            (at >= since && !period).then_some((w.name.clone(), text))
         })
         .flat_map(|(name, text)| {
             misquoted_totals(&label_value_lines(&text), &totals)
@@ -6608,13 +6683,32 @@ fn unbacked_app_claims(
 
 /// A message for them to send themselves: checked here, shown as a card with a button that
 /// opens their own Messages or Mail app. The first line marks it for the chat to render.
+/// "Hi, — You owe $130…" (review 77): a greeting with no name gets theirs, and the stray
+/// dash after it goes.
+fn greeted(body: &str, to: &str) -> String {
+    for g in ["Hi", "Hey", "Hello", "Dear"] {
+        if let Some(rest) = body.strip_prefix(g).and_then(|r| r.strip_prefix(',')) {
+            let rest = rest
+                .trim_start()
+                .trim_start_matches(['—', '–', '-'])
+                .trim_start();
+            if to.is_empty() {
+                return body.to_string();
+            }
+            return format!("{g} {to}, {rest}");
+        }
+    }
+    body.to_string()
+}
+
 fn draft_message(i: &Value) -> Result<String, String> {
     let channel = match s(i, "channel") {
         "email" => "email",
         _ => "text",
     };
-    let body = s(i, "body").trim();
     let to = s(i, "to").trim();
+    let body = greeted(s(i, "body").trim(), to);
+    let body = body.as_str();
     if body.is_empty() || to.is_empty() {
         return Err("A draft needs `to` (their name) and `body`.".into());
     }
@@ -6796,6 +6890,22 @@ mod widget_claim_tests {
             super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
             "Great. What do you wish would just happen on its own each week?"
         );
+    }
+
+    #[test]
+    fn a_nameless_greeting_gets_their_name() {
+        assert_eq!(
+            super::greeted("Hi, — You owe $130 for two mows.", "Mr Davis"),
+            "Hi Mr Davis, You owe $130 for two mows."
+        );
+        assert_eq!(super::greeted("Hi Ana, thanks!", "Ana"), "Hi Ana, thanks!");
+    }
+
+    #[test]
+    fn a_period_total_is_not_the_all_time_tile() {
+        let t = [("Spent".to_string(), "$107.49".to_string())];
+        assert!(super::misquoted_totals("Spent this month: $66.49", &t).is_empty());
+        assert_eq!(super::misquoted_totals("Spent: $66.49", &t).len(), 1);
     }
 
     #[test]
