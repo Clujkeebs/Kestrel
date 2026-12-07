@@ -35,6 +35,14 @@ import {
   Leaf,
   Flower2,
   Repeat2,
+  Gift,
+  Ticket,
+  MapPin,
+  Tag,
+  Layers,
+  Bookmark,
+  Boxes,
+  Shapes,
   type LucideIcon,
 } from "lucide-react";
 
@@ -57,6 +65,10 @@ const GLYPHS: [RegExp, LucideIcon][] = [
   [/lesson|class|course/i, BookOpen],
   [/patient|clinic|therap|health/i, Stethoscope],
   [/flower|floral|florist|bouquet|bloom/i, Flower2],
+  [/package|bundle|prepaid|pass\b|credits?\b/i, Ticket],
+  [/gift|voucher/i, Gift],
+  [/visit|route|location|address|site/i, MapPin],
+  [/price|rate|quote|estimate/i, Tag],
   [/subscri|membership|recurring|retainer/i, Repeat2],
   [/garden|lawn|plant|landscap/i, Leaf],
   [/build|construct|contractor|renovat/i, Hammer],
@@ -90,24 +102,31 @@ function hash(s: string): number {
   return h;
 }
 
-/** An app you built gets its own mark: a glyph that fits its name (or its initials) on its own color. */
 /** Glyphs that fit this name, best first. */
 function fits(name: string, title: string): LucideIcon[] {
   return GLYPHS.filter(([re]) => re.test(`${title} ${name}`)).map(([, g]) => g);
 }
 
 /** Each app its own glyph: when two apps would share one (Lessons and Students), the one later
- *  by name takes its next fit, or its initials. */
-function glyphFor(name: string, title: string, others: { name: string; title: string }[]): LucideIcon | undefined {
+ *  by name takes its next fit; nothing fits (or every fit is taken), a plain shape of its own,
+ *  never bare letters. */
+function glyphFor(name: string, title: string, others: { name: string; title: string }[]): LucideIcon {
   const taken = new Set<LucideIcon>();
+  const pick = (n: string, t: string) => {
+    const start = hash(n) % SPARE.length;
+    const spare = [...SPARE.slice(start), ...SPARE.slice(0, start)];
+    return fits(n, t).find((x) => !taken.has(x)) ?? spare.find((x) => !taken.has(x)) ?? spare[0]!;
+  };
   for (const o of [...others].sort((a, b) => a.name.localeCompare(b.name))) {
     if (o.name === name) break;
-    const g = fits(o.name, o.title).find((x) => !taken.has(x));
-    if (g) taken.add(g);
+    taken.add(pick(o.name, o.title));
   }
-  return fits(name, title).find((x) => !taken.has(x));
+  return pick(name, title);
 }
 
+const SPARE: LucideIcon[] = [Layers, Bookmark, Boxes, Shapes, ListChecks, Hash];
+
+/** An app you built gets its own mark: a glyph that fits its name, on its own color. */
 export function AppMark({ name, title, size }: { name: string; title: string; size: number }) {
   const apps = useForge(useShallow((s) => s.apps.map((a) => `${a.name}\u0000${a.title}`)));
   const Icon = glyphFor(
@@ -125,17 +144,7 @@ export function AppMark({ name, title, size }: { name: string; title: string; si
       className="grid shrink-0 place-items-center rounded-[26%] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14),inset_0_1px_0_rgb(255_255_255/0.18)]"
       style={{ width: size, height: size, background: bg }}
     >
-      {Icon ? (
-        <Icon style={{ width: size * 0.56, height: size * 0.56 }} strokeWidth={1.9} />
-      ) : (
-        <span className="font-semibold tracking-[-0.02em]" style={{ fontSize: size * 0.42 }}>
-          {title
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((x) => x.charAt(0).toUpperCase())
-            .join("")}
-        </span>
-      )}
+      <Icon style={{ width: size * 0.56, height: size * 0.56 }} strokeWidth={1.9} />
     </span>
   );
 }
