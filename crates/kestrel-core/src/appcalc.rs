@@ -1237,9 +1237,12 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
             out.push((label, money(s)));
             continue;
         }
+        // "Deposits received" sums money that really came in: a cancelled order's kept deposit
+        // is in it (review 75), a quote or an inquiry has none.
+        let kept_in = money_in && sum_key.as_ref().is_some_and(|f| paid.contains(f));
         let picked: Vec<_> = rows
             .iter()
-            .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r))
+            .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r) || kept_in && called_off(r))
             .filter(|r| !late_only || !owes_nothing(r))
             .filter(|r| {
                 wh.iter()
@@ -1633,6 +1636,14 @@ mod tests {
         assert_eq!(filled[0]["profit"], 50);
         assert_eq!(filled[1]["profit"], "");
         assert_eq!(filled[2]["profit"], "");
+    }
+
+    #[test]
+    fn deposits_received_keep_a_cancelled_orders_deposit() {
+        let src = r#"<Tracker fields={[{key:"who"},{key:"status",type:"select",options:["Inquiry","Confirmed","Cancelled"]},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{ label: "Deposits received", sum: "deposit" }]} />"#;
+        let rows = r#"[{"who":"Ana","status":"Confirmed","price":120,"deposit":60},{"who":"Marco","status":"Cancelled","price":200,"deposit":100},{"who":"Sara","status":"Inquiry","price":95,"deposit":0},{"who":"Tom","status":"Confirmed","price":90,"deposit":45,"paid":true}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$205.00");
     }
 
     #[test]

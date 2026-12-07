@@ -801,7 +801,10 @@ export function Tracker({
     const paidBox = fields.find(
       (f) => f.type === "checkbox" && /paid/i.test(`${f.key} ${f.label}`) && !/unpaid/i.test(`${f.key} ${f.label}`),
     );
-    const inOnly = !!paidBox && !t.where?.[paidBox.key] && /\b(revenue|income|earned|collected|received|takings)\b/i.test(t.label);
+    // A sum of the deposits or amounts paid is money in already: the paid tick isn't its filter.
+    const sumsPaid = !!t.sum && /deposit|paid/i.test(`${t.sum} ${fields.find((f) => f.key === t.sum)?.label ?? ""}`);
+    const inOnly =
+      !!paidBox && !sumsPaid && !t.where?.[paidBox.key] && /\b(revenue|income|earned|collected|received|takings)\b/i.test(t.label);
     // "Owed", "Unpaid", "Outstanding" on bookings: only visits that already happened. A dog
     // booked for next week doesn't owe anything yet.
     // Not when it's a balance after a deposit (an order picked up next week owes its balance
@@ -832,7 +835,13 @@ export function Tracker({
     }
     const picked = rows.filter(
       (x) =>
-        (wantsCancelled || feeRow(x) || !isCancelled(x)) &&
+        (wantsCancelled ||
+          feeRow(x) ||
+          !isCancelled(x) ||
+          // A cancelled order's kept deposit came in; a quote's never did.
+          (moneyIn &&
+            sumsPaid &&
+            Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show/i.test(v)))) &&
         Object.entries(t.where ?? {}).every(
           ([k, v]) => sameValue(x[k], v) || (feeRow(x) && fields.find((f) => f.key === k)?.type === "select"),
         ) &&

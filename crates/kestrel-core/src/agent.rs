@@ -4511,9 +4511,31 @@ async fn execute(
                             t.title, t.id
                         ));
                     }
+                    // "Bake Tom's cake (pickup Thu Dec 10)" saved due today (review 75): the
+                    // reply said Thursday, Today said today. Tell the model the day it saved.
+                    let today = ctx.today();
+                    let saved_on = chrono::NaiveDate::parse_from_str(&due, "%Y-%m-%d").ok();
+                    let words = format!("{title} {}", s(i, "notes"));
+                    let mismatch = crate::tasks::named_day(&words, today).filter(|named| {
+                        *named >= today
+                            && saved_on.is_some_and(|d| d > *named || d == today && *named != today)
+                    });
                     store
                         .add_task(&target, &title, &due, s(i, "notes"), "agent")
-                        .map(|t| format!("Added “{}” to their tasks (id {}).", t.title, t.id))
+                        .map(|t| {
+                            let when = saved_on
+                                .map(|d| format!(", due {}", crate::tasks::day_label(d, today)))
+                                .unwrap_or_default();
+                            let mut out = format!("Added “{}” to their tasks (id {}{when}).", t.title, t.id);
+                            if let Some(named) = mismatch {
+                                out.push_str(&format!(
+                                    " Its words name {}, but it is due {}: if that's the day it's for, move it there with move_task before you reply, and tell them the day it's really on.",
+                                    crate::tasks::day_label(named, today),
+                                    saved_on.map(|d| crate::tasks::day_label(d, today)).unwrap_or_default()
+                                ));
+                            }
+                            out
+                        })
                         .map_err(|e| e.to_string())
                 }
                 "list_tasks" => {
@@ -5368,6 +5390,7 @@ pub async fn run(
     let mut claim_checked = false;
     let mut quote_checked = false;
     let mut rebuild_checked = false;
+    let mut blocked_checked = false;
     // Widget changes this turn: whether one saved, and why the last refused one was refused.
     let mut widget_saved = false;
     let mut widget_refused: Option<String> = None;
@@ -5556,6 +5579,30 @@ pub async fn run(
                     events.text(note);
                     text.push_str(note);
                 }
+            }
+            // "The app won't let me update those rows" when no write was even tried (review
+            // 75): an invented block. Send it back once to really make the change.
+            if claims_blocked(&turn.text)
+                && !called.iter().any(|c| {
+                    matches!(
+                        c.as_str(),
+                        "add_to_app"
+                            | "update_app_item"
+                            | "remove_app_item"
+                            | "import_into_app"
+                            | "create_app"
+                            | "create_widget"
+                    )
+                })
+                && !blocked_checked
+                && step + 1 < MAX_STEPS
+            {
+                blocked_checked = true;
+                messages.push(text_message(
+                        "user",
+                        "[Kestrel system] Your reply says the app wouldn't let you make a change, but no change was tried in this reply: nothing refused it. Make the change now with the tool (update_app_item for an entry, add_to_app for a new one), then report what was saved. Only if the tool itself refuses, say what it said.",
+                    ));
+                continue;
             }
             // "Received: $740 — the app shows $740" while its tile reads $640: send it back once
             // to read the app and say what it really shows; then the real number goes under it.
@@ -6197,6 +6244,34 @@ async fn rendered_after(
 
 /// "I rebuilt both widgets" / "the app now counts part payments" said in a reply that called
 /// neither create_widget nor create_app: a rebuild that never happened.
+/// The reply says something stopped it from changing their data ("the app won't let me update
+/// those rows").
+fn claims_blocked(text: &str) -> bool {
+    let t = text.to_lowercase().replace('’', "'");
+    [
+        "won't let me",
+        "wouldn't let me",
+        "doesn't let me",
+        "didn't let me",
+        "isn't letting me",
+        "not letting me",
+        "won't allow me",
+        "doesn't allow me",
+        "isn't allowing",
+        "i'm blocked",
+        "i was blocked",
+        "unable to update",
+        "can't update",
+        "couldn't update",
+        "can't record",
+        "couldn't record",
+        "can't save",
+        "couldn't save",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
 fn claims_rebuild(text: &str) -> bool {
     text.to_lowercase().split(['.', '\n', '!']).any(|s| {
         !s.contains('?')
@@ -6600,6 +6675,15 @@ mod widget_claim_tests {
     }
 
     #[test]
+    fn a_block_it_never_hit_is_caught() {
+        assert!(claims_blocked(
+            "I'll record both payments now. The app won't let me update those rows."
+        ));
+        assert!(claims_blocked("I couldn’t save Ana's payment."));
+        assert!(!claims_blocked("Both payments saved. Still owed: $300."));
+    }
+
+    #[test]
     fn a_rebuild_said_but_not_done_is_caught() {
         assert!(super::claims_rebuild(
             "I rebuilt both widgets — the visit count now counts only actual cleans: 9, not 11."
@@ -6650,7 +6734,7 @@ mod widget_claim_tests {
         assert!(moved.contains("are now Owed $95"), "{moved}");
         assert!(super::totals_change(None, Some(was)).is_none());
     }
-    use super::{claims_widget_changed, draft_message, schedule_mismatch};
+    use super::{claims_blocked, claims_widget_changed, draft_message, schedule_mismatch};
     use serde_json::json;
 
     #[test]
@@ -6889,8 +6973,23 @@ fn tells_payments(a: &str) -> bool {
 /// A question in chat that asks nothing to be done: "Did I buy that?", "Who still owes me?".
 /// ("Can you add Sam for Friday?" is a request, not a question.)
 pub(crate) fn plain_question(ask: &str) -> bool {
-    let a = ask.trim().to_lowercase();
-    if !a.ends_with('?') {
+    let a = ask.trim().to_lowercase().replace('’', "'");
+    // "I think the $300 owed is wrong, I'm pretty sure it's $375" questions a number: check it
+    // and answer; it isn't a request to change their entries (review 75 edited a row).
+    let disputes = a.contains('$')
+        && [
+            "is wrong",
+            "looks wrong",
+            "isn't right",
+            "doesn't look right",
+            "pretty sure it's",
+            "pretty sure it is",
+            "i think it's",
+            "should be $",
+        ]
+        .iter()
+        .any(|w| a.contains(w));
+    if !a.ends_with('?') && !disputes {
         return false;
     }
     // "Ben paid me $60 and Erin $50 on Dec 6 — so what did I take in?" tells them something to
@@ -7286,6 +7385,10 @@ mod tests {
         assert!(!plain_question("Mark Lee as paid?"));
         assert!(!plain_question("Ben paid me $60 and Erin $50 on Dec 6, and Hugo $20 on Dec 5 — I told you that. So what did I take in?"));
         assert!(plain_question("How much has Ben paid me so far?"));
+        assert!(plain_question(
+            "I think the $300 owed is wrong, I'm pretty sure it's $375."
+        ));
+        assert!(!plain_question("The $300 owed is wrong, mark Jo as paid."));
         assert!(
             summary_row(&json!({"item": "Monthly total — November 2026", "amount": 32.5}))
                 .is_some()

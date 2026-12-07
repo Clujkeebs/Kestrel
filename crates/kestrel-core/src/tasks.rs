@@ -73,6 +73,69 @@ pub fn day_label(d: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
     }
 }
 
+/// A day a task's own words name ("pickup Thu Dec 10", "for Friday"): a month and day, else a
+/// weekday (the next one after today). None when it names no day.
+pub fn named_day(text: &str, today: chrono::NaiveDate) -> Option<chrono::NaiveDate> {
+    use chrono::Datelike;
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let lower = text.to_lowercase();
+    let words: Vec<String> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect();
+    for (i, w) in words.iter().enumerate() {
+        let Some(m) = MONTHS
+            .iter()
+            .position(|m| w.starts_with(m) && (w.len() == 3 || w.len() >= 4 && w.len() <= 9))
+        else {
+            continue;
+        };
+        // "may" alone is too often the word, not the month: only with a day number after it.
+        let day = words.get(i + 1).and_then(|d| {
+            d.trim_end_matches(|c: char| c.is_alphabetic())
+                .parse::<u32>()
+                .ok()
+        });
+        if let Some(d) = day.filter(|d| (1..=31).contains(d)) {
+            let mut y = today.year();
+            let mut date = chrono::NaiveDate::from_ymd_opt(y, m as u32 + 1, d)?;
+            // A day well behind us means next year's.
+            if date < today - chrono::Duration::days(60) {
+                y += 1;
+                date = chrono::NaiveDate::from_ymd_opt(y, m as u32 + 1, d)?;
+            }
+            return Some(date);
+        }
+    }
+    for w in &words {
+        if matches!(
+            w.as_str(),
+            "monday"
+                | "tuesday"
+                | "wednesday"
+                | "thursday"
+                | "friday"
+                | "saturday"
+                | "sunday"
+                | "mon"
+                | "tue"
+                | "wed"
+                | "thu"
+                | "fri"
+                | "sat"
+                | "sun"
+        ) {
+            return resolve_due(w, today)
+                .ok()
+                .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok());
+        }
+    }
+    None
+}
+
 pub fn resolve_due(raw: &str, today: chrono::NaiveDate) -> Result<String, RealmError> {
     use chrono::{Datelike, Duration, Weekday};
     let t = raw.trim().to_lowercase();
@@ -425,6 +488,23 @@ pub fn is_setup_chore(title: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_task_names_its_own_day() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let d = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d);
+        assert_eq!(
+            named_day("Bake Tom's cake (pickup Thu Dec 10)", today),
+            d(2026, 12, 10)
+        );
+        assert_eq!(
+            named_day("Deliver order for Friday", today),
+            d(2026, 12, 11)
+        );
+        assert_eq!(named_day("Order flour Jan 3rd", today), d(2027, 1, 3));
+        assert_eq!(named_day("You may need more butter", today), None);
+        assert_eq!(named_day("Call Ana", today), None);
+    }
+
     #[test]
     fn day_label_adds_the_year_only_when_it_differs() {
         let d = |s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
