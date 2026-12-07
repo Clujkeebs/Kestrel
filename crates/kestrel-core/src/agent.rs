@@ -6993,6 +6993,29 @@ mod widget_claim_tests {
         ));
     }
 
+    #[test]
+    fn a_second_box_for_the_same_view_is_spotted() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        store
+            .apply_widget(
+                "ThisMonth",
+                "import React from \"react\"; import { useAppData, inThisMonth } from \"@kestrel/widget-sdk\"; export default function W() { const r = useAppData(\"Groomings\", \"rows\", []).filter((x) => inThisMonth(x.date)); return <div>{r.length}</div>; }",
+                "t",
+            )
+            .unwrap();
+        let same = "const r = useAppData(\"Groomings\", \"rows\", []).filter((x) => inThisMonth(x.paid_on));";
+        assert_eq!(
+            super::same_view_widget(&store, "MonthSnapshot", same).as_deref(),
+            Some("ThisMonth")
+        );
+        let week =
+            "const r = useAppData(\"Groomings\", \"rows\", []).filter((x) => inThisWeek(x.date));";
+        assert!(super::same_view_widget(&store, "Week", week).is_none());
+        let other =
+            "const r = useAppData(\"Expenses\", \"rows\", []).filter((x) => inThisMonth(x.date));";
+        assert!(super::same_view_widget(&store, "Costs", other).is_none());
+    }
+
     #[tokio::test]
     async fn a_widget_change_reports_what_the_screen_shows() {
         let store = crate::realms::RealmStore::in_memory().unwrap();
