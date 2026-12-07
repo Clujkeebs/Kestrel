@@ -1117,7 +1117,7 @@ fn app_data_tool_on(
                 ));
                 if let Some(sums) = crate::appcalc::period_sums(&app.source, v, today) {
                     out.push_str(&format!(
-                        "Worked out by Kestrel from these rows, up to today (quote these for \"this week\" or \"this month\"; never add rows up yourself; rows dated later are work still to come, never money in or profit yet):\n{sums}\n"
+                        "Worked out by Kestrel from these rows, up to today (quote these for \"this week\" or \"this month\"; never add rows up yourself; rows dated later are work still to come, never money in or profit yet; for \"how much came in\" quote the money in line):\n{sums}\n"
                     ));
                 }
                 if let Some((first, last)) = date_span(v) {

@@ -839,6 +839,43 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
             lines.push(format!("by {dl}: {}", parts.join(" · ")));
         }
     }
+    // One "money in" figure, counted the way the app's Paid total counts it: every deposit and
+    // payment, on the day it was paid where a paid date is kept, else on the job's own date
+    // (review 85: chat said $60 came in from one "date paid" line while the app showed $100).
+    let got: Vec<&(String, String)> = amounts.iter().filter(|(k, l)| received(k, l)).collect();
+    let paid_day = dates.iter().find(|(k, l)| {
+        let t = format!("{k} {l}").to_lowercase();
+        t.contains("paid") || t.contains("received")
+    });
+    let job_day = dates.iter().find(|d| Some(*d) != paid_day);
+    if !got.is_empty() && (paid_day.is_some() || job_day.is_some()) {
+        let when = |r: &&serde_json::Map<String, Value>| {
+            paid_day
+                .and_then(|(k, _)| day(r, k))
+                .or_else(|| job_day.and_then(|(k, _)| day(r, k)))
+        };
+        let sum_in = |keep: &dyn Fn(chrono::NaiveDate) -> bool| -> f64 {
+            rows.iter()
+                .filter(|r| when(r).is_some_and(keep))
+                .map(|r| {
+                    got.iter()
+                        .filter_map(|(k, _)| number(r.get(k)))
+                        .sum::<f64>()
+                })
+                .sum()
+        };
+        let week = sum_in(&|d| d >= monday && d <= sunday);
+        let month = sum_in(&|d| d.year() == today.year() && d.month() == today.month());
+        if week != 0.0 || month != 0.0 {
+            lines.push(format!(
+                "money in (every deposit and payment: {}; by the day paid where kept, else the job's date): this week {} · this month ({}) {}",
+                got.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join(" + "),
+                money(week),
+                today.format("%B"),
+                money(month)
+            ));
+        }
+    }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
@@ -2081,6 +2118,11 @@ mod tests {
             paid.contains("this month up to today (December): Price $130.00, Amount paid $130.00"),
             "{s}"
         );
+        // One money-in line, like the app's Paid total (review 85).
+        let src3 = r#"<Tracker fields={[{key:"student"},{key:"date",label:"Lesson date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"amount_paid",label:"Amount paid",type:"money"},{key:"paid_on",label:"Date paid",type:"date"}]} />"#;
+        let rows3 = r#"[{"student":"Lena","date":"2026-12-01","price":60,"amount_paid":60,"paid_on":"2026-12-01"},{"student":"Max","date":"2026-12-02","price":60,"deposit":20},{"student":"Sam","date":"2026-12-09","price":60,"deposit":20},{"student":"Zoe","date":"2026-12-10","price":60}]"#;
+        let s3 = period_sums(src3, rows3, today).unwrap();
+        assert!(s3.contains("this month (December) $100.00"), "{s3}");
         // A deposit paid on a booking still to come is money in already (review 83).
         let src2 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"}]} />"#;
         let rows2 = r#"[{"client":"Ava","date":"2026-12-02","price":95,"deposit":0},{"client":"Eli","date":"2026-12-10","price":120,"deposit":30}]"#;
