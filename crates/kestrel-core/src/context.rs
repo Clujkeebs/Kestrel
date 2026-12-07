@@ -28,7 +28,13 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
     (
         "build",
         "build or change an app or a desktop widget",
-        &["create_app", "create_widget", "remove_widget", "undo_app"],
+        &[
+            "create_app",
+            "create_widget",
+            "remove_widget",
+            "undo_app",
+            "undo_widget",
+        ],
     ),
     (
         "appdata",

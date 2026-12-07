@@ -489,6 +489,17 @@ pub fn is_setup_chore(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn lessons_for_different_people_are_different_tasks() {
+        assert!(!same_task("Kim's 60-min lesson", "Tom's 60-min lesson"));
+        assert!(!same_task("Lesson with Sofia", "Lesson with Maya"));
+        assert!(same_task("Kim's 60-min lesson", "Kim's 60 min lesson"));
+        assert!(same_task(
+            "Set a price for the 12oz planters",
+            "Price the 12oz planters"
+        ));
+    }
+
+    #[test]
     fn a_task_names_its_own_day() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         let d = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d);
@@ -889,7 +900,82 @@ pub(crate) fn content_words(t: &str) -> std::collections::BTreeSet<String> {
 
 /// Two titles that ask for the same thing ("Set a price for the 12oz planters" and
 /// "Price the 12oz planters"): same content words, ignoring filler and plurals.
+/// Names in a title: capitalised words after the first, and any "X's", leaving out months,
+/// days and words that are often capitalised ("Kim's 60-min lesson" → {kim}).
+fn names_in(t: &str) -> std::collections::BTreeSet<String> {
+    const NOT: &[&str] = &[
+        "jan",
+        "january",
+        "feb",
+        "february",
+        "mar",
+        "march",
+        "apr",
+        "april",
+        "may",
+        "jun",
+        "june",
+        "jul",
+        "july",
+        "aug",
+        "august",
+        "sep",
+        "sept",
+        "september",
+        "oct",
+        "october",
+        "nov",
+        "november",
+        "dec",
+        "december",
+        "mon",
+        "monday",
+        "tue",
+        "tues",
+        "tuesday",
+        "wed",
+        "wednesday",
+        "thu",
+        "thur",
+        "thurs",
+        "thursday",
+        "fri",
+        "friday",
+        "sat",
+        "saturday",
+        "sun",
+        "sunday",
+        "i",
+        "am",
+        "pm",
+        "today",
+        "tomorrow",
+    ];
+    let words: Vec<&str> = t
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| {
+            let poss = w.ends_with("'s") || w.ends_with("’s");
+            let base = w.trim_end_matches("'s").trim_end_matches("’s");
+            let cap = base.chars().next().is_some_and(char::is_uppercase)
+                && base.chars().skip(1).all(char::is_lowercase);
+            ((poss || i > 0) && cap).then(|| base.to_lowercase())
+        })
+        .filter(|w| w.len() > 1 && !NOT.contains(&w.as_str()))
+        .collect()
+}
+
 pub fn same_task(a: &str, b: &str) -> bool {
+    // "Kim's 60-min lesson" and "Tom's 60-min lesson" share every word but the person: two
+    // tasks (review 76 moved Kim's three times instead of adding the others).
+    let (na, nb) = (names_in(a), names_in(b));
+    if !na.is_empty() && !nb.is_empty() && na.is_disjoint(&nb) {
+        return false;
+    }
     let (x, y) = (content_words(a), content_words(b));
     if x.is_empty() || y.is_empty() {
         return a.trim().eq_ignore_ascii_case(b.trim());

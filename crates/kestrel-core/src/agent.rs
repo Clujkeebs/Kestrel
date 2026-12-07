@@ -2695,7 +2695,7 @@ fn risk_of(name: &str) -> Risk {
         "create_agent" | "create_realm" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         // They asked to go back; their entries are kept and the change is in history.
-        "undo_app" => Risk::Create,
+        "undo_app" | "undo_widget" => Risk::Create,
         // Deletes the app and its data for good.
         "remove_app" => Risk::High,
         // One entry gone from their app: always asked first (see `decision`).
@@ -2983,6 +2983,11 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 }),
                 &["patch"],
             ),
+        },
+        ToolSpec {
+            name: "undo_widget".into(),
+            description: "Put one of their desktop widgets back to how it was before its last change, when they ask to undo it or see the old version. `name` is the widget's name. Never rebuild it instead.".into(),
+            schema: obj(json!({ "name": { "type": "string" } }), &["name"]),
         },
         ToolSpec {
             name: "remove_widget".into(),
@@ -3467,6 +3472,7 @@ fn summary(c: &ToolCall) -> String {
         "remove_widget" => format!("Remove desktop widget {}", spaced(s(i, "name"))),
         "remove_app" => format!("Delete the app {} and everything saved in it", s(i, "app")),
         "undo_app" => format!("Undo the last change to {}", s(i, "app")),
+        "undo_widget" => format!("Undo the last change to widget {}", spaced(s(i, "name"))),
         "propose_rule" => format!(
             "Draft rule card: {}",
             s(i, "title").chars().take(80).collect::<String>()
@@ -4395,6 +4401,32 @@ async fn execute(
                 .ok_or_else(|| format!("There's no app called {}.", s(i, "app")))?;
             store.remove_app(&app.name).map_err(|e| e.to_string())?;
             Ok(format!("Deleted {} and its data.", app.title))
+        }
+        "undo_widget" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Widgets aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err("Needs you: undoing a change to their widget needs them. List it under Needs you instead.".into());
+            }
+            let want = s(i, "name").to_lowercase().replace([' ', '-', '_'], "");
+            let last = store
+                .mutations(500)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|m| {
+                    m.status == "applied"
+                        && m.widget.to_lowercase().replace([' ', '-', '_'], "") == want
+                })
+                .ok_or_else(|| {
+                    format!("{} has no earlier change to undo.", spaced(s(i, "name")))
+                })?;
+            let name = store.undo_mutation(last.id).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{} is back to how it was before its last change. Don't rebuild or change it again: tell them it's back, and what it shows now if you know.",
+                spaced(&name)
+            ))
         }
         "undo_app" => {
             let (store, _) = ctx
@@ -5828,6 +5860,22 @@ pub async fn run(
             }
             // "Done — both apps are back… Now I'll rename the field" redid what they had just
             // asked to undo. An undo in this reply ends changes to the app for this reply.
+            // The same for a widget they asked to put back (review 76 rebuilt it instead).
+            if call.name == "create_widget"
+                && (called.iter().any(|c| c == "undo_widget")
+                    || turn
+                        .calls
+                        .iter()
+                        .take_while(|c| c.id != call.id)
+                        .any(|c| c.name == "undo_widget"))
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not saved: you undid this widget's last change in this reply because they asked. Don't rebuild it. Tell them it's back and stop.".into(),
+                    true,
+                ));
+                continue;
+            }
             if call.name == "create_app"
                 && (called.iter().any(|c| c == "undo_app")
                     || turn
@@ -6268,6 +6316,11 @@ fn claims_blocked(text: &str) -> bool {
         "couldn't record",
         "can't save",
         "couldn't save",
+        "can't fix that",
+        "can't fix the",
+        "can't fix it myself",
+        "can't change what",
+        "can't change the app's",
     ]
     .iter()
     .any(|w| t.contains(w))
