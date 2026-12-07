@@ -633,6 +633,17 @@ export function Tracker({
             r[f.key] = 0;
             continue;
           }
+          // A quote hasn't made anything, and a cancelled job's price never came in: its profit
+          // is blank, not price minus materials (mirrors appcalc::fill).
+          if (
+            /profit|margin|\bnet\b/i.test(f.key) &&
+            Object.values(x).some(
+              (v) => typeof v === "string" && /^(quote|quoted|quote sent|estimate|declined|lost|not booked|cancel+ed)$/i.test(v.trim()),
+            )
+          ) {
+            r[f.key] = "";
+            continue;
+          }
           try {
             // A sum that needs a number nobody entered yet (profit before a sale price) is
             // blank, not "0 minus what you paid".

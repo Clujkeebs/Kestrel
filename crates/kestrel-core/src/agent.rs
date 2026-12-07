@@ -2693,7 +2693,9 @@ fn risk_of(name: &str) -> Risk {
         // Drafting a rule changes nothing until the operator approves it.
         "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
         "create_agent" | "create_realm" => Risk::Create,
-        "move_to_trash" | "remove_widget" | "undo_app" => Risk::Modify,
+        "move_to_trash" | "remove_widget" => Risk::Modify,
+        // They asked to go back; their entries are kept and the change is in history.
+        "undo_app" => Risk::Create,
         // Deletes the app and its data for good.
         "remove_app" => Risk::High,
         // One entry gone from their app: always asked first (see `decision`).
@@ -3158,6 +3160,11 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
         "improve",
         "column",
         "field",
+        "rename",
+        "call it",
+        "call the",
+        " instead",
+        "label",
         "track",
         "remind me every",
         "yes",
@@ -5964,6 +5971,7 @@ pub async fn run(
                 if let Some((store, _)) = &ctx.memory {
                     let name = s(&call.input, "name");
                     out.push_str(&match rendered_after(store, name, started).await {
+                        Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this), or tell them plainly it failed.", &text[7..]),
                         Some(text) => format!("\nOn their screen it now shows:\n{text}\nReport only what it shows. If that isn't what they asked for, it isn't fixed: say so, or fix it."),
                         None => "\nNo screen has drawn it yet, so you haven't seen what it shows: don't quote its lines or numbers as if you had.".to_string(),
                     });
@@ -6530,6 +6538,13 @@ fn claims_widget_changed(text: &str) -> bool {
 #[cfg(test)]
 mod widget_claim_tests {
 
+    #[test]
+    fn a_closing_promise_is_stopping_midway() {
+        assert!(super::stops_midway(
+            "Both have the same problem: a component that doesn't exist.\n\nI'll fix both widgets."
+        ));
+    }
+
     #[tokio::test]
     async fn a_widget_change_reports_what_the_screen_shows() {
         let store = crate::realms::RealmStore::in_memory().unwrap();
@@ -7065,6 +7080,17 @@ fn promises_action(t: &str) -> bool {
         "let me make",
         "i'll write",
         "let me write",
+        "i'll fix",
+        "i will fix",
+        "let me fix",
+        "i'll update",
+        "let me update",
+        "i'll rebuild",
+        "let me rebuild",
+        "i'll record",
+        "let me record",
+        "i'll change",
+        "let me change",
         "doing it now",
         "adding it now",
         "adding them now",
@@ -7870,6 +7896,15 @@ mod tests {
         assert!(
             unasked_rebuild(&app, "add a phone column to Appointments", &c).is_none(),
             "asked to change: allowed"
+        );
+        assert!(
+            unasked_rebuild(
+                &app,
+                "In the Appointments app, call Customer 'Client' instead.",
+                &c
+            )
+            .is_none(),
+            "a rename is a change"
         );
         assert!(
             unasked_rebuild(&app, "booking reminders — write one for Max", &c).is_some(),

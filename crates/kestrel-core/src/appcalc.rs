@@ -636,6 +636,32 @@ fn money_value(n: f64) -> Value {
     }
 }
 
+/// A worked-out profit, margin or net figure.
+fn is_profit_key(k: &str) -> bool {
+    let k = k.to_lowercase();
+    k.contains("profit") || k.contains("margin") || (k.contains("net") && !k.contains("network"))
+}
+
+/// A row that isn't work done: only quoted, declined, or called off.
+fn not_done_work(row: &serde_json::Map<String, Value>) -> bool {
+    row.values().any(|v| {
+        v.as_str().is_some_and(|t| {
+            matches!(
+                t.trim().to_lowercase().as_str(),
+                "quote"
+                    | "quoted"
+                    | "quote sent"
+                    | "estimate"
+                    | "declined"
+                    | "lost"
+                    | "not booked"
+                    | "cancelled"
+                    | "canceled"
+            )
+        })
+    })
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -668,6 +694,15 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
             if nothing_owed && is_owed_key(&c.key) {
                 if obj.get(&c.key) != Some(&Value::from(0)) {
                     obj.insert(c.key.clone(), Value::from(0));
+                    changed = true;
+                }
+                continue;
+            }
+            // A quote hasn't made anything yet, and a cancelled job's price never came in:
+            // "profit $2,400" on a quote (review 74) read as money made. Blank, not a guess.
+            if is_profit_key(&c.key) && not_done_work(obj) {
+                if obj.get(&c.key) != Some(&Value::from("")) {
+                    obj.insert(c.key.clone(), Value::from(""));
                     changed = true;
                 }
                 continue;
@@ -1506,6 +1541,16 @@ mod tests {
         assert_eq!(filled[0]["price"], 90);
         assert_eq!(filled[1]["price"], 140);
         assert_eq!(filled[2]["price"], 30);
+    }
+
+    #[test]
+    fn a_quote_or_cancelled_job_has_no_profit() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"status",type:"select",options:["Quote","Booked","Done","Cancelled"]},{key:"price",type:"money"},{key:"materials",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.price - r.materials}]} />"#;
+        let rows = r#"[{"client":"Lee","status":"Done","price":1200,"materials":340},{"client":"Priya","status":"Quote","price":600,"materials":0},{"client":"Mike","status":"Cancelled","price":350,"materials":45}]"#;
+        let filled: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(filled[0]["profit"], 860);
+        assert_eq!(filled[1]["profit"], "");
+        assert_eq!(filled[2]["profit"], "");
     }
 
     #[test]

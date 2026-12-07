@@ -130,6 +130,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           break;
         case "error":
           setError(String(m.message).slice(0, 300));
+          // The agent that just built it reads this: a crash is never reported as "built fine".
+          void mutationsApi.rendered(widget.name, `Error: ${String(m.message).slice(0, 300)}`).catch(() => {});
           break;
         case "blank":
           setBlank(!!m.blank);
