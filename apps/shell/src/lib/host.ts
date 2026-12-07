@@ -424,6 +424,8 @@ export const memory = {
 export const mutations = {
   widgets: (): Promise<GeneratedWidget[]> => (hasHost() ? call(Commands.widgetList) : Promise.resolve([])),
   remove: (name: string): Promise<void> => call(Commands.widgetRemove, { name }),
+  /** What a widget shows (its words): lets an agent check its own change. Quietly skipped off-host. */
+  rendered: (name: string, text: string): Promise<void> => (hasHost() ? call(Commands.widgetRendered, { name, text }) : Promise.resolve()),
   revertLast: (): Promise<string | null> => call(Commands.mutationRevertLast),
   history: (limit = 50): Promise<Mutation[]> => (hasHost() ? call(Commands.mutationHistory, { limit }) : Promise.resolve([])),
   detail: (id: number): Promise<MutationDetail> => call(Commands.mutationDetail, { id }),

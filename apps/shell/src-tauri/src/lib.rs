@@ -1902,6 +1902,18 @@ async fn widget_list(state: State<'_, AppState>) -> Result<Vec<Widget>, String> 
 }
 
 #[tauri::command]
+async fn widget_rendered(
+    state: State<'_, AppState>,
+    name: String,
+    text: String,
+) -> Result<(), String> {
+    let r = state.realms.clone();
+    blocking(move || r.set_widget_text(&name, &text))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn widget_remove(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2456,6 +2468,7 @@ pub fn run() {
             memory_semantic_index,
             widget_list,
             widget_remove,
+            widget_rendered,
             mutation_revert_last,
             mutation_history,
             mutation_detail,

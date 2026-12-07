@@ -450,6 +450,13 @@ const MIGRATIONS: &[&str] = &[
     // v24: "Run now" remembers the scheduled run it jumped ahead of, so a test run never
     // moves the schedule ("every other Friday" stayed on its Friday).
     "ALTER TABLE routines ADD COLUMN resume_at INTEGER;",
+    // v25: what each widget shows on screen, as the device rendered it (words only), so an
+    // agent reads its real output instead of claiming a fix it never saw.
+    "CREATE TABLE widget_text (
+        name TEXT PRIMARY KEY,
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL
+     );",
 ];
 
 type RealmSeed = (

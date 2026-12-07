@@ -134,6 +134,10 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
         case "blank":
           setBlank(!!m.blank);
           break;
+        case "text":
+          // Several copies of one widget (desktop + Today) report the same words: harmless.
+          if (typeof m.text === "string") void mutationsApi.rendered(widget.name, m.text.slice(0, 2000)).catch(() => {});
+          break;
         case "openApp":
           if (typeof m.id === "string" && m.id in APPS) openApp(m.id as AppId);
           break;

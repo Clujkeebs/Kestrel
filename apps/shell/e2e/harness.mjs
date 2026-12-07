@@ -583,6 +583,10 @@ function installFakeTauri() {
     },
     widget_list: () => db.widgets ?? [],
     mutation_history: () => (db.mutations ?? []).slice().reverse(),
+    widget_rendered: ({ name, text }) => {
+      (db.widgetText ||= {})[name] = text;
+      save();
+    },
     widget_remove: ({ name }) => {
       const w = (db.widgets ?? []).find((x) => x.name === name);
       db.mutations.push({ id: ++db.seq, widget: name, action: "removed", prompt: "", status: "applied", createdAt: Date.now(), before: w });

@@ -1285,6 +1285,10 @@ impl UserOs {
 
             // ── Live Mutation Engine & App Forge ─────────────────────────
             "widget_list" => db!(|r: &RealmStore| r.widgets()),
+            "widget_rendered" => {
+                let (n, t): (String, String) = (arg(&a, "name")?, arg(&a, "text")?);
+                db!(move |r: &RealmStore| r.set_widget_text(&n, &t))
+            }
             "widget_remove" => {
                 let n: String = arg(&a, "name")?;
                 let out = db!(move |r: &RealmStore| r.remove_widget(&n));

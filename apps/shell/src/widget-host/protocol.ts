@@ -44,4 +44,6 @@ export type FromFrame =
   /** Read one of your apps' data (widgets: read-only, by app name). */
   | { type: "readApp"; app: string }
   /** The widget shows nothing at all (no words, no pictures). */
-  | { type: "blank"; blank: boolean };
+  | { type: "blank"; blank: boolean }
+  /** The words the widget shows now (so an agent can check what it really renders). */
+  | { type: "text"; text: string };

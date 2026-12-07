@@ -303,6 +303,29 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
 }
 
 impl RealmStore {
+    /// What a widget shows right now, reported by the device that rendered it. Words only,
+    /// capped; nothing is stored for a widget that doesn't exist.
+    pub fn set_widget_text(&self, name: &str, text: &str) -> Result<(), RealmError> {
+        let text: String = text.chars().take(2000).collect();
+        self.db().execute(
+            "INSERT INTO widget_text (name, text, at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM widgets WHERE name=?1)
+             ON CONFLICT(name) DO UPDATE SET text=excluded.text, at=excluded.at",
+            rusqlite::params![name, text, crate::realms::now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// The last text a device reported for a widget, and when (ms).
+    pub fn widget_text(&self, name: &str) -> Option<(String, i64)> {
+        self.db()
+            .query_row(
+                "SELECT text, at FROM widget_text WHERE name=?1",
+                [name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()
+    }
+
     pub fn widgets(&self) -> Result<Vec<Widget>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(

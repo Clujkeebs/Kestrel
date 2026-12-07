@@ -26,6 +26,8 @@ export const Commands = {
   /** Sprint 3 — Live Mutation Engine (widgets are created by the agent's create_widget tool). */
   widgetList: "widget_list",
   widgetRemove: "widget_remove",
+  /** What a widget shows on screen (its words), reported by the device that rendered it. */
+  widgetRendered: "widget_rendered",
   mutationRevertLast: "mutation_revert_last",
   mutationHistory: "mutation_history",
   mutationDetail: "mutation_detail",

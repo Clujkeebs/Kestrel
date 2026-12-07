@@ -5804,7 +5804,19 @@ pub async fn run(
                 }
             }
             handled.push(call.id.clone());
-            let (out, err) = handle_call(call, ctx, cancel, events).await;
+            let started = crate::realms::now_ms();
+            let (mut out, err) = handle_call(call, ctx, cancel, events).await;
+            // A widget it just built: wait (briefly) for their screen to draw it, and hand the
+            // agent what it really shows, so it can't quote a fix it never saw.
+            if !err && call.name == "create_widget" && !ctx.unattended {
+                if let Some((store, _)) = &ctx.memory {
+                    let name = s(&call.input, "name");
+                    out.push_str(&match rendered_after(store, name, started).await {
+                        Some(text) => format!("\nOn their screen it now shows:\n{text}\nReport only what it shows. If that isn't what they asked for, it isn't fixed: say so, or fix it."),
+                        None => "\nNo screen has drawn it yet, so you haven't seen what it shows: don't quote its lines or numbers as if you had.".to_string(),
+                    });
+                }
+            }
             did_tools |= !err;
             if !err
                 && matches!(
@@ -6003,6 +6015,24 @@ fn recaps_earlier(text: &str) -> bool {
     ]
     .iter()
     .any(|k| t.contains(k))
+}
+
+/// The words a widget shows, once a device has drawn the version saved at `since` (up to 8
+/// seconds; none when no screen is open).
+async fn rendered_after(
+    store: &crate::realms::RealmStore,
+    name: &str,
+    since: i64,
+) -> Option<String> {
+    for _ in 0..32 {
+        if let Some((text, at)) = store.widget_text(name) {
+            if at >= since {
+                return Some(text.chars().take(900).collect());
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    None
 }
 
 /// "I rebuilt both widgets" / "the app now counts part payments" said in a reply that called
@@ -6347,6 +6377,25 @@ fn claims_widget_changed(text: &str) -> bool {
 
 #[cfg(test)]
 mod widget_claim_tests {
+
+    #[tokio::test]
+    async fn a_widget_change_reports_what_the_screen_shows() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        // Nothing stored for a widget that doesn't exist.
+        store.set_widget_text("Ghost", "boo").unwrap();
+        assert!(store.widget_text("Ghost").is_none());
+        store
+            .apply_widget("Owed", "import React from \"react\"; export default function Owed() { return <div>Owed</div>; }", "t")
+            .unwrap();
+        let since = crate::realms::now_ms();
+        store.set_widget_text("Owed", "Ava (Ava): $50.00").unwrap();
+        assert_eq!(
+            super::rendered_after(&store, "Owed", since)
+                .await
+                .as_deref(),
+            Some("Ava (Ava): $50.00")
+        );
+    }
 
     #[test]
     fn a_rebuild_never_hides_saved_rows() {

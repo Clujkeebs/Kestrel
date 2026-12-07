@@ -278,3 +278,18 @@ test("iPad: with the chat open, widgets move into Today's list instead of disapp
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("a widget reports the words it shows, so an agent can check its own change", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    db.widgets = [{ name: "Owed", source: "export default function Owed() { return <div>Ava (Lin): $50.00</div>; }", prompt: "", version: 1, updatedAt: Date.now() }];
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).widgetText?.Owed, null, { timeout: 8000 });
+  const text = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb")).widgetText.Owed);
+  assert.match(text, /Ava \(Lin\): \$50\.00/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

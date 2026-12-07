@@ -226,7 +226,23 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
           .trim();
         rootEl.dataset.empty = `${label || "This widget"} · nothing to show yet`;
         let lastBlank = false;
+        // Its words, once they settle: Kestrel keeps them so an agent can read what it shows.
+        let lastText = "";
+        let textTimer = 0;
+        const sendText = () => {
+          window.clearTimeout(textTimer);
+          textTimer = window.setTimeout(() => {
+            const text = (rootEl.innerText || rootEl.textContent || "")
+              .replace(/[ \t]+/g, " ")
+              .replace(/\n{2,}/g, "\n")
+              .trim()
+              .slice(0, 2000);
+            if (text !== lastText) post({ type: "text", text });
+            lastText = text;
+          }, 500);
+        };
         const check = () => {
+          sendText();
           const blank = !(rootEl.textContent ?? "").trim() && !rootEl.querySelector("img,svg,canvas,video,input,button");
           document.documentElement.classList.toggle("k-empty", blank);
           if (blank !== lastBlank) post({ type: "blank", blank });
