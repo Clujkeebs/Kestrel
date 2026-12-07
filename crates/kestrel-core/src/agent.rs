@@ -4587,6 +4587,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
+                .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
             {
                 return Err(why);
             }

@@ -1138,6 +1138,24 @@ pub fn uncomputable(source: &str) -> Option<String> {
 /// A profit formula that depends on whether a row is paid or on its status ("paid ? price -
 /// ingredients : 0"): every unpaid order read $0 profit (review 75). Profit is price minus
 /// costs on every row; Kestrel blanks quotes and works out cancelled rows itself.
+/// A list whose rows have nothing to name them: every row shows as "—" (review 84: supply
+/// rows "— · Dec 2 · $45.00"). One plain text field besides the notes names each row.
+pub fn no_name_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    if fields.len() < 2 {
+        return None;
+    }
+    let named = fields.iter().any(|f| {
+        let key = quoted_after(f, "key").unwrap_or_default().to_lowercase();
+        let ty = quoted_after(f, "type").unwrap_or_default();
+        (ty.is_empty() || ty == "text")
+            && !["notes", "note", "details", "comments"].contains(&key.as_str())
+    });
+    (!named).then(|| {
+        "Not saved: no field names a row, so every entry would show as \"—\". Add a plain text field first in the fields list (e.g. {key:\"item\", label:\"Item\"} or {key:\"client\", label:\"Client\"}) and keep every other field and total as it was.".to_string()
+    })
+}
+
 pub fn profit_formula_problem(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     for c in calcs(source).iter().filter(|c| is_profit_key(&c.key)) {
@@ -2059,6 +2077,14 @@ mod tests {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_list_needs_a_field_that_names_rows() {
+        let bad = r#"<Tracker fields={[{key:"date",type:"date"},{key:"amount",type:"money"},{key:"notes",label:"Notes"}]} />"#;
+        assert!(no_name_field(bad).is_some());
+        let good = r#"<Tracker fields={[{key:"item",label:"Item"},{key:"date",type:"date"},{key:"amount",type:"money"}]} />"#;
+        assert!(no_name_field(good).is_none());
     }
 
     #[test]
