@@ -482,7 +482,7 @@ export function TodayPanel() {
           <RulesWaiting />
           <CalendarToday />
           {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
-          <InlineWidgets place="top" />
+          <InlineWidgets place="top" listEmpty={loaded && tasks.length === 0} />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:py-2">
@@ -522,7 +522,7 @@ export function TodayPanel() {
           {/* Their apps stay one tap away under the list, not only while it's empty. */}
           {loaded && host && tasks.length > 0 && <BuiltForYou />}
           {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
-          <InlineWidgets place="bottom" />
+          <InlineWidgets place="bottom" listEmpty={loaded && tasks.length === 0} />
           {/* Their list comes first on a small screen; what agents did sits below it. */}
           <ConnectorHealth />
           <InitiativeCard />

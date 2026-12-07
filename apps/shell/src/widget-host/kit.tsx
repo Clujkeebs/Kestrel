@@ -372,7 +372,7 @@ export type TotalDef = {
 
 /** A field where blank means none: a deposit, an amount paid, a discount, a tip. */
 function zeroWhenBlank(f: { key: string; label: string }): boolean {
-  return /deposit|paid|discount|tip|credit|adjust|extra|refund|fee|add.?on|cost|suppl|expense|labou?r|helper|hours|mileage|material|wage/i.test(
+  return /deposit|paid|discount|tip|credit|adjust|extra|refund|fee|add.?on|cost|suppl|expense|labou?r|helper|hours|mileage|material|wage|custom|override|special|manual/i.test(
     `${f.key} ${f.label}`,
   );
 }
@@ -590,6 +590,30 @@ export function Tracker({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields]);
+  // Money that came in from one row ("Received", "Collected"): ticked paid, its price (called
+  // off: its fee); otherwise what was paid toward it so far. Mirrors `appcalc::totals`. Null
+  // when the app keeps no amount-paid field (a paid tick alone says it all).
+  const paidIn = useMemo(() => {
+    const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
+    const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
+    const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
+    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    if (!paid.length) return null;
+    return (x: Record<string, unknown>, sumKey: string): number => {
+      const sum = (fs: FieldDef[]) => fs.reduce((a, f) => a + num0(x[f.key]), 0);
+      const part = sum(paid);
+      const marked = Object.entries(x).some(([k, v]) =>
+        typeof v === "string"
+          ? /^(paid|paid in full|fully paid)$/i.test(v.trim())
+          : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
+      );
+      if (!marked) return part;
+      const off = Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show|noshow/i.test(v));
+      if (fees.length && off) return sum(fees);
+      return Math.max(num0(x[sumKey]), part);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fields]);
   // Computed fields are filled in on every row (numbers treated as numbers, blanks as 0).
   const rows = useMemo(
     () =>
@@ -752,6 +776,15 @@ export function Tracker({
     const owedTotal =
       /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) || (!!sumDef && isOwedKey(`${sumDef.key} ${sumDef.label ?? ""}`));
     const feeRow = (x: Record<string, unknown>) => owedTotal && !lateOnly && (feeOwed(x) ?? 0) > 0;
+    // Money in counts part payments too (Brooks paid $100 of $140): the paid tick isn't the filter.
+    const moneyIn = /\b(received|collected|taken in|takings|cash in)\b/i.test(t.label);
+    const paidKeyed = (k: string, v: unknown) => /paid/i.test(k) || typeof v === "boolean" || /^paid$/i.test(String(v));
+    if (moneyIn && paidIn && t.sum && sumDef && !/deposit|paid/i.test(`${sumDef.key} ${sumDef.label ?? ""}`)) {
+      const s = rows
+        .filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => paidKeyed(k, v) || sameValue(x[k], v)))
+        .reduce((a, x) => a + paidIn(x, t.sum!), 0);
+      return money(s);
+    }
     const picked = rows.filter(
       (x) =>
         (wantsCancelled || feeRow(x) || !isCancelled(x)) &&

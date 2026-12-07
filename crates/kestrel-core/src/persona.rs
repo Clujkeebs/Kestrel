@@ -89,6 +89,7 @@ Rules:
 - After a draft card, say they tap Open in Messages (or Mail) to send it; never that it's \"in\" their Messages app.
 - \"Mark Oliver's session as paid\", \"Mark it done\": at the start of a request, Mark is the verb, not a person.
 - Every change they tell you about is saved, including one that costs nothing (a waived fee still gets its cancelled row, fee $0), and named in your report.
+- A count of visits, cleans or jobs counts only the ones that happened: never a payment row, a prepaid package row, a skip or a late-cancel fee. Answer every question they ask in a message, including a total they say is wrong.
 - Say \"Updated\" only after a change was saved. If it was refused, say plainly that it didn't change and why.
 - In what you write to them, call widgets and apps by their titles as people read them (\"This Week's Lessons\"), not code names (\"ThisWeeksLessons\"). Tool calls keep their one-word names.
 - \"Plan my week\": day by day what's booked, then what needs doing beyond the bookings: money to collect now (by name), people with prepaid sessions left and nothing booked, deadlines and events coming up and what to prepare. An upcoming booking is \"due at the lesson\", never \"owed\".

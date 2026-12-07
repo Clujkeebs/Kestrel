@@ -217,7 +217,8 @@ fn number_fields(source: &str) -> std::collections::HashMap<String, bool> {
             let zero = [
                 "deposit", "paid", "discount", "tip", "credit", "adjust", "extra", "refund", "fee",
                 "addon", "add-on", "add on", "cost", "supplies", "supply", "expense", "labor",
-                "labour", "helper", "hours", "mileage", "material", "wage",
+                "labour", "helper", "hours", "mileage", "material", "wage", "custom", "override",
+                "special", "manual",
             ]
             .iter()
             .any(|w| text.contains(w));
@@ -1094,6 +1095,44 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         let fee_row = |r: &&serde_json::Map<String, Value>| {
             owed_total && !late_only && fee_owed(r, &fees, &paid).is_some_and(|f| f > 0.0)
         };
+        // Money that came in ("Received", "Collected"): a row ticked paid brings its price (a
+        // called-off one, its fee), any other row what was paid toward it so far — a $100 part
+        // payment on a $140 clean is money in, whatever the tick says.
+        let money_in = {
+            let l = label.to_lowercase();
+            ["received", "collected", "taken in", "takings", "cash in"]
+                .iter()
+                .any(|w| l.contains(w))
+        };
+        if let Some(f) = sum_key
+            .as_ref()
+            .filter(|f| money_in && !paid.is_empty() && !paid.contains(f))
+        {
+            let other_where: Vec<_> = wh
+                .iter()
+                .filter(|(k, v)| {
+                    !k.to_lowercase().contains("paid")
+                        && !v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("paid"))
+                        && v.as_bool().is_none()
+                })
+                .collect();
+            let s: f64 = rows
+                .iter()
+                .filter(|r| other_where.iter().all(|(k, v)| same_value(r.get(k), v)))
+                .map(|r| {
+                    let part: f64 = paid.iter().filter_map(|k| number(r.get(k))).sum();
+                    if !marked_paid(r) {
+                        part
+                    } else if !fees.is_empty() && called_off(r) {
+                        fees.iter().filter_map(|k| number(r.get(k))).sum::<f64>()
+                    } else {
+                        number(r.get(f)).unwrap_or(0.0).max(part)
+                    }
+                })
+                .sum();
+            out.push((label, money(s)));
+            continue;
+        }
         let picked: Vec<_> = rows
             .iter()
             .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r))
@@ -1457,6 +1496,24 @@ mod tests {
         // Rows saved before the fix still say $115 for Rex: the total reads the fee anyway.
         let stale = r#"[{"dog":"Biscuit","date":"2026-12-01","status":"Done","price":65,"fee":0,"deposit":0,"owed":65},{"dog":"Rex","date":"2026-12-02","status":"No-show","price":85,"fee":30,"deposit":0,"owed":115},{"dog":"Moose","date":"2026-12-03","status":"Late cancel","price":85,"fee":0,"deposit":0,"owed":85}]"#;
         assert_eq!(totals(src, stale, today)[0].1, "$95.00");
+    }
+
+    #[test]
+    fn a_blank_custom_amount_keeps_the_price() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"type",type:"select",options:["Standard","Deep"]},{key:"custom",label:"Custom amount",type:"money"},{key:"price",label:"Price",type:"money",compute:(r)=>r.custom || (r.type === "Deep" ? 140 : 90)}]} />"#;
+        let rows = r#"[{"client":"Alvarez","type":"Standard"},{"client":"Evans","type":"Deep"},{"client":"Fischer","type":"Standard","custom":30}]"#;
+        let filled: Value = serde_json::from_str(&fill(src, rows).unwrap()).unwrap();
+        assert_eq!(filled[0]["price"], 90);
+        assert_eq!(filled[1]["price"], 140);
+        assert_eq!(filled[2]["price"], 30);
+    }
+
+    #[test]
+    fn money_in_counts_part_payments() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"status",type:"select",options:["Done","Late cancel"]},{key:"price",type:"money"},{key:"fee",label:"Cancel fee",type:"money"},{key:"amount_paid",label:"Amount paid",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{ label: "Received", sum: "price", where: { paid: true } }]} />"#;
+        let rows = r#"[{"client":"Alvarez","status":"Done","price":90,"paid":true},{"client":"Brooks","status":"Done","price":140,"amount_paid":100,"paid":false},{"client":"Chen","status":"Done","price":90,"paid":false},{"client":"Evans","status":"Done","price":140,"paid":true},{"client":"Fischer","status":"Late cancel","price":90,"fee":30,"paid":true}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$360.00");
     }
 
     #[test]

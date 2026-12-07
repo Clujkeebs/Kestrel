@@ -1816,6 +1816,42 @@ fn sentence_ends(t: &str) -> Vec<usize> {
 }
 
 /// `t` without its narrating sentences.
+/// "I already asked above — what do you wish…?": just the question. Pointing back at its own
+/// earlier message reads as a scold.
+fn without_asked_before(piece: &str) -> String {
+    let lead = piece.len() - piece.trim_start().len();
+    let body = &piece[lead..];
+    let l = body.to_lowercase();
+    if ![
+        "i already asked",
+        "i've already asked",
+        "as i asked",
+        "like i asked",
+        "i asked above",
+        "i asked earlier",
+        "as i mentioned",
+    ]
+    .iter()
+    .any(|p| l.starts_with(p))
+    {
+        return piece.to_string();
+    }
+    let cut = ["—", " - ", ":", ","]
+        .iter()
+        .filter_map(|d| body.find(d).map(|i| i + d.len()))
+        .min();
+    let Some(cut) = cut else {
+        return piece[..lead].to_string();
+    };
+    let rest = body[cut..].trim_start();
+    let mut c = rest.chars();
+    let cap = c
+        .next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default();
+    format!("{}{cap}", &piece[..lead])
+}
+
 fn without_narration(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut from = 0;
@@ -1825,7 +1861,8 @@ fn without_narration(t: &str) -> String {
         if end <= from {
             continue;
         }
-        let piece = &t[from..end];
+        let piece = without_asked_before(&t[from..end]);
+        let piece = piece.as_str();
         if !is_narration(piece) {
             out.push_str(piece);
         } else if piece.ends_with('\n') && !out.is_empty() && !out.ends_with('\n') {
@@ -5084,6 +5121,8 @@ pub async fn run(
     let mut task_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
+    let mut quote_checked = false;
+    let mut rebuild_checked = false;
     // Widget changes this turn: whether one saved, and why the last refused one was refused.
     let mut widget_saved = false;
     let mut widget_refused: Option<String> = None;
@@ -5249,6 +5288,52 @@ pub async fn run(
                     "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
                     unbacked.join(" or ")
                 );
+                if !ctx.unattended {
+                    events.text(&note);
+                    text.push_str(&note);
+                }
+            }
+            if claims_rebuild(&turn.text)
+                && !called
+                    .iter()
+                    .any(|c| c == "create_widget" || c == "create_app")
+            {
+                if !rebuild_checked && step + 1 < MAX_STEPS {
+                    rebuild_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        "[Kestrel system] Your reply says a widget or app was rebuilt or changed, but neither create_widget nor create_app was called in this reply, so nothing changed. Make the change now with the tool, then report only what really changed. If you can't, say plainly it wasn't changed.",
+                    ));
+                    continue;
+                }
+                let note = "\n\n_Not changed: no widget or app was rebuilt in this reply._";
+                if !ctx.unattended {
+                    events.text(note);
+                    text.push_str(note);
+                }
+            }
+            // "Received: $740 — the app shows $740" while its tile reads $640: send it back once
+            // to read the app and say what it really shows; then the real number goes under it.
+            let misquoted = ctx
+                .memory
+                .as_ref()
+                .map(|(store, _)| misquoted_totals(&turn.text, &app_totals_now(store)))
+                .unwrap_or_default();
+            if !misquoted.is_empty() {
+                let list = misquoted
+                    .iter()
+                    .map(|(l, said, real)| format!("{l} shows {real}, not {said}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                if !quote_checked && step + 1 < MAX_STEPS {
+                    quote_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] Your reply quotes app totals the app doesn't show: {list}. Rewrite the answer with the numbers the app shows now. If a number they asked you to fix is still wrong, say plainly it isn't fixed and why. Don't apologize at length."),
+                    ));
+                    continue;
+                }
+                let note = format!("\n\n_The app shows: {list}._");
                 if !ctx.unattended {
                     events.text(&note);
                     text.push_str(&note);
@@ -5814,6 +5899,129 @@ fn recaps_earlier(text: &str) -> bool {
     .any(|k| t.contains(k))
 }
 
+/// "I rebuilt both widgets" / "the app now counts part payments" said in a reply that called
+/// neither create_widget nor create_app: a rebuild that never happened.
+fn claims_rebuild(text: &str) -> bool {
+    text.to_lowercase().split(['.', '\n', '!']).any(|s| {
+        !s.contains('?')
+            && ![
+                "n't",
+                "not rebuilt",
+                "not changed",
+                "not updated",
+                "want me",
+                "shall i",
+                "should i",
+                "if you",
+                "i can ",
+            ]
+            .iter()
+            .any(|n| s.contains(n))
+            && ([
+                "rebuilt",
+                "i've rebuilt",
+                "updated the widget",
+                "updated both widgets",
+                "updated your widget",
+                "fixed the widget",
+                "fixed both widgets",
+                "changed the widget",
+                "widget now ",
+                "widgets now ",
+                "updated the app so",
+                "changed the app so",
+                "fixed the app so",
+                "the app now counts",
+                "the app now adds",
+                "app now includes",
+            ]
+            .iter()
+            .any(|w| s.contains(w)))
+    })
+}
+
+/// "Received: $740" when the app's own Received tile shows $640: a total quoted wrong.
+/// Returns (label, what was said, what the app shows). Only the total's own label read as a
+/// heading ("Received: $740", "Total owed: $450", a line that starts with it), never a single
+/// person's balance, and never a sentence about what it should be.
+fn misquoted_totals(text: &str, totals: &[(String, String)]) -> Vec<(String, String, String)> {
+    let amount = |t: &str| -> Option<f64> {
+        let t = t.trim_start_matches(['*', ' ', ':']);
+        let t = t.strip_prefix('$')?;
+        let end = t
+            .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+            .unwrap_or(t.len());
+        t[..end].trim_end_matches('.').replace(',', "").parse().ok()
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let l = line.to_lowercase();
+        if l.contains('?')
+            || [
+                "should", "would", "will ", "not ", "n't", "expected", "actually", "correct ",
+                "instead", "meant to", "supposed",
+            ]
+            .iter()
+            .any(|w| l.contains(w))
+        {
+            continue;
+        }
+        let bare = l.trim_start_matches(|c: char| !c.is_alphanumeric());
+        for (label, shown) in totals {
+            let lab = label.to_lowercase();
+            if lab.len() < 4 {
+                continue;
+            }
+            let Some(real) = amount(shown) else { continue };
+            let heads = [
+                format!("{lab}:"),
+                format!("{lab}**:"),
+                format!("total {lab}"),
+            ];
+            let at = heads
+                .iter()
+                .find_map(|h| l.find(h.as_str()).map(|i| i + h.len()))
+                .or_else(|| {
+                    bare.starts_with(&lab)
+                        .then(|| l.len() - bare.len() + lab.len())
+                });
+            let Some(at) = at else { continue };
+            let rest = &l[at..];
+            let Some(said) = rest
+                .find('$')
+                .filter(|i| *i <= 8)
+                .and_then(|i| amount(&rest[i..]))
+            else {
+                continue;
+            };
+            if (said - real).abs() >= 0.01
+                && !out
+                    .iter()
+                    .any(|(x, _, _): &(String, String, String)| x == label)
+            {
+                out.push((label.clone(), format!("${said}"), shown.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Every app's totals as the app shows them now.
+fn app_totals_now(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
+    store
+        .apps()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| store.app_data(&a.name).ok()?.get("__totals").cloned())
+        .filter_map(|t| serde_json::from_str::<serde_json::Map<String, Value>>(&t).ok())
+        .flat_map(|m| {
+            m.into_iter()
+                .filter_map(|(k, v)| Some((k, v.as_str()?.to_string())))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Does this reply say work was done ("Built…", "I've created…", "Scheduled…")?
 /// App titles the reply says it changed ("Added to Orders …", "marked it Sold in Card
 /// Inventory") that no successful call this reply changed. Questions, offers and negations
@@ -6033,6 +6241,52 @@ fn claims_widget_changed(text: &str) -> bool {
 
 #[cfg(test)]
 mod widget_claim_tests {
+
+    #[test]
+    fn it_never_points_back_at_its_own_question() {
+        assert_eq!(
+            super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
+            "Great. What do you wish would just happen on its own each week?"
+        );
+    }
+
+    #[test]
+    fn a_rebuild_said_but_not_done_is_caught() {
+        assert!(super::claims_rebuild(
+            "I rebuilt both widgets — the visit count now counts only actual cleans: 9, not 11."
+        ));
+        assert!(super::claims_rebuild(
+            "Done. The app now counts partial payments."
+        ));
+        for fine in [
+            "Want me to rebuild the widget so it counts only cleans?",
+            "The widget wasn't rebuilt: it still says 11 visits.",
+            "Received is $640 in the app.",
+        ] {
+            assert!(!super::claims_rebuild(fine), "{fine}");
+        }
+    }
+
+    #[test]
+    fn a_total_quoted_wrong_is_caught() {
+        let t = vec![
+            ("Received".to_string(), "$640.00".to_string()),
+            ("Owed".to_string(), "$340.00".to_string()),
+        ];
+        let bad = "Received: $740 — that's correct. The app shows $740.\n**Total owed: $450**";
+        let got = super::misquoted_totals(bad, &t);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].2, "$640.00");
+        // A person's own balance, the right number, or what it should be: fine.
+        for fine in [
+            "Chen owed $180 for two cleans.",
+            "Received: $640.00",
+            "- **Owed:** $340",
+            "Received should be $740, but the app still shows $640: it isn't fixed.",
+        ] {
+            assert!(super::misquoted_totals(fine, &t).is_empty(), "{fine}");
+        }
+    }
 
     #[test]
     fn a_rebuild_that_moves_no_number_is_not_a_fix() {

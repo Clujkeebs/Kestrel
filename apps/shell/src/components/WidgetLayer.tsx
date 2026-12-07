@@ -169,7 +169,7 @@ export function WidgetLayer() {
 }
 
 /** Phones and narrow screens: no room beside Today, so widgets sit in Today's list. */
-export function InlineWidgets({ place = "bottom" }: { place?: "top" | "bottom" }) {
+export function InlineWidgets({ place = "bottom", listEmpty = false }: { place?: "top" | "bottom"; listEmpty?: boolean }) {
   const genDefs = useGenerated();
   const inline = useInline();
   // On a phone each widget spans the column, not a 220px card with empty space beside it.
@@ -184,8 +184,10 @@ export function InlineWidgets({ place = "bottom" }: { place?: "top" | "bottom" }
     ro.observe(el);
     return () => ro.disconnect();
   }, [inline, genDefs.length]);
-  // A phone shows them under the list; a wider screen (an iPad beside the chat) above it.
-  const top = window.innerWidth >= 700;
+  // A phone shows them under the list; a wider screen (an iPad beside the chat) above it. With
+  // nothing on the list, a phone shows them first too: under an empty list they sat behind the
+  // chat bar.
+  const top = window.innerWidth >= 700 || listEmpty;
   if (!inline || (widgets.length === 0 && genDefs.length === 0) || top !== (place === "top")) return null;
   return (
     <WidgetFill.Provider value={fill}>
