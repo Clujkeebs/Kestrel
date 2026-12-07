@@ -791,14 +791,19 @@ fn add_booked_tasks(
             .iter()
             .filter(|(k, _)| {
                 let k = k.to_lowercase();
-                k.contains("date")
-                    && !["paid", "sent", "created", "due"]
-                        .iter()
-                        .any(|w| k.contains(w))
+                (k.contains("date") || k.contains("pickup") || k.contains("deliver"))
+                    // The day it was paid, ordered or put down a deposit isn't the day of the
+                    // work (review 81: a "Deposit date" Dec 2 hid a Dec 11 pickup).
+                    && ![
+                        "paid", "sent", "created", "due", "deposit", "ordered", "placed", "booked on",
+                    ]
+                    .iter()
+                    .any(|w| k.contains(w))
             })
             .filter_map(|(_, v)| v.as_str())
             .filter(|t| t.len() >= 10)
-            .find_map(|t| chrono::NaiveDate::parse_from_str(&t[..10], "%Y-%m-%d").ok());
+            .filter_map(|t| chrono::NaiveDate::parse_from_str(&t[..10], "%Y-%m-%d").ok())
+            .find(|d| *d >= today);
         let Some(day) = day else {
             continue;
         };
@@ -806,18 +811,41 @@ fn add_booked_tasks(
             continue;
         }
         let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
-        if first.len() >= 2 && open.iter().any(|t| t.contains(&first)) {
+        if first.len() >= 2
+            && open
+                .iter()
+                .any(|t| t.split(|c: char| !c.is_alphanumeric()).any(|w| w == first))
+        {
             continue;
         }
-        let what = ["service", "type", "job", "pet", "dog", "item", "event"]
-            .iter()
-            .find_map(|k| {
-                o.iter()
-                    .find(|(f, _)| f.to_lowercase().contains(k))
-                    .and_then(|(_, v)| v.as_str())
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty() && v.len() <= 40)
-            });
+        let what = [
+            "service",
+            "type",
+            "job",
+            "pet",
+            "dog",
+            "item",
+            "event",
+            "cake",
+            "product",
+            "order",
+            "occasion",
+            "description",
+        ]
+        .iter()
+        .find_map(|k| {
+            o.iter()
+                .find(|(f, v)| {
+                    f.to_lowercase().contains(k)
+                        && v.as_str().is_some_and(|t| {
+                            chrono::NaiveDate::parse_from_str(t.get(..10).unwrap_or(""), "%Y-%m-%d")
+                                .is_err()
+                        })
+                })
+                .and_then(|(_, v)| v.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.len() <= 40)
+        });
         let title = match what {
             Some(w) => format!("{name} — {w}"),
             None => name.clone(),
@@ -2003,7 +2031,15 @@ fn is_narration(sentence: &str) -> bool {
         "let's check ",
         "let's look ",
     ];
-    const ANY: [&str; 23] = [
+    const ANY: [&str; 30] = [
+        // Review 81: the checks and the rebuild steps, said out loud.
+        "the validator",
+        "i need to match",
+        "so it updates in place",
+        "under the existing widget name",
+        "with no fields dropped",
+        "to preserve everything",
+        "read them first",
         "didn't call the tool",
         "didn't actually call",
         "without calling the tool",
@@ -2044,6 +2080,9 @@ fn is_narration(sentence: &str) -> bool {
     .any(|p| t.starts_with(p));
     let machinery = t.contains("tool")
         || t.contains(" load")
+        || t.contains("re-read")
+        || t.contains("read it first")
+        || t.contains("rebuild")
         || t.contains("data access")
         || t.contains("access to your");
     START.iter().any(|p| t.starts_with(p))
@@ -2515,12 +2554,23 @@ fn widget_copy(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Stri
     }
     let (store, _) = ctx.memory.as_ref()?;
     let name = s(&call.input, "name");
-    if store
-        .widgets()
-        .unwrap_or_default()
-        .iter()
-        .any(|w| w.name == name)
-    {
+    let widgets = store.widgets().unwrap_or_default();
+    if widgets.iter().any(|w| w.name == name) {
+        // "On that widget, add a line…" means the one just built or changed, not another one
+        // with a name of its own (review 81: it rewrote "Pickups this week" instead).
+        let pointed = ["that widget", "this widget", "the widget", "same widget"]
+            .iter()
+            .any(|w| t.contains(w));
+        let latest = widgets.iter().max_by_key(|w| w.updated_at)?;
+        let named = t.contains(&spaced(name).to_lowercase()) || t.contains(&name.to_lowercase());
+        if pointed && !named && latest.name != name {
+            return Some(format!(
+                "Not built: \"that widget\" is {} (the one just built) — change it under its own name \"{}\" and leave {} as it is.",
+                spaced(&latest.name),
+                latest.name,
+                spaced(name)
+            ));
+        }
         return None;
     }
     let other = same_view_widget(store, name, s(&call.input, "source"))?;
@@ -8461,6 +8511,33 @@ mod tests {
     }
 
     #[test]
+    fn that_widget_is_the_one_just_built() {
+        let (c, _dir) = ctx(Autonomy::AskRisky);
+        let (store, _) = c.memory.clone().unwrap();
+        let src = "import { WidgetCard } from \"@kestrel/widget-sdk\";\nexport default function W() {\n  return <WidgetCard title=\"W\"><div>1</div></WidgetCard>;\n}";
+        store
+            .apply_widget("PickupsThisWeek", src, "make it")
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store
+            .apply_widget("ThisWeeksMoney", src, "make it")
+            .unwrap();
+        let ask = "On that widget, add a line for what's still owed";
+        let wrong = call(
+            "create_widget",
+            json!({ "name": "PickupsThisWeek", "source": src }),
+        );
+        let why = widget_copy(&wrong, ask, &c).unwrap();
+        assert!(why.contains("\"ThisWeeksMoney\""), "{why}");
+        let right = call(
+            "create_widget",
+            json!({ "name": "ThisWeeksMoney", "source": src }),
+        );
+        assert!(widget_copy(&right, ask, &c).is_none());
+        assert!(widget_copy(&wrong, "On the pickups this week widget, add a line", &c).is_none());
+    }
+
+    #[test]
     fn first_setup_shows_the_plan() {
         let (c, _dir) = ctx(Autonomy::AskRisky);
         let app = call("create_app", json!({ "name": "Grooms" }));
@@ -8519,6 +8596,16 @@ mod tests {
         assert!(is_narration("I need to load your bookings."));
         assert!(!is_narration("I'll text Kim tomorrow if you want."));
         assert!(!is_narration("Turn on Find Order in your Zapier tools."));
+        // Review 81.
+        assert!(is_narration(
+            "The validator wants both numbers computed from rows directly."
+        ));
+        assert!(is_narration("I need to match the app's total."));
+        assert!(is_narration(
+            "I'll re-read the Orders app to see its actual totals."
+        ));
+        assert!(is_narration("The apps already exist with their own fields — I'll read them first to preserve everything, then rebuild with no fields dropped."));
+        assert!(!is_narration("I'll bake the Patel cake Tuesday."));
     }
 
     #[test]
@@ -9032,17 +9119,21 @@ mod tests {
         let input = json!({ "app": "Jobs", "items": [
             { "client": "Dunn", "date": "2026-12-09", "price": 200, "status": "Booked" },
             { "client": "Ito", "date": "2026-12-15", "price": 175, "status": "Booked" },
-            { "client": "Garcia", "date": "2026-12-10", "price": 220, "status": "Quote" }
+            { "client": "Garcia", "date": "2026-12-10", "price": 220, "status": "Quote" },
+            { "customer": "Dan Nguyen", "deposit_date": "2026-12-02", "pickup_date": "2026-12-11", "cake": "Graduation cake", "deposit": 50 }
         ] });
         let realm = store.list().unwrap()[0].id.clone();
         let note = add_booked_tasks(&store, &realm, &input, today).unwrap();
         assert!(
-            note.contains("Dunn (") && !note.contains("Ito") && !note.contains("Garcia"),
+            note.contains("Dunn (")
+                && note.contains("Dan Nguyen — Graduation cake")
+                && !note.contains("Ito")
+                && !note.contains("Garcia"),
             "{note}"
         );
         let tasks = store.tasks(0).unwrap();
         assert!(
-            tasks.len() == 1 && tasks[0].due == "2026-12-09",
+            tasks.len() == 2 && tasks.iter().any(|t| t.due == "2026-12-11"),
             "{tasks:?}"
         );
         assert!(add_booked_tasks(&store, &realm, &input, today).is_none());

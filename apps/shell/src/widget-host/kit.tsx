@@ -650,6 +650,9 @@ export function Tracker({
           ),
       );
   const hasDeposit = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
+  // An order (a cake picked up Saturday) owes its balance once booked; only a visit waits for
+  // its day (mirrors appcalc::is_order_date).
+  const ordered = !!bookedOn && /pickup|pick.up|collection|deliver|order|ready/i.test(`${bookedOn.key} ${bookedOn.label ?? ""}`);
   const rows = useMemo(
     () =>
       list.items.map((x) => {
@@ -666,7 +669,7 @@ export function Tracker({
           // the Owed total already leaves it out (review 77: future mows read "Balance owed $40").
           // Not when it takes a deposit: an order picked up next week owes its balance now.
           const depositPaid = hasDeposit && Object.entries(x).some(([k, v]) => /deposit/i.test(k) && num0(v) > 0);
-          if (isOwedKey(`${f.key} ${f.label}`) && !depositPaid && bookedOn) {
+          if (isOwedKey(`${f.key} ${f.label}`) && !depositPaid && !ordered && bookedOn) {
             const d = String(x[bookedOn.key] ?? "");
             if (/^\d{4}-\d{2}-\d{2}/.test(d) && d.slice(0, 10) > todayLocal() && !fee) {
               r[f.key] = "";
@@ -838,6 +841,7 @@ export function Tracker({
     const happened = (x: Record<string, unknown>) => {
       // A deposit paid: the balance is owed now, whatever the pickup date.
       if (deposits && Object.entries(x).some(([k, v]) => /deposit/i.test(k) && num(v) > 0)) return true;
+      if (/pickup|pick.up|collection|deliver|order|ready/i.test(`${sortField?.key ?? ""} ${sortField?.label ?? ""}`)) return true;
       // A late cancellation or a no-show fee is owed now, whatever the lesson's date was.
       if (Object.values(x).some((v) => typeof v === "string" && /cancel|no.?show|\bfee\b/i.test(v))) return true;
       const d = String(x[sortField?.key ?? ""] ?? "");
@@ -859,7 +863,10 @@ export function Tracker({
     // Money in counts part payments too (Brooks paid $100 of $140): the paid tick isn't the filter.
     const moneyIn = /\b(received|collected|taken in|takings|cash in)\b/i.test(t.label);
     const paidKeyed = (k: string, v: unknown) => /paid/i.test(k) || typeof v === "boolean" || /^paid$/i.test(String(v));
-    if (moneyIn && paidIn && t.sum && sumDef && !/deposit|paid/i.test(`${sumDef.key} ${sumDef.label ?? ""}`)) {
+    // Summing "Amount paid" alone would leave the deposits out: money in is both.
+    const depositField = fields.some((f) => !f.compute && f.type === "money" && /deposit/i.test(`${f.key} ${f.label ?? ""}`));
+    const sumText = sumDef ? `${sumDef.key} ${sumDef.label ?? ""}` : "";
+    if (moneyIn && paidIn && t.sum && sumDef && (!/deposit|paid/i.test(sumText) || (depositField && !/deposit/i.test(sumText)))) {
       const s = rows
         .filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => paidKeyed(k, v) || sameValue(x[k], v)))
         .reduce((a, x) => a + paidIn(x, t.sum!), 0);

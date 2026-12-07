@@ -1196,6 +1196,21 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
 /// The totals an app shows at its top (`totals={[{label:"Owed", sum:"balance", where:{…}}]}`),
 /// worked out from its rows the way the app does — so a widget or an agent quoting "Owed"
 /// shows the app's own number. `(label, shown value)`.
+/// A date an order is collected or delivered on, not a visit's day.
+fn is_order_date(text: &str) -> bool {
+    [
+        "pickup",
+        "pick up",
+        "pick-up",
+        "collection",
+        "deliver",
+        "order",
+        "ready",
+    ]
+    .iter()
+    .any(|w| text.contains(w))
+}
+
 pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(String, String)> {
     let defs = objects_after(source, "totals");
     if defs.is_empty() {
@@ -1263,6 +1278,14 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
     };
     // A balance after a deposit is owed now, whatever the pickup date.
     let deposits = fields.iter().any(|f| text_of(f).contains("deposit"));
+    // An order (a cake picked up Saturday) owes its balance once it's booked; only a visit
+    // billed when it happens (a groom, a mow, a lesson) waits for its day (review 81).
+    let ordered = booked_key.as_ref().is_some_and(|k| {
+        fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(k.as_str()))
+            .is_some_and(|f| is_order_date(&text_of(f)))
+    });
     let money_keys: Vec<String> = fields
         .iter()
         .filter(|f| f.contains("money"))
@@ -1395,7 +1418,9 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         };
         if let Some(f) = sum_key
             .as_ref()
-            .filter(|f| money_in && !paid.is_empty() && !paid.contains(f))
+            // Summing "Amount paid" alone leaves the deposits out: money in is both (review 81:
+            // "Taken in $440" beside $90 of deposits).
+            .filter(|f| money_in && !paid.is_empty() && (!paid.contains(f) || paid.len() > 1))
         {
             let other_where: Vec<_> = wh
                 .iter()
@@ -1468,7 +1493,7 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                     d.len() >= 10 && d[..10] > *today
                 };
                 !not_yet
-                    && (!owed_only || fee || deposit_paid || {
+                    && (!owed_only || fee || deposit_paid || ordered || {
                         let d = r
                             .get(booked_key.as_deref().unwrap_or(""))
                             .and_then(Value::as_str)
@@ -1902,6 +1927,22 @@ mod tests {
         let rows = r#"[{"client":"Tom","date":"2026-12-02","price":95,"deposit":40,"owed":55},{"client":"Sam","date":"2026-12-11","price":95,"deposit":0,"owed":95},{"client":"Bea","date":"2026-12-12","price":120,"deposit":60,"owed":60}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$115.00");
+    }
+
+    #[test]
+    fn money_taken_in_counts_deposits_too() {
+        let src = r#"<Tracker fields={[{key:"customer"},{key:"pickup",label:"Pickup date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} totals={[{ label: "Taken in", sum: "paid" }]} />"#;
+        let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn an_order_owes_its_balance_before_pickup() {
+        let src = r#"<Tracker fields={[{key:"customer"},{key:"pickup",label:"Pickup date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"owed":150},{"customer":"Okafor","pickup":"2026-12-12","price":110,"deposit":0,"owed":110},{"customer":"Diaz","pickup":"2026-12-10","price":90,"deposit":40,"status":"Cancelled","owed":50}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$260.00");
     }
 
     #[test]
