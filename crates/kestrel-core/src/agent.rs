@@ -662,6 +662,26 @@ fn fit_entry(
                     };
                     obj.insert(nk.to_string(), json!(line));
                 }
+            } else if ty == "date" {
+                // "2026-12-??" or "TBD" (review 82): not a date, so it never sits in a date
+                // field where every list and widget shows it raw. It goes to the notes.
+                let notes = ["notes", "note", "details"]
+                    .into_iter()
+                    .find(|n| meta.iter().any(|m| m.0 == *n) || obj.contains_key(*n));
+                let Some(nk) = notes else {
+                    return Err(format!(
+                        "\"{v}\" isn't a date for {k}. Leave {k} out if they didn't give the day, or ask them."
+                    ));
+                };
+                obj.remove(k);
+                let prev = obj.get(nk).and_then(Value::as_str).unwrap_or("").trim();
+                let line = format!("{k}: {v}");
+                let line = if prev.is_empty() {
+                    line
+                } else {
+                    format!("{prev}; {line}")
+                };
+                obj.insert(nk.to_string(), json!(line));
             }
         }
     }
@@ -5749,6 +5769,8 @@ pub async fn run(
     let mut done: Vec<String> = Vec::new();
     // Entries sent to add_to_app this turn, to hold a reply that saved fewer than they listed.
     let mut entries_sent = 0usize;
+    // Widgets first built in this reply.
+    let mut built_now: Vec<String> = Vec::new();
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
     // Apps whose data a call really changed this reply (titles), and whether the model was
@@ -6444,6 +6466,16 @@ pub async fn run(
             let started = crate::realms::now_ms();
             let tool_started = std::time::Instant::now();
             let (mut out, err) = handle_call(call, ctx, cancel, events).await;
+            // Built and then fixed within this one reply: to them it's new, not "changed"
+            // (review 82: "Changed the Profit This Month widget" for a widget they'd never seen).
+            if !err && call.name == "create_widget" {
+                let name = s(&call.input, "name").to_string();
+                if out.contains(" (updated)") && built_now.contains(&name) {
+                    out = out.replacen(" (updated)", "", 1);
+                } else if !out.contains(" (updated)") {
+                    built_now.push(name);
+                }
+            }
             eprintln!(
                 "kestrel tool={} tool_ms={} err={err}",
                 call.name,
@@ -9396,6 +9428,24 @@ mod tests {
             ["Materials & Costs"]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_date_with_no_day_goes_to_the_notes() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let meta = vec![
+            ("pickup".to_string(), "date".to_string(), Vec::new()),
+            ("notes".to_string(), "text".to_string(), Vec::new()),
+        ];
+        let mut obj = serde_json::Map::new();
+        obj.insert("pickup".into(), json!("2026-12-??"));
+        fit_entry(&mut obj, &meta, today).unwrap();
+        assert!(obj.get("pickup").is_none());
+        assert_eq!(obj["notes"], json!("pickup: 2026-12-??"));
+        let mut ok = serde_json::Map::new();
+        ok.insert("pickup".into(), json!("Dec 9"));
+        fit_entry(&mut ok, &meta, today).unwrap();
+        assert_eq!(ok["pickup"], json!("2026-12-09"));
     }
 
     #[test]
