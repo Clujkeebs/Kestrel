@@ -1175,8 +1175,7 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                 .iter()
                 .any(|w| l.contains(w))
         } || quoted_after(&d, "sum").as_deref().is_some_and(is_owed_key))
-            && booked_key.is_some()
-            && !deposits;
+            && booked_key.is_some();
         // A cancelled booking isn't counted unless this total asks for cancelled ones.
         // Quotes, lost leads and no-shows aren't jobs or money either.
         let wants_cancelled = {
@@ -1309,7 +1308,14 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                             || t.split(|c: char| !c.is_alphanumeric()).any(|w| w == "fee")
                     })
                 });
-                !owed_only || fee || {
+                // A booking with a deposit paid owes its balance now (a cake picked up next
+                // week); one with none waits for the visit (a groom on Friday, review 78).
+                let deposit_paid = deposits
+                    && r.iter().any(|(k, v)| {
+                        k.to_lowercase().contains("deposit")
+                            && number(Some(v)).is_some_and(|n| n > 0.0)
+                    });
+                !owed_only || fee || deposit_paid || {
                     let d = r
                         .get(booked_key.as_deref().unwrap_or(""))
                         .and_then(Value::as_str)
@@ -1701,6 +1707,14 @@ mod tests {
         let rows = r#"[{"client":"Alvarez","status":"Done","price":90,"paid":true},{"client":"Brooks","status":"Done","price":140,"amount_paid":100,"paid":false},{"client":"Chen","status":"Done","price":90,"paid":false},{"client":"Evans","status":"Done","price":140,"paid":true},{"client":"Fischer","status":"Late cancel","price":90,"fee":30,"paid":true}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$360.00");
+    }
+
+    #[test]
+    fn a_future_booking_owes_only_once_a_deposit_is_paid() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Groom date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
+        let rows = r#"[{"client":"Tom","date":"2026-12-02","price":95,"deposit":40,"owed":55},{"client":"Sam","date":"2026-12-11","price":95,"deposit":0,"owed":95},{"client":"Bea","date":"2026-12-12","price":120,"deposit":60,"owed":60}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$115.00");
     }
 
     #[test]

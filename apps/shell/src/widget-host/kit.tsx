@@ -665,7 +665,8 @@ export function Tracker({
           // A booked visit that hasn't happened yet owes nothing yet: its balance shows "—", as
           // the Owed total already leaves it out (review 77: future mows read "Balance owed $40").
           // Not when it takes a deposit: an order picked up next week owes its balance now.
-          if (isOwedKey(`${f.key} ${f.label}`) && !hasDeposit && bookedOn) {
+          const depositPaid = hasDeposit && Object.entries(x).some(([k, v]) => /deposit/i.test(k) && num0(v) > 0);
+          if (isOwedKey(`${f.key} ${f.label}`) && !depositPaid && bookedOn) {
             const d = String(x[bookedOn.key] ?? "");
             if (/^\d{4}-\d{2}-\d{2}/.test(d) && d.slice(0, 10) > todayLocal() && !fee) {
               r[f.key] = "";
@@ -833,8 +834,10 @@ export function Tracker({
     // Not when it's a balance after a deposit (an order picked up next week owes its balance
     // now): only a price billed per visit waits for the visit.
     const deposits = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
-    const owedOnly = /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) && !!sortField && sortField !== dueField && !deposits;
+    const owedOnly = /\b(owed|owing|unpaid|outstanding|to collect)\b/i.test(t.label) && !!sortField && sortField !== dueField;
     const happened = (x: Record<string, unknown>) => {
+      // A deposit paid: the balance is owed now, whatever the pickup date.
+      if (deposits && Object.entries(x).some(([k, v]) => /deposit/i.test(k) && num(v) > 0)) return true;
       // A late cancellation or a no-show fee is owed now, whatever the lesson's date was.
       if (Object.values(x).some((v) => typeof v === "string" && /cancel|no.?show|\bfee\b/i.test(v))) return true;
       const d = String(x[sortField?.key ?? ""] ?? "");
