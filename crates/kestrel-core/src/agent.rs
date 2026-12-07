@@ -840,6 +840,9 @@ fn add_booked_tasks(
         }
         let what = [
             "service",
+            "session",
+            "lesson",
+            "class",
             "type",
             "job",
             "pet",

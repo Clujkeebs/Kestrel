@@ -842,7 +842,13 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
     // One "money in" figure, counted the way the app's Paid total counts it: every deposit and
     // payment, on the day it was paid where a paid date is kept, else on the job's own date
     // (review 85: chat said $60 came in from one "date paid" line while the app showed $100).
-    let got: Vec<&(String, String)> = amounts.iter().filter(|(k, l)| received(k, l)).collect();
+    // Typed-in amounts only: a worked-out "Taken in" (deposit + paid) counted beside them
+    // counted Ana's $80 twice (review 86: $220 for $140).
+    let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
+    let got: Vec<&(String, String)> = amounts
+        .iter()
+        .filter(|(k, l)| received(k, l) && !worked_out.contains(k))
+        .collect();
     let paid_day = dates.iter().find(|(k, l)| {
         let t = format!("{k} {l}").to_lowercase();
         t.contains("paid") || t.contains("received")
@@ -1312,7 +1318,7 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
         {
             0.0
         } else if [
-            "price", "total", "quote", "amount", "fee", "contract", "job",
+            "price", "total", "quote", "amount", "fee", "contract", "job", "rate", "charge",
         ]
         .iter()
         .any(|w| t.contains(w))
@@ -2123,6 +2129,11 @@ mod tests {
         let rows3 = r#"[{"student":"Lena","date":"2026-12-01","price":60,"amount_paid":60,"paid_on":"2026-12-01"},{"student":"Max","date":"2026-12-02","price":60,"deposit":20},{"student":"Sam","date":"2026-12-09","price":60,"deposit":20},{"student":"Zoe","date":"2026-12-10","price":60}]"#;
         let s3 = period_sums(src3, rows3, today).unwrap();
         assert!(s3.contains("this month (December) $100.00"), "{s3}");
+        // A worked-out "Taken in" isn't counted on top of what it adds up (review 86).
+        let src4 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"},{key:"taken_in",label:"Taken in",type:"money",compute:(r)=>r.deposit + r.paid}]} />"#;
+        let rows4 = r#"[{"client":"Ana","date":"2026-12-01","price":80,"paid":80,"taken_in":80},{"client":"Ben","date":"2026-12-03","price":80,"deposit":30,"taken_in":30},{"client":"Dan","date":"2026-12-09","price":80,"deposit":30,"taken_in":30}]"#;
+        let s4 = period_sums(src4, rows4, today).unwrap();
+        assert!(s4.contains("this month (December) $140.00"), "{s4}");
         // A deposit paid on a booking still to come is money in already (review 83).
         let src2 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"}]} />"#;
         let rows2 = r#"[{"client":"Ava","date":"2026-12-02","price":95,"deposit":0},{"client":"Eli","date":"2026-12-10","price":120,"deposit":30}]"#;
