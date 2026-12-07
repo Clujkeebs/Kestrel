@@ -1225,6 +1225,15 @@ pub fn is_owed_key(key: &str) -> bool {
 
 /// A row nobody owes anything on: marked paid, or only a quote, or called off.
 pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
+    // A part payment written down ("paid $40 of $140") outweighs a Paid tick: the amount
+    // says what's left.
+    let amount_paid = row.iter().any(|(k, v)| {
+        let k = k.to_lowercase();
+        k.contains("paid")
+            && !k.contains("unpaid")
+            && !k.contains("date")
+            && v.as_f64().is_some_and(|n| n > 0.0)
+    });
     row.iter().any(|(k, v)| match v {
         Value::String(t) => matches!(
             t.trim().to_lowercase().as_str(),
@@ -1248,7 +1257,7 @@ pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
         ),
         Value::Bool(true) => {
             let k = k.to_lowercase();
-            k.contains("paid") && !k.contains("deposit") && !k.contains("part")
+            !amount_paid && k.contains("paid") && !k.contains("deposit") && !k.contains("part")
         }
         _ => false,
     })
@@ -1473,6 +1482,10 @@ mod tests {
         assert_eq!(out[1]["owed"], 0);
         assert_eq!(out[2]["owed"], 320);
         assert!(!is_owed_key("depositPaid"));
+        // Review 69: ticked Paid, but only $40 of $140 came in.
+        let part = r#"[{"name":"Hendersons","price":140,"paid":40,"isPaid":true}]"#;
+        let out: Value = serde_json::from_str(&fill(SRC, part).unwrap()).unwrap();
+        assert_eq!(out[0]["owed"], 100);
         let pkg = r#"[{"name":"Noah","price":70,"status":"Package"}]"#;
         let out: Value = serde_json::from_str(&fill(SRC, pkg).unwrap()).unwrap();
         assert_eq!(out[0]["owed"], 0);

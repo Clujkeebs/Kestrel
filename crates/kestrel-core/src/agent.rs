@@ -1584,7 +1584,7 @@ fn is_narration(sentence: &str) -> bool {
         "let's check ",
         "let's look ",
     ];
-    const ANY: [&str; 18] = [
+    const ANY: [&str; 23] = [
         "didn't call the tool",
         "didn't actually call",
         "without calling the tool",
@@ -1593,6 +1593,11 @@ fn is_narration(sentence: &str) -> bool {
         "i didn't say i added",
         "there's no task from you",
         "everything you asked for is done",
+        "field key",
+        "row id",
+        "computed expression",
+        "the system needs",
+        "i shouldn't set those",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -1822,11 +1827,33 @@ fn bare_build_question(text: &str) -> bool {
 
 /// "Change the title, nothing else" answered by rewriting the whole widget: refused, with the
 /// current source, so the model edits only what was asked.
-/// Money recorded as received when their message never said anything was paid: a package
-/// session "fixed" by writing $70 paid, so the total came out right on made-up payments.
-fn unasked_payment(call: &ToolCall, latest_ask: &str) -> Option<String> {
-    let rows: Vec<&Value> = match call.name.as_str() {
-        "update_app_item" => call.input.get("changes").into_iter().collect(),
+/// Money recorded as received when they never said this person paid: a package session
+/// "fixed" by writing $70 paid, so the total came out right on made-up payments. Allowed only
+/// when one of their recent sentences says both that money came in and who it's about.
+fn unasked_payment(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option<String> {
+    let rows: Vec<Value> = match call.name.as_str() {
+        "update_app_item" => {
+            let changes = call.input.get("changes")?;
+            // The row's own words (its client's name) come from what's stored.
+            let stored = ctx.memory.as_ref().and_then(|(store, _)| {
+                let id = s(&call.input, "id");
+                store
+                    .app_data(s(&call.input, "app"))
+                    .ok()?
+                    .values()
+                    .filter_map(|v| serde_json::from_str::<Value>(v).ok())
+                    .filter_map(|v| v.as_array().cloned())
+                    .flatten()
+                    .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+            });
+            let mut row = stored.unwrap_or_else(|| json!({}));
+            if let (Some(o), Some(c)) = (row.as_object_mut(), changes.as_object()) {
+                for (k, v) in c {
+                    o.insert(format!("__new_{k}"), v.clone());
+                }
+            }
+            vec![row]
+        }
         "add_to_app" => call
             .input
             .get("item")
@@ -1838,12 +1865,21 @@ fn unasked_payment(call: &ToolCall, latest_ask: &str) -> Option<String> {
                     .into_iter()
                     .flatten(),
             )
+            .cloned()
             .collect(),
         _ => return None,
     };
+    let is_new = call.name == "add_to_app";
     let says_paid = |row: &Value| {
         row.as_object().is_some_and(|o| {
             o.iter().any(|(k, v)| {
+                let Some(k) = (if is_new {
+                    Some(k.as_str())
+                } else {
+                    k.strip_prefix("__new_")
+                }) else {
+                    return false;
+                };
                 let k = k.to_lowercase();
                 let money_in =
                     (k.contains("paid") || k.contains("deposit") || k.contains("received"))
@@ -1865,19 +1901,49 @@ fn unasked_payment(call: &ToolCall, latest_ask: &str) -> Option<String> {
             })
         })
     };
-    if !rows.iter().any(|r| says_paid(r)) {
+    const PAY: [&str; 17] = [
+        "pay", "paid", "venmo", "zelle", "cash", "check", "cheque", "received", "got ", "settled",
+        "deposit", "covered", "sent me", "transfer", "prepaid", "bought", "$",
+    ];
+    let low = recent_asks.to_lowercase();
+    let sentences: Vec<&str> = low
+        .split(['.', '!', '?', '\n', ';'])
+        .filter(|x| PAY.iter().any(|w| x.contains(w)))
+        .collect();
+    let told = |row: &Value| {
+        // The words of the row that name someone: its text values.
+        let names: Vec<String> = row
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter(|(k, _)| !k.starts_with("__new_") && k.as_str() != "id")
+                    .filter_map(|(_, v)| v.as_str())
+                    .filter(|v| v.len() <= 40 && v.chars().any(char::is_alphabetic))
+                    .filter_map(|v| v.split_whitespace().next())
+                    .map(|w| {
+                        w.trim_matches(|c: char| !c.is_alphanumeric())
+                            .trim_end_matches("'s")
+                            .to_lowercase()
+                    })
+                    .filter(|w| w.chars().count() >= 3)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if names.is_empty() {
+            // Nothing to tie it to a person: any sentence about money in will do.
+            return !sentences.is_empty();
+        }
+        sentences.iter().any(|s| {
+            names.iter().any(|n| {
+                s.split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w == n || w.trim_end_matches('s') == n.trim_end_matches('s'))
+            })
+        })
+    };
+    if !rows.iter().any(|r| says_paid(r) && !told(r)) {
         return None;
     }
-    let ask = latest_ask.to_lowercase();
-    let told = [
-        "pay", "paid", "venmo", "zelle", "cash", "check", "cheque", "received", "got ", "settled",
-        "deposit", "covered", "sent me", "transfer", "prepaid", "bought", "package", "$",
-    ]
-    .iter()
-    .any(|w| ask.contains(w));
-    (!told).then(|| {
-        "Refused: their message didn't say anything was paid. Never record money that wasn't received to make a total come out right. Change what's actually wrong instead (the price, the status — a package session or a cancellation — or the fee), or ask them whether it was paid.".to_string()
-    })
+    Some("Refused: they never said this one was paid. Never record money that wasn't received to make a total come out right. Change what's actually wrong instead (the price, the status — a package session or a cancellation — or the fee), or ask them whether it was paid.".to_string())
 }
 
 fn too_much_changed(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
@@ -4649,6 +4715,22 @@ pub async fn run(
                 .to_string()
         })
         .unwrap_or_default();
+    // Their last few messages: "yes" answers a question about the payments they listed
+    // one message earlier.
+    let recent_asks: String = history
+        .iter()
+        .rev()
+        .filter(|m| m.role == Role::User)
+        .take(3)
+        .map(|m| {
+            m.content
+                .rsplit("\n\n---\n\n")
+                .next()
+                .unwrap_or(&m.content)
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     // A plan already shown: a numbered list in one of Kestrel's replies.
     let plan_shown = history.iter().any(|m| {
         m.role == Role::Assistant
@@ -5165,7 +5247,7 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) = unasked_payment(call, &latest_ask) {
+            if let Some(why) = unasked_payment(call, &recent_asks, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -7109,27 +7191,29 @@ mod tests {
 
     #[test]
     fn a_total_is_never_fixed_with_made_up_payments() {
+        let (c, dir) = ctx(Autonomy::Autopilot);
         let call = |name: &str, input: Value| ToolCall {
             id: "c".into(),
             name: name.into(),
             input,
         };
-        let fake = call(
-            "update_app_item",
-            json!({"app": "Sessions", "id": "n1", "changes": {"amountPaid": 70, "status": "Paid"}}),
-        );
-        assert!(unasked_payment(&fake, "Yes please fix them").is_some());
-        assert!(unasked_payment(&fake, "Jake's dad just paid $20").is_none());
-        let price = call(
+        let add = |who: &str, paid: u32| {
+            call(
+                "add_to_app",
+                json!({"app": "Sessions", "item": {"student": who, "price": 70, "amountPaid": paid}}),
+            )
+        };
+        // Told about Jake only: Noah's "payment" is made up.
+        let said = "Jake paid $70 cash. Noah had a package session.\nyes please fix them";
+        assert!(unasked_payment(&add("Noah", 70), said, &c).is_some());
+        assert!(unasked_payment(&add("Jake Lin", 70), said, &c).is_none());
+        assert!(unasked_payment(&add("Noah", 0), said, &c).is_none());
+        let fix = call(
             "update_app_item",
             json!({"app": "Sessions", "id": "n1", "changes": {"price": 0, "status": "Package"}}),
         );
-        assert!(unasked_payment(&price, "Yes please fix them").is_none());
-        let logged = call(
-            "add_to_app",
-            json!({"app": "Sessions", "items": [{"student": "Leo", "datePaid": "2026-12-01"}]}),
-        );
-        assert!(unasked_payment(&logged, "log Leo's session").is_none());
+        assert!(unasked_payment(&fix, "Yes please fix them", &c).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

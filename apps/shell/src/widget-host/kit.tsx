@@ -416,12 +416,14 @@ const NOT_BOOKED = /^(cancell?ed|quote|quoted|quote sent|estimate|not booked|dec
 const NOT_BOOKED_ASK = /cancel|quote|estimate|declin|lost|no.?show|not booked/i;
 
 export function owesNothing(row: Record<string, unknown>): boolean {
+  // A part payment written down outweighs a Paid tick: the amount says what's left.
+  const amountPaid = Object.entries(row).some(([k, v]) => /paid/i.test(k) && !/unpaid|date/i.test(k) && typeof v === "number" && v > 0);
   return Object.entries(row).some(([k, v]) =>
     typeof v === "string"
       ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|lead|package|prepaid|package session|comp|free)$/i.test(
           v.trim(),
         )
-      : v === true && /paid/i.test(k) && !/deposit|part/i.test(k),
+      : v === true && !amountPaid && /paid/i.test(k) && !/deposit|part/i.test(k),
   );
 }
 

@@ -481,6 +481,8 @@ export function TodayPanel() {
           <BudgetNotice />
           <RulesWaiting />
           <CalendarToday />
+          {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
+          <InlineWidgets place="top" />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
             <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:py-2">
@@ -492,8 +494,6 @@ export function TodayPanel() {
               </p>
             </div>
           )}
-          {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
-          <InlineWidgets place="top" />
           {groups.map((g) => (
             <div key={g.key} className="mb-2">
               <h2
