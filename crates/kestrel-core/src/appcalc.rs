@@ -716,6 +716,89 @@ fn not_done_work(row: &serde_json::Map<String, Value>) -> bool {
     })
 }
 
+/// This week's and this month's sums of each money field, by each date field ("by Date paid:
+/// this week (Dec 7–13) Amount paid $115.00 · this month (December) Amount paid $210.00"), so
+/// an agent quotes period totals instead of adding rows up itself (review 78 got December
+/// wrong by hand). Quotes, inquiries and declined rows are left out. None with no dates.
+pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Option<String> {
+    use chrono::Datelike;
+    let fields = objects_after(source, "fields");
+    let label = |f: &String| {
+        let k = quoted_after(f, "key").unwrap_or_default();
+        quoted_after(f, "label").unwrap_or(k)
+    };
+    let dates: Vec<(String, String)> = fields
+        .iter()
+        .filter(|f| f.contains("\"date\"") || f.contains("'date'"))
+        .filter_map(|f| Some((quoted_after(f, "key")?, label(f))))
+        .take(3)
+        .collect();
+    let amounts: Vec<(String, String)> = fields
+        .iter()
+        .filter(|f| f.contains("\"money\"") || f.contains("'money'"))
+        .filter_map(|f| Some((quoted_after(f, "key")?, label(f))))
+        .take(6)
+        .collect();
+    if dates.is_empty() || amounts.is_empty() {
+        return None;
+    }
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(value) else {
+        return None;
+    };
+    let rows: Vec<_> = rows
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|r| !not_done_work(r) || called_off(r))
+        .collect();
+    let monday = today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64);
+    let sunday = monday + chrono::Duration::days(6);
+    let day = |r: &&serde_json::Map<String, Value>, k: &str| {
+        r.get(k)
+            .and_then(Value::as_str)
+            .and_then(|d| chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok())
+    };
+    let mut lines = Vec::new();
+    for (dk, dl) in &dates {
+        let mut parts = Vec::new();
+        for (name, keep) in [
+            (
+                format!(
+                    "this week ({}–{})",
+                    monday.format("%b %-d"),
+                    sunday.format("%b %-d")
+                ),
+                Box::new(|d: chrono::NaiveDate| d >= monday && d <= sunday)
+                    as Box<dyn Fn(chrono::NaiveDate) -> bool>,
+            ),
+            (
+                format!("this month ({})", today.format("%B")),
+                Box::new(|d: chrono::NaiveDate| {
+                    d.year() == today.year() && d.month() == today.month()
+                }),
+            ),
+        ] {
+            let sums: Vec<String> = amounts
+                .iter()
+                .filter_map(|(mk, ml)| {
+                    let n: f64 = rows
+                        .iter()
+                        .filter(|r| day(r, dk).is_some_and(&keep))
+                        .filter_map(|r| number(r.get(mk)))
+                        .sum();
+                    (n != 0.0).then(|| format!("{ml} {}", money(n)))
+                })
+                .collect();
+            if !sums.is_empty() {
+                parts.push(format!("{name}: {}", sums.join(", ")));
+            }
+        }
+        if !parts.is_empty() {
+            lines.push(format!("by {dl}: {}", parts.join(" · ")));
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -1707,6 +1790,28 @@ mod tests {
         let rows = r#"[{"client":"Alvarez","status":"Done","price":90,"paid":true},{"client":"Brooks","status":"Done","price":140,"amount_paid":100,"paid":false},{"client":"Chen","status":"Done","price":90,"paid":false},{"client":"Evans","status":"Done","price":140,"paid":true},{"client":"Fischer","status":"Late cancel","price":90,"fee":30,"paid":true}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$360.00");
+    }
+
+    #[test]
+    fn period_sums_go_by_each_date() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Groom date",type:"date"},{key:"status",type:"select"},{key:"price",label:"Price",type:"money"},{key:"amount_paid",label:"Amount paid",type:"money"},{key:"paid_on",label:"Date paid",type:"date"}]} />"#;
+        let rows = r#"[{"client":"Jen","date":"2026-12-01","price":55,"amount_paid":55,"paid_on":"2026-12-01"},{"client":"Mo","date":"2026-12-03","price":75,"amount_paid":75,"paid_on":"2026-12-07"},{"client":"Rosa","date":"2026-11-30","price":75,"amount_paid":75,"paid_on":"2026-11-30"},{"client":"Dee","date":"2026-12-08","status":"Inquiry","price":95}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let s = period_sums(src, rows, today).unwrap();
+        let paid = s.lines().find(|l| l.starts_with("by Date paid")).unwrap();
+        assert!(
+            paid.contains("this week (Dec 7–Dec 13): Price $75.00, Amount paid $75.00"),
+            "{s}"
+        );
+        assert!(
+            paid.contains("this month (December): Price $130.00, Amount paid $130.00"),
+            "{s}"
+        );
+        // The inquiry (Dec 8) isn't booked work: nothing this week by groom date.
+        assert!(
+            !s.lines().any(|l| l.starts_with("by Groom date: this week")),
+            "{s}"
+        );
     }
 
     #[test]

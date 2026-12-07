@@ -970,6 +970,11 @@ fn app_data_tool_on(
                     "{k}{count}: {shown}{}\n",
                     if v.len() > 6000 { " …" } else { "" }
                 ));
+                if let Some(sums) = crate::appcalc::period_sums(&app.source, v, today) {
+                    out.push_str(&format!(
+                        "Worked out by Kestrel from these rows (quote these for \"this week\" or \"this month\"; never add rows up yourself):\n{sums}\n"
+                    ));
+                }
                 if let Some((first, last)) = date_span(v) {
                     out.push_str(&format!(
                         "{k} covers {first} to {last}. Nothing is recorded before {first}: a question about earlier days (\"last month\") has no data here — say records start {first}, never $0 or a total for days that aren't recorded.\n"
