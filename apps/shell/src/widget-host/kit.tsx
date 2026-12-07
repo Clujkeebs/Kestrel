@@ -915,6 +915,20 @@ export function Tracker({
     return [{ label: "Unpaid", sum: amount.key, where: { [paidBox.key]: false }, tone: "accent" }];
   }, [totals, fields]);
 
+  // A money total over entries from more than one month says so: "Taken in $410" beside a
+  // this-month widget showing $360 read as a mistake. Owed and late are always "now".
+  const months = useMemo(() => {
+    const d = fields.find((f) => f.type === "date");
+    if (!d) return 0;
+    return new Set(rows.map((x) => String(x[d.key] ?? "").slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m))).size;
+  }, [rows, fields]);
+  const periodHint = (t: TotalDef) =>
+    months > 1 &&
+    t.sum &&
+    fields.find((f) => f.key === t.sum)?.type === "money" &&
+    !/\b(owed|owing|unpaid|outstanding|to collect|late|overdue|past due|month|week|year|today|all.?time)\b|\d{4}/i.test(t.label)
+      ? "All time"
+      : undefined;
   return (
     <App title={title} subtitle={subtitle} actions={actions}>
       {shownTotals.length > 0 && (
@@ -926,6 +940,7 @@ export function Tracker({
               value={totalValue(t)}
               // Nothing late reads calm, not alarm-orange "$0.00".
               tone={/^\$?0(\.00)?$/.test(totalValue(t)) ? undefined : t.tone}
+              hint={periodHint(t)}
             />
           ))}
         </Stats>
