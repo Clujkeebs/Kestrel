@@ -2836,6 +2836,19 @@ fn unasked_rebuild(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<
             ));
         }
     }
+    // A list of records ("Kim weekly clean $120, Hendersons biweekly $140 …") reads
+    // "weekly" and "every" as data, not as a request to rebuild: the entries go in first.
+    let records = ask.matches('$').count() >= 2 && !ask.contains('?');
+    const STRONG: &[&str] = &[
+        "build", "make", "create", "widget", "routine", "change", "update", "fix", "redo",
+        "rebuild", "set up", "setup", "improve", "column", "field",
+    ];
+    if exists && records && !said(STRONG) {
+        return Some(format!(
+            "Not done: {name} is already set up. Their message is entries to save, not a change to {name}: add every one of them now with add_to_app (read_app first for the field keys), then report what was saved. \"{}\"",
+            latest_ask.chars().take(300).collect::<String>()
+        ));
+    }
     // Short cues ("go", "ok") as whole words, so "booking" or "good" don't count. Adding
     // records ("add these clients") or naming an app isn't a request to rebuild it.
     if said(CHANGE) {
@@ -7024,6 +7037,10 @@ mod tests {
             unasked_rebuild(&app, records, &c).is_some(),
             "adding records doesn't rebuild the app"
         );
+        // Review 69: "weekly" in a list of cleans isn't a request to rebuild.
+        let week = "Mon Kim weekly clean $120 not paid. Tue Hendersons biweekly $140, paid $40 Venmo. Garcia weekly $120 cash";
+        assert!(unasked_rebuild(&app, week, &c).is_some(), "entries first");
+        assert!(unasked_rebuild(&app, "add a paid-by field: Kim $120, Garcia $120", &c).is_none());
         let look = call("set_appearance", json!({ "palette": "paper" }));
         assert!(
             unasked_rebuild(&look, records, &c).is_some(),

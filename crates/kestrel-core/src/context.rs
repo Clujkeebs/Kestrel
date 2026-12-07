@@ -456,7 +456,10 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         .to_lowercase()
         .replace("to log ", "to ")
         .replace("to mark ", "to ");
-    let data_act = DATA_ACTS.iter().any(|w| lower.contains(w));
+    // Several amounts and no question: entries to save ("Kim $120 cash, Hendersons $40
+    // Venmo, …"), whatever words they're written in.
+    let data_act = DATA_ACTS.iter().any(|w| lower.contains(w))
+        || (lower.matches('$').count() >= 2 && !lower.contains('?'));
     // "Sold it, ship by Friday": the shipment is a to-do, or it gets missed.
     if (lower.contains("ship by") || lower.contains("ships by"))
         && !called.iter().any(|c| c == "add_task")
