@@ -190,6 +190,46 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     st.history.find((x) => x.widget === widget.name && x.status === "applied" && x.action === "updated"),
   );
   const brokeIt = blank && ready && widget.version > 1 && !!lastChange;
+  // Blank while the app it reads has entries (review 86: "Owed · nothing to show yet" with $210
+  // owed): its filter or keys are wrong, so say so and offer the fix, instead of a quiet box.
+  const [missesRows, setMissesRows] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blank || !ready || brokeIt) {
+      setMissesRows(null);
+      return;
+    }
+    const names = [...widget.source.matchAll(/useAppData\(\s*\W(\w+)\W/g)].map((m) => m[1] ?? "").filter(Boolean);
+    if (!names.length) return;
+    let gone = false;
+    const t = window.setTimeout(() => {
+      void Promise.all(
+        names.map((n) =>
+          forge
+            .data(n)
+            .then((d) =>
+              Object.entries(d).some(([k, v]) => {
+                if (k.startsWith("__")) return false;
+                try {
+                  const x = JSON.parse(v);
+                  return Array.isArray(x) && x.length > 0;
+                } catch {
+                  return false;
+                }
+              })
+                ? n
+                : null,
+            )
+            .catch(() => null),
+        ),
+      ).then((hits) => {
+        if (!gone) setMissesRows(hits.find((h) => h) ?? null);
+      });
+    }, 1500);
+    return () => {
+      gone = true;
+      window.clearTimeout(t);
+    };
+  }, [blank, ready, brokeIt, widget.source]);
   // Right after an agent changes a widget, say so out loud if it now shows nothing, so a
   // reply that calls it fixed isn't the last word.
   const toldFor = useRef(0);
@@ -236,6 +276,31 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
       style={{ width: size.w, height: size.h, opacity: ready ? 1 : 0, transition: "opacity 240ms" }}
     />
   );
+  if (!brokeIt && missesRows)
+    return (
+      <div className="relative" style={{ width: Math.max(size.w, 240), height: Math.max(size.h, 64) }}>
+        {frameEl}
+        <div
+          role="status"
+          className="k-glass absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute"
+        >
+          Shows nothing, though {spaced(missesRows)} has entries.
+          <button
+            className="k-btn !h-7 !text-[11px]"
+            onClick={() =>
+              useShell
+                .getState()
+                .askDrawer(
+                  `My ${spaced(widget.name)} widget (${widget.name}) shows nothing, but ${spaced(missesRows)} has entries. Read the app, fix the widget's filter or field keys, and tell me what it shows now.`,
+                  true,
+                )
+            }
+          >
+            <Sparkles className="size-3" /> Ask Kestrel to fix
+          </button>
+        </div>
+      </div>
+    );
   if (!brokeIt) return frameEl;
   return (
     // The note sits inside the widget's own box: a bar hanging below it ran under windows
