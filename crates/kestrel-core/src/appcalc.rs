@@ -956,6 +956,44 @@ pub fn uncomputable(source: &str) -> Option<String> {
 /// A balance formula that can't be right: tried on a $1,000 job with a $300 deposit and $500
 /// paid, a balance owed comes out above the price or below zero (a rebuild once turned
 /// `price - deposit - paid` into `price - deposit + paid`). `Some(reason)` to send back.
+/// A profit formula that depends on whether a row is paid or on its status ("paid ? price -
+/// ingredients : 0"): every unpaid order read $0 profit (review 75). Profit is price minus
+/// costs on every row; Kestrel blanks quotes and works out cancelled rows itself.
+pub fn profit_formula_problem(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    for c in calcs(source).iter().filter(|c| is_profit_key(&c.key)) {
+        for f in &fields {
+            let Some(key) = quoted_after(f, "key") else {
+                continue;
+            };
+            let text =
+                format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
+            let gate = f.contains("checkbox")
+                || f.contains("select")
+                || ["paid", "status", "deposit", "picked", "done"]
+                    .iter()
+                    .any(|w| text.contains(w));
+            if !gate {
+                continue;
+            }
+            let reads = format!("{}.{key}", c.arg);
+            let hit = c.body.match_indices(&reads).any(|(at, _)| {
+                !c.body[at + reads.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+            });
+            if hit {
+                return Some(format!(
+                    "Not saved: the {} formula reads \"{key}\", so unpaid or not-yet-done rows would show the wrong profit. Make it price minus costs only (e.g. (r) => r.price - r.materials), for every row. Kestrel already leaves quotes blank and works out cancelled ones from what was kept.",
+                    c.key
+                ));
+            }
+        }
+    }
+    None
+}
+
 pub fn balance_formula_problem(source: &str) -> Option<String> {
     let nums = number_fields(source);
     let fields = objects_after(source, "fields");
@@ -1636,6 +1674,14 @@ mod tests {
         assert_eq!(filled[0]["profit"], 50);
         assert_eq!(filled[1]["profit"], "");
         assert_eq!(filled[2]["profit"], "");
+    }
+
+    #[test]
+    fn profit_never_waits_for_payment() {
+        let bad = r#"<Tracker fields={[{key:"who"},{key:"price",type:"money"},{key:"ingredients",type:"money"},{key:"paid",label:"Paid",type:"checkbox"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.paid ? r.price - r.ingredients : 0}]} />"#;
+        assert!(profit_formula_problem(bad).is_some());
+        let good = r#"<Tracker fields={[{key:"who"},{key:"price",type:"money"},{key:"ingredients",type:"money"},{key:"paid",label:"Paid",type:"checkbox"},{key:"profit",label:"Profit",type:"money",compute:(r)=>r.price - r.ingredients}]} />"#;
+        assert!(profit_formula_problem(good).is_none());
     }
 
     #[test]

@@ -4251,6 +4251,7 @@ async fn execute(
             if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
+                .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
             {
                 return Err(why);
             }
