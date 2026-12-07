@@ -2794,6 +2794,51 @@ fn plan_first(
 }
 
 /// A request with several parts ("buy the domain, and grab the handle").
+/// A line giving a total and then the amounts it's made of ("Owed: $210 — Cleo $110, Ben $50,
+/// Dan $50, Eve $80") where the parts don't add up to it. (total said, parts' sum).
+fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
+    let amounts = |t: &str| -> Vec<f64> {
+        let mut out = Vec::new();
+        for (i, _) in t.match_indices('$') {
+            let n: String = t[i + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+                .filter(|c| *c != ',')
+                .collect();
+            if let Ok(v) = n.trim_end_matches('.').parse::<f64>() {
+                out.push(v);
+            }
+        }
+        out
+    };
+    for line in text.lines() {
+        // Arithmetic ("$220 taken in − $190 costs = $30") isn't a list.
+        if ['−', '+', '=', '×', '/'].iter().any(|c| line.contains(*c)) || line.contains(" - $") {
+            continue;
+        }
+        let Some(cut) = ["—", " – ", ": ", " ("]
+            .iter()
+            .filter_map(|d| {
+                let first = line.find('$')?;
+                line[first..].find(d).map(|i| first + i + d.len())
+            })
+            .min()
+        else {
+            continue;
+        };
+        let head = amounts(&line[..cut]);
+        let parts = amounts(&line[cut..]);
+        let (Some(&said), true) = (head.last(), parts.len() >= 2) else {
+            continue;
+        };
+        let adds: f64 = parts.iter().sum();
+        if (adds - said).abs() > 0.5 && line[cut..].matches(',').count() + 1 >= parts.len() {
+            return Some((said, adds));
+        }
+    }
+    None
+}
+
 /// How many entries a message lists: one per line that looks like a row ("- Maria, $120,
 /// Dec 9" or "2. Tom Reed …"), or one per "; "-separated part with an amount. 1 otherwise.
 fn asked_entries(ask: &str) -> usize {
@@ -5792,6 +5837,7 @@ pub async fn run(
     let mut task_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
+    let mut sum_checked = false;
     let mut quote_checked = false;
     // A widget whose total disagrees with its app after this reply changed the app's data
     // (review 76: "Owed $0.00" on the desktop while the app said $215.50).
@@ -5953,6 +5999,22 @@ pub async fn run(
         text.push_str(&without_narration(&turn.text));
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
+            // "Owed: $210 — Cleo $110, Ben $50, Dan $50, Eve $80" (review 86): a total that
+            // isn't what its own list adds up to. Sent back once to fix the sum.
+            if !sum_checked {
+                if let Some((said, adds)) = list_total_mismatch(&turn.text) {
+                    sum_checked = true;
+                    let note = format!(
+                        "\n\n_Check: the amounts listed above add up to {}, not {}._",
+                        crate::appcalc::money_short(adds),
+                        crate::appcalc::money_short(said)
+                    );
+                    if !ctx.unattended {
+                        events.text(&note);
+                        text.push_str(&note);
+                    }
+                }
+            }
             // "Added to Orders: Umbreon, $780" with no call that changed Orders: the sale
             // would be lost. Checked against the app list in Rust, not the model's word.
             let unbacked = ctx
@@ -9485,6 +9547,22 @@ mod tests {
         ok.insert("pickup".into(), json!("Dec 9"));
         fit_entry(&mut ok, &meta, today).unwrap();
         assert_eq!(ok["pickup"], json!("2026-12-09"));
+    }
+
+    #[test]
+    fn a_total_must_match_its_own_list() {
+        assert_eq!(
+            list_total_mismatch(
+                "Owed: $210.00 — Cleo Wu $110, Ben Cho $50, Dan Lee $50, Eve Kim $80."
+            ),
+            Some((210.0, 290.0))
+        );
+        assert!(list_total_mismatch(
+            "Owed: $290.00 — Cleo Wu $110, Ben Cho $50, Dan Lee $50, Eve Kim $80."
+        )
+        .is_none());
+        assert!(list_total_mismatch("Profit: $30.00 — $220.00 taken in − $190.00 costs").is_none());
+        assert!(list_total_mismatch("Came in: $140 (deposits and payments included).").is_none());
     }
 
     #[test]
