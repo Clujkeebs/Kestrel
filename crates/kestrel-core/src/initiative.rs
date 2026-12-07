@@ -449,7 +449,23 @@ impl RealmStore {
                 .flatten()
                 .and_then(|v| v.parse::<i64>().ok())
                 .is_some_and(|t| t > 1 && crate::realms::now_ms() - t < 16 * 60_000),
-            entries: self.initiative_log(12)?,
+            entries: {
+                // "Add real bookings" stays up after they've added them (review 78): a card
+                // asking for their data goes once app data changed after that run.
+                let data_at: i64 = self
+                    .db()
+                    .query_row(
+                        "SELECT COALESCE(MAX(updated_at), 0) FROM forged_app_data WHERE key NOT LIKE '\\_\\_%' ESCAPE '\\'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                let mut v = self.initiative_log(12)?;
+                for e in v.iter_mut().filter(|e| e.at < data_at) {
+                    e.needs.retain(|n| !asks_for_data(n));
+                }
+                v
+            },
             has_context: !self.tasks(0)?.is_empty()
                 || self
                     .list()?
@@ -477,6 +493,18 @@ impl RealmStore {
             },
         })
     }
+}
+
+/// A "Needs you" card that only asks them to enter their data ("Add real bookings", "Enter
+/// your expenses").
+fn asks_for_data(n: &str) -> bool {
+    let l = n.trim().to_lowercase();
+    ["add ", "enter ", "log ", "put in ", "fill in "]
+        .iter()
+        .any(|v| l.starts_with(v))
+        && ["real ", "your ", "some ", "first "]
+            .iter()
+            .any(|w| l.contains(w))
 }
 
 /// The next allowed run time at or after `t`: inside the daytime window (machine clock).
@@ -823,6 +851,13 @@ mod tests {
             n,
             vec!["Price the planters — I need your costs.".to_string()]
         );
+    }
+
+    #[test]
+    fn a_card_asking_for_their_data_is_recognised() {
+        assert!(super::asks_for_data("Add real bookings to Groomings"));
+        assert!(super::asks_for_data("Enter your expenses"));
+        assert!(!super::asks_for_data("Reply to Tom about Friday"));
     }
 
     #[test]

@@ -4136,6 +4136,16 @@ async fn execute(
                     spaced(s(i, "name"))
                 ));
             }
+            // A run on its own built a second "This month" box next to theirs (review 78):
+            // unattended, a widget for an app and period already on the desktop isn't added.
+            if call.name == "create_widget" && ctx.unattended {
+                if let Some(other) = same_view_widget(&store, s(i, "name"), s(i, "source")) {
+                    return Err(format!(
+                        "Not added: {} already shows that app for that period. Don't build another; list any change to it under Needs you.",
+                        spaced(&other)
+                    ));
+                }
+            }
             // "\u2022" written as JSX text shows those six characters on the desktop: the
             // character itself means the same thing everywhere in the code.
             let source = plain_escapes(s(i, "source"));
@@ -6415,6 +6425,42 @@ fn bad_sums(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Another widget that reads the same app for the same period ("this month", "this week").
+fn same_view_widget(store: &crate::realms::RealmStore, name: &str, source: &str) -> Option<String> {
+    fn apps(src: &str) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        for hook in ["useAppData(", "useAppTotals("] {
+            for part in src.split(hook).skip(1) {
+                let p = part.trim_start();
+                let q = p.chars().next().filter(|c| *c == '"' || *c == '\'');
+                if let Some(q) = q {
+                    if let Some(end) = p[1..].find(q) {
+                        out.insert(p[1..1 + end].to_lowercase());
+                    }
+                }
+            }
+        }
+        out
+    }
+    let period = |src: &str| {
+        ["inThisMonth(", "inThisWeek(", "dueWithin("]
+            .into_iter()
+            .find(|p| src.contains(p))
+    };
+    let (mine, my_period) = (apps(source), period(source));
+    if mine.is_empty() {
+        return None;
+    }
+    store
+        .widgets()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|w| {
+            w.name != name && period(&w.source) == my_period && !apps(&w.source).is_disjoint(&mine)
+        })
+        .map(|w| w.name)
 }
 
 /// The text names a day of the month ("Dec 7", "7 Dec", "12/7").
