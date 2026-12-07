@@ -1664,6 +1664,45 @@ fn fix_schedule(call: &ToolCall, said: &str) -> Option<ToolCall> {
     })
 }
 
+/// A rebuilt app's totals, before and after, in words: the agent reports a fix only when a
+/// number really moved.
+fn totals_change(before: Option<&str>, after: Option<&str>) -> Option<String> {
+    let read = |t: Option<&str>| -> Vec<(String, String)> {
+        t.and_then(|t| serde_json::from_str::<serde_json::Map<String, Value>>(t).ok())
+            .map(|m| {
+                m.into_iter()
+                    .map(|(k, v)| (k, v.as_str().unwrap_or_default().to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (was, now) = (read(before), read(after));
+    if was.is_empty() {
+        return None;
+    }
+    let list = |t: &[(String, String)]| {
+        t.iter()
+            .map(|(k, v)| format!("{k} {v}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if was == now {
+        return Some(format!(
+            "\nIts totals didn't change: {}. If they asked you to fix a number, it isn't fixed: don't say it is.",
+            list(&now)
+        ));
+    }
+    Some(format!(
+        "\nIts totals were {} and are now {}. Tell them only what changed.",
+        list(&was),
+        if now.is_empty() {
+            "gone".to_string()
+        } else {
+            list(&now)
+        }
+    ))
+}
+
 /// The first and last calendar dates (YYYY-MM-DD) among a list's rows.
 fn date_span(list_json: &str) -> Option<(String, String)> {
     let rows = serde_json::from_str::<Value>(list_json).ok()?;
@@ -3963,10 +4002,29 @@ async fn execute(
             {
                 return Err(why);
             }
-            store
-                .save_app(s(i, "name"), s(i, "title"), s(i, "blurb"), &plain_escapes(s(i, "source")), &format!("agent: {}", s(i, "title")))
-                .map(|a| format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", a.title, a.version))
-                .map_err(|e| e.to_string())
+            // What the app's totals said before, so a rebuild meant to fix a number can't be
+            // called a fix when the number didn't move.
+            let totals = |store: &crate::realms::RealmStore| {
+                store
+                    .app_data(s(i, "name"))
+                    .ok()
+                    .and_then(|d| d.get("__totals").cloned())
+            };
+            let before = totals(&store);
+            let saved = store
+                .save_app(
+                    s(i, "name"),
+                    s(i, "title"),
+                    s(i, "blurb"),
+                    &plain_escapes(s(i, "source")),
+                    &format!("agent: {}", s(i, "title")),
+                )
+                .map_err(|e| e.to_string())?;
+            let mut out = format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", saved.title, saved.version);
+            if let Some(line) = totals_change(before.as_deref(), totals(&store).as_deref()) {
+                out.push_str(&line);
+            }
+            Ok(out)
         }
         "read_app" | "add_to_app" | "update_app_item" => {
             let (store, _) = ctx
@@ -5975,6 +6033,20 @@ fn claims_widget_changed(text: &str) -> bool {
 
 #[cfg(test)]
 mod widget_claim_tests {
+
+    #[test]
+    fn a_rebuild_that_moves_no_number_is_not_a_fix() {
+        let was = r#"{"Owed":"$1,705","Profit":"$1,205"}"#;
+        let same = super::totals_change(Some(was), Some(was)).unwrap();
+        assert!(
+            same.contains("didn't change") && same.contains("Owed $1,705"),
+            "{same}"
+        );
+        let moved =
+            super::totals_change(Some(was), Some(r#"{"Owed":"$95","Profit":"$1,205"}"#)).unwrap();
+        assert!(moved.contains("are now Owed $95"), "{moved}");
+        assert!(super::totals_change(None, Some(was)).is_none());
+    }
     use super::{claims_widget_changed, draft_message, schedule_mismatch};
     use serde_json::json;
 
