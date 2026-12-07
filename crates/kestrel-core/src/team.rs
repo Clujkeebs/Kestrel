@@ -46,6 +46,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
             "create_app",
             "read_app",
             "remove_app",
+            "undo_app",
             "add_to_app",
             "update_app_item",
             "remove_app_item",

@@ -231,6 +231,70 @@ fn list_key(
     (lists.len() == 1).then(|| lists[0].clone())
 }
 
+/// A rebuild that would hide their saved rows: the list moves to a new storage key, or most of
+/// the fields their rows hold vanish from the new source. Rows are matched by key, so either
+/// one shows an empty app (review 72: "0 lessons, Owed $0.00" after a rebuild).
+fn rebuild_hides_rows(
+    old: &crate::forge::ForgedApp,
+    data: &std::collections::BTreeMap<String, String>,
+    new_source: &str,
+) -> Option<String> {
+    let key = list_key(old, data, "")?;
+    let rows: Vec<Value> = serde_json::from_str(data.get(&key)?).ok()?;
+    if rows.is_empty() {
+        return None;
+    }
+    let new_key = ["storageKey=\"", "storageKey='", "useList(\"", "useList('"]
+        .iter()
+        .find_map(|pat| {
+            let rest = &new_source[new_source.find(pat)? + pat.len()..];
+            Some(rest[..rest.find(['"', '\''])?].to_string())
+        });
+    if let Some(k) = new_key.filter(|k| *k != key) {
+        return Some(format!(
+            "Not saved: their {} saved entries live under storageKey \"{key}\", and this version reads \"{k}\", so the app would show empty. Keep storageKey=\"{key}\" and call create_app again.",
+            rows.len()
+        ));
+    }
+    let held: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(|o| {
+            o.iter()
+                .filter(|(k, v)| {
+                    !k.starts_with('_')
+                        && k.as_str() != "id"
+                        && !v.is_null()
+                        && v.as_str() != Some("")
+                })
+                .map(|(k, _)| k.as_str())
+        })
+        .collect();
+    let squeezed: String = new_source.chars().filter(|c| !c.is_whitespace()).collect();
+    let gone: Vec<&str> = held
+        .iter()
+        .copied()
+        .filter(|k| {
+            ![
+                format!("key:\"{k}\""),
+                format!("key:'{k}'"),
+                format!("\"key\":\"{k}\""),
+                format!("key:`{k}`"),
+            ]
+            .iter()
+            .any(|p| squeezed.contains(p.as_str()))
+        })
+        .collect();
+    if held.len() >= 2 && gone.len() * 2 > held.len() {
+        return Some(format!(
+            "Not saved: their saved entries hold {}, and this version drops {} — the app would show them empty. Keep every existing field key (add new fields, don't rename) and call create_app again.",
+            held.iter().copied().collect::<Vec<_>>().join(", "),
+            gone.join(", ")
+        ));
+    }
+    None
+}
+
 /// An entry that's a placeholder, not their data ("Test Candle", "Sample item", "Example").
 fn looks_made_up(i: &Value) -> bool {
     fn strings(v: &Value, out: &mut Vec<String>) {
@@ -2514,7 +2578,7 @@ fn risk_of(name: &str) -> Risk {
         // Drafting a rule changes nothing until the operator approves it.
         "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
         "create_agent" | "create_realm" => Risk::Create,
-        "move_to_trash" | "remove_widget" => Risk::Modify,
+        "move_to_trash" | "remove_widget" | "undo_app" => Risk::Modify,
         // Deletes the app and its data for good.
         "remove_app" => Risk::High,
         // One entry gone from their app: always asked first (see `decision`).
@@ -2639,6 +2703,11 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "remove_app".into(),
             description: "Delete one of their apps and all the data saved in it, when they ask (e.g. \"delete the Orders app\"). `app` is its name or title. This can't be undone, so Kestrel always asks them first.".into(),
+            schema: obj(json!({ "app": { "type": "string" } }), &["app"]),
+        },
+        ToolSpec {
+            name: "undo_app".into(),
+            description: "Put one of their apps back to how it was before its last change (a rebuild that went wrong, data that looks missing after a change). `app` is its name or title. Their saved entries are kept.".into(),
             schema: obj(json!({ "app": { "type": "string" } }), &["app"]),
         },
         ToolSpec {
@@ -3275,6 +3344,7 @@ fn summary(c: &ToolCall) -> String {
         "list_ghost_tabs" => "List Ghost-Tabs".to_string(),
         "remove_widget" => format!("Remove desktop widget {}", spaced(s(i, "name"))),
         "remove_app" => format!("Delete the app {} and everything saved in it", s(i, "app")),
+        "undo_app" => format!("Undo the last change to {}", s(i, "app")),
         "propose_rule" => format!(
             "Draft rule card: {}",
             s(i, "title").chars().take(80).collect::<String>()
@@ -4033,6 +4103,12 @@ async fn execute(
                     s(i, "name")
                 ));
             }
+            if let Some(old) = store.app(s(i, "name")).ok().flatten() {
+                let data = store.app_data(s(i, "name")).unwrap_or_default();
+                if let Some(why) = rebuild_hides_rows(&old, &data, &plain_escapes(s(i, "source"))) {
+                    return Err(why);
+                }
+            }
             if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
@@ -4179,6 +4255,36 @@ async fn execute(
                 .ok_or_else(|| format!("There's no app called {}.", s(i, "app")))?;
             store.remove_app(&app.name).map_err(|e| e.to_string())?;
             Ok(format!("Deleted {} and its data.", app.title))
+        }
+        "undo_app" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            if ctx.unattended {
+                return Err("Needs you: undoing a change to their app needs them. List it under Needs you instead.".into());
+            }
+            let app = find_app(&store, s(i, "app"))
+                .ok_or_else(|| format!("There's no app called {}.", s(i, "app")))?;
+            if !app.can_undo {
+                return Err(format!(
+                    "{} has no earlier version to go back to.",
+                    app.title
+                ));
+            }
+            let totals = |store: &crate::realms::RealmStore| {
+                store
+                    .app_data(&app.name)
+                    .ok()
+                    .and_then(|d| d.get("__totals").cloned())
+            };
+            let before = totals(&store);
+            let back = store.undo_app(&app.name).map_err(|e| e.to_string())?;
+            let mut out = format!("{} is back to version {}, as it was before its last change. Their saved entries were kept.", back.title, back.version);
+            if let Some(line) = totals_change(before.as_deref(), totals(&store).as_deref()) {
+                out.push_str(&line);
+            }
+            Ok(out)
         }
         "import_into_app" => {
             let (store, _) = ctx
@@ -6241,6 +6347,33 @@ fn claims_widget_changed(text: &str) -> bool {
 
 #[cfg(test)]
 mod widget_claim_tests {
+
+    #[test]
+    fn a_rebuild_never_hides_saved_rows() {
+        let old = crate::forge::ForgedApp {
+            name: "lessons".into(),
+            title: "Piano lessons".into(),
+            blurb: String::new(),
+            source: r#"<Tracker storageKey="lessons" fields={[{key:"student"},{key:"date",type:"date"},{key:"price",type:"money"}]} />"#.into(),
+            prompt: String::new(),
+            version: 1,
+            can_undo: false,
+            updated_at: 0,
+        };
+        let mut data = std::collections::BTreeMap::new();
+        data.insert(
+            "lessons".to_string(),
+            r#"[{"id":"a","student":"Ava","date":"2026-12-01","price":50}]"#.to_string(),
+        );
+        let moved = r#"<Tracker storageKey="lessons_v2" fields={[{key:"student"},{key:"date",type:"date"},{key:"price",type:"money"}]} />"#;
+        assert!(super::rebuild_hides_rows(&old, &data, moved)
+            .unwrap()
+            .contains("lessons_v2"));
+        let renamed = r#"<Tracker storageKey="lessons" fields={[{key:"pupil"},{key:"day",type:"date"},{key:"price",type:"money"}]} />"#;
+        assert!(super::rebuild_hides_rows(&old, &data, renamed).is_some());
+        let added = r#"<Tracker storageKey="lessons" fields={[{key:"student"},{key:"date",type:"date"},{key:"price",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />"#;
+        assert!(super::rebuild_hides_rows(&old, &data, added).is_none());
+    }
 
     #[test]
     fn it_never_points_back_at_its_own_question() {

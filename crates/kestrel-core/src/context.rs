@@ -28,7 +28,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
     (
         "build",
         "build or change an app or a desktop widget",
-        &["create_app", "create_widget", "remove_widget"],
+        &["create_app", "create_widget", "remove_widget", "undo_app"],
     ),
     (
         "appdata",
@@ -127,6 +127,11 @@ const CUES: &[(&str, &[&str])] = &[
             "log where",
             "a tool",
             "checklist",
+            "undo",
+            "rebuild",
+            "put it back",
+            "go back to how",
+            "show again",
         ],
     ),
     (
