@@ -950,7 +950,9 @@ fn add_collect_tasks(
             .filter_map(|t| chrono::NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok())
             .next()
     };
-    let mut made = Vec::new();
+    // One to-do per person, for everything they owe from this save (review 100: four mows
+    // saved at once made four "Collect $45 from Kowalski").
+    let mut owing: Vec<(String, f64)> = Vec::new();
     for v in store.app_data(&app.name).ok()?.values() {
         for (row, owed) in crate::appcalc::owed_rows(&app.source, v) {
             // Only rows saved in this call: same name (saving reshapes values — "$32.50" → 32.5,
@@ -962,34 +964,41 @@ fn add_collect_tasks(
             if !just_added || !work_day(&row).is_some_and(|d| d <= today) {
                 continue;
             }
-            let Some(name) = entry_name(&row) else {
+            let Some(name) = row_name else {
                 continue;
             };
-            let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
-            if open.iter().any(|t| {
-                (t.contains("collect") || t.contains("owe") || t.contains("chase"))
-                    && t.contains(&first)
-            }) {
-                continue;
+            match owing.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, sum)) => *sum += owed,
+                None => owing.push((name, owed)),
             }
-            let amount = if owed.fract() == 0.0 {
-                format!("${owed:.0}")
-            } else {
-                format!("${owed:.2}")
-            };
-            let title = format!("Collect {amount} from {name}");
-            if store
-                .add_task(
-                    realm,
-                    &title,
-                    &today.format("%Y-%m-%d").to_string(),
-                    "",
-                    "agent",
-                )
-                .is_ok()
-            {
-                made.push(title);
-            }
+        }
+    }
+    let mut made = Vec::new();
+    for (name, owed) in owing {
+        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        if open.iter().any(|t| {
+            (t.contains("collect") || t.contains("owe") || t.contains("chase"))
+                && t.contains(&first)
+        }) {
+            continue;
+        }
+        let amount = if owed.fract() == 0.0 {
+            format!("${owed:.0}")
+        } else {
+            format!("${owed:.2}")
+        };
+        let title = format!("Collect {amount} from {name}");
+        if store
+            .add_task(
+                realm,
+                &title,
+                &today.format("%Y-%m-%d").to_string(),
+                "",
+                "agent",
+            )
+            .is_ok()
+        {
+            made.push(title);
         }
     }
     (!made.is_empty()).then(|| format!(" Added to Today: {}.", made.join(", ")))
@@ -5291,7 +5300,14 @@ async fn execute(
                         .flat_map(|o| o.keys())
                         .filter(|k| worked_out.contains(k))
                         .collect();
-                    if !written.is_empty() {
+                    let all = i
+                        .get("changes")
+                        .and_then(Value::as_object)
+                        .is_some_and(|o| o.len() == written.len());
+                    // Only worked-out fields: nothing to save. Alongside real changes, they're
+                    // dropped and the rest saves (review 100: "balanceOwed: 0" sent with a payment
+                    // was refused ten times, and the payment never saved).
+                    if !written.is_empty() && all {
                         let names: Vec<&str> = written.iter().map(|k| k.as_str()).collect();
                         return Err(format!(
                             "Not saved: {} is worked out by the app from other fields, so writing it does nothing. Change the fields it comes from instead (paid in full: set the amount paid or deposit to the full price). Nothing was changed; call it again without {}.",
@@ -5304,6 +5320,18 @@ async fn execute(
             // Dropdown values are one of the app's own choices (a "Paid" status in an app that
             // only has Ordered…Picked up would show as the first choice and disagree with search).
             let mut checked = i.clone();
+            let mut dropped: Vec<String> = Vec::new();
+            if call.name == "update_app_item" {
+                if let Some(app) = find_app(&store, s(i, "app")) {
+                    let worked_out = computed_keys(&app.source);
+                    if let Some(o) = checked.get_mut("changes").and_then(Value::as_object_mut) {
+                        dropped = o.keys().filter(|k| worked_out.contains(k)).cloned().collect();
+                        for k in &dropped {
+                            o.remove(k);
+                        }
+                    }
+                }
+            }
             if call.name != "read_app" {
                 if let Some(app) = find_app(&store, s(i, "app")) {
                     let choices = crate::appcalc::select_options(&app.source);
@@ -5337,6 +5365,12 @@ async fn execute(
                 }
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
+            if !dropped.is_empty() {
+                out.push_str(&format!(
+                    " ({} is worked out by the app from the fields you changed, so it wasn't written; it follows on its own.)",
+                    dropped.join(", ")
+                ));
+            }
             // Done work that still owes, saved or changed now: a collect to-do on Today.
             if matches!(call.name.as_str(), "add_to_app" | "update_app_item") && !ctx.unattended {
                 if let Some((_, realm)) = &ctx.memory {

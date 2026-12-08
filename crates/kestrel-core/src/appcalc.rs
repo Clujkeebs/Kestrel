@@ -1767,6 +1767,43 @@ fn visit_date_key(source: &str) -> Option<String> {
     quoted_after(f, "key")
 }
 
+/// A "Billed" tick or "Invoiced on" date: work billed at the end of the month owes nothing
+/// until it's on an invoice (review 100: December mows read "Owed $315" before any bill went out).
+pub fn billed_key(source: &str) -> Option<String> {
+    objects_after(source, "fields").iter().find_map(|f| {
+        let key = quoted_after(f, "key")?;
+        let text = format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
+        let kind = ["checkbox", "date"]
+            .iter()
+            .any(|t| f.contains(&format!("\"{t}\"")) || f.contains(&format!("'{t}'")));
+        let billed = [
+            "billed",
+            "invoiced",
+            "invoice sent",
+            "invoicesent",
+            "sent invoice",
+            "bill sent",
+            "billsent",
+        ]
+        .iter()
+        .any(|w| text.contains(w))
+            && !["unbilled", "not billed", "notbilled"]
+                .iter()
+                .any(|w| text.contains(w));
+        (kind && billed && !f.contains("compute")).then_some(key)
+    })
+}
+
+/// A row not on a bill yet: its billed tick is off or its billed date empty.
+fn unbilled(row: &serde_json::Map<String, Value>, key: &str) -> bool {
+    match row.get(key) {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => true,
+        Some(Value::String(t)) => matches!(t.trim().to_lowercase().as_str(), "" | "no" | "false"),
+        Some(Value::Number(n)) => n.as_f64() == Some(0.0),
+        _ => false,
+    }
+}
+
 /// Rows booked for a later day that nothing has been paid on yet keep their worked-out owed and
 /// profit blank, as the app shows them: a widget summing the stored "balanceOwed" counted Ben's
 /// Thursday session as owed while the app said $0 (review 97). `today` is "YYYY-MM-DD".
@@ -1780,7 +1817,12 @@ pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<Str
     if keys.is_empty() {
         return None;
     }
-    let day = visit_date_key(source)?;
+    let day = visit_date_key(source);
+    let billed = billed_key(source);
+    if day.is_none() && billed.is_none() {
+        return None;
+    }
+    let day = day.unwrap_or_default();
     let Ok(Value::Array(mut rows)) = serde_json::from_str::<Value>(value) else {
         return None;
     };
@@ -1797,7 +1839,11 @@ pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<Str
         let Some(obj) = row.as_object_mut() else {
             continue;
         };
-        let date = obj.get(&day).and_then(Value::as_str).unwrap_or("");
+        let date = if day.is_empty() {
+            ""
+        } else {
+            obj.get(&day).and_then(Value::as_str).unwrap_or("")
+        };
         let later = date.len() >= 10 && &date[..10] > today;
         let finished = obj.values().any(|v| {
             v.as_str().is_some_and(|t| {
@@ -1810,6 +1856,20 @@ pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<Str
         // Accepted, deposit in, no day set yet (Tom Akers' trim): nothing owed until it's done.
         let undated = deposit_app && date.len() < 10 && !finished;
         let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
+        // Not billed yet: owed once it's on an invoice; it can still have made a profit.
+        let to_bill = !later
+            && !undated
+            && !marked_paid(obj)
+            && billed.as_deref().is_some_and(|k| unbilled(obj, k));
+        if to_bill && paid_in <= 0.0 {
+            for k in keys.iter().filter(|k| is_owed_key(k)) {
+                if obj.get(*k) != Some(&Value::from("")) {
+                    obj.insert((*k).clone(), Value::from(""));
+                    changed = true;
+                }
+            }
+            continue;
+        }
         if !(later || undated) || paid_in > 0.0 || finished {
             continue;
         }
@@ -1927,12 +1987,47 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
             })
         })
     };
+    let billed = billed_key(source);
     let mut out = Vec::new();
     for d in defs {
         let Some(label) = quoted_after(&d, "label") else {
             continue;
         };
         let wh = where_pairs(&d);
+        // "To bill": done work not on an invoice yet, less anything already paid on it.
+        let to_bill_total = {
+            let l = label.to_lowercase();
+            [
+                "to bill",
+                "unbilled",
+                "not billed",
+                "to invoice",
+                "not invoiced",
+                "uninvoiced",
+            ]
+            .iter()
+            .any(|w| l.contains(w))
+        };
+        if let (true, Some(bk)) = (to_bill_total, billed.as_deref()) {
+            let s: f64 = rows
+                .iter()
+                .filter(|r| unbilled(r, bk) && !marked_paid(r) && !called_off(r))
+                .filter(|r| {
+                    let d = r
+                        .get(booked_key.as_deref().unwrap_or(""))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    d.len() < 10 || d[..10] <= *today
+                })
+                .map(|r| {
+                    let price = price_of(source, r).unwrap_or(0.0);
+                    let part: f64 = paid.iter().filter_map(|k| number(r.get(k))).sum();
+                    (price - part).max(0.0)
+                })
+                .sum();
+            out.push((label, money(s)));
+            continue;
+        }
         let late_only = {
             let l = label.to_lowercase();
             l.contains("late") || l.contains("overdue") || l.contains("past due")
@@ -2076,6 +2171,14 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         let picked: Vec<_> = rows
             .iter()
             .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r) || kept_in && called_off(r))
+            // Billed at month end: owed once it's on an invoice (review 100).
+            .filter(|r| {
+                !owed_total
+                    || fee_row(r)
+                    || billed
+                        .as_deref()
+                        .is_none_or(|k| !unbilled(r, k) || marked_paid(r))
+            })
             .filter(|r| !late_only || !owes_nothing(r))
             .filter(|r| {
                 wh.iter()
@@ -2358,6 +2461,51 @@ mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn mows_billed_at_month_end_owe_nothing_until_billed() {
+        let src = r#"<Tracker storageKey="visits" fields={[
+      {key:"client",label:"Client",type:"text"},
+      {key:"date",label:"Date",type:"date"},
+      {key:"price",label:"Price",type:"money"},
+      {key:"amountPaid",label:"Amount paid",type:"money"},
+      {key:"paid",label:"Paid",type:"checkbox"},
+      {key:"billed",label:"Billed",type:"checkbox"},
+      {key:"balanceOwed",label:"Balance owed",type:"money",compute:(r)=>Math.max(0,(r.price||0)-(r.amountPaid||0))}
+    ]} totals={[{label:"Taken in",sum:"amountPaid"},{label:"Owed",sum:"balanceOwed"},{label:"To bill",sum:"price"}]} />"#;
+        let mut rows = Vec::new();
+        for d in ["02", "09", "16", "23"] {
+            rows.push(format!(r#"{{"client":"Kowalski","date":"2026-11-{d}","price":45,"amountPaid":0,"paid":false,"billed":true,"balanceOwed":45}}"#));
+            rows.push(format!(r#"{{"client":"Henderson","date":"2026-11-{d}","price":45,"amountPaid":45,"paid":true,"billed":true,"balanceOwed":0}}"#));
+        }
+        for (c, d) in [("Henderson", "01"), ("Kowalski", "03"), ("Henderson", "08")] {
+            rows.push(format!(r#"{{"client":"{c}","date":"2026-12-{d}","price":45,"amountPaid":0,"paid":false,"balanceOwed":45}}"#));
+        }
+        rows.push(r#"{"client":"Brennan","date":"2026-12-05","price":220,"amountPaid":220,"paid":true,"balanceOwed":0}"#.into());
+        let rows = format!("[{}]", rows.join(","));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let t = totals(src, &rows, today);
+        assert_eq!(
+            t[1],
+            ("Owed".into(), "$180.00".into()),
+            "only the November invoice"
+        );
+        assert_eq!(
+            t[2],
+            ("To bill".into(), "$135.00".into()),
+            "December's mows"
+        );
+        let out: Value =
+            serde_json::from_str(&blank_future_visits(src, &rows, "2026-12-08").unwrap()).unwrap();
+        assert_eq!(out[8]["balanceOwed"], "", "not billed yet");
+        assert_eq!(out[0]["balanceOwed"], 45, "on the November invoice");
+        assert_eq!(billed_key(src).as_deref(), Some("billed"));
+        assert!(billed_key(
+            &src.replace("Billed", "Unbilled")
+                .replace("\"billed\"", "\"unbilled\"")
+        )
+        .is_none());
+    }
 
     #[test]
     fn dropdown_values_must_be_one_of_the_choices() {

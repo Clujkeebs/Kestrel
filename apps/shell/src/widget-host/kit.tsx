@@ -427,6 +427,24 @@ export function owesNothingShown(
   return money.length > 0 && money.every((f) => num0(x[f.key]) === 0);
 }
 
+/** A "Billed" tick or "Invoiced on" date: work billed at month end owes nothing until it's on
+ *  an invoice (review 100). Mirrors `appcalc::billed_key`. */
+export function billedField<F extends { key: string; label?: string; type?: string; compute?: unknown }>(fields: F[]): F | undefined {
+  return fields.find(
+    (f) =>
+      !f.compute &&
+      (f.type === "checkbox" || f.type === "date") &&
+      /billed|invoiced|invoice.?sent|sent.?invoice|bill.?sent/i.test(`${f.key} ${f.label ?? ""}`) &&
+      !/unbilled|not.?billed/i.test(`${f.key} ${f.label ?? ""}`),
+  );
+}
+
+/** Not on a bill yet: the billed tick is off or the billed date is empty. */
+export function unbilled(x: Record<string, unknown>, key: string): boolean {
+  const v = x[key];
+  return v === undefined || v === null || v === false || v === 0 || /^(|no|false)$/i.test(String(v).trim());
+}
+
 /** Money already paid on a row (deposit, amount paid). An "Amount paid" that already holds
  *  the deposit (the balance is price − amount paid, no deposit in it) is the only one counted:
  *  adding the deposit again doubled money in (review 99). Mirrors `appcalc::fee_and_paid_keys`. */
@@ -730,6 +748,7 @@ export function Tracker({
           ),
       );
   const hasDeposit = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
+  const billed = billedField(fields);
   // An order (a cake picked up Saturday) owes its balance once booked; only a visit waits for
   // its day (mirrors appcalc::is_order_date).
   const ordered = !!bookedOn && /pickup|pick.up|collection|deliver|order|ready/i.test(`${bookedOn.key} ${bookedOn.label ?? ""}`);
@@ -758,6 +777,11 @@ export function Tracker({
               r[f.key] = "";
               continue;
             }
+          }
+          // Billed at month end and not on an invoice yet: nothing owed yet (review 100).
+          if (isOwedKey(`${f.key} ${f.label}`) && billed && !fee && !settled && unbilled(x, billed.key)) {
+            r[f.key] = "";
+            continue;
           }
           // Paid, only quoted, or called off: nothing owed on it, whatever the arithmetic says
           // (the same rule Kestrel applies to the stored rows, so widgets and agents agree).
@@ -1008,6 +1032,19 @@ export function Tracker({
       const s = rows
         .filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => paidKeyed(k, v) || sameValue(x[k], v)))
         .reduce((a, x) => a + paidIn(x, t.sum!), 0);
+      return money(s);
+    }
+    // "To bill": done work not on an invoice yet, less anything paid on it (appcalc::totals).
+    if (billed && /\b(to bill|unbilled|not billed|to invoice|not invoiced|uninvoiced)\b/i.test(t.label)) {
+      const cash = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
+      const label = (f: FieldDef) => `${f.key} ${f.label ?? ""}`;
+      const price = cash.find(
+        (f) => /price|rate|total|charge|amount|fee/i.test(label(f)) && !/paid|deposit|owed|balance|cost|profit|tip|taken/i.test(label(f)),
+      );
+      const paid = paidFields(cash, [], fields);
+      const s = list.items
+        .filter((x) => unbilled(x, billed.key) && !owesNothing(x) && happened(x) && !isCancelled(x))
+        .reduce((a, x) => a + Math.max(0, num(price ? x[price.key] : 0) - paid.reduce((p, f) => p + num(x[f.key]), 0)), 0);
       return money(s);
     }
     const picked = rows.filter(

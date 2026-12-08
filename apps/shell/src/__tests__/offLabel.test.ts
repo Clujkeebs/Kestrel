@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countLike, offLabel, owesNothingShown, paidFields } from "../widget-host/kit";
+import { billedField, countLike, offLabel, owesNothingShown, paidFields, unbilled } from "../widget-host/kit";
 
 describe("offLabel", () => {
   it("says an unticked box in plain words", () => {
@@ -63,5 +63,23 @@ describe("paidFields", () => {
       },
     ];
     expect(paidFields(money, [], all).map((f) => f.key)).toEqual(["deposit", "amountPaid"]);
+  });
+});
+
+describe("billed at month end (review 100)", () => {
+  const fields = [
+    { key: "client", label: "Client", type: "text" },
+    { key: "price", label: "Price", type: "money" },
+    { key: "billed", label: "Billed", type: "checkbox" },
+  ];
+  it("finds the Billed tick, never an Unbilled one", () => {
+    expect(billedField(fields)?.key).toBe("billed");
+    expect(billedField([{ key: "unbilled", label: "Unbilled", type: "checkbox" }])).toBeUndefined();
+  });
+  it("a visit owes nothing until it's on an invoice", () => {
+    expect(unbilled({ billed: false }, "billed")).toBe(true);
+    expect(unbilled({}, "billed")).toBe(true);
+    expect(unbilled({ billed: true }, "billed")).toBe(false);
+    expect(unbilled({ billed: "2026-11-30" }, "billed")).toBe(false);
   });
 });
