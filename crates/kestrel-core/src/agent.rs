@@ -898,9 +898,18 @@ fn add_booked_tasks(
                 .map(str::trim)
                 .filter(|v| !v.is_empty() && v.len() <= 40)
         });
-        let title = match what {
-            Some(w) => format!("{name} — {w}"),
-            None => name.clone(),
+        // No kind kept on the row: the app's own noun ("Sessions" → "session"), so a task is
+        // never a bare "Ben Ortiz" (review 88).
+        let noun = input
+            .get("app")
+            .and_then(Value::as_str)
+            .map(|a| a.trim().to_lowercase())
+            .map(|a| a.strip_suffix('s').map(str::to_string).unwrap_or(a))
+            .filter(|a| !a.is_empty() && a.len() <= 24 && !a.contains(' '));
+        let title = match (what, noun) {
+            (Some(w), _) => format!("{name} — {w}"),
+            (None, Some(n)) => format!("{name} — {n}"),
+            (None, None) => name.clone(),
         };
         if store
             .add_task(
@@ -9493,7 +9502,7 @@ mod tests {
         let realm = store.list().unwrap()[0].id.clone();
         let note = add_booked_tasks(&store, &realm, &input, today).unwrap();
         assert!(
-            note.contains("Dunn (")
+            note.contains("Dunn — job (")
                 && note.contains("Dan Nguyen — Graduation cake")
                 && !note.contains("Ito")
                 && !note.contains("Garcia"),

@@ -1183,7 +1183,12 @@ export function Tracker({
                   {fields
                     .filter((f) => f.type === "select")
                     .map((f) => (
-                      <div key={f.key} className="w-[140px] shrink-0">
+                      // Wide enough for its longest choice ("Whiteboard subscription" was cut off, review 88).
+                      <div
+                        key={f.key}
+                        className="w-[140px] max-w-full shrink-0"
+                        style={{ width: `${Math.min(30, Math.max(12, ...(f.options ?? []).map((o) => String(o).length + 6)))}ch` }}
+                      >
                         <Select
                           options={f.options ?? []}
                           value={String(x[f.key] ?? "")}
@@ -1203,7 +1208,9 @@ export function Tracker({
                           type="button"
                           aria-pressed={on}
                           onClick={() => list.update(x.id, { [f.key]: !on, ...stampFor(f, !on, x, fields) })}
-                          className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                          // Same width on or off, so rows line up (review 88).
+                          style={{ minWidth: `${Math.max(rowLabel(f).length, offLabel(rowLabel(f)).length) + 4}ch` }}
+                          className={`rounded-full px-2.5 py-1 text-center text-[12px] font-medium transition-colors ${
                             on ? "bg-accent/15 text-accent" : "bg-white/[0.06] text-mute hover:text-ink"
                           }`}
                         >
