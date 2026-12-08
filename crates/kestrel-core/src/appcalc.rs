@@ -1414,6 +1414,15 @@ pub fn total_labels(source: &str) -> Vec<String> {
 /// `where` or the app's own balance / paid field. The reason, or None.
 pub fn price_counted_as_owed_or_paid(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
+    // Only where a row can still be unpaid (a paid tick, amount paid, paid date or a Paid /
+    // Unpaid choice): in a plain sales log every price is money in.
+    let tracks_paying = fields.iter().any(|f| {
+        let t = f.to_lowercase();
+        t.contains("paid") || t.contains("payment")
+    });
+    if !tracks_paying {
+        return None;
+    }
     let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
     for d in objects_after(source, "totals") {
         if d.contains("where") {
@@ -2716,6 +2725,8 @@ mod tests {
             r#"totals={[{label:"Owed",sum:"price",where:{paid:false}},{label:"Taken in",sum:"price",where:{paid:true}},{label:"Monthly total",sum:"price"}]}"#,
         );
         assert!(price_counted_as_owed_or_paid(&fixed).is_none());
+        let sales = r#"<Tracker storageKey="sales" fields={[{key:"card",label:"Card"},{key:"price",label:"Sale price",type:"money"},{key:"date",label:"Sold on",type:"date"}]} totals={[{label:"Taken in",sum:"price"}]} />"#;
+        assert!(price_counted_as_owed_or_paid(sales).is_none());
     }
 
     #[test]
