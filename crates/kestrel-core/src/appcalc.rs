@@ -1607,6 +1607,101 @@ fn is_order_date(text: &str) -> bool {
     .any(|w| text.contains(w))
 }
 
+/// The day a visit billed when it happens (a lesson, a groom, a session) is booked for: None
+/// for a list ordered by a due date, an order collected on a day, or work taken with a deposit,
+/// whose balance is owed as soon as it's booked.
+fn visit_date_key(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let is_date = |f: &String| f.contains("\"date\"") || f.contains("'date'");
+    let text_of = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    if fields.iter().any(|f| {
+        let t = text_of(f);
+        t.contains("deposit")
+            || (is_date(f)
+                && ["due", "deadline", "ship", "until", "expires"]
+                    .iter()
+                    .any(|w| t.contains(w)))
+    }) {
+        return None;
+    }
+    let booking = [
+        "shoot", "event", "wedding", "appoint", "session", "start", "book", "visit", "class",
+        "date of",
+    ];
+    let stamp = [
+        "paid",
+        "sent",
+        "done",
+        "completed",
+        "delivered",
+        "signed",
+        "shipped",
+        "returned",
+    ];
+    let f = fields
+        .iter()
+        .filter(|f| is_date(f))
+        .find(|f| booking.iter().any(|w| text_of(f).contains(w)))
+        .or_else(|| {
+            fields
+                .iter()
+                .filter(|f| is_date(f))
+                .find(|f| !stamp.iter().any(|w| text_of(f).contains(w)))
+        })?;
+    if is_order_date(&text_of(f)) {
+        return None;
+    }
+    quoted_after(f, "key")
+}
+
+/// Rows booked for a later day that nothing has been paid on yet keep their worked-out owed and
+/// profit blank, as the app shows them: a widget summing the stored "balanceOwed" counted Ben's
+/// Thursday session as owed while the app said $0 (review 97). `today` is "YYYY-MM-DD".
+pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<String> {
+    let calcs = calcs(source);
+    let keys: Vec<&String> = calcs
+        .iter()
+        .map(|c| &c.key)
+        .filter(|k| is_owed_key(k) || is_profit_key(k))
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    let day = visit_date_key(source)?;
+    let Ok(Value::Array(mut rows)) = serde_json::from_str::<Value>(value) else {
+        return None;
+    };
+    let (_, paid) = fee_and_paid_keys(source);
+    let mut changed = false;
+    for row in rows.iter_mut() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        let later = obj
+            .get(&day)
+            .and_then(Value::as_str)
+            .is_some_and(|d| d.len() >= 10 && &d[..10] > today);
+        let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
+        if !later || paid_in > 0.0 {
+            continue;
+        }
+        for k in &keys {
+            if obj.get(*k) != Some(&Value::from("")) {
+                obj.insert((*k).clone(), Value::from(""));
+                changed = true;
+            }
+        }
+    }
+    changed.then(|| serde_json::to_string(&rows).ok()).flatten()
+}
+
 pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(String, String)> {
     let defs = objects_after(source, "totals");
     if defs.is_empty() {
@@ -2562,5 +2657,24 @@ mod tests {
         assert_eq!(out[0]["owed"], 325);
         assert!(fill(SRC, &once).is_none());
         assert!(fill("no computes here", rows).is_none());
+    }
+
+    #[test]
+    fn a_session_booked_for_later_stores_nothing_owed_yet() {
+        // Review 97: Ben's Thursday session was stored as balanceOwed 70, and a widget summing
+        // that field said he owed $70 while the app said $0.
+        let src = r#"<Tracker storageKey="sessions" fields={[{ key: "client", label: "Client", type: "text" },{ key: "date", label: "Date", type: "date" },{ key: "type", label: "Type", type: "select", options: ["Single session", "Pack session"] },{ key: "price", label: "Price", type: "money", compute: (r) => (r.type === "Single session" ? 70 : "") },{ key: "amountPaid", label: "Amount paid", type: "money" },{ key: "datePaid", label: "Date paid", type: "date" },{ key: "status", label: "Status", type: "select", options: ["Booked", "Done"] },{ key: "balanceOwed", label: "Balance owed", type: "money", compute: (r) => Math.max(0, Number(r.price || 0) - Number(r.amountPaid || 0)) },{ key: "profit", label: "Profit", type: "money", compute: (r) => Number(r.price || 0) }]} />"#;
+        let rows = r#"[{"client":"Ben","date":"2026-12-10","type":"Single session","status":"Booked","price":70,"balanceOwed":70,"profit":70},{"client":"Chloe","date":"2026-12-07","type":"Single session","status":"Done","price":70,"balanceOwed":70,"profit":70}]"#;
+        let out: Value =
+            serde_json::from_str(&blank_future_visits(src, rows, "2026-12-08").unwrap()).unwrap();
+        assert_eq!(out[0]["balanceOwed"], "");
+        assert_eq!(out[0]["profit"], "");
+        assert_eq!(out[1]["balanceOwed"], 70, "a past session still owes");
+        // A cake order picked up later owes its balance now.
+        let order = src
+            .replace("\"Date\"", "\"Pickup date\"")
+            .replace("key: \"date\"", "key: \"pickup\"");
+        let orows = rows.replace("\"date\"", "\"pickup\"");
+        assert!(blank_future_visits(&order, &orows, "2026-12-08").is_none());
     }
 }

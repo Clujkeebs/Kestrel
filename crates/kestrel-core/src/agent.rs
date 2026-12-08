@@ -4285,12 +4285,24 @@ fn summary(c: &ToolCall) -> String {
             }
         ),
         // "Read Weekly Regulars", not "Read Weekly Regulars.json".
-        "read_file" => format!(
-            "Read {}",
-            file_name(s(i, "path"))
-                .trim_end_matches(".json")
-                .trim_end_matches(".jsonl")
-        ),
+        // "Read Sessions", not "Read data" for Kestrel/Apps/Sessions/data.json (review 97).
+        "read_file" => {
+            let p = s(i, "path");
+            let app = p
+                .split("Kestrel/Apps/")
+                .nth(1)
+                .and_then(|r| r.split('/').next())
+                .filter(|n| !n.is_empty() && !n.contains('.'));
+            match app {
+                Some(n) => format!("Read {}", spaced(n)),
+                None => format!(
+                    "Read {}",
+                    file_name(p)
+                        .trim_end_matches(".json")
+                        .trim_end_matches(".jsonl")
+                ),
+            }
+        }
         "create_folder" => format!("Create folder {}/{}", s(i, "parent"), s(i, "name")),
         "write_file" => format!("Write {}", file_name(s(i, "path"))),
         "move_to_trash" => format!("Move {} to the Trash", s(i, "path")),
@@ -6412,6 +6424,7 @@ pub async fn run(
     // Widgets built or changed in this reply, checked once more before it ends.
     let mut widgets_touched: Vec<String> = Vec::new();
     let mut blank_checked = false;
+    let mut stale_checked = false;
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
     // Apps whose data a call really changed this reply (titles), and whether the model was
@@ -6708,6 +6721,17 @@ pub async fn run(
                     events.text(&note);
                     text.push_str(&note);
                 }
+            }
+            // "The Sessions app didn't save" after a later step saved it (review 97): the
+            // reply's last word must be what's there now.
+            let stale = stale_failures(&turn.text, &wrote_apps);
+            if !stale.is_empty() && !stale_checked && step + 1 < MAX_STEPS {
+                stale_checked = true;
+                messages.push(text_message(
+                    "user",
+                    &format!("[Kestrel system] Your reply says {} didn't save, but it was saved in this reply and is there now. Say in one line what is really there now; don't describe the earlier failure.", stale.join(" and ")),
+                ));
+                continue;
             }
             // A widget built or changed in this reply that still draws nothing (review 95: both
             // home widgets blank after setup): sent back once to fix it before the reply ends.
@@ -7361,6 +7385,14 @@ pub async fn run(
                     all.append(&mut lines);
                     lines = all;
                 }
+                // The same line twice ("Added Chloe Park to Clients." from two steps, review
+                // 97) reads as two saves: each is said once, and not again if already said.
+                let mut seen: Vec<String> = Vec::new();
+                lines.retain(|l| {
+                    let fresh = !seen.contains(l) && !text.contains(l.as_str());
+                    seen.push(l.clone());
+                    fresh
+                });
                 let mut note = String::new();
                 if !text.is_empty() && !text.ends_with("\n\n") {
                     note.push_str("\n\n");
@@ -7793,6 +7825,34 @@ fn widget_profit_too_high(
     }
     let ceiling = ceiling?;
     (shown > ceiling + 0.5).then_some((shown, ceiling))
+}
+
+/// Apps the reply says didn't save that a step of this reply did save (`wrote`: lowercased
+/// titles written or built this reply).
+fn stale_failures(text: &str, wrote: &[String]) -> Vec<String> {
+    let lower = text.to_lowercase().replace('’', "'");
+    let mut out = Vec::new();
+    for sentence in lower.split(['.', '\n', '!']) {
+        if ![
+            "didn't save",
+            "wasn't saved",
+            "not saved",
+            "couldn't save",
+            "failed to save",
+            "didn't get saved",
+        ]
+        .iter()
+        .any(|w| sentence.contains(w))
+        {
+            continue;
+        }
+        for t in wrote {
+            if t.len() >= 3 && sentence.contains(t.as_str()) && !out.contains(t) {
+                out.push(t.clone());
+            }
+        }
+    }
+    out
 }
 
 /// Tools that change their data.
@@ -10433,6 +10493,30 @@ mod tests {
         let kept = unambiguous_totals(all);
         assert_eq!(kept, vec![("Owed".to_string(), "$25.00".to_string())]);
         assert!(misquoted_totals("Taken in: $50", &kept).is_empty());
+    }
+
+    #[test]
+    fn an_app_data_file_reads_as_the_app() {
+        let c = ToolCall {
+            id: "1".into(),
+            name: "read_file".into(),
+            input: json!({ "path": "~/Kestrel/Apps/GymSessions/data.json" }),
+        };
+        assert_eq!(summary(&c), "Read Gym Sessions");
+    }
+
+    #[test]
+    fn a_failure_fixed_later_isnt_the_last_word() {
+        let wrote = vec!["sessions".to_string()];
+        assert_eq!(
+            stale_failures(
+                "The Sessions app didn't save — its profit formula needs fixing.",
+                &wrote
+            ),
+            vec!["sessions".to_string()]
+        );
+        assert!(stale_failures("The Packs app didn't save.", &wrote).is_empty());
+        assert!(stale_failures("Saved Sessions.", &wrote).is_empty());
     }
 
     #[test]

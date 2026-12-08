@@ -291,6 +291,8 @@ impl RealmStore {
             .unwrap_or_default();
         let filled = crate::appcalc::fill(&source, value);
         let value = filled.as_deref().unwrap_or(value);
+        let later = crate::appcalc::blank_future_visits(&source, value, &today);
+        let value = later.as_deref().unwrap_or(value);
         // A paid tick and its date paid move together, whoever writes (the app's own form, a
         // widget, an agent): ticked fills the date, unticked clears it, a date set ticks it.
         let prior: Option<String> = db
