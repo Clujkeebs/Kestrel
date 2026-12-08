@@ -748,8 +748,35 @@ fn date_named(key: &str) -> bool {
 fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     // Who before what: "Bean There Café", not "Croissants", names an order.
     [
-        "name", "client", "customer", "student", "patient", "member", "guest", "family", "pet",
-        "cafe", "café", "business", "company", "buyer", "card", "title", "item", "product",
+        "name",
+        "client",
+        "customer",
+        "student",
+        "patient",
+        "member",
+        "guest",
+        "family",
+        "pet",
+        "cafe",
+        "café",
+        "business",
+        "company",
+        "buyer",
+        "card",
+        "title",
+        "item",
+        "product",
+        // Review 87: cost rows ("Added 2 entries to Materials") name what was bought, or where.
+        "description",
+        "what",
+        "expense",
+        "purchase",
+        "material",
+        "service",
+        "vendor",
+        "store",
+        "supplier",
+        "shop",
     ]
     .iter()
     .find_map(|k| {
@@ -2131,6 +2158,9 @@ fn is_narration(sentence: &str) -> bool {
     START.iter().any(|p| t.starts_with(p))
         || ANY.iter().any(|p| t.contains(p))
         || (me_first && machinery)
+        // Review 87: "Got it — I can see your Lessons app's fields."
+        || ((t.contains("i can see") || t.contains("i see your") || t.contains("looking at"))
+            && (t.contains("field") || t.contains("columns")))
         || ["more_tools", "draft_message", "calendar_events"]
             .iter()
             .any(|p| t.contains(p))
@@ -8315,6 +8345,14 @@ mod tests {
         )
         .unwrap();
         assert!(many.starts_with("Added 2 entries"), "{many}");
+        assert_eq!(
+            entry_name(
+                json!({"store": "Home Depot", "description": "Lumber"})
+                    .as_object()
+                    .unwrap()
+            ),
+            Some("Lumber".into())
+        );
         let add = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
         assert!(add.contains("3 now"), "{add}");
         let again = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
@@ -8873,6 +8911,10 @@ mod tests {
         ));
         assert!(!is_narration("Ivy still owes $90 for her Dec 4 lesson."));
         assert!(is_narration("I'll load the app tools first."));
+        assert!(is_narration(
+            "Got it — I can see your Lessons app's fields."
+        ));
+        assert!(!is_narration("I can see you have two lessons on Friday."));
         assert!(is_narration("I need to load your bookings."));
         assert!(!is_narration("I'll text Kim tomorrow if you want."));
         assert!(!is_narration("Turn on Find Order in your Zapier tools."));

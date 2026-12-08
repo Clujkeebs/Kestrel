@@ -861,16 +861,26 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
     });
     let job_day = dates.iter().find(|d| Some(*d) != paid_day);
     if !got.is_empty() && (paid_day.is_some() || job_day.is_some()) {
-        let when = |r: &&serde_json::Map<String, Value>| {
-            paid_day
-                .and_then(|(k, _)| day(r, k))
-                .or_else(|| job_day.and_then(|(k, _)| day(r, k)))
+        // A deposit counts on its own date when one is kept (review 87: a deposit taken Nov 29
+        // was counted in "this month (December)" on the final payment's date).
+        let deposit_day = dates
+            .iter()
+            .find(|(k, l)| format!("{k} {l}").to_lowercase().contains("deposit"));
+        let is_deposit = |k: &str, l: &str| format!("{k} {l}").to_lowercase().contains("deposit");
+        let when = |r: &&serde_json::Map<String, Value>, k: &str, l: &str| {
+            let own = if is_deposit(k, l) {
+                deposit_day
+            } else {
+                paid_day
+            };
+            own.and_then(|(dk, _)| day(r, dk))
+                .or_else(|| job_day.and_then(|(dk, _)| day(r, dk)))
         };
         let sum_in = |keep: &dyn Fn(chrono::NaiveDate) -> bool| -> f64 {
             rows.iter()
-                .filter(|r| when(r).is_some_and(keep))
                 .map(|r| {
                     got.iter()
+                        .filter(|(k, l)| when(r, k, l).is_some_and(keep))
                         .filter_map(|(k, _)| number(r.get(k)))
                         .sum::<f64>()
                 })
@@ -2180,6 +2190,11 @@ mod tests {
         let rows4 = r#"[{"client":"Ana","date":"2026-12-01","price":80,"paid":80,"taken_in":80},{"client":"Ben","date":"2026-12-03","price":80,"deposit":30,"taken_in":30},{"client":"Dan","date":"2026-12-09","price":80,"deposit":30,"taken_in":30}]"#;
         let s4 = period_sums(src4, rows4, today).unwrap();
         assert!(s4.contains("this month (December) $140.00"), "{s4}");
+        // A deposit counts on its own date: Nov 29 isn't December (review 87).
+        let src5 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"depositDate",label:"Deposit date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />"#;
+        let rows5 = r#"[{"client":"Eli","date":"2026-12-05","depositDate":"2026-11-29","price":120,"deposit":30,"paid":90}]"#;
+        let s5 = period_sums(src5, rows5, today).unwrap();
+        assert!(s5.contains("this month (December) $90.00"), "{s5}");
         // A deposit paid on a booking still to come is money in already (review 83).
         let src2 = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"}]} />"#;
         let rows2 = r#"[{"client":"Ava","date":"2026-12-02","price":95,"deposit":0},{"client":"Eli","date":"2026-12-10","price":120,"deposit":30}]"#;
