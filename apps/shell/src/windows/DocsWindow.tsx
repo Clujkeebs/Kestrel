@@ -36,6 +36,9 @@ export function DocsWindow({ windowId }: AppProps) {
   const [, tick] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const richRef = useRef<RichEditorApi>(null);
+  // A doc made with "New doc": its editor takes the keyboard the moment it shows it, so the
+  // first keystroke isn't lost to a frame-late focus (e2e: "- pack box" lost its "-").
+  const justMade = useRef<string | null>(null);
   const doc = docs.find((d) => d.id === activeId) ?? docs[0];
   // Write mode shows headings, bold and lists styled as you type. Docs with tables, code
   // blocks or quotes keep the plain Markdown editor, so nothing gets lost.
@@ -125,7 +128,7 @@ export function DocsWindow({ windowId }: AppProps) {
             title="New doc"
             aria-label="New doc"
             onClick={() => {
-              create();
+              justMade.current = create();
               setMode("write");
               setPane("doc");
               focusEnd();
@@ -258,7 +261,15 @@ export function DocsWindow({ windowId }: AppProps) {
 
         {doc ? (
           <div className="flex min-h-0 flex-1">
-            {rich && doc && <RichEditor ref={richRef} docId={doc.id} body={doc.body} onChange={(md) => update(doc.id, md)} />}
+            {rich && doc && (
+              <RichEditor
+                ref={richRef}
+                docId={doc.id}
+                body={doc.body}
+                focusOnOpen={justMade.current === doc.id}
+                onChange={(md) => update(doc.id, md)}
+              />
+            )}
             {(mode === "split" || (mode === "write" && !rich && plain)) && (
               <textarea
                 ref={editorRef}
