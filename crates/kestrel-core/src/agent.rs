@@ -1498,11 +1498,22 @@ fn app_data_tool_on(
                     {
                         // With its amount, so "Flour, butter, sugar ($56.75); Website fee ($20)"
                         // reads as two entries, not six (review 90).
-                        let amount = ["amount", "cost", "total", "price", "spent", "fee"]
+                        // The job's total before a part of it (review 93: "Mrs. Alvarez
+                        // ($18)" quoted her parts, not the $148 job).
+                        let amount = ["total", "amount", "price", "spent", "cost", "fee"]
                             .iter()
                             .find_map(|w| {
                                 obj.iter()
-                                    .find(|(k, _)| k.to_lowercase().contains(w))
+                                    .find(|(k, _)| {
+                                        let k = k.to_lowercase();
+                                        k.contains(w)
+                                            && ![
+                                                "paid", "deposit", "owed", "balance", "material",
+                                                "part", "mile",
+                                            ]
+                                            .iter()
+                                            .any(|x| k.contains(x))
+                                    })
                                     .and_then(|(_, v)| {
                                         v.as_f64().or_else(|| {
                                             v.as_str().and_then(|t| {
@@ -1550,13 +1561,9 @@ fn app_data_tool_on(
                     // No "(3 now)": a row count read like a log line (review 92).
                     format!("Added {} to {}.", names.join(sep), app.title)
                 } else if added == 1 {
-                    format!("Added an entry to {} ({} now).", app.title, list.len())
+                    format!("Added an entry to {}.", app.title)
                 } else {
-                    format!(
-                        "Added {added} entries to {} ({} now).",
-                        app.title,
-                        list.len()
-                    )
+                    format!("Added {added} entries to {}.", app.title)
                 };
                 format!("{base}{already}")
             } else if tool == "remove_app_item" {
@@ -2903,7 +2910,12 @@ fn unasked_payment(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option
         "pay", "paid", "venmo", "zelle", "cash", "check", "cheque", "received", "got ", "settled",
         "deposit", "covered", "sent me", "transfer", "prepaid", "bought", "$",
     ];
-    let low = recent_asks.to_lowercase();
+    // "Mrs. Alvarez … she paid cash" is one sentence (review 93: the title's dot split it, and a
+    // cash payment they described was refused and saved as owed).
+    let mut low = format!(" {}", recent_asks.to_lowercase());
+    for t in ["mrs.", "mr.", "ms.", "dr.", "st.", "jr.", "sr."] {
+        low = low.replace(&format!(" {t}"), &format!(" {}", t.trim_end_matches('.')));
+    }
     let sentences: Vec<&str> = low
         .split(['.', '!', '?', '\n', ';'])
         .filter(|x| PAY.iter().any(|w| x.contains(w)))
@@ -2917,13 +2929,17 @@ fn unasked_payment(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option
                     .filter(|(k, _)| !k.starts_with("__new_") && k.as_str() != "id")
                     .filter_map(|(_, v)| v.as_str())
                     .filter(|v| v.len() <= 40 && v.chars().any(char::is_alphabetic))
-                    .filter_map(|v| v.split_whitespace().next())
+                    // Every word of a short value: "Mrs. Alvarez" is Alvarez too.
+                    .flat_map(|v| v.split_whitespace())
                     .map(|w| {
                         w.trim_matches(|c: char| !c.is_alphanumeric())
                             .trim_end_matches("'s")
                             .to_lowercase()
                     })
-                    .filter(|w| w.chars().count() >= 3)
+                    .filter(|w| {
+                        w.chars().count() >= 3
+                            && !["mrs", "the", "and", "for", "job", "jobs"].contains(&w.as_str())
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -7934,8 +7950,12 @@ fn unbacked_app_claims(
         }
         // "Moved Wei Chen's Dec 8 groom to Tuesday, Dec 15" names no app, but a booking was
         // said to move: with nothing written anywhere this reply, it didn't.
-        let moved =
-            ["moved", "rescheduled"].iter().any(|v| s.starts_with(v)) || sentence.contains("(id ");
+        // "Added Home Depot to the Hendersons notes" with nothing saved (review 93) is the same.
+        let moved = ["moved", "rescheduled"].iter().any(|v| s.starts_with(v))
+            || sentence.contains("(id ")
+            || ["notes", "note on", "their row", "the entry"]
+                .iter()
+                .any(|w| sentence.contains(w));
         let generic = "your app".to_string();
         if out.len() == before
             && moved
@@ -9880,6 +9900,11 @@ mod tests {
         assert!(unasked_payment(&add("Noah", 70), said, &c).is_some());
         assert!(unasked_payment(&add("Jake Lin", 70), said, &c).is_none());
         assert!(unasked_payment(&add("Noah", 0), said, &c).is_none());
+        // Review 93: "Mrs. Alvarez … she paid cash" was refused.
+        let mrs =
+            "Fixed a leaky faucet for Mrs. Alvarez today, 2 hours plus $18 parts, she paid cash.";
+        assert!(unasked_payment(&add("Mrs. Alvarez", 148), mrs, &c).is_none());
+        assert!(unasked_payment(&add("Noah", 70), mrs, &c).is_some());
         let fix = call(
             "update_app_item",
             json!({"app": "Sessions", "id": "n1", "changes": {"price": 0, "status": "Package"}}),
@@ -10121,6 +10146,10 @@ mod tests {
                 &store,
                 &[]
             ),
+            ["your app"]
+        );
+        assert_eq!(
+            unbacked_app_claims("Added Home Depot to the Hendersons notes.", &store, &[]),
             ["your app"]
         );
         assert!(unbacked_app_claims(
