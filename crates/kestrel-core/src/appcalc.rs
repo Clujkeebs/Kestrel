@@ -997,7 +997,7 @@ pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Valu
     let Some(key) = objects_after(source, "fields").iter().find_map(|f| {
         let k = quoted_after(f, "key")?;
         let t = format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
-        words.iter().any(|w| t.contains(w)).then_some(k)
+        (words.iter().any(|w| t.contains(w)) && !owed_by_owner(&t)).then_some(k)
     }) else {
         return Vec::new();
     };
@@ -1959,7 +1959,7 @@ pub fn owed_by_name(source: &str, rows_json: &str) -> std::collections::BTreeMap
         .filter_map(|f| {
             quoted_after(f, "key").map(|k| (k, quoted_after(f, "label").unwrap_or_default()))
         })
-        .find(|(k, l)| is_owed_key(k) || is_owed_key(l))
+        .find(|(k, l)| (is_owed_key(k) || is_owed_key(l)) && !owed_by_owner(l))
         .map(|(k, _)| k);
     let (Some(name_key), Some(owed_key)) = (name_key, owed_key) else {
         return out;
@@ -1977,6 +1977,18 @@ pub fn owed_by_name(source: &str, rows_json: &str) -> std::collections::BTreeMap
         *out.entry(name.to_string()).or_insert(0.0) += number(r.get(&owed_key)).unwrap_or(0.0);
     }
     out
+}
+
+/// A total of what the owner owes someone else ("Owe Tia", "Wages owed to crew"): a
+/// "collect" reminder never quotes it.
+pub fn owed_by_owner(label: &str) -> bool {
+    let l = label.trim().to_lowercase();
+    l.starts_with("owe ")
+        || l.starts_with("we owe")
+        || l.starts_with("i owe")
+        || ["owed to", "wage", "payroll", "pay ", "to pay"]
+            .iter()
+            .any(|w| l.contains(w))
 }
 
 /// "$45" or "$1,240.50": how money reads in a task.

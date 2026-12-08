@@ -337,15 +337,30 @@ impl RealmStore {
             let day = self.zone().now_wall().date();
             let was = crate::appcalc::totals(&source, old, day);
             let now = crate::appcalc::totals(&source, value, day);
+            // A task about one person ("Collect $140 from Okafors") follows that person's
+            // balance below, never a total (review 92: it became "Collect $242" — Tia's pay).
+            let people: Vec<String> = crate::appcalc::owed_by_name(&source, value)
+                .into_keys()
+                .chain(crate::appcalc::owed_by_name(&source, old).into_keys())
+                .filter_map(|w| w.split_whitespace().next().map(str::to_lowercase))
+                .filter(|w| w.chars().count() >= 3)
+                .collect();
             for (label, from) in &was {
                 let Some((_, to)) = now.iter().find(|(l, _)| l == label) else {
                     continue;
                 };
-                if from == to || !from.starts_with('$') {
+                if from == to || !from.starts_with('$') || crate::appcalc::owed_by_owner(label) {
                     continue;
                 }
                 for t in self.tasks(0).unwrap_or_default() {
                     if t.done_at.is_some() {
+                        continue;
+                    }
+                    let low = t.title.to_lowercase();
+                    if low
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|w| people.iter().any(|p| p == w))
+                    {
                         continue;
                     }
                     if let Some(title) = requote(&t.title, label, from, to) {
@@ -378,14 +393,22 @@ impl RealmStore {
                     {
                         continue;
                     }
+                    // Paid off: their collect reminder is done, whatever figure it quoted.
+                    if to <= 0.0 {
+                        if ["collect", "chase", "owe", "unpaid", "payment"]
+                            .iter()
+                            .any(|w| low.contains(w))
+                        {
+                            let _ = self.set_task_done(&t.id, true);
+                        }
+                        continue;
+                    }
                     let Some(title) =
                         requote(&t.title, "", &from_s, &crate::appcalc::money_short(to))
                     else {
                         continue;
                     };
-                    if to <= 0.0 {
-                        let _ = self.set_task_done(&t.id, true);
-                    } else {
+                    {
                         let _ = self.edit_task(&t.id, Some(&title), None);
                     }
                 }
@@ -693,6 +716,31 @@ mod tests {
         s.set_app_data("Sessions", "sessions", Some(&rows(45)))
             .unwrap();
         assert!(s.task(&jake.id).unwrap().unwrap().done_at.is_some());
+    }
+
+    #[test]
+    fn a_collect_task_never_follows_the_helpers_pay() {
+        // Review 92: "Collect $140 from Okafors" became "Collect $242 from Okafors" (Tia's pay)
+        // and stayed open after they paid.
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function J() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"price",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"tiaHours",label:"Tia hours",type:"number"},{key:"balance",label:"Balance owed",type:"money",compute:(r)=>r.price - r.amountPaid},{key:"oweTia",label:"Owe Tia",type:"money",compute:(r)=>r.tiaHours * 22}]} totals={[{label:"Owed",sum:"balance"},{label:"Owe Tia",sum:"oweTia"}]} />; }"#;
+        s.save_app("Jobs", "Jobs", "", src, "s").unwrap();
+        let rows = |paid: u32, hours: u32| {
+            format!("[{{\"client\":\"Okafors\",\"price\":140,\"amountPaid\":{paid},\"tiaHours\":{hours}}}]")
+        };
+        s.set_app_data("Jobs", "jobs", Some(&rows(0, 0))).unwrap();
+        let t = s
+            .add_task("realm_ebay", "Collect $140 from Okafors", "", "", "agent")
+            .unwrap();
+        s.set_app_data("Jobs", "jobs", Some(&rows(0, 6))).unwrap();
+        assert_eq!(
+            s.task(&t.id).unwrap().unwrap().title,
+            "Collect $140 from Okafors"
+        );
+        s.set_app_data("Jobs", "jobs", Some(&rows(140, 6))).unwrap();
+        assert!(s.task(&t.id).unwrap().unwrap().done_at.is_some());
+        assert!(crate::appcalc::owed_by_owner("Owe Tia"));
+        assert!(!crate::appcalc::owed_by_owner("Balance owed"));
     }
 
     #[test]

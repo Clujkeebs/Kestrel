@@ -995,6 +995,21 @@ fn add_booked_tasks(
         .filter(|t| t.done_at.is_none())
         .map(|t| t.title.to_lowercase())
         .collect();
+    // Money already spent isn't something to do (review 92: "Costco — expense" on Today).
+    let app_name = input
+        .get("app")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    if [
+        "expense", "cost", "spend", "spent", "suppl", "purchase", "receipt", "mileage", "bill",
+        "income", "payment",
+    ]
+    .iter()
+    .any(|w| app_name.contains(w))
+    {
+        return None;
+    }
     let mut soon = Vec::new();
     for o in items {
         let not_work = o.values().filter_map(Value::as_str).any(|v| {
@@ -1478,7 +1493,9 @@ fn app_data_tool_on(
                             continue;
                         }
                     }
-                    if let Some(nm) = entry_name(&obj) {
+                    if let Some(nm) =
+                        entry_name(&obj).filter(|n| n.chars().any(char::is_alphanumeric))
+                    {
                         // With its amount, so "Flour, butter, sugar ($56.75); Website fee ($20)"
                         // reads as two entries, not six (review 90).
                         let amount = ["amount", "cost", "total", "price", "spent", "fee"]
@@ -1530,12 +1547,8 @@ fn app_data_tool_on(
                     } else {
                         ", "
                     };
-                    format!(
-                        "Added {} to {} ({} now).",
-                        names.join(sep),
-                        app.title,
-                        list.len()
-                    )
+                    // No "(3 now)": a row count read like a log line (review 92).
+                    format!("Added {} to {}.", names.join(sep), app.title)
                 } else if added == 1 {
                     format!("Added an entry to {} ({} now).", app.title, list.len())
                 } else {
@@ -2370,7 +2383,9 @@ fn is_narration(sentence: &str) -> bool {
         "values need to match",
         "need to match exactly",
         "needs a retry",
-        "i tried to set",
+        "i tried to ",
+        "didn't go through",
+        "want me to try again",
         "app's own",
         "needs '",
         "instead of '",
@@ -8840,7 +8855,7 @@ mod tests {
             Some("Lumber".into())
         );
         let add = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
-        assert!(add.contains("3 now"), "{add}");
+        assert!(add == "Added Charizard to Card Inventory.", "{add}");
         let again = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
         assert!(
             again.starts_with("Nothing new") && again.contains("already saved"),

@@ -48,6 +48,7 @@ export function today(): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+const isoToday = today;
 /** `today()` under a name the list's own `today` doesn't hide. */
 const todayLocal = today;
 
@@ -216,15 +217,18 @@ export function Select({
   onChange,
   className,
   placeholder,
+  label,
 }: {
   options: (string | { value: string; label: string })[];
   value: string;
   onChange: (v: string) => void;
   className?: string;
   placeholder?: string;
+  label?: string;
 }) {
   return (
     <select
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       // Not chosen yet reads as not chosen: "Paid by" looked like a picked value (review 89).
@@ -537,11 +541,29 @@ export function Tracker({
   // Labels written as HTML ("Allergy &amp; diet notes") read as plain words.
   const fields = rawFields.map((f) => (/&\w+;|&#\d+;/.test(f.label ?? "") ? { ...f, label: unescapeText(f.label) } : f));
   const list = useList(storageKey);
+  // The entry's own day starts at today (review 92: a blank mm/dd/yyyy on every new expense);
+  // a paid, due or pickup date stays blank until it happens.
+  const dayField = fields.find(
+    (f) =>
+      f.type === "date" &&
+      !/paid|due|deadline|deposit|sent|done|complet|deliver|sign|ship|return|until|expir|pickup|birth|start|end/i.test(
+        `${f.key} ${f.label ?? ""}`,
+      ),
+  )?.key;
   const blank = () =>
     Object.fromEntries(
       fields.map((f) => [
         f.key,
-        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? startChoice(f.options) : ""),
+        f.default ??
+          (f.type === "checkbox"
+            ? false
+            : f.type === "date"
+              ? f.key === dayField
+                ? isoToday()
+                : ""
+              : f.type === "select"
+                ? startChoice(f.options)
+                : ""),
       ]),
     );
   const [draft, setDraft] = useState<Record<string, unknown>>(blank);
@@ -1047,7 +1069,8 @@ export function Tracker({
   );
 
   const control = (f: FieldDef, value: unknown, set: (v: unknown) => void, onEnter: () => void = add) => {
-    if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} placeholder="Choose…" onChange={set} />;
+    if (f.type === "select")
+      return <Select options={f.options ?? []} label={f.label ?? f.key} value={String(value ?? "")} placeholder="Choose…" onChange={set} />;
     if (f.type === "checkbox")
       return <input type="checkbox" className="size-5" checked={!!value} onChange={(e) => set(e.target.checked)} />;
     if (f.type === "note")
@@ -1208,6 +1231,7 @@ export function Tracker({
                       >
                         <Select
                           options={f.options ?? []}
+                          label={f.label ?? f.key}
                           value={String(x[f.key] ?? "")}
                           // Not set yet shows as not set, never as the first choice.
                           placeholder={String(x[f.key] ?? "") === "" ? f.label : undefined}
