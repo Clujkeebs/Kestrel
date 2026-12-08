@@ -227,13 +227,18 @@ export function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={cx("k-input h-9 w-full min-w-0 [@media(pointer:coarse)]:h-11", className)}
+      // Not chosen yet reads as not chosen: "Paid by" looked like a picked value (review 89).
+      className={cx(
+        "k-input h-9 w-full min-w-0 [@media(pointer:coarse)]:h-11",
+        value === "" && placeholder !== undefined && "text-faint",
+        className,
+      )}
     >
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => {
         const v = typeof o === "string" ? o : o.value;
         return (
-          <option key={v} value={v} className="bg-surface">
+          <option key={v} value={v} className="bg-surface text-ink">
             {typeof o === "string" ? o : o.label}
           </option>
         );
