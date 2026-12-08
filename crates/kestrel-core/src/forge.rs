@@ -247,6 +247,51 @@ impl RealmStore {
     }
 
     /// Store one value for an app (JSON text from the sandbox). `None` deletes.
+    fn form_booked_tasks(&self, app: &str, before: Option<&str>, after: &str) {
+        let ids = |v: Option<&str>| -> Vec<String> {
+            v.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|r| {
+                    r.get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect()
+        };
+        let had = ids(before);
+        let Ok(serde_json::Value::Array(rows)) = serde_json::from_str::<serde_json::Value>(after)
+        else {
+            return;
+        };
+        let new: Vec<serde_json::Value> = rows
+            .into_iter()
+            .filter(|r| {
+                r.get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|id| !had.iter().any(|h| h == id))
+            })
+            .collect();
+        // One new entry at a time is a form save; a whole list at once is an import or restore.
+        if new.len() != 1 || before.is_none() {
+            return;
+        }
+        let realm = self
+            .tasks(0)
+            .unwrap_or_default()
+            .into_iter()
+            .max_by_key(|t| t.created_at)
+            .map(|t| t.realm_id)
+            .or_else(|| self.list().ok()?.into_iter().next().map(|r| r.id));
+        let Some(realm) = realm else {
+            return;
+        };
+        let today = self.zone().now_wall().date();
+        let input = serde_json::json!({ "app": app, "items": new });
+        let _ = crate::agent::add_booked_tasks(self, &realm, &input, today);
+    }
+
     pub fn set_app_data(
         &self,
         name: &str,
@@ -335,6 +380,9 @@ impl RealmStore {
             params![name, key, value, now_ms()],
         )?;
         drop(db);
+        // An entry added with the app's own form gets its to-do on Today the same as one added
+        // in chat (reviews 102 and 103: Lena's cupcakes tomorrow had none).
+        self.form_booked_tasks(name, before.as_deref(), value);
         // A task that quotes the app's total ("Collect unpaid grooms — $255 total") follows
         // the total when the data changes, instead of keeping yesterday's figure.
         if let Some(old) = before.as_deref() {
@@ -711,6 +759,34 @@ mod tests {
             s.task(&t.id).unwrap().unwrap().title,
             "Collect unpaid grooms — $115 total"
         );
+    }
+
+    #[test]
+    fn an_order_saved_with_the_form_gets_its_to_do() {
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function O() { return <Tracker storageKey="orders" fields={[{key:"customer",label:"Customer"},{key:"item",label:"Item"},{key:"date",label:"Pickup date",type:"date"},{key:"price",type:"money"}]} />; }"#;
+        s.save_app("Orders", "Orders", "", src, "o").unwrap();
+        let tomorrow = (s.zone().now_wall().date() + chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        s.set_app_data("Orders", "orders", Some("[]")).unwrap();
+        let open = |s: &RealmStore| s.tasks(0).unwrap().len();
+        let before = open(&s);
+        let one = format!(
+            r#"[{{"id":"a1","customer":"Lena Park","item":"Cupcakes","date":"{tomorrow}","price":40}}]"#
+        );
+        s.set_app_data("Orders", "orders", Some(&one)).unwrap();
+        assert_eq!(open(&s), before + 1);
+        let task = s
+            .tasks(0)
+            .unwrap()
+            .into_iter()
+            .max_by_key(|t| t.created_at)
+            .unwrap();
+        assert!(task.title.contains("Lena Park"), "{}", task.title);
+        // Saving the same list again (an edit) adds nothing.
+        s.set_app_data("Orders", "orders", Some(&one)).unwrap();
+        assert_eq!(open(&s), before + 1);
     }
 
     #[test]

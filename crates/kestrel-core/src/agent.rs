@@ -1006,7 +1006,7 @@ fn add_collect_tasks(
 
 /// Booked work in the next 7 days with no task for it yet goes on Today by itself, due that
 /// day: a safe, reversible step done in Rust, so it can't be skipped or leak as the reply (review 79: "Nothing on your to-do list" with two cleans booked this week).
-fn add_booked_tasks(
+pub(crate) fn add_booked_tasks(
     store: &crate::realms::RealmStore,
     realm: &str,
     input: &Value,
