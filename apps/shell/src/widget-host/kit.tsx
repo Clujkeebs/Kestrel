@@ -450,7 +450,9 @@ export function unbilled(x: Record<string, unknown>, key: string): boolean {
  *  adding the deposit again doubled money in (review 99). Mirrors `appcalc::fee_and_paid_keys`. */
 export function paidFields<F extends { key: string; label?: string; compute?: unknown }>(money: F[], fees: F[], all: F[]): F[] {
   const text = (f: F) => `${f.key} ${f.label ?? ""}`.toLowerCase();
-  const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+  // What the owner paid for stock ("What you paid", "Bought for") is a cost, not money in.
+  const spent = (f: F) => /you paid|i paid|we paid|paid for|purchase|bought|buy.?price|cost/.test(text(f));
+  const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid") && !spent(f));
   const deposits = paid.filter((f) => /deposit/.test(f.key.toLowerCase()));
   const others = paid.filter((f) => !/deposit/.test(f.key.toLowerCase()));
   if (!deposits.length || !others.length) return paid;

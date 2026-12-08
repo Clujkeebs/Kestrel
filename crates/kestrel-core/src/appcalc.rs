@@ -704,6 +704,8 @@ fn fee_and_paid_keys(source: &str) -> (Vec<String>, Vec<String>) {
             format!("{key} {}", quoted_after(&f, "label").unwrap_or_default()).to_lowercase();
         if text.contains("fee") && !text.contains("coffee") {
             fees.push(key);
+        } else if owner_spent(&text) {
+            continue;
         } else if (text.contains("deposit")
             || text.contains("paid")
             || text.contains("taken in")
@@ -794,6 +796,7 @@ fn cost_keys(source: &str) -> Vec<String> {
         ]
         .iter()
         .any(|w| text.contains(w))
+            || owner_spent(&text)
         {
             out.push(key);
         }
@@ -1502,6 +1505,24 @@ pub fn no_owed_field(source: &str) -> Option<String> {
     })
 }
 
+/// What the owner paid for stock ("What you paid", "Bought for", "Purchase price"): a cost, never
+/// money a customer paid (live check: a card seller's profit = sale − what you paid was refused).
+fn owner_spent(text: &str) -> bool {
+    [
+        "you paid",
+        "i paid",
+        "we paid",
+        "paid for",
+        "purchase",
+        "bought",
+        "buy price",
+        "buyprice",
+        "cost",
+    ]
+    .iter()
+    .any(|w| text.contains(w))
+}
+
 pub fn profit_formula_problem(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     for c in calcs(source).iter().filter(|c| is_profit_key(&c.key)) {
@@ -1511,11 +1532,12 @@ pub fn profit_formula_problem(source: &str) -> Option<String> {
             };
             let text =
                 format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
-            let gate = f.contains("checkbox")
+            let gate = (f.contains("checkbox")
                 || f.contains("select")
                 || ["paid", "status", "deposit", "picked", "done"]
                     .iter()
-                    .any(|w| text.contains(w));
+                    .any(|w| text.contains(w)))
+                && !owner_spent(&text);
             if !gate {
                 continue;
             }
@@ -2461,6 +2483,22 @@ mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn what_you_paid_for_stock_is_a_cost() {
+        let src = r#"<Tracker storageKey="cards" fields={[{key:"name",label:"Card",type:"text"},{key:"salePrice",label:"Sale price",type:"money"},{key:"pricePaid",label:"What you paid",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r)=>(r.salePrice||0)-(r.pricePaid||0)}]} totals={[{label:"Profit",sum:"profit"}]} />"#;
+        assert!(profit_formula_problem(src).is_none());
+        let (_, paid) = fee_and_paid_keys(src);
+        assert!(paid.is_empty(), "not money a customer paid");
+        assert_eq!(cost_keys(src), vec!["pricePaid".to_string()]);
+        let gated = src
+            .replace("What you paid", "Paid")
+            .replace("pricePaid", "paid");
+        assert!(
+            profit_formula_problem(&gated).is_some(),
+            "a paid tick still can't gate profit"
+        );
+    }
 
     #[test]
     fn mows_billed_at_month_end_owe_nothing_until_billed() {

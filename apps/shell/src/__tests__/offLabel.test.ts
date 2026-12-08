@@ -83,3 +83,13 @@ describe("billed at month end (review 100)", () => {
     expect(unbilled({ billed: "2026-11-30" }, "billed")).toBe(false);
   });
 });
+
+describe("what you paid for stock", () => {
+  it("is a cost, not money in", () => {
+    const f = [
+      { key: "pricePaid", label: "What you paid" },
+      { key: "amountPaid", label: "Amount paid" },
+    ];
+    expect(paidFields(f, [], f).map((x) => x.key)).toEqual(["amountPaid"]);
+  });
+});
