@@ -1562,6 +1562,63 @@ pub fn profit_formula_problem(source: &str) -> Option<String> {
 /// A new entry (or one change) that puts the same money in both the deposit field and the
 /// amount-paid field, in an app whose balance takes off both: the $40 deposit would count
 /// twice (review 79: "Owed $120" for a $200 job with only a $40 deposit).
+/// A "Paid" tick on a row where only part of the price came in (review 101: a $100 check on a
+/// $168 job saved as paid in full, so the $68 left vanished from Owed). The reason, or None.
+pub fn part_paid_ticked(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let tick = fields.iter().find(|f| {
+        let t = text(f);
+        f.contains("checkbox")
+            && t.contains("paid")
+            && !t.contains("unpaid")
+            && !t.contains("deposit")
+            && !t.contains("part")
+    })?;
+    let key = quoted_after(tick, "key")?;
+    if row.get(&key) != Some(&Value::Bool(true)) {
+        return None;
+    }
+    let (_, paid) = fee_and_paid_keys(source);
+    let got: f64 = paid.iter().filter_map(|k| number(row.get(k))).sum();
+    if got <= 0.0 {
+        return None;
+    }
+    let one = serde_json::to_string(&vec![Value::Object(row.clone())]).ok()?;
+    let filled = fill(source, &one).unwrap_or(one);
+    let full: Value = serde_json::from_str::<Value>(&filled).ok()?.get(0)?.clone();
+    let price = fields.iter().find_map(|f| {
+        let t = text(f);
+        let pricey = ["price", "total", "charge", "amount", "fee"]
+            .iter()
+            .any(|w| t.contains(w));
+        let other = [
+            "paid", "deposit", "owed", "balance", "cost", "profit", "tip", "taken", "material",
+        ]
+        .iter()
+        .any(|w| t.contains(w));
+        (pricey && !other && (f.contains("money") || f.contains("number")))
+            .then(|| number(full.get(quoted_after(f, "key")?.as_str())))
+            .flatten()
+            .filter(|n| *n > 0.0)
+    })?;
+    (got + 0.005 < price).then(|| {
+        format!(
+            "Not saved: \"{}\" is ticked, but only {} of the {} came in. For a part payment leave it unticked and save the amount paid; the rest shows as owed. Nothing was changed.",
+            quoted_after(tick, "label").unwrap_or(key),
+            money(got),
+            money(price)
+        )
+    })
+}
+
 pub fn same_money_twice(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
     let nums = number_fields(source);
     let fields = objects_after(source, "fields");
@@ -1876,7 +1933,7 @@ pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<Str
             })
         });
         // Accepted, deposit in, no day set yet (Tom Akers' trim): nothing owed until it's done.
-        let undated = deposit_app && date.len() < 10 && !finished;
+        let undated = deposit_app && !day.is_empty() && date.len() < 10 && !finished;
         let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
         // Not billed yet: owed once it's on an invoice; it can still have made a profit.
         let to_bill = !later
@@ -2483,6 +2540,37 @@ mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn an_invoiced_tick_holds_owed_with_deposits_and_due_dates() {
+        // Review 101: a deposit field and a "Balance due" date skipped the check, so Lisa Park's
+        // job (not invoiced) and Raj's booking kept their balances in the Owed list.
+        let src = r#"<Tracker storageKey="jobs" fields={[{key:"client",label:"Client",type:"text"},{key:"date",label:"Job date",type:"date"},{key:"price",label:"Total price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"},{key:"balanceDueDate",label:"Balance due",type:"date"},{key:"invoiced",label:"Invoiced",type:"checkbox"},{key:"balanceOwed",label:"Balance owed",type:"money",compute:(r)=>Math.max(0,r.price-(r.deposit||0)-(r.paid||0))},{key:"status",label:"Status",type:"select",options:["Booked","Done"]}]} totals={[{label:"Owed",sum:"balanceOwed"}]} />"#;
+        let rows = r#"[{"client":"Lisa Park","date":"2026-12-07","price":186.5,"invoiced":false,"status":"Done","balanceOwed":186.5},{"client":"Raj Patel","date":"2026-12-10","price":195,"invoiced":false,"status":"Booked","balanceOwed":195},{"client":"Mrs. Chen","date":"2026-12-01","price":532,"invoiced":true,"balanceDueDate":"2026-12-16","status":"Done","balanceOwed":532}]"#;
+        let out: Value =
+            serde_json::from_str(&blank_future_visits(src, rows, "2026-12-08").unwrap()).unwrap();
+        assert_eq!(out[0]["balanceOwed"], "");
+        assert_eq!(out[1]["balanceOwed"], "");
+        assert_eq!(out[2]["balanceOwed"], 532);
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$532.00");
+    }
+
+    #[test]
+    fn a_part_payment_isnt_paid_in_full() {
+        let src = r#"<Tracker storageKey="jobs" fields={[{key:"client",label:"Client",type:"text"},{key:"hours",label:"Labor hours",type:"number"},{key:"materials",label:"Materials cost",type:"money"},{key:"price",label:"Total price",type:"money",compute:(r)=>Number(r.hours||0)*65+Number(r.materials||0)},{key:"paid",label:"Amount paid",type:"money"},{key:"paidInFull",label:"Paid",type:"checkbox"}]} />"#;
+        let row = |paid: u32, tick: bool| {
+            serde_json::from_str::<serde_json::Map<String, Value>>(&format!(
+                r#"{{"client":"Tom Baker","hours":2,"materials":38,"paid":{paid},"paidInFull":{tick}}}"#
+            ))
+            .unwrap()
+        };
+        assert!(part_paid_ticked(src, &row(100, true))
+            .unwrap()
+            .contains("$168.00"));
+        assert!(part_paid_ticked(src, &row(168, true)).is_none());
+        assert!(part_paid_ticked(src, &row(100, false)).is_none());
+    }
 
     #[test]
     fn what_you_paid_for_stock_is_a_cost() {

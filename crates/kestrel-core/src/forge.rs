@@ -499,6 +499,16 @@ fn sync_stamps(before: Option<&str>, after: &str, today: &str) -> Option<String>
             .filter(|(_, v)| v.is_boolean())
             .map(|(k, _)| k.clone())
             .collect();
+        // Money still recorded on the row (a $100 check on a $200 job): unticking "Paid" means
+        // not paid in full, and the day that money came in stays (review 101 lost $100 of
+        // money in when a correction cleared Baker's date paid).
+        let part_paid = obj.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            (k.contains("paid") || k.contains("deposit") || k.contains("received"))
+                && !k.contains("date")
+                && !k.contains("unpaid")
+                && v.as_f64().is_some_and(|n| n > 0.0)
+        });
         for k in ticks {
             let kl = k.to_lowercase();
             let Some(w) = STAMPS.iter().find(|w| {
@@ -541,7 +551,7 @@ fn sync_stamps(before: Option<&str>, after: &str, today: &str) -> Option<String>
                     if ka && !kb && !da {
                         obj.insert(d, Value::String(today.into()));
                         changed = true;
-                    } else if !ka && kb && da && date_same == Some(true) {
+                    } else if !ka && kb && da && date_same == Some(true) && !part_paid {
                         obj.insert(d, Value::String(String::new()));
                         changed = true;
                     } else if !ka && !kb && da && !db {
@@ -637,6 +647,18 @@ mod tests {
     use super::*;
 
     const APP: &str = "import { useAppStorage } from \"@kestrel/widget-sdk\";\nexport default function Tally() { const [n, setN] = useAppStorage(\"n\", 0); return <button onClick={() => setN(n + 1)}>{n}</button>; }";
+
+    #[test]
+    fn unticking_paid_keeps_the_day_a_part_payment_came_in() {
+        let before = r#"[{"id":"b","client":"Tom Baker","paid":100,"paidInFull":true,"datePaid":"2026-12-05"}]"#;
+        let after = r#"[{"id":"b","client":"Tom Baker","paid":100,"paidInFull":false,"datePaid":"2026-12-05"}]"#;
+        assert!(sync_stamps(Some(before), after, "2026-12-08").is_none());
+        let none = before.replace("\"paid\":100", "\"paid\":0");
+        let after0 = after.replace("\"paid\":100", "\"paid\":0");
+        assert!(sync_stamps(Some(&none), &after0, "2026-12-08")
+            .unwrap()
+            .contains("\"datePaid\":\"\""));
+    }
 
     #[test]
     fn paying_a_bill_closes_its_chase_task() {

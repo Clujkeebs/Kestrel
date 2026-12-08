@@ -5320,12 +5320,13 @@ async fn execute(
             // Dropdown values are one of the app's own choices (a "Paid" status in an app that
             // only has Ordered…Picked up would show as the first choice and disagree with search).
             let mut checked = i.clone();
-            let mut dropped: Vec<String> = Vec::new();
             if call.name == "update_app_item" {
                 if let Some(app) = find_app(&store, s(i, "app")) {
                     let worked_out = computed_keys(&app.source);
                     if let Some(o) = checked.get_mut("changes").and_then(Value::as_object_mut) {
-                        dropped = o.keys().filter(|k| worked_out.contains(k)).cloned().collect();
+                        // Worked-out fields left out of the change follow on their own.
+                        let dropped: Vec<String> =
+                            o.keys().filter(|k| worked_out.contains(k)).cloned().collect();
                         for k in &dropped {
                             o.remove(k);
                         }
@@ -5350,6 +5351,9 @@ async fn execute(
                         if let Some(why) = crate::appcalc::same_money_twice(&app.source, row) {
                             return Err(why);
                         }
+                        if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, row) {
+                            return Err(why);
+                        }
                         for (k, v) in row.iter_mut() {
                             match crate::appcalc::check_choice(&choices, k, v) {
                                 Ok(Some(fixed)) => *v = Value::String(fixed),
@@ -5365,12 +5369,6 @@ async fn execute(
                 }
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
-            if !dropped.is_empty() {
-                out.push_str(&format!(
-                    " ({} is worked out by the app from the fields you changed, so it wasn't written; it follows on its own.)",
-                    dropped.join(", ")
-                ));
-            }
             // Done work that still owes, saved or changed now: a collect to-do on Today.
             if matches!(call.name.as_str(), "add_to_app" | "update_app_item") && !ctx.unattended {
                 if let Some((_, realm)) = &ctx.memory {
