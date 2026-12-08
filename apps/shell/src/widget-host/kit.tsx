@@ -413,6 +413,20 @@ function stampFor(
   return { [d.key]: today() };
 }
 
+/** A row that shows nothing owed: its owed field reads $0, or every money field on it is $0
+ *  or blank (a lesson a monthly plan already covers). */
+export function owesNothingShown(
+  x: Record<string, unknown>,
+  fields: { key: string; label?: string; type?: string; compute?: unknown }[],
+): boolean {
+  const isBlank = (v: unknown) => v === "" || v === undefined || v === null;
+  const num0 = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
+  const owed = fields.filter((f) => isOwedKey(`${f.key} ${f.label ?? ""}`) && (!!f.compute || f.type === "money"));
+  if (owed.length) return owed.every((f) => !isBlank(x[f.key]) && num0(x[f.key]) <= 0);
+  const money = fields.filter((f) => f.type === "money");
+  return money.length > 0 && money.every((f) => num0(x[f.key]) === 0);
+}
+
 /** A worked-out field meaning money still owed. */
 export function isOwedKey(text: string): boolean {
   return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
@@ -475,7 +489,7 @@ function clockText(mins: number): string {
 function fieldValue(f: FieldDef, raw: unknown) {
   // Not worked out yet (a profit before it sells): a dash, not "$0.00".
   if (raw === undefined || raw === null || raw === "") return "—";
-  if (f.type === "money") return money(raw);
+  if (f.type === "money" && !countLike(f)) return money(raw);
   if (f.type === "date") return shortDate(raw);
   if (f.type === "checkbox") return raw ? "Yes" : "No";
   if (isTimeField(f)) {
@@ -483,6 +497,15 @@ function fieldValue(f: FieldDef, raw: unknown) {
     if (m != null) return clockText(m);
   }
   return raw === undefined || raw === "" ? "—" : plainHyphens(String(raw));
+}
+
+/** A count typed as money ("Sessions left $4.00", review 95): it reads as a plain number. */
+export function countLike(f: { key: string; label?: string }): boolean {
+  const t = `${f.key} ${f.label ?? ""}`.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return (
+    /\b(sessions?|lessons?|classes|visits|count|qty|quantity|hours|miles|days|weeks|students|kids|items|units|left)\b/i.test(t) &&
+    !/\$|price|cost|fee|amount|pay|rate|total|owed|balance|value|spent|income|charge/i.test(t)
+  );
 }
 
 /** Non-breaking and figure hyphens ("Tune\u2011up") fall back to another font: plain ones read the same (review 89). */
@@ -1243,6 +1266,9 @@ export function Tracker({
                     .filter((f) => f.type === "checkbox")
                     .map((f) => {
                       const on = x[f.key] === true || sameValue(x[f.key], true);
+                      // "Amount paid $25 · Owed $0" under a "Not paid" badge, or a $0 lesson a
+                      // monthly plan covers marked "Not paid" (review 95): nothing is owed on it.
+                      const nothingOwed = !on && /\bpaid\b/i.test(rowLabel(f)) && owesNothingShown(x, fields);
                       return (
                         <button
                           key={f.key}
@@ -1255,7 +1281,7 @@ export function Tracker({
                             on ? "bg-accent/15 text-accent" : "bg-white/[0.06] text-mute hover:text-ink"
                           }`}
                         >
-                          {on ? rowLabel(f) : offLabel(rowLabel(f))}
+                          {on ? rowLabel(f) : nothingOwed ? "Nothing owed" : offLabel(rowLabel(f))}
                         </button>
                       );
                     })}

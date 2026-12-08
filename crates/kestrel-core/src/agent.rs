@@ -2412,6 +2412,7 @@ fn is_narration(sentence: &str) -> bool {
         "didn't go through",
         "want me to try again",
         "app's own",
+        "the current state of",
         "needs '",
         "instead of '",
         // Tool names are machinery, never words for them.
@@ -3272,12 +3273,20 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
             continue;
         }
         let head = amounts(&line[..cut]);
-        let parts = amounts(&line[cut..]);
+        // "Marcus — $200 (December, 4 lessons), Lily — $55" (review 95): after " (" only the
+        // parenthesis lists the total's parts; what follows it is the next person.
+        let body = if line[..cut].ends_with('(') {
+            let end = line[cut..].find(')').map_or(line.len(), |i| cut + i);
+            &line[cut..end]
+        } else {
+            &line[cut..]
+        };
+        let parts = amounts(body);
         let (Some(&said), true) = (head.last(), parts.len() >= 2) else {
             continue;
         };
         let adds: f64 = parts.iter().sum();
-        if (adds - said).abs() > 0.5 && line[cut..].matches(',').count() + 1 >= parts.len() {
+        if (adds - said).abs() > 0.5 && body.matches(',').count() + 1 >= parts.len() {
             return Some((said, adds));
         }
     }
@@ -6375,6 +6384,13 @@ pub async fn run(
     let mut entries_sent = 0usize;
     // Widgets first built in this reply.
     let mut built_now: Vec<String> = Vec::new();
+    // Every write sent in this reply, and how often: the same failing update sent again and
+    // again ran a reply into its 30-step limit with nothing saved (review 95).
+    let mut tries: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut failed_writes = 0usize;
+    // Widgets built or changed in this reply, checked once more before it ends.
+    let mut widgets_touched: Vec<String> = Vec::new();
+    let mut blank_checked = false;
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
     // Apps whose data a call really changed this reply (titles), and whether the model was
@@ -6670,6 +6686,29 @@ pub async fn run(
                 if !ctx.unattended {
                     events.text(&note);
                     text.push_str(&note);
+                }
+            }
+            // A widget built or changed in this reply that still draws nothing (review 95: both
+            // home widgets blank after setup): sent back once to fix it before the reply ends.
+            if !blank_checked && !ctx.unattended && step + 1 < MAX_STEPS {
+                if let Some((store, _)) = &ctx.memory {
+                    let blank: Vec<String> = widgets_touched
+                        .iter()
+                        .filter(|n| {
+                            store
+                                .widget_text(n)
+                                .is_some_and(|(t, at)| at >= reply_started && t.trim().is_empty())
+                        })
+                        .map(|n| spaced(n))
+                        .collect();
+                    if !blank.is_empty() {
+                        blank_checked = true;
+                        messages.push(text_message(
+                            "user",
+                            &format!("[Kestrel system] On their screen {} still shows nothing at all. Fix it now with create_widget: read_app for the real field keys, show \"$0.00\" or \"No entries yet\" when nothing matches, never an empty box. Then say in one line what it shows.", blank.join(" and ")),
+                        ));
+                        continue;
+                    }
                 }
             }
             if !widgets_checked && !ctx.unattended && step + 1 < MAX_STEPS && !wrote_apps.is_empty()
@@ -7206,6 +7245,20 @@ pub async fn run(
                         .unwrap_or_else(|| format!("Done: {}", summary(call))),
                 );
             }
+            if !err && call.name == "create_widget" {
+                let name = s(&call.input, "name").to_string();
+                if !widgets_touched.contains(&name) {
+                    widgets_touched.push(name);
+                }
+            }
+            if is_write_tool(&call.name) {
+                let n = tries
+                    .entry(format!("{}|{}", call.name, call.input))
+                    .and_modify(|n| *n += 1)
+                    .or_insert(1);
+                failed_writes += usize::from(err);
+                out.push_str(&repeat_note(*n, err, failed_writes));
+            }
             results.push((call.id.clone(), out, err));
         }
         for c in turn.calls.iter().filter(|c| !handled.contains(&c.id)) {
@@ -7721,6 +7774,28 @@ fn widget_profit_too_high(
     (shown > ceiling + 0.5).then_some((shown, ceiling))
 }
 
+/// Tools that change their data.
+fn is_write_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
+    )
+}
+
+/// What a write's result adds when it repeats: the same call a second time (failed again, or
+/// already saved), or many failed writes in one reply. Empty for a first, ordinary call.
+fn repeat_note(times: usize, err: bool, failed: usize) -> String {
+    if times >= 2 && err {
+        format!("\nThis exact call already failed in this reply ({times} times now). Don't send it again: read_app once for the real field keys and the entry's key, then send one changed call, or tell them in one line what couldn't be saved and why.")
+    } else if times >= 2 {
+        "\nThis exact change was already saved earlier in this reply. Don't make it again: go on to what's still left, or reply.".into()
+    } else if err && failed >= 4 {
+        format!("\n{failed} changes have failed in this reply. Stop retrying: read_app once, make each change once with the keys it shows, and if one still fails, tell them which in one line.")
+    } else {
+        String::new()
+    }
+}
+
 /// "Received: $740" when the app's own Received tile shows $640: a total quoted wrong.
 /// Returns (label, what was said, what the app shows). Only the total's own label read as a
 /// heading ("Received: $740", "Total owed: $450", a line that starts with it), never a single
@@ -7879,8 +7954,24 @@ fn label_value_lines(text: &str) -> String {
     out.join("\n")
 }
 
-/// Every app's totals as the app shows them now.
+/// Every app's totals as the app shows them now. A label two apps both use with different
+/// numbers ("Taken in" $600 in Monthly Payments, $50 in Recital Fees) can't be told apart in
+/// a reply, so it's left out (review 95: "Taken in shows $600, not $50" under the recital).
 fn app_totals_now(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
+    unambiguous_totals(all_app_totals(store))
+}
+
+fn unambiguous_totals(all: Vec<(String, String)>) -> Vec<(String, String)> {
+    all.iter()
+        .filter(|(l, v)| {
+            !all.iter()
+                .any(|(l2, v2)| l2.eq_ignore_ascii_case(l) && v2 != v)
+        })
+        .cloned()
+        .collect()
+}
+
+fn all_app_totals(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
     store
         .apps()
         .unwrap_or_default()
@@ -10288,6 +10379,33 @@ mod tests {
             "Added: Chains and tubes ($62.40, Nov 25), brake pads ($48.75, Dec 3), booking app ($15.00, Dec 1)."
         )
         .is_none());
+        // Review 95: one person's own note in brackets, then the next person.
+        assert!(list_total_mismatch(
+            "- Marcus Webb — $200 (December monthly, 4 lessons), Lily Chen — $55 lesson"
+        )
+        .is_none());
+        assert!(list_total_mismatch("Owed: $210 (Cleo $110, Ben $50, Dan $50, Eve $80)").is_some());
+    }
+
+    #[test]
+    fn a_total_two_apps_share_is_never_called_misquoted() {
+        let all = vec![
+            ("Taken in".to_string(), "$600.00".to_string()),
+            ("Taken in".to_string(), "$50.00".to_string()),
+            ("Owed".to_string(), "$25.00".to_string()),
+        ];
+        let kept = unambiguous_totals(all);
+        assert_eq!(kept, vec![("Owed".to_string(), "$25.00".to_string())]);
+        assert!(misquoted_totals("Taken in: $50", &kept).is_empty());
+    }
+
+    #[test]
+    fn the_same_failing_write_is_stopped() {
+        assert!(repeat_note(1, false, 0).is_empty());
+        assert!(repeat_note(1, true, 1).is_empty());
+        assert!(repeat_note(2, true, 2).contains("already failed"));
+        assert!(repeat_note(2, false, 0).contains("already saved"));
+        assert!(repeat_note(1, true, 4).contains("Stop retrying"));
     }
 
     #[test]
