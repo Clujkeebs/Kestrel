@@ -239,7 +239,7 @@ export function Select({
         const v = typeof o === "string" ? o : o.value;
         return (
           <option key={v} value={v} className="bg-surface text-ink">
-            {typeof o === "string" ? o : o.label}
+            {plainHyphens(typeof o === "string" ? o : o.label)}
           </option>
         );
       })}
@@ -478,7 +478,12 @@ function fieldValue(f: FieldDef, raw: unknown) {
     const m = minutesOf(raw);
     if (m != null) return clockText(m);
   }
-  return raw === undefined || raw === "" ? "—" : String(raw);
+  return raw === undefined || raw === "" ? "—" : plainHyphens(String(raw));
+}
+
+/** Non-breaking and figure hyphens ("Tune\u2011up") fall back to another font: plain ones read the same (review 89). */
+export function plainHyphens(t: string): string {
+  return t.replace(/[\u2010\u2011\u2012]/g, "-").replace(/\u00a0/g, " ");
 }
 
 /** "No", "no", false and "" are the same answer: an agent and the form may write it differently. */
