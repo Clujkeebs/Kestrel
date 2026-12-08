@@ -910,6 +910,12 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
             && !t.contains("unpaid")
             && !is_profit_key(k)
     };
+    let paid_words = |k: &str, l: &str| {
+        let t = format!("{k} {l}").to_lowercase();
+        t.contains("paid") || t.contains("received") || t.contains("deposit")
+    };
+    let kept_paid_day = dates.iter().any(|(k, l)| paid_words(k, l));
+    let own_paid_day = |dk: &str| dates.iter().any(|(k, l)| k == dk && paid_words(k, l));
     let mut lines = Vec::new();
     for (dk, dl) in &dates {
         let mut parts = Vec::new();
@@ -942,6 +948,9 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
                         .filter(|r| {
                             day(r, dk).is_some_and(|d| keep(d) && (received(mk, ml) || d <= today))
                         })
+                        // Money received is counted on the day it came in, in the money-in
+                        // line below, wherever the app keeps that day.
+                        .filter(|_| !(received(mk, ml) && kept_paid_day && !own_paid_day(dk)))
                         .filter_map(|r| number(r.get(mk)))
                         .sum();
                     (n != 0.0).then(|| format!("{ml} {}", money(n)))
@@ -978,8 +987,18 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
             .find(|(k, l)| format!("{k} {l}").to_lowercase().contains("deposit"));
         let is_deposit = |k: &str, l: &str| format!("{k} {l}").to_lowercase().contains("deposit");
         let when = |r: &&serde_json::Map<String, Value>, k: &str, l: &str| {
+            // No deposit date kept: a paid-on date with nothing paid beyond the deposit is the
+            // day the deposit came in (review 103: a Nov 20 deposit on a Dec 19 wedding cake
+            // was counted as December money by the cake's day).
+            let only_deposit = || {
+                got.iter()
+                    .filter(|(gk, gl)| !is_deposit(gk, gl))
+                    .filter_map(|(gk, _)| number(r.get(gk)))
+                    .sum::<f64>()
+                    <= 0.0
+            };
             let own = if is_deposit(k, l) {
-                deposit_day
+                deposit_day.or_else(|| paid_day.filter(|_| only_deposit()))
             } else {
                 paid_day
             };
@@ -1387,6 +1406,68 @@ pub fn total_labels(source: &str) -> Vec<String> {
         .iter()
         .filter_map(|d| quoted_after(d, "label"))
         .collect()
+}
+
+/// An "Owed" or "Taken in" total that adds up the price of every row (review 103: a bread
+/// subscription app showed "Owed $168.00" and "Taken in $168.00", both the sum of prices, before
+/// and after everyone paid). A price is only owed or taken in for some rows: those totals need a
+/// `where` or the app's own balance / paid field. The reason, or None.
+pub fn price_counted_as_owed_or_paid(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
+    for d in objects_after(source, "totals") {
+        if d.contains("where") {
+            continue;
+        }
+        let label = quoted_after(&d, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        let owed = ["owed", "balance", "outstanding", "unpaid", "due"]
+            .iter()
+            .any(|w| l.contains(w));
+        let taken = ["taken in", "paid", "received", "collected", "money in"]
+            .iter()
+            .any(|w| l.contains(w))
+            && !l.contains("unpaid");
+        if !owed && !taken {
+            continue;
+        }
+        let Some(key) = quoted_after(&d, "sum") else {
+            continue;
+        };
+        if worked_out.contains(&key) {
+            continue;
+        }
+        let Some(f) = fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(key.as_str()))
+        else {
+            continue;
+        };
+        let t = format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
+        let pricey = ["price", "rate", "fee", "charge", "total", "cost", "amount"]
+            .iter()
+            .any(|w| t.contains(w));
+        let money_word = [
+            "paid",
+            "owed",
+            "balance",
+            "deposit",
+            "received",
+            "due",
+            "outstanding",
+            "collected",
+        ]
+        .iter()
+        .any(|w| t.contains(w));
+        if pricey && !money_word {
+            return Some(format!(
+                "Not saved: the \"{label}\" total adds up \"{key}\" on every row, so it shows the full price whether or not they've paid. Count only the rows it means: add a where (e.g. {{label:\"{label}\", sum:\"{key}\", where:{{ paid: {} }}}}) or sum the app's own amount-paid / balance field."
+                ,
+                if owed { "false" } else { "true" }
+            ));
+        }
+    }
+    None
 }
 
 /// A total that narrows on a field the app doesn't have (`where: { status: "Paid" }` in an
@@ -2622,6 +2703,30 @@ mod tests {
         assert_eq!(out[2]["balanceOwed"], 532);
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$532.00");
+    }
+
+    #[test]
+    fn a_price_total_isnt_owed_or_taken_in() {
+        let bread = r#"<Tracker storageKey="subs" fields={[{key:"name",label:"Customer",type:"text"},{key:"price",label:"Monthly price",type:"money"},{key:"paid",label:"Paid this month",type:"checkbox"}]} totals={[{label:"Owed",sum:"price"},{label:"Taken in",sum:"price"}]} />"#;
+        assert!(price_counted_as_owed_or_paid(bread)
+            .unwrap()
+            .contains("Owed"));
+        let fixed = bread.replace(
+            r#"totals={[{label:"Owed",sum:"price"},{label:"Taken in",sum:"price"}]}"#,
+            r#"totals={[{label:"Owed",sum:"price",where:{paid:false}},{label:"Taken in",sum:"price",where:{paid:true}},{label:"Monthly total",sum:"price"}]}"#,
+        );
+        assert!(price_counted_as_owed_or_paid(&fixed).is_none());
+    }
+
+    #[test]
+    fn last_months_deposit_isnt_this_months_money() {
+        let src = r#"<Tracker storageKey="cakes" fields={[{key:"client",label:"Client",type:"text"},{key:"due",label:"Pickup date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"},{key:"paidOn",label:"Paid on",type:"date"}]} />"#;
+        let rows = r#"[{"client":"Nguyen","due":"2026-12-19","price":450,"deposit":150,"paid":0,"paidOn":"2026-11-20"},{"client":"Garcia","due":"2026-12-05","price":85,"deposit":0,"paid":85,"paidOn":"2026-12-05"}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let s = period_sums(src, rows, today).unwrap();
+        let money_in = s.lines().find(|l| l.starts_with("money in")).unwrap();
+        assert!(money_in.ends_with("$85.00"), "{s}");
+        assert!(!s.contains("Deposit $150.00"), "{s}");
     }
 
     #[test]

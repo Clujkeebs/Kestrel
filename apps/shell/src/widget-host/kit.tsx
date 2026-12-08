@@ -92,6 +92,15 @@ export function inThisWeek(d: unknown): boolean {
   return n >= -sinceMonday && n <= 6 - sinceMonday + ahead;
 }
 
+/** A total shown as money: a money field, or a worked-out balance / price / paid field (review 103:
+ *  "Owed 460" beside "Taken in $235.00", because the balance was computed as a plain number). */
+export function moneyTotal(t: { label: string }, f?: { key: string; label?: string; type?: string; compute?: unknown }): boolean {
+  if (!f) return false;
+  if (f.type === "money") return true;
+  if (/hour|qty|quantity|count|session|minute|mile|weight|\bkg\b|\blb/i.test(`${f.key} ${f.label ?? ""} ${t.label}`)) return false;
+  return /owed|balance|paid|price|total|deposit|profit|cost|amount|revenue|taken in|spent|\$/i.test(`${f.key} ${f.label ?? ""} ${t.label}`);
+}
+
 /** This week's dates as inThisWeek counts them, e.g. "Dec 7–13" or "Nov 30 – Dec 6": never type a week in. */
 export function weekRange(): string {
   const now = new Date();
@@ -1100,7 +1109,7 @@ export function Tracker({
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
       const s = picked.reduce((a, x) => a + num(x[t.sum!]), 0);
-      return f?.type === "money" ? money(s) : s.toLocaleString();
+      return moneyTotal(t, f) ? money(s) : s.toLocaleString();
     }
     return picked.length.toLocaleString();
   };

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { billedField, countLike, offLabel, owesNothingShown, paidDay, paidFields, unbilled, weekRange } from "../widget-host/kit";
+import {
+  billedField,
+  countLike,
+  offLabel,
+  owesNothingShown,
+  moneyTotal,
+  paidDay,
+  paidFields,
+  unbilled,
+  weekRange,
+} from "../widget-host/kit";
 
 describe("offLabel", () => {
   it("says an unticked box in plain words", () => {
@@ -102,5 +112,13 @@ describe("money in by the day it came in (review 102)", () => {
   });
   it("writes this week's dates instead of fixed text", () => {
     expect(weekRange()).toMatch(/^[A-Z][a-z]{2} \d{1,2}(–\d{1,2}| – [A-Z][a-z]{2} \d{1,2})$/);
+  });
+});
+
+describe("money totals look like money (review 103)", () => {
+  it("formats a worked-out balance as money, not hours", () => {
+    expect(moneyTotal({ label: "Owed" }, { key: "balance", label: "Balance", type: "number", compute: () => 0 })).toBe(true);
+    expect(moneyTotal({ label: "Hours" }, { key: "hours", label: "Hours", type: "number" })).toBe(false);
+    expect(moneyTotal({ label: "Loaves" }, { key: "loaves", label: "Loaves", type: "number" })).toBe(false);
   });
 });
