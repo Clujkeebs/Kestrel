@@ -738,7 +738,18 @@ export function Tracker({
                 typeof v === "string" &&
                 /^(quote|quoted|quote sent|estimate|declined|lost|not booked|inquiry|enquiry|cancel+ed|no.?show)$/i.test(v.trim()),
             );
-            if (!notWork && isOwedKey(`${f.key} ${f.label ?? ""}`) && (r[f.key] === "" || r[f.key] == null)) {
+            // Or $0 for it (review 87): unless something says it's paid, it owes the rest.
+            const paidMark = Object.entries(r).some(
+              ([k, v]) =>
+                (v === true && /paid/i.test(k) && !/deposit|part/i.test(k)) ||
+                (typeof v === "string" && /^(paid|paid in full|fully paid|package|prepaid|comp|free)$/i.test(v.trim())),
+            );
+            if (
+              !notWork &&
+              !paidMark &&
+              isOwedKey(`${f.key} ${f.label ?? ""}`) &&
+              (r[f.key] === "" || r[f.key] == null || r[f.key] === 0)
+            ) {
               const priceDef = fields.find(
                 (d) =>
                   !d.compute &&
@@ -753,11 +764,11 @@ export function Tracker({
                     (d) =>
                       !d.compute &&
                       d.type === "money" &&
-                      /deposit|paid/i.test(`${d.key} ${d.label ?? ""}`) &&
+                      /deposit|paid|taken in|received|collected/i.test(`${d.key} ${d.label ?? ""}`) &&
                       !/unpaid/i.test(`${d.key} ${d.label ?? ""}`),
                   )
                   .reduce((a, d) => a + num0(r[d.key]), 0);
-                r[f.key] = Math.max(0, price - paidIn);
+                if (paidIn < price) r[f.key] = price - paidIn;
               }
             }
           } catch {

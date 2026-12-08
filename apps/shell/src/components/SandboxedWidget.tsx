@@ -96,6 +96,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [blank, setBlank] = useState(false);
+  const [dashOnly, setDashOnly] = useState(false);
+  const [dataTick, setDataTick] = useState(0);
   const state = useWidgetState();
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -137,6 +139,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           setBlank(!!m.blank);
           break;
         case "text":
+          // Only a dash where a number should be ("Owed —", review 87) shows nothing too.
+          if (typeof m.text === "string") setDashOnly(/(^|\s)[—–-](\s|$)/.test(m.text) && !/\d/.test(m.text));
           // Several copies of one widget (desktop + Today) report the same words: harmless.
           if (typeof m.text === "string") void mutationsApi.rendered(widget.name, m.text.slice(0, 2000)).catch(() => {});
           break;
@@ -167,7 +171,11 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
     // Apps the widget reads stay live: an agent or the app itself changed the data.
     let offData: (() => void) | undefined;
     // One argument only: forEach would pass the app again as `as`, losing the name the widget asked with.
-    void onAppData(() => reads.current.forEach((app) => sendApp(app))).then((u) => (offData = u));
+    void onAppData(() => {
+      reads.current.forEach((app) => sendApp(app));
+      // Look again at a widget that showed nothing: the app may have rows now.
+      setDataTick((n) => n + 1);
+    }).then((u) => (offData = u));
     const t = window.setTimeout(() => setReady((r) => (r ? r : (setError("The widget didn't start in time."), false))), READY_TIMEOUT);
     return () => {
       window.removeEventListener("message", onMsg);
@@ -194,7 +202,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   // owed): its filter or keys are wrong, so say so and offer the fix, instead of a quiet box.
   const [missesRows, setMissesRows] = useState<string | null>(null);
   useEffect(() => {
-    if (!blank || !ready || brokeIt) {
+    if (!(blank || dashOnly) || !ready || brokeIt) {
       setMissesRows(null);
       return;
     }
@@ -229,7 +237,7 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
       gone = true;
       window.clearTimeout(t);
     };
-  }, [blank, ready, brokeIt, widget.source]);
+  }, [blank, dashOnly, ready, brokeIt, widget.source, dataTick]);
   // Right after an agent changes a widget, say so out loud if it now shows nothing, so a
   // reply that calls it fixed isn't the last word.
   const toldFor = useRef(0);

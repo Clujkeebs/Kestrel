@@ -603,7 +603,13 @@ fn fee_and_paid_keys(source: &str) -> (Vec<String>, Vec<String>) {
             format!("{key} {}", quoted_after(&f, "label").unwrap_or_default()).to_lowercase();
         if text.contains("fee") && !text.contains("coffee") {
             fees.push(key);
-        } else if (text.contains("deposit") || text.contains("paid")) && !text.contains("unpaid") {
+        } else if (text.contains("deposit")
+            || text.contains("paid")
+            || text.contains("taken in")
+            || text.contains("received")
+            || text.contains("collected"))
+            && !text.contains("unpaid")
+        {
             paid.push(key);
         }
     }
@@ -1023,12 +1029,16 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
             let mut got = value_of(c, obj, &nums);
             // An Owed formula that leaves a booked, unpaid job blank (review 86: Eve's $80
             // dropped out of Owed): it owes its price less what was paid, like every other row.
+            // Or gives $0 for it (review 87: Eli's booked lesson owed nothing, so Owed hid it).
             let blank = matches!(&got, None | Some(Value::Null))
-                || matches!(&got, Some(Value::String(t)) if t.trim().is_empty());
+                || matches!(&got, Some(Value::String(t)) if t.trim().is_empty())
+                || got.as_ref().and_then(Value::as_f64) == Some(0.0);
             if blank && is_owed_key(&c.key) && !not_done_work(obj) {
                 if let Some(p) = price_of(source, obj) {
                     let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
-                    got = Some(money_value((p - paid_in).max(0.0)));
+                    if paid_in < p {
+                        got = Some(money_value(p - paid_in));
+                    }
                 }
             }
             if let Some(v) = got {
@@ -1414,7 +1424,8 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
             let blank = match &v {
                 Some(Value::String(t)) => t.trim().is_empty(),
                 Some(Value::Null) => true,
-                _ => false,
+                Some(n) => n.as_f64() == Some(0.0),
+                None => false,
             };
             if blank {
                 return Some(format!(
@@ -2221,6 +2232,13 @@ mod tests {
     fn a_blank_owed_on_a_booked_job_is_filled_in() {
         let src = r#"<Tracker fields={[{key:"client"},{key:"status",type:"select",options:["Booked","Done","Cancelled"]},{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.deposit > 0 ? r.price - r.deposit : ""}]} />"#;
         let rows = r#"[{"client":"Eve","status":"Booked","price":80},{"client":"Dan","status":"Booked","price":80,"deposit":30}]"#;
+        // A formula giving $0 for it is filled in too (review 87).
+        let zero = r#"<Tracker fields={[{key:"client"},{key:"status",type:"select",options:["Booked","Done"]},{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.deposit > 0 ? r.price - r.deposit : 0}]} />"#;
+        assert!(
+            fill(zero, r#"[{"client":"Eli","status":"Booked","price":60}]"#)
+                .unwrap()
+                .contains(r#""owed":60"#)
+        );
         let filled = fill(src, rows).unwrap();
         assert!(filled.contains(r#""owed":80"#), "{filled}");
         assert!(filled.contains(r#""owed":50"#), "{filled}");
