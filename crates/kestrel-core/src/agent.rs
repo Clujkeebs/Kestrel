@@ -790,6 +790,90 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
+/// Work already done that still owes money gets "Collect $40 from Dana Fox" on Today, due
+/// today: chat said Dana was 3 days overdue and nothing on Today said to collect it (review 89).
+fn add_collect_tasks(
+    store: &crate::realms::RealmStore,
+    realm: &str,
+    input: &Value,
+    today: chrono::NaiveDate,
+) -> Option<String> {
+    let app = find_app(store, input.get("app").and_then(Value::as_str)?)?;
+    let added: Vec<&serde_json::Map<String, Value>> = input
+        .get("item")
+        .into_iter()
+        .chain(
+            input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let open: Vec<String> = store
+        .tasks(0)
+        .ok()?
+        .into_iter()
+        .filter(|t| t.done_at.is_none())
+        .map(|t| t.title.to_lowercase())
+        .collect();
+    let work_day = |o: &serde_json::Map<String, Value>| {
+        o.iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                k.contains("date")
+                    && !["paid", "deposit", "due", "sent", "created", "ordered"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+            .filter_map(|(_, v)| v.as_str())
+            .filter_map(|t| chrono::NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok())
+            .next()
+    };
+    let mut made = Vec::new();
+    for v in store.app_data(&app.name).ok()?.values() {
+        for (row, owed) in crate::appcalc::owed_rows(&app.source, v) {
+            // Only rows saved in this call: every value they sent matches the saved row.
+            let just_added = added.iter().any(|a| {
+                !a.is_empty() && a.iter().all(|(k, x)| row.get(k).is_some_and(|y| y == x))
+            });
+            if !just_added || !work_day(&row).is_some_and(|d| d <= today) {
+                continue;
+            }
+            let Some(name) = entry_name(&row) else {
+                continue;
+            };
+            let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+            if open.iter().any(|t| {
+                (t.contains("collect") || t.contains("owe") || t.contains("chase"))
+                    && t.contains(&first)
+            }) {
+                continue;
+            }
+            let amount = if owed.fract() == 0.0 {
+                format!("${owed:.0}")
+            } else {
+                format!("${owed:.2}")
+            };
+            let title = format!("Collect {amount} from {name}");
+            if store
+                .add_task(
+                    realm,
+                    &title,
+                    &today.format("%Y-%m-%d").to_string(),
+                    "",
+                    "agent",
+                )
+                .is_ok()
+            {
+                made.push(title);
+            }
+        }
+    }
+    (!made.is_empty()).then(|| format!(" Added to Today: {}.", made.join(", ")))
+}
+
 /// Booked work in the next 7 days with no task for it yet goes on Today by itself, due that
 /// day: a safe, reversible step done in Rust, so it can't be skipped or leak as the reply (review 79: "Nothing on your to-do list" with two cleans booked this week).
 fn add_booked_tasks(
@@ -1304,7 +1388,8 @@ fn app_data_tool_on(
                 if added == 0 && !skipped.is_empty() {
                     return Ok(format!("Nothing new to add.{already}"));
                 }
-                let base = if !importing && !names.is_empty() && names.len() == added && added <= 5
+                // Up to a dozen by name: "Added 8 entries to Jobs" told them nothing (review 89).
+                let base = if !importing && !names.is_empty() && names.len() == added && added <= 12
                 {
                     format!(
                         "Added {} to {} ({} now).",
@@ -2087,7 +2172,7 @@ fn is_narration(sentence: &str) -> bool {
     if t.starts_with("let me know") {
         return false;
     }
-    const START: [&str; 14] = [
+    const START: [&str; 16] = [
         "let me ",
         "first let me ",
         "first, let me ",
@@ -2102,6 +2187,8 @@ fn is_narration(sentence: &str) -> bool {
         "first, i need to ",
         "let's check ",
         "let's look ",
+        "now i'll fix ",
+        "now i'll add the widgets",
     ];
     const ANY: &[&str] = &[
         // Review 81: the checks and the rebuild steps, said out loud.
@@ -2132,6 +2219,15 @@ fn is_narration(sentence: &str) -> bool {
         "reads live data",
         // Review 88: "the app's own Spent total shows $53.49 across all recorded expenses".
         "the app's own",
+        // Review 89: "I need to check what apps already exist before adding data." /
+        // "Both apps are empty." / "Your widgets … should now reflect these numbers."
+        "what apps already exist",
+        "apps already exist",
+        "apps are empty",
+        "app is empty",
+        "should now reflect",
+        "needs '",
+        "instead of '",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -2867,6 +2963,12 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
         else {
             continue;
         };
+        // The total sits right before the list ("Costs: $63.75 — chains $48.75, fee $15"); a
+        // first item's own price ("Chains ($62.40, Nov 25), pads ($48.75 …") isn't one (review 89).
+        let lead = line[..cut].trim_end_matches(['—', '–', ':', '(', ' ']);
+        if !lead.ends_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
         let head = amounts(&line[..cut]);
         let parts = amounts(&line[cut..]);
         let (Some(&said), true) = (head.last(), parts.len() >= 2) else {
@@ -4796,6 +4898,9 @@ async fn execute(
             if call.name == "add_to_app" && !ctx.unattended {
                 if let Some((_, realm)) = &ctx.memory {
                     if let Some(note) = add_booked_tasks(&store, realm, &checked, ctx.today()) {
+                        out.push_str(&note);
+                    }
+                    if let Some(note) = add_collect_tasks(&store, realm, &checked, ctx.today()) {
                         out.push_str(&note);
                     }
                 }
@@ -8946,6 +9051,13 @@ mod tests {
             "Got it — I can see your Lessons app's fields."
         ));
         assert!(!is_narration("I can see you have two lessons on Friday."));
+        assert!(is_narration(
+            "I need to check what apps already exist before adding data."
+        ));
+        assert!(is_narration(
+            "Sam's job needs 'Overhaul' instead of 'Full overhaul'."
+        ));
+        assert!(!is_narration("Sam still owes $190 for the overhaul."));
         assert!(is_narration("I need to load your bookings."));
         assert!(!is_narration("I'll text Kim tomorrow if you want."));
         assert!(!is_narration("Turn on Find Order in your Zapier tools."));
@@ -9489,6 +9601,35 @@ mod tests {
     }
 
     #[test]
+    fn done_unpaid_work_gets_a_collect_task() {
+        let dir = std::env::temp_dir().join(format!("kestrel-collect-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        let realm = store.list().unwrap()[0].id.clone();
+        store
+            .save_app(
+                "Jobs",
+                "Jobs",
+                "",
+                r#"export default function A() { return <Tracker storageKey="jobs" fields={[{key:"customer"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} />; }"#,
+                "",
+            )
+            .unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let input = json!({ "app": "Jobs", "items": [
+            { "customer": "Dana Fox", "date": "2026-12-05", "price": 40, "deposit": 0 },
+            { "customer": "Mia Chen", "date": "2026-12-11", "price": 85, "deposit": 0 },
+            { "customer": "Sam Ruiz", "date": "2026-12-03", "price": 220, "deposit": 220 }
+        ] });
+        app_data_tool(&store, "add_to_app", &input).unwrap();
+        let note = add_collect_tasks(&store, &realm, &input, today).unwrap();
+        assert!(note.contains("Collect $40 from Dana Fox"), "{note}");
+        assert!(!note.contains("Mia") && !note.contains("Sam"), "{note}");
+        // Already on Today: not added twice.
+        assert!(add_collect_tasks(&store, &realm, &input, today).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn booked_work_this_week_without_a_task_is_pointed_out() {
         let dir = std::env::temp_dir().join(format!("kestrel-soon-{}", crate::realms::now_ms()));
         let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
@@ -9636,6 +9777,10 @@ mod tests {
         .is_none());
         assert!(list_total_mismatch("Profit: $30.00 — $220.00 taken in − $190.00 costs").is_none());
         assert!(list_total_mismatch("Came in: $140 (deposits and payments included).").is_none());
+        assert!(list_total_mismatch(
+            "Added: Chains and tubes ($62.40, Nov 25), brake pads ($48.75, Dec 3), booking app ($15.00, Dec 1)."
+        )
+        .is_none());
     }
 
     #[test]

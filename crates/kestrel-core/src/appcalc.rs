@@ -978,6 +978,42 @@ fn price_of(source: &str, row: &serde_json::Map<String, Value>) -> Option<f64> {
     })
 }
 
+/// Rows of work that still owe money, with what each owes (filled in where the app works it
+/// out). Quotes, inquiries and called-off rows owe nothing.
+pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Value>, f64)> {
+    let filled = fill(source, value).unwrap_or_else(|| value.to_string());
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&filled) else {
+        return Vec::new();
+    };
+    let words = [
+        "owed",
+        "owing",
+        "balance",
+        "outstanding",
+        "amount due",
+        "left to pay",
+        "remaining",
+    ];
+    let Some(key) = objects_after(source, "fields").iter().find_map(|f| {
+        let k = quoted_after(f, "key")?;
+        let t = format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
+        words.iter().any(|w| t.contains(w)).then_some(k)
+    }) else {
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter_map(|r| match r {
+            Value::Object(o) => Some(o),
+            _ => None,
+        })
+        .filter(|o| !not_done_work(o))
+        .filter_map(|o| {
+            let n = number(o.get(&key))?;
+            (n > 0.005).then_some((o, n))
+        })
+        .collect()
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
