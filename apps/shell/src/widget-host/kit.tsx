@@ -488,6 +488,13 @@ export function plainHyphens(t: string): string {
 
 /** "No", "no", false and "" are the same answer: an agent and the form may write it differently. */
 /** A new entry starts open: "Unpaid", not "Paid"; "To do", not "Done" — whatever order the options are in. */
+/** A status starts open ("Inquiry", "Unpaid"); any other choice (a cake type) starts unchosen,
+ *  so the form never looks filled in before they pick (review 90). */
+export function startChoice(options: string[] | undefined): string {
+  const done = /^(paid|done|complete[d]?|sold|shipped|closed|delivered|finished|cancel+ed|archived|yes)$/i;
+  return options?.some((o) => done.test(o.trim())) ? openOption(options) : "";
+}
+
 export function openOption(options: string[] | undefined): string {
   const done = /^(paid|done|complete[d]?|sold|shipped|closed|delivered|finished|cancel+ed|archived|yes)$/i;
   return options?.find((o) => !done.test(o.trim())) ?? options?.[0] ?? "";
@@ -534,7 +541,7 @@ export function Tracker({
     Object.fromEntries(
       fields.map((f) => [
         f.key,
-        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? openOption(f.options) : ""),
+        f.default ?? (f.type === "checkbox" ? false : f.type === "date" ? "" : f.type === "select" ? startChoice(f.options) : ""),
       ]),
     );
   const [draft, setDraft] = useState<Record<string, unknown>>(blank);
@@ -1040,7 +1047,7 @@ export function Tracker({
   );
 
   const control = (f: FieldDef, value: unknown, set: (v: unknown) => void, onEnter: () => void = add) => {
-    if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} onChange={set} />;
+    if (f.type === "select") return <Select options={f.options ?? []} value={String(value ?? "")} placeholder="Choose…" onChange={set} />;
     if (f.type === "checkbox")
       return <input type="checkbox" className="size-5" checked={!!value} onChange={(e) => set(e.target.checked)} />;
     if (f.type === "note")

@@ -38,6 +38,8 @@ html.k-empty #root::before { content: attr(data-empty); display: block; min-widt
 .k-label { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-mute); }
 .k-input { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--color-ink); background: rgb(0 0 0 / .25); box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / .08); outline: none; }
 .k-input:focus { box-shadow: inset 0 0 0 1px var(--k-accent); }
+/* A choice looks like a choice: a chevron, not a filled-in text box (review 90). */
+select.k-input { appearance: none; -webkit-appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 6px; }
 html.k-app, html.k-app body, html.k-app #root { height: 100%; width: 100%; }
 html.k-app #root { display: block !important; }
 /* Plain fields and buttons look like fields and buttons even when generated code forgets

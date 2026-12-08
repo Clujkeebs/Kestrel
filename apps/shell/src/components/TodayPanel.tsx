@@ -424,7 +424,7 @@ export function TodayPanel() {
                 onClick={() => setConfirmClear(true)}
                 data-testid="clear-kestrel-tasks"
               >
-                Clear the {fromKestrel.length} Kestrel added
+                Clear {fromKestrel.length} added by Kestrel
               </button>
             ))}
         </p>

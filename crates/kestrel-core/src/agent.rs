@@ -688,6 +688,66 @@ fn fit_entry(
     Ok(())
 }
 
+/// The notes say it was paid ("paid the rest at pickup") while every paid field is blank: the
+/// payment would never count (review 90: Owed $173 for $155, "this week" $0 for $18).
+fn paid_only_in_notes(
+    obj: &serde_json::Map<String, Value>,
+    meta: &[(String, String, Vec<String>)],
+) -> Option<String> {
+    let note = ["notes", "note", "details", "comments"]
+        .iter()
+        .find_map(|k| obj.get(*k).and_then(Value::as_str))?
+        .to_lowercase();
+    let says_paid = [
+        "paid the rest",
+        "paid in full",
+        "paid the balance",
+        "paid the other",
+        "paid the remaining",
+        "balance paid",
+        "paid at pickup",
+        "paid on pickup",
+        "fully paid",
+    ]
+    .iter()
+    .any(|p| note.contains(p));
+    let denies = ["not paid", "unpaid", "still owe", "owes", "owed"]
+        .iter()
+        .any(|p| note.contains(p));
+    if !says_paid || denies {
+        return None;
+    }
+    let paid: Vec<&String> = meta
+        .iter()
+        .map(|m| &m.0)
+        .filter(|k| {
+            let k = k.to_lowercase();
+            (k.contains("paid") || k.contains("received") || k.contains("collected"))
+                && !k.contains("deposit")
+                && !k.contains("date")
+                && !k.contains("by")
+                && !k.contains("method")
+        })
+        .collect();
+    if paid.is_empty() {
+        return None;
+    }
+    let blank = paid.iter().all(|k| match obj.get(k.as_str()) {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => !b,
+        Some(Value::Number(n)) => n.as_f64() == Some(0.0),
+        Some(Value::String(t)) => t.trim().is_empty() || t.trim() == "0",
+        _ => false,
+    });
+    blank.then(|| {
+        format!(
+            "Its notes say it was paid, but {} is empty, so the payment wouldn't count anywhere. Put the amount paid in {} (and its paid-on date if the app keeps one).",
+            paid.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(" / "),
+            paid[0]
+        )
+    })
+}
+
 /// "Monday Dec 7", "Dec 7, 2026", "12/7" → YYYY-MM-DD (the year that keeps it near today).
 fn loose_date(raw: &str, today: chrono::NaiveDate) -> Option<String> {
     use chrono::Datelike;
@@ -822,7 +882,7 @@ fn add_collect_tasks(
         o.iter()
             .filter(|(k, _)| {
                 let k = k.to_lowercase();
-                k.contains("date")
+                (k.contains("date") || k.contains("pickup") || k.contains("deliver"))
                     && !["paid", "deposit", "due", "sent", "created", "ordered"]
                         .iter()
                         .any(|w| k.contains(w))
@@ -834,10 +894,12 @@ fn add_collect_tasks(
     let mut made = Vec::new();
     for v in store.app_data(&app.name).ok()?.values() {
         for (row, owed) in crate::appcalc::owed_rows(&app.source, v) {
-            // Only rows saved in this call: every value they sent matches the saved row.
-            let just_added = added.iter().any(|a| {
-                !a.is_empty() && a.iter().all(|(k, x)| row.get(k).is_some_and(|y| y == x))
-            });
+            // Only rows saved in this call: same name (saving reshapes values — "$32.50" → 32.5,
+            // "Dec 3" → a date — so an exact match missed Lena, review 90).
+            let row_name = entry_name(&row);
+            let updated = input.get("id").is_some_and(|id| row.get("id") == Some(id));
+            let just_added =
+                updated || (row_name.is_some() && added.iter().any(|a| entry_name(a) == row_name));
             if !just_added || !work_day(&row).is_some_and(|d| d <= today) {
                 continue;
             }
@@ -990,10 +1052,15 @@ fn add_booked_tasks(
             .map(|a| a.trim().to_lowercase())
             .map(|a| a.strip_suffix('s').map(str::to_string).unwrap_or(a))
             .filter(|a| !a.is_empty() && a.len() <= 24 && !a.contains(' '));
-        let title = match (what, noun) {
-            (Some(w), _) => format!("{name} — {w}"),
-            (None, Some(n)) => format!("{name} — {n}"),
-            (None, None) => name.clone(),
+        // Says what to do: "Have Wedding tier ready for Priya Shah", not "Priya Shah — Wedding
+        // tier" (review 90).
+        let has_key = |w: &str| o.keys().any(|k| k.to_lowercase().contains(w));
+        let thing = what.map(str::to_string).or(noun.clone());
+        let title = match (thing, has_key("pickup"), has_key("deliver")) {
+            (Some(t), true, _) => format!("Have {t} ready for {name}"),
+            (Some(t), _, true) => format!("Deliver {t} to {name}"),
+            (Some(t), _, _) => format!("{name} — {t}"),
+            (None, _, _) => name.clone(),
         };
         if store
             .add_task(
@@ -1343,6 +1410,15 @@ fn app_data_tool_on(
                         Err(e) if !importing => return Err(e),
                         _ => {}
                     }
+                    if let (false, Some(e)) = (importing, paid_only_in_notes(&obj, &meta)) {
+                        return Err(format!(
+                            "Nothing was added. Entry {} of {} ({}): {e} Fix that entry and send all {} entries again in one call.",
+                            n + 1,
+                            items.len(),
+                            entry_name(&obj).unwrap_or_else(|| "unnamed".into()),
+                            items.len()
+                        ));
+                    }
                     // The same entry saved again within the hour (review 79: two supply costs
                     // saved twice after a "yes please") is already there: skip it, and say so.
                     let repeat = i.get("repeat").and_then(Value::as_bool) == Some(true);
@@ -1368,7 +1444,30 @@ fn app_data_tool_on(
                         }
                     }
                     if let Some(nm) = entry_name(&obj) {
-                        names.push(nm);
+                        // With its amount, so "Flour, butter, sugar ($56.75); Website fee ($20)"
+                        // reads as two entries, not six (review 90).
+                        let amount = ["amount", "cost", "total", "price", "spent", "fee"]
+                            .iter()
+                            .find_map(|w| {
+                                obj.iter()
+                                    .find(|(k, _)| k.to_lowercase().contains(w))
+                                    .and_then(|(_, v)| {
+                                        v.as_f64().or_else(|| {
+                                            v.as_str().and_then(|t| {
+                                                t.trim()
+                                                    .trim_start_matches('$')
+                                                    .replace(',', "")
+                                                    .parse()
+                                                    .ok()
+                                            })
+                                        })
+                                    })
+                            })
+                            .filter(|a| *a > 0.0);
+                        names.push(match amount {
+                            Some(a) => format!("{nm} ({})", crate::appcalc::money_short(a)),
+                            None => nm,
+                        });
                     }
                     obj.insert("id".into(), json!(crate::realms::random_hex(4)));
                     // Keep the file's order: the first row ends up on top.
@@ -1391,9 +1490,14 @@ fn app_data_tool_on(
                 // Up to a dozen by name: "Added 8 entries to Jobs" told them nothing (review 89).
                 let base = if !importing && !names.is_empty() && names.len() == added && added <= 12
                 {
+                    let sep = if names.iter().any(|n| n.contains(',')) {
+                        "; "
+                    } else {
+                        ", "
+                    };
                     format!(
                         "Added {} to {} ({} now).",
-                        names.join(", "),
+                        names.join(sep),
                         app.title,
                         list.len()
                     )
@@ -2459,6 +2563,93 @@ fn asks_something(ask: &str) -> bool {
 
 /// A to-do they never asked for ("log 2 cases of tortillas" became "Check tortilla stock"):
 /// in chat, tasks are added when the message asks for one. Runs on their own may add them.
+/// They said someone paid ("Maria … picked up Nov 25 and paid the rest that day") and the entry
+/// for them records no payment: refused, so it's saved right the first time (review 90: Maria
+/// and Jake were saved as still owing, Owed showed $173 for $155).
+fn said_paid_not_saved(call: &ToolCall, latest_ask: &str) -> Option<String> {
+    if call.name != "add_to_app" {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase().replace('\u{2019}', "'");
+    let items: Vec<&serde_json::Map<String, Value>> = call
+        .input
+        .get("item")
+        .into_iter()
+        .chain(
+            call.input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let paid_words = [
+        "paid the rest",
+        "paid in full",
+        "paid the balance",
+        "paid the other",
+        "paid the remaining",
+        "paid it all",
+        "fully paid",
+    ];
+    let mut wrong = Vec::new();
+    for o in items {
+        let Some(name) = entry_name(o) else { continue };
+        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        if first.len() < 3 {
+            continue;
+        }
+        // The part of their message about this person: from the name to the next line or
+        // sentence break.
+        let Some(at) = ask.find(&first) else { continue };
+        let rest = &ask[at..];
+        let end = rest
+            .find(['\n', ';'])
+            .or_else(|| rest.find(". "))
+            .unwrap_or(rest.len());
+        let part = &rest[..end];
+        if !paid_words.iter().any(|w| part.contains(w))
+            || ["hasn't paid", "not paid", "hasn't", "still owes"]
+                .iter()
+                .any(|w| part.contains(w))
+        {
+            continue;
+        }
+        let recorded = o.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            let paidish = (k.contains("paid") || k.contains("received") || k.contains("collected"))
+                && !k.contains("deposit")
+                && !k.contains("date")
+                && !k.contains("method")
+                && !k.ends_with("by");
+            let yes = match v {
+                Value::Bool(b) => *b,
+                Value::Number(n) => n.as_f64().is_some_and(|x| x > 0.0),
+                Value::String(t) => {
+                    let t = t.trim().to_lowercase();
+                    !t.is_empty() && t != "0" && t != "no" && t != "false"
+                }
+                _ => false,
+            };
+            (paidish && yes)
+                || v.as_str().is_some_and(|t| {
+                    let t = t.trim().to_lowercase();
+                    t == "paid" || t == "paid in full" || t.starts_with("picked up & paid")
+                })
+        });
+        if !recorded {
+            wrong.push(name);
+        }
+    }
+    (!wrong.is_empty()).then(|| {
+        format!(
+            "Not saved: they said {} paid in full, but the entry records no payment, so it would show as still owed. Put what was paid in the paid field (the remaining amount, or tick Paid) with its paid-on date, write notes that match, and send all the entries again.",
+            wrong.join(" and ")
+        )
+    })
+}
+
 fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
     if call.name != "add_task" || ctx.unattended {
         return None;
@@ -2969,6 +3160,26 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
         if !lead.ends_with(|c: char| c.is_ascii_digit()) {
             continue;
         }
+        // A list that names what it leaves out ("Nov $84.20 not counted") isn't a sum of all
+        // its parts (review 90: "add up to $160.95, not $76.75").
+        let tail = line[cut..].to_lowercase();
+        if [
+            "not counted",
+            "not included",
+            "exclud",
+            "left out",
+            "last month",
+            "isn't counted",
+            "doesn't count",
+            "outside",
+            "earlier",
+            "previous",
+        ]
+        .iter()
+        .any(|w| tail.contains(w))
+        {
+            continue;
+        }
         let head = amounts(&line[..cut]);
         let parts = amounts(&line[cut..]);
         let (Some(&said), true) = (head.last(), parts.len() >= 2) else {
@@ -2977,6 +3188,83 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
         let adds: f64 = parts.iter().sum();
         if (adds - said).abs() > 0.5 && line[cut..].matches(',').count() + 1 >= parts.len() {
             return Some((said, adds));
+        }
+    }
+    None
+}
+
+/// "$50.50 − $76.75 = −$26.20": a sum or difference written out wrong. Gives the written
+/// line's result and the right one (review 90: profit was a nickel off its own arithmetic).
+fn bad_arithmetic(text: &str) -> Option<(String, String)> {
+    let num = |t: &str| -> Option<(f64, usize)> {
+        let t0 = t.trim_start();
+        let skip = t.len() - t0.len();
+        let neg = t0.starts_with(['−', '-']);
+        let t1 = t0.trim_start_matches(['−', '-']).trim_start();
+        let t2 = t1.strip_prefix('$')?;
+        let digits: String = t2
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+            .collect();
+        let used = t.len() - t2.len() + digits.len();
+        let _ = skip;
+        let v: f64 = digits.trim_end_matches('.').replace(',', "").parse().ok()?;
+        Some((if neg { -v } else { v }, used))
+    };
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(at) = rest.find('$') {
+            let start = rest[..at].trim_end();
+            let neg_lead = start.ends_with(['−', '-']) && start.len() + 3 >= at;
+            let from = if neg_lead {
+                start.len() - start.chars().last().map_or(0, char::len_utf8)
+            } else {
+                at
+            };
+            let s0 = &rest[from..];
+            let Some((mut acc, mut used)) = num(s0) else {
+                rest = &rest[at + 1..];
+                continue;
+            };
+            let mut terms = 1;
+            loop {
+                let t = s0[used..].trim_start();
+                let op = t.chars().next();
+                match op {
+                    Some('+') | Some('−') | Some('-')
+                        if t[op.unwrap().len_utf8()..].trim_start().starts_with('$') =>
+                    {
+                        let after = &t[op.unwrap().len_utf8()..];
+                        let Some((v, u)) = num(after) else { break };
+                        acc += if op == Some('+') { v } else { -v };
+                        used = s0.len() - after.len() + u;
+                        terms += 1;
+                    }
+                    Some('=') if terms >= 2 => {
+                        let after = &t[1..];
+                        if let Some((said, _)) = num(after) {
+                            if (said - acc).abs() > 0.005 {
+                                let show = |v: f64| {
+                                    let m = crate::appcalc::money_short(v.abs());
+                                    if v < 0.0 {
+                                        format!("−{m}")
+                                    } else {
+                                        m
+                                    }
+                                };
+                                let written = s0[..s0.len() - after.len()].trim().to_string();
+                                return Some((
+                                    format!("{written} {}", show(said)),
+                                    format!("{written} {}", show(acc)),
+                                ));
+                            }
+                        }
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            rest = &rest[at + 1..];
         }
     }
     None
@@ -4895,14 +5183,20 @@ async fn execute(
                 }
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
+            // Done work that still owes, saved or changed now: a collect to-do on Today.
+            if matches!(call.name.as_str(), "add_to_app" | "update_app_item") && !ctx.unattended {
+                if let Some((_, realm)) = &ctx.memory {
+                    if let Some(note) = add_collect_tasks(&store, realm, &checked, ctx.today()) {
+                        out.push_str(&note);
+                    }
+                }
+            }
             if call.name == "add_to_app" && !ctx.unattended {
                 if let Some((_, realm)) = &ctx.memory {
                     if let Some(note) = add_booked_tasks(&store, realm, &checked, ctx.today()) {
                         out.push_str(&note);
                     }
-                    if let Some(note) = add_collect_tasks(&store, realm, &checked, ctx.today()) {
-                        out.push_str(&note);
-                    }
+
                 }
             }
             Ok(
@@ -6162,6 +6456,13 @@ pub async fn run(
                     }
                 }
             }
+            if let Some((_, right)) = bad_arithmetic(&turn.text) {
+                let note = format!("\n\n_Check: {right}._");
+                if !ctx.unattended {
+                    events.text(&note);
+                    text.push_str(&note);
+                }
+            }
             // "Added to Orders: Umbreon, $780" with no call that changed Orders: the sale
             // would be lost. Checked against the app list in Rust, not the model's word.
             let unbacked = ctx
@@ -6556,6 +6857,10 @@ pub async fn run(
                 call
             };
             if let Some(why) = plan_first(call, &latest_ask, plan_shown, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = said_paid_not_saved(call, &latest_ask) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -9601,6 +9906,59 @@ mod tests {
     }
 
     #[test]
+    fn written_out_arithmetic_is_checked() {
+        let (said, right) = bad_arithmetic("Profit: $50.50 − $76.75 = −$26.20").unwrap();
+        assert!(
+            said.ends_with("−$26.20") && right.ends_with("−$26.25"),
+            "{said} / {right}"
+        );
+        assert!(bad_arithmetic("Profit: $50.50 − $76.75 = −$26.25").is_none());
+        assert!(bad_arithmetic("$100 + $50 = $150 this month").is_none());
+        assert!(bad_arithmetic("$220 taken in − $190 costs = $30").is_none());
+        assert!(bad_arithmetic("Ana owes $80 - she paid $20 on Dec 3.").is_none());
+        assert!(bad_arithmetic("In: $101.00 - $76.75 = $24.25").is_none());
+        assert!(list_total_mismatch(
+            "Costs: $76.75 — flour $56.75, website $20, Nov run $84.20 (not counted, last month)"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn a_payment_they_described_must_be_saved() {
+        let call = |items: Value| ToolCall {
+            id: "x".into(),
+            name: "add_to_app".into(),
+            input: json!({ "app": "Orders", "items": items }),
+        };
+        let ask = "Maria Lopez, birthday cake $65, deposit $32.50 Nov 20, picked up Nov 25 and paid the rest that day.\nLena Park, cupcakes $36, deposit $18, picked up Dec 3, hasn't paid the rest.";
+        let bad = call(json!([
+            { "customer": "Maria Lopez", "price": 65, "deposit": 32.5, "notes": "balance still owed" },
+            { "customer": "Lena Park", "price": 36, "deposit": 18 }
+        ]));
+        let why = said_paid_not_saved(&bad, ask).unwrap();
+        assert!(
+            why.contains("Maria Lopez") && !why.contains("Lena"),
+            "{why}"
+        );
+        let good = call(json!([
+            { "customer": "Maria Lopez", "price": 65, "deposit": 32.5, "balancePaid": 32.5 },
+            { "customer": "Lena Park", "price": 36, "deposit": 18 }
+        ]));
+        assert!(said_paid_not_saved(&good, ask).is_none());
+        let meta = vec![
+            ("customer".to_string(), String::new(), vec![]),
+            ("balancePaid".to_string(), "money".to_string(), vec![]),
+            ("paidBy".to_string(), String::new(), vec![]),
+            ("notes".to_string(), String::new(), vec![]),
+        ];
+        let tom = json!({ "customer": "Tom", "notes": "balance $18 paid at pickup" });
+        assert!(paid_only_in_notes(tom.as_object().unwrap(), &meta).is_some());
+        let tom_ok =
+            json!({ "customer": "Tom", "balancePaid": 18, "notes": "balance $18 paid at pickup" });
+        assert!(paid_only_in_notes(tom_ok.as_object().unwrap(), &meta).is_none());
+    }
+
+    #[test]
     fn done_unpaid_work_gets_a_collect_task() {
         let dir = std::env::temp_dir().join(format!("kestrel-collect-{}", crate::realms::now_ms()));
         let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
@@ -9644,7 +10002,7 @@ mod tests {
         let note = add_booked_tasks(&store, &realm, &input, today).unwrap();
         assert!(
             note.contains("Dunn — job (")
-                && note.contains("Dan Nguyen — Graduation cake")
+                && note.contains("Have Graduation cake ready for Dan Nguyen")
                 && !note.contains("Ito")
                 && !note.contains("Garcia"),
             "{note}"
