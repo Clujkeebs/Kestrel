@@ -1260,6 +1260,24 @@ fn fixes_own_new_row(store: &crate::realms::RealmStore, i: &Value, now: i64) -> 
         .is_some_and(|t| now - t < 20 * 60_000)
 }
 
+/// The stored entry with this id in an app, if there is one.
+fn existing_row(
+    store: &crate::realms::RealmStore,
+    app: &str,
+    id: &str,
+) -> Option<serde_json::Map<String, Value>> {
+    store
+        .app_data(app)
+        .unwrap_or_default()
+        .iter()
+        .filter(|(k, _)| !k.starts_with("__"))
+        .filter_map(|(_, v)| serde_json::from_str::<Value>(v).ok())
+        .filter_map(|v| v.as_array().cloned())
+        .flatten()
+        .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+        .and_then(|x| x.as_object().cloned())
+}
+
 /// A field the way they see it: its label in the app, else "amountOwed" → "amount owed".
 fn field_label(key: &str, labels: &[(String, String)]) -> String {
     if let Some((_, l)) = labels.iter().find(|(k, _)| k == key) {
@@ -1954,6 +1972,78 @@ fn all_time_total_for_a_period(source: &str) -> Option<String> {
     ))
 }
 
+/// A week or month written into the widget as fixed text ("Money · Dec 7–13"): right this week,
+/// wrong from Monday on (review 102). Refused, with the helper that works it out.
+fn fixed_period_text(source: &str) -> Option<String> {
+    if !counts_a_period(source) {
+        return None;
+    }
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let chars: Vec<char> = source.chars().collect();
+    let text: String = chars.iter().collect();
+    for m in months {
+        for (at, _) in text.match_indices(m) {
+            let rest: String = text[at + m.len()..].chars().take(12).collect();
+            let rest = rest.trim_start_matches(|c: char| c.is_alphabetic() || c == '.');
+            let Some(rest) = rest.strip_prefix(' ') else {
+                continue;
+            };
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            if digits.is_empty() || digits.len() > 2 {
+                continue;
+            }
+            let after = rest[digits.len()..].trim_start();
+            if after.starts_with('–') || after.starts_with('-') || after.starts_with('—') {
+                let found: String = format!(
+                    "{m} {digits}{}",
+                    &after[..after.char_indices().nth(3).map_or(after.len(), |(i, _)| i)]
+                );
+                return Some(format!(
+                    "Not saved: \"{}\" is written in as fixed text, so from next week the widget shows the wrong dates. Write it with weekRange() (this week, e.g. \"Dec 7–13\") or monthName() instead.",
+                    found.trim()
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// "Taken in this week" adding up deposits and payments by the job's day (review 102: a deposit
+/// paid Dec 5 for a Dec 12 clean counted as this week's money on Dec 8). Money in is counted on
+/// the day it came in: paidDay(r).
+fn money_in_by_job_day(source: &str) -> Option<String> {
+    if !counts_a_period(source) || source.contains("paidDay(") {
+        return None;
+    }
+    let lower = source.to_lowercase();
+    let money_in = [
+        "taken in",
+        "money in",
+        "received",
+        "collected",
+        "came in",
+        "income",
+    ]
+    .iter()
+    .any(|w| lower.contains(w));
+    let sums_paid = [
+        ".deposit",
+        ".paid ",
+        ".paid)",
+        ".paid|",
+        ".paid,",
+        ".amountpaid",
+        ".received",
+    ]
+    .iter()
+    .any(|w| lower.contains(w));
+    (money_in && sums_paid).then(|| {
+        "Not saved: money taken in counts on the day it came in, not the day of the job (a deposit paid last week for a job this week is last week's money). Pick the period's payments with paidDay(r), e.g. `rows.filter((r) => inThisWeek(paidDay(r)))`, which reads the row's paid-on date and falls back to its date.".to_string()
+    })
+}
+
 /// `\u2022` → `•` (not after a backslash: `\\u2022` is meant literally).
 pub(crate) fn plain_escapes(src: &str) -> String {
     let b: Vec<char> = src.chars().collect();
@@ -1999,6 +2089,25 @@ mod period_tests {
         assert!(all_time_total_for_a_period(src).is_some());
         assert!(all_time_total_for_a_period(
             r#"const t = useAppTotals("Jobs"); <WidgetLabel>Owed</WidgetLabel>{t.Owed}"#
+        )
+        .is_none());
+    }
+    #[test]
+    fn a_weekly_widget_works_out_its_dates_and_counts_money_when_it_came_in() {
+        let fixed = r#"const rows = useAppData("Cleans","cleans",[]).filter((r) => inThisWeek(r.date)); <WidgetLabel>Money · Dec 7–13</WidgetLabel>"#;
+        assert!(fixed_period_text(fixed).unwrap().contains("Dec 7–13"));
+        assert!(fixed_period_text(
+            r#"const rows = useAppData("Cleans","cleans",[]).filter((r) => inThisWeek(r.date)); <WidgetLabel>Money · {weekRange()}</WidgetLabel> <p>Dec 12</p>"#
+        )
+        .is_none());
+        let by_job = r#"const w = rows.filter((r) => inThisWeek(r.date)); const takenIn = w.reduce((s, r) => s + Number(r.deposit || 0) + Number(r.paid || 0), 0); <WidgetLabel>Taken in this week</WidgetLabel>"#;
+        assert!(money_in_by_job_day(by_job).is_some());
+        assert!(money_in_by_job_day(
+            &by_job.replace("inThisWeek(r.date)", "inThisWeek(paidDay(r))")
+        )
+        .is_none());
+        assert!(money_in_by_job_day(
+            r#"const w = rows.filter((r) => inThisWeek(r.date)); <WidgetLabel>Cleans this week</WidgetLabel>{w.length}"#
         )
         .is_none());
     }
@@ -3652,7 +3761,7 @@ A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useApp
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", paidDay(row) -> the day a row's money came in (its paid-on date, else its date: count money taken in by it, never by the job's day), timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -5113,6 +5222,12 @@ async fn execute(
                 if let Some(why) = all_time_total_for_a_period(&source) {
                     return Err(why);
                 }
+                if let Some(why) = fixed_period_text(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = money_in_by_job_day(&source) {
+                    return Err(why);
+                }
                 if let Some(why) = recounts_app_total(&store, &source) {
                     return Err(why);
                 }
@@ -5347,7 +5462,37 @@ async fn execute(
                             _ => {}
                         }
                     }
+                    let before = (call.name == "update_app_item")
+                        .then(|| existing_row(&store, &app.name, s(i, "id")))
+                        .flatten();
+                    let today = ctx.today().format("%Y-%m-%d").to_string();
                     for row in rows {
+                        let mut whole = before.clone().unwrap_or_default();
+                        whole.extend(row.iter().map(|(k, v)| (k.clone(), v.clone())));
+                        // Only for what this call sets: an old entry's day or status isn't
+                        // re-judged when they change its notes.
+                        let sets_day_or_status = before.is_none()
+                            || row.values().any(|v| {
+                                v.as_str().is_some_and(|t| {
+                                    let t = t.trim();
+                                    (t.len() >= 10 && t.as_bytes()[4] == b'-')
+                                        || t.len() <= 10
+                                })
+                            });
+                        if sets_day_or_status {
+                            if let Some(why) =
+                                crate::appcalc::done_before_its_day(&app.source, &whole, &today)
+                            {
+                                return Err(why);
+                            }
+                        }
+                        if let Some(was) = &before {
+                            if let Some(why) =
+                                crate::appcalc::paid_entry_raised(&app.source, was, row)
+                            {
+                                return Err(why);
+                            }
+                        }
                         if let Some(why) = crate::appcalc::same_money_twice(&app.source, row) {
                             return Err(why);
                         }
@@ -7266,7 +7411,7 @@ pub async fn run(
                         Some(text) if text.trim().is_empty() => "\nOn their screen it now shows nothing at all (a blank box with \"Shows nothing since its last change\"). It isn't working, so never say it was built or changed: fix it now with create_widget (most often a field key or filter that matches no rows, or a value that crashed into nothing), then report what it shows; or tell them plainly it shows nothing and they can undo it.".to_string(),
                         Some(text) if text.contains("$$") => format!("\nOn their screen it now shows:\n{text}\nIt shows \"$$\": money() already writes the $, so drop the extra \"$\" in front of it and fix it now with create_widget, then report what it shows."),
                         Some(text) if raw_iso_date(&text) => format!("\nOn their screen it now shows:\n{text}\nIt shows a raw date like 2026-12-07: write every date with shortDate() (\"Dec 7\") and fix it now with create_widget, then report what it shows."),
-                        Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title (e.g. \"Dec 7–13\", worked out from today() and written with shortDate()) with create_widget now, then report what it shows."),
+                        Some(text) if s(&call.input, "source").contains("inThisWeek(") && !shows_dates(&text) => format!("\nOn their screen it now shows:\n{text}\nIts week has no dates on it: add them to its title with weekRange() (e.g. \"Dec 7–13\", never typed in) with create_widget now, then report what it shows."),
                         Some(text) if text.contains("$0.00") && widget_period_sums(store, s(&call.input, "source"), ctx.today()).is_some() => format!("\nOn their screen it now shows:\n{text}\nIt shows $0.00, but Kestrel's own sums from the app's rows are:\n{}\nIf a number on it should match one of these, its filter or field keys are wrong: fix it now with create_widget (read_app shows the real keys), then report what it shows.", widget_period_sums(store, s(&call.input, "source"), ctx.today()).unwrap_or_default()),
                         Some(text) if widget_profit_too_high(store, s(&call.input, "source"), &text, ctx.today()).is_some() => {
                             let (shown, most) = widget_profit_too_high(store, s(&call.input, "source"), &text, ctx.today()).unwrap_or_default();

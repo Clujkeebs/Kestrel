@@ -1619,6 +1619,74 @@ pub fn part_paid_ticked(source: &str, row: &serde_json::Map<String, Value>) -> O
     })
 }
 
+/// Work saved as done on a day that hasn't come yet (review 102: "Ana and Luis did Dr. Kim's
+/// Thursday clean on Dec 10", said on Tuesday Dec 8, saved the clean as Done, used up a pack
+/// session and booked helper pay for work nobody had done). The reason, or None.
+pub fn done_before_its_day(
+    source: &str,
+    row: &serde_json::Map<String, Value>,
+    today: &str,
+) -> Option<String> {
+    let status = row.values().find_map(|v| {
+        v.as_str().filter(|t| {
+            matches!(
+                t.trim().to_lowercase().as_str(),
+                "done" | "completed" | "complete" | "finished" | "cleaned"
+            )
+        })
+    })?;
+    let day = visit_date_key(source).unwrap_or_else(|| "date".into());
+    let date = row.get(&day)?.as_str()?;
+    (date.len() >= 10 && &date[..10] > today).then(|| {
+        format!(
+            "Not saved: {} hasn't come yet (today is {today}), so it can't be \"{status}\". Keep it booked; it's marked done once it has happened. Don't count anything for it yet (no package session, no helper pay). If they meant a day that's already passed, ask which. Nothing was changed.",
+            &date[..10]
+        )
+    })
+}
+
+/// A change that raises the amount on an entry already marked paid (review 102: "Luis actually
+/// worked 3.5 hours" rewrote his paid $54 row to a paid $63, so it claimed $9 went out that
+/// never did). The extra is owed, on its own entry. A change that ticks paid again in the same
+/// call says they really paid the new amount. The reason, or None.
+pub fn paid_entry_raised(
+    source: &str,
+    before: &serde_json::Map<String, Value>,
+    changes: &serde_json::Map<String, Value>,
+) -> Option<String> {
+    if !marked_paid(before) || changes.values().any(|v| v == &Value::Bool(true)) {
+        return None;
+    }
+    let fields = objects_after(source, "fields");
+    fields
+        .iter()
+        .filter(|f| f.contains("\"money\"") || f.contains("'money'"))
+        .filter_map(|f| {
+            let key = quoted_after(f, "key")?;
+            let text = format!("{key} {}", quoted_after(f, "label").unwrap_or_default())
+                .to_lowercase();
+            if ["paid", "deposit", "received", "owed", "balance", "profit", "tip"]
+                .iter()
+                .any(|w| text.contains(w))
+            {
+                return None;
+            }
+            let (old, new) = (number(before.get(&key))?, number(changes.get(&key))?);
+            (new > old + 0.005).then_some((old, new))
+        })
+        .next()
+        .map(|(old, new)| {
+            format!(
+                "Not saved: this entry is already paid ({}), so raising it to {} would say {} went out that didn't. Leave it as it is and add a new unpaid entry for the {} still owed (say why in its notes). If they really paid {}, change it again with the paid tick set in the same change. Nothing was changed.",
+                money(old),
+                money(new),
+                money(new - old),
+                money(new - old),
+                money(new)
+            )
+        })
+}
+
 pub fn same_money_twice(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
     let nums = number_fields(source);
     let fields = objects_after(source, "fields");
@@ -2554,6 +2622,38 @@ mod tests {
         assert_eq!(out[2]["balanceOwed"], 532);
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$532.00");
+    }
+
+    #[test]
+    fn a_clean_on_thursday_isnt_done_on_tuesday() {
+        let src = r#"<Tracker storageKey="cleans" fields={[{key:"client",label:"Client",type:"text"},{key:"date",label:"Date",type:"date"},{key:"status",label:"Status",type:"select",options:["Booked","Done","Package"]},{key:"price",label:"Price",type:"money"}]} />"#;
+        let row = |date: &str, status: &str| {
+            serde_json::from_str::<serde_json::Map<String, Value>>(&format!(
+                r#"{{"client":"Dr. Kim","date":"{date}","status":"{status}"}}"#
+            ))
+            .unwrap()
+        };
+        assert!(
+            done_before_its_day(src, &row("2026-12-10", "Done"), "2026-12-08")
+                .unwrap()
+                .contains("2026-12-10")
+        );
+        assert!(done_before_its_day(src, &row("2026-12-10", "Booked"), "2026-12-08").is_none());
+        assert!(done_before_its_day(src, &row("2026-12-03", "Done"), "2026-12-08").is_none());
+        assert!(done_before_its_day(src, &row("2026-12-08", "Done"), "2026-12-08").is_none());
+    }
+
+    #[test]
+    fn more_hours_on_a_paid_week_is_owed_not_paid() {
+        let src = r#"<Tracker storageKey="helperPay" fields={[{key:"helper",label:"Helper",type:"text"},{key:"hours",label:"Hours",type:"number"},{key:"amount",label:"Amount",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} />"#;
+        let m = |j: &str| serde_json::from_str::<serde_json::Map<String, Value>>(j).unwrap();
+        let was = m(r#"{"helper":"Luis","hours":3,"amount":54,"paid":true}"#);
+        let why = paid_entry_raised(src, &was, &m(r#"{"hours":3.5,"amount":63}"#)).unwrap();
+        assert!(why.contains("$9.00") && why.contains("$54.00"));
+        assert!(paid_entry_raised(src, &was, &m(r#"{"amount":63,"paid":true}"#)).is_none());
+        assert!(paid_entry_raised(src, &was, &m(r#"{"notes":"3 hrs"}"#)).is_none());
+        let unpaid = m(r#"{"helper":"Luis","hours":2,"amount":36,"paid":false}"#);
+        assert!(paid_entry_raised(src, &unpaid, &m(r#"{"amount":45}"#)).is_none());
     }
 
     #[test]

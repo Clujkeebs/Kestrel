@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billedField, countLike, offLabel, owesNothingShown, paidFields, unbilled } from "../widget-host/kit";
+import { billedField, countLike, offLabel, owesNothingShown, paidDay, paidFields, unbilled, weekRange } from "../widget-host/kit";
 
 describe("offLabel", () => {
   it("says an unticked box in plain words", () => {
@@ -91,5 +91,16 @@ describe("what you paid for stock", () => {
       { key: "amountPaid", label: "Amount paid" },
     ];
     expect(paidFields(f, [], f).map((x) => x.key)).toEqual(["amountPaid"]);
+  });
+});
+
+describe("money in by the day it came in (review 102)", () => {
+  it("reads the paid-on date, else the row's date", () => {
+    expect(paidDay({ date: "2026-12-12", deposit: 100, paidOn: "2026-12-05" })).toBe("2026-12-05");
+    expect(paidDay({ date: "2026-12-01", paid: 140 })).toBe("2026-12-01");
+    expect(paidDay({ date: "2026-12-12", paidOn: "" })).toBe("2026-12-12");
+  });
+  it("writes this week's dates instead of fixed text", () => {
+    expect(weekRange()).toMatch(/^[A-Z][a-z]{2} \d{1,2}(–\d{1,2}| – [A-Z][a-z]{2} \d{1,2})$/);
   });
 });

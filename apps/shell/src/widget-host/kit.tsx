@@ -92,6 +92,37 @@ export function inThisWeek(d: unknown): boolean {
   return n >= -sinceMonday && n <= 6 - sinceMonday + ahead;
 }
 
+/** This week's dates as inThisWeek counts them, e.g. "Dec 7–13" or "Nov 30 – Dec 6": never type a week in. */
+export function weekRange(): string {
+  const now = new Date();
+  const day = now.getDay();
+  const sinceMonday = (day + 6) % 7;
+  const ahead = day === 0 || day === 6 ? 7 : 0;
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday);
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday + 6 + ahead);
+  const mon = (d: Date) => d.toLocaleString("en-US", { month: "short" });
+  return from.getMonth() === to.getMonth()
+    ? `${mon(from)} ${from.getDate()}–${to.getDate()}`
+    : `${mon(from)} ${from.getDate()} – ${mon(to)} ${to.getDate()}`;
+}
+
+/** This month's name, e.g. "December". */
+export function monthName(): string {
+  return new Date().toLocaleString("en-US", { month: "long" });
+}
+
+/** The day a row's money came in: its paid-on / received date, else its own date. Count money
+ *  taken in by this, never by the job's day (a deposit paid last week is last week's money). */
+export function paidDay(row: unknown): unknown {
+  if (!row || typeof row !== "object") return null;
+  const r = row as Record<string, unknown>;
+  const key = Object.keys(r).find((k) => {
+    const l = k.toLowerCase();
+    return /paid.?(on|date|at)|date.?paid|received.?(on|date)|deposit.?(on|date)/.test(l) && !!dayOf(r[k]);
+  });
+  return key ? r[key] : (r.date ?? null);
+}
+
 /** d is in this calendar month. */
 export function inThisMonth(d: unknown): boolean {
   const day = dayOf(d);
