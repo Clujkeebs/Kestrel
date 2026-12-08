@@ -744,6 +744,34 @@ mod tests {
     }
 
     #[test]
+    fn a_priced_by_choice_job_follows_a_correction() {
+        // Review 96: Rocco changed from a bath ($85) to a full groom ($125); the app showed
+        // $125 but its stored balance, the Owed widget and the to-do kept $85.
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function J() { return <Tracker storageKey="jobs" fields={[{key:"owner",label:"Owner"},{key:"size",type:"select",options:["Small","Large"]},{key:"service",type:"select",options:["Bath & brush","Full groom"]},{key:"addon",label:"Add-ons",type:"select",options:["None","Nail grind","Teeth"]},{key:"price",label:"Price",type:"money",compute:(r) => (r.size === "Large" ? (r.service === "Full groom" ? 125 : 85) : (r.service === "Full groom" ? 95 : 65)) + (r.addon === "Nail grind" ? 15 : r.addon === "Teeth" ? 10 : 0)},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"balance",label:"Balance owed",type:"money",compute:(r)=>Math.max(0, r.price - (r.amountPaid || 0))}]} totals={[{label:"Owed",sum:"balance"}]} />; }"#;
+        s.save_app("GroomingJobs", "Grooming Jobs", "", src, "s")
+            .unwrap();
+        let rows = |svc: &str| {
+            format!("[{{\"id\":\"a\",\"owner\":\"Sam Patel\",\"size\":\"Large\",\"service\":\"{svc}\",\"addon\":\"None\",\"amountPaid\":0}}]")
+        };
+        s.set_app_data("GroomingJobs", "jobs", Some(&rows("Bath & brush")))
+            .unwrap();
+        let t = s
+            .add_task("realm_ebay", "Collect $85 from Sam Patel", "", "", "agent")
+            .unwrap();
+        s.set_app_data("GroomingJobs", "jobs", Some(&rows("Full groom")))
+            .unwrap();
+        let data = s.app_data("GroomingJobs").unwrap();
+        let stored: serde_json::Value = serde_json::from_str(&data["jobs"]).unwrap();
+        assert_eq!(stored[0]["price"], 125, "{stored}");
+        assert_eq!(stored[0]["balance"], 125, "{stored}");
+        assert_eq!(
+            s.task(&t.id).unwrap().unwrap().title,
+            "Collect $125 from Sam Patel"
+        );
+    }
+
+    #[test]
     fn forge_update_undo_remove() {
         let s = RealmStore::in_memory().unwrap();
         let a = s

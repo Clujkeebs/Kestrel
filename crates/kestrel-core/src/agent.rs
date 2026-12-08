@@ -212,16 +212,34 @@ fn list_key(
     data: &std::collections::BTreeMap<String, String>,
     given: &str,
 ) -> Option<String> {
-    if !given.trim().is_empty() {
-        return Some(given.trim().to_string());
-    }
+    let mut declared: Vec<String> = Vec::new();
     for pat in ["storageKey=\"", "storageKey='", "useList(\"", "useList('"] {
-        if let Some(i) = app.source.find(pat) {
+        for (i, _) in app.source.match_indices(pat) {
             let rest = &app.source[i + pat.len()..];
             if let Some(end) = rest.find(['"', '\'']) {
-                return Some(rest[..end].to_string());
+                let k = rest[..end].to_string();
+                if !declared.contains(&k) {
+                    declared.push(k);
+                }
             }
         }
+    }
+    let given = given.trim();
+    if !given.is_empty() {
+        // A key the app never reads ("expenses" for an app that lists "costs") saved rows
+        // nobody could see while the reply said they were added (review 96).
+        if declared.is_empty()
+            || declared.iter().any(|k| k == given)
+            || data
+                .get(given)
+                .is_some_and(|v| v.trim_start().starts_with('['))
+        {
+            return Some(given.to_string());
+        }
+        return (declared.len() == 1).then(|| declared[0].clone());
+    }
+    if let Some(k) = declared.first() {
+        return Some(k.clone());
     }
     let lists: Vec<_> = data
         .iter()
@@ -2413,6 +2431,9 @@ fn is_narration(sentence: &str) -> bool {
         "want me to try again",
         "app's own",
         "the current state of",
+        "returns a string",
+        "parse it into a date",
+        "into a date first",
         "needs '",
         "instead of '",
         // Tool names are machinery, never words for them.
@@ -7877,7 +7898,22 @@ fn misquoted_totals(text: &str, totals: &[(String, String)]) -> Vec<(String, Str
             let rest = &l[at..];
             let Some(said) = rest
                 .find('$')
-                .filter(|i| *i <= 8)
+                // "Total owed right now: $85" (review 96) as well as "Owed: $85"; never past
+                // another number or a name ("Owed: Sam Patel $85" is one person's).
+                .filter(|i| {
+                    let gap = rest[..*i].trim();
+                    *i <= 8
+                        || ([
+                            "right now:",
+                            "so far:",
+                            "now:",
+                            "is",
+                            "right now is",
+                            "so far is",
+                            "in total:",
+                        ]
+                        .contains(&gap))
+                })
                 .and_then(|i| amount(&rest[i..]))
             else {
                 continue;
@@ -10397,6 +10433,41 @@ mod tests {
         let kept = unambiguous_totals(all);
         assert_eq!(kept, vec![("Owed".to_string(), "$25.00".to_string())]);
         assert!(misquoted_totals("Taken in: $50", &kept).is_empty());
+    }
+
+    #[test]
+    fn build_chatter_is_dropped() {
+        let t = "Now fixing the three week widgets — today() returns a string, not a Date. All five widgets show your week.";
+        assert_eq!(
+            without_narration(t).trim(),
+            "All five widgets show your week."
+        );
+    }
+
+    #[test]
+    fn total_owed_right_now_is_checked() {
+        let totals = vec![("Owed".to_string(), "$125.00".to_string())];
+        let got = misquoted_totals("Total owed right now: $85.00", &totals);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(misquoted_totals("Total owed right now: $125.00", &totals).is_empty());
+    }
+
+    #[test]
+    fn rows_go_to_the_list_the_app_reads() {
+        let st = crate::realms::RealmStore::in_memory().unwrap();
+        let app = st
+            .save_app(
+                "Expenses",
+                "Expenses",
+                "",
+                r#"export default function E() { return <Tracker storageKey="costs" fields={[{key:"what"}]} />; }"#,
+                "s",
+            )
+            .unwrap();
+        let data = std::collections::BTreeMap::new();
+        assert_eq!(list_key(&app, &data, "expenses").as_deref(), Some("costs"));
+        assert_eq!(list_key(&app, &data, "costs").as_deref(), Some("costs"));
+        assert_eq!(list_key(&app, &data, "").as_deref(), Some("costs"));
     }
 
     #[test]
