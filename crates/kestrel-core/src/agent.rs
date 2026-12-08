@@ -1310,6 +1310,9 @@ fn app_data_tool_on(
                         "Worked out by Kestrel from these rows, up to today (quote these for \"this week\" or \"this month\"; never add rows up yourself; rows dated later are work still to come, never money in or profit yet; for \"how much came in\" quote the money in line):\n{sums}\n"
                     ));
                 }
+                if let Some(split) = crate::appcalc::owed_split(&app.source, v, today) {
+                    out.push_str(&format!("{split}\n"));
+                }
                 if let Some((first, last)) = date_span(v) {
                     out.push_str(&format!(
                         "{k} covers {first} to {last}. Nothing is recorded before {first}: a question about earlier days (\"last month\") has no data here — say records start {first}, never $0 or a total for days that aren't recorded.\n"

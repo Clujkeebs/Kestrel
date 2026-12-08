@@ -1014,6 +1014,77 @@ pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Valu
         .collect()
 }
 
+/// What's owed, split by whether the work's day has come: "who owes me" answers with the first
+/// group and says the second is due later (review 90: chat's "Total owed now" mixed them).
+pub fn owed_split(source: &str, value: &str, today: chrono::NaiveDate) -> Option<String> {
+    let rows = owed_rows(source, value);
+    if rows.is_empty() {
+        return None;
+    }
+    let name = |o: &serde_json::Map<String, Value>| {
+        [
+            "name", "client", "customer", "student", "patient", "member", "guest", "family", "pet",
+            "dog", "buyer", "title", "item",
+        ]
+        .iter()
+        .find_map(|k| {
+            o.iter()
+                .find(|(f, _)| f.eq_ignore_ascii_case(k))
+                .and_then(|(_, v)| v.as_str())
+                .filter(|v| !v.trim().is_empty())
+        })
+        .unwrap_or("an entry")
+        .to_string()
+    };
+    let work_day = |o: &serde_json::Map<String, Value>| {
+        o.iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                (k.contains("date") || k.contains("pickup") || k.contains("deliver") || k == "when")
+                    && !["paid", "deposit", "due", "sent", "created", "ordered"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+            .filter_map(|(_, v)| v.as_str())
+            .filter_map(|t| chrono::NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok())
+            .next()
+    };
+    let (mut now, mut later) = (Vec::new(), Vec::new());
+    let (mut now_sum, mut later_sum) = (0.0, 0.0);
+    for (o, owed) in &rows {
+        let d = work_day(o);
+        let line = match d {
+            Some(d) => format!("{} {} ({})", name(o), money(*owed), d.format("%b %-d")),
+            None => format!("{} {}", name(o), money(*owed)),
+        };
+        if d.is_some_and(|d| d > today) {
+            later_sum += owed;
+            later.push(line);
+        } else {
+            now_sum += owed;
+            now.push(line);
+        }
+    }
+    let mut out = format!(
+        "Owed, split by date: owed now (work done) {}{}",
+        money(now_sum),
+        if now.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", now.join(", "))
+        }
+    );
+    if !later.is_empty() {
+        out.push_str(&format!(
+            "; not due yet (work still to come) {} — {}",
+            money(later_sum),
+            later.join(", ")
+        ));
+    }
+    out.push_str(". For \"who owes me\", give the owed-now group and its total, then the not-due-yet group separately; never one total of both.");
+    Some(out)
+}
+
 pub fn fill(source: &str, value: &str) -> Option<String> {
     let calcs = calcs(source);
     if calcs.is_empty() {
@@ -2278,6 +2349,23 @@ mod tests {
             !s.lines().any(|l| l.starts_with("by Groom date: this week")),
             "{s}"
         );
+    }
+
+    #[test]
+    fn owed_is_split_into_now_and_not_yet_due() {
+        let src = r#"<Tracker fields={[{key:"customer"},{key:"pickup",label:"Pickup date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} />"#;
+        let rows = r#"[{"customer":"Lena Park","pickup":"2026-12-03","price":65,"deposit":32.5},{"customer":"Priya Shah","pickup":"2026-12-12","price":180,"deposit":90},{"customer":"Maria","pickup":"2026-11-25","price":65,"deposit":65}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let s = owed_split(src, rows, today).unwrap();
+        assert!(
+            s.contains("owed now (work done) $32.50 — Lena Park $32.50 (Dec 3)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("not due yet (work still to come) $90.00 — Priya Shah $90.00 (Dec 12)"),
+            "{s}"
+        );
+        assert!(!s.contains("Maria"), "{s}");
     }
 
     #[test]
