@@ -139,6 +139,8 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           setBlank(!!m.blank);
           break;
         case "text":
+          // It drew words again (a crash on empty apps recovers once entries arrive).
+          if (typeof m.text === "string" && m.text.trim()) setError(null);
           // Only a dash where a number should be ("Owed —", review 87) shows nothing too.
           if (typeof m.text === "string") setDashOnly(/(^|\s)[—–-](\s|$)/.test(m.text) && !/\d/.test(m.text));
           // Several copies of one widget (desktop + Today) report the same words: harmless.

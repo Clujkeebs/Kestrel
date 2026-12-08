@@ -128,8 +128,21 @@ function load(source: string): Promise<React.ComponentType> {
   });
 }
 
+/** Bumped when app data arrives: a widget that crashed on empty apps tries again with rows. */
+const dataListeners = new Set<() => void>();
+
 class Guard extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
+  // Review 88: built while the apps were empty, it crashed and stayed blank after entries came.
+  private retry = () => {
+    if (this.state.failed) this.setState({ failed: false });
+  };
+  componentDidMount() {
+    dataListeners.add(this.retry);
+  }
+  componentWillUnmount() {
+    dataListeners.delete(this.retry);
+  }
   static getDerivedStateFromError() {
     return { failed: true };
   }
@@ -193,7 +206,11 @@ window.addEventListener("message", (e: MessageEvent<ToFrame>) => {
   const msg = e.data;
   if (msg.type === "state") return setState(msg.state);
   if (msg.type === "data") return replaceStorage(msg.data ?? {});
-  if (msg.type === "appData") return receiveAppData(msg.app, msg.data ?? {});
+  if (msg.type === "appData") {
+    receiveAppData(msg.app, msg.data ?? {});
+    dataListeners.forEach((f) => f());
+    return;
+  }
   if (msg.type === "find") return findRow(String(msg.text ?? ""));
   if (msg.type === "fill") {
     const w = Math.round(Number(msg.w) || 0);

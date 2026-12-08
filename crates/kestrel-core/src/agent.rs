@@ -2121,6 +2121,8 @@ fn is_narration(sentence: &str) -> bool {
         "needs standard values",
         "field needs a valid",
         "reads live data",
+        // Review 88: "the app's own Spent total shows $53.49 across all recorded expenses".
+        "the app's own",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -4673,6 +4675,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
+                .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
             {
                 return Err(why);
             }
@@ -6608,7 +6611,7 @@ pub async fn run(
                 if let Some((store, _)) = &ctx.memory {
                     let name = s(&call.input, "name");
                     out.push_str(&match rendered_after(store, name, started).await {
-                        Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this), or tell them plainly it failed.", &text[7..]),
+                        Some(text) if text.starts_with("Error: ") => format!("\nIt crashed on their screen (it shows \"stopped working\"): {}\nIt isn't working, so never say it was built fine. Fix it now with create_widget (use only what the SDK lists: a component name it doesn't have crashes like this). With no entries yet, every list is empty: never read a field of rows[0] or a date that isn't there; show $0.00 or \"No entries yet\" instead. Don't explain the crash to them in technical words; if it still fails, say in one plain line that the widget isn't working yet.", &text[7..]),
                         // Review 82: an edit left it blank and the reply still said "Built it".
                         Some(text) if text.trim().is_empty() => "\nOn their screen it now shows nothing at all (a blank box with \"Shows nothing since its last change\"). It isn't working, so never say it was built or changed: fix it now with create_widget (most often a field key or filter that matches no rows, or a value that crashed into nothing), then report what it shows; or tell them plainly it shows nothing and they can undo it.".to_string(),
                         Some(text) if text.contains("$$") => format!("\nOn their screen it now shows:\n{text}\nIt shows \"$$\": money() already writes the $, so drop the extra \"$\" in front of it and fix it now with create_widget, then report what it shows."),

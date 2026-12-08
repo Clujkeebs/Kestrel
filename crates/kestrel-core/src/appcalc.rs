@@ -1254,6 +1254,40 @@ pub fn no_name_field(source: &str) -> Option<String> {
     })
 }
 
+/// A list with a price and a deposit but nowhere to see what's still owed: a session with a $25
+/// deposit just says "Not paid", so it reads as the whole $60 owed (review 88).
+pub fn no_owed_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let has = |words: &[&str]| {
+        fields
+            .iter()
+            .any(|f| words.iter().any(|w| text(f).contains(w)))
+    };
+    let priced = has(&["price", "rate", "fee", "charge", "cost per"]);
+    let deposit = has(&["deposit"]);
+    let owed = has(&[
+        "owed",
+        "owing",
+        "balance",
+        "outstanding",
+        "due amount",
+        "amount due",
+        "left to pay",
+        "remaining",
+    ]);
+    (priced && deposit && !owed).then(|| {
+        "Not saved: it keeps a price and a deposit but no field shows what's still owed, so a row with a deposit reads as the full price unpaid. Add {key:\"owed\", label:\"Owed\", type:\"money\", compute:(r)=>…} worked out as price minus deposit minus any amount paid (0 once marked paid, cancelled, or a quote), and keep every other field and total as it was.".to_string()
+    })
+}
+
 pub fn profit_formula_problem(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     for c in calcs(source).iter().filter(|c| is_profit_key(&c.key)) {
@@ -2233,6 +2267,17 @@ mod tests {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_price_and_deposit_need_an_owed_field() {
+        let bad = r#"<Tracker fields={[{key:"student"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} />"#;
+        assert!(no_owed_field(bad).is_some());
+        let good = r#"<Tracker fields={[{key:"student"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Owed",type:"money"}]} />"#;
+        assert!(no_owed_field(good).is_none());
+        let sale =
+            r#"<Tracker fields={[{key:"item"},{key:"price",label:"Price",type:"money"}]} />"#;
+        assert!(no_owed_field(sale).is_none());
     }
 
     #[test]
