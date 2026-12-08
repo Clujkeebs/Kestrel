@@ -850,6 +850,38 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .map(str::to_string)
 }
 
+/// A reminder to collect from someone who still owes in an app isn't done: ticking it would
+/// leave the app and Today disagreeing (review 91: paying Casey ticked off Dan's $35 too).
+fn still_owes(store: &crate::realms::RealmStore, title: &str) -> Option<String> {
+    let low = title.to_lowercase();
+    if !["collect", "chase", "owe", "payment", "unpaid", "remind"]
+        .iter()
+        .any(|w| low.contains(w))
+    {
+        return None;
+    }
+    let words: Vec<&str> = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3)
+        .collect();
+    for app in store.apps().ok()? {
+        for v in store.app_data(&app.name).ok()?.values() {
+            for (who, owed) in crate::appcalc::owed_by_name(&app.source, v) {
+                let first = who.split_whitespace().next().unwrap_or("").to_lowercase();
+                if owed > 0.005 && first.len() >= 3 && words.contains(&first.as_str()) {
+                    return Some(format!(
+                        "Not ticked off: {who} still owes {} in {}. Only tick it off once {} shows them paid (record the payment with update_app_item first); if they haven't paid, leave it and say so.",
+                        crate::appcalc::money_short(owed),
+                        app.title,
+                        app.title
+                    ));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Work already done that still owes money gets "Collect $40 from Dana Fox" on Today, due
 /// today: chat said Dana was 3 days overdue and nothing on Today said to collect it (review 89).
 fn add_collect_tasks(
@@ -2333,6 +2365,13 @@ fn is_narration(sentence: &str) -> bool {
         "apps are empty",
         "app is empty",
         "should now reflect",
+        // Review 91: "The type values need to match exactly…" / "needs a retry — I tried to
+        // set balance owed" / "matches the Sessions app's own Owed total".
+        "values need to match",
+        "need to match exactly",
+        "needs a retry",
+        "i tried to set",
+        "app's own",
         "needs '",
         "instead of '",
         // Tool names are machinery, never words for them.
@@ -5497,6 +5536,9 @@ async fn execute(
                             "No single open task matches that — call list_tasks and use the id."
                                 .to_string()
                         })?;
+                    if let Some(why) = still_owes(&store, &t.title) {
+                        return Err(why);
+                    }
                     store
                         .set_task_done(&t.id, true)
                         .map(|t| format!("Ticked off “{}”.", t.title))
@@ -9351,6 +9393,15 @@ mod tests {
     fn loading_tools_is_machinery() {
         assert!(is_narration("The duration field needs standard values."));
         assert!(is_narration(
+            "The type values need to match exactly what the app accepts."
+        ));
+        assert!(is_narration(
+            "Dan's row needs a retry — I tried to set balance owed."
+        ));
+        assert!(is_narration(
+            "That matches the Sessions app's own Owed total."
+        ));
+        assert!(is_narration(
             "I'll check the apps first so the widget reads live data correctly."
         ));
         assert!(!is_narration("Ivy still owes $90 for her Dec 4 lesson."));
@@ -9987,6 +10038,11 @@ mod tests {
         assert!(!note.contains("Mia") && !note.contains("Sam"), "{note}");
         // Already on Today: not added twice.
         assert!(add_collect_tasks(&store, &realm, &input, today).is_none());
+        // Dana still owes: her reminder can't be ticked off; Mia's booking isn't a debt reminder.
+        let why = still_owes(&store, "Collect $40 from Dana Fox").unwrap();
+        assert!(why.contains("Dana Fox still owes $40"), "{why}");
+        assert!(still_owes(&store, "Collect $70 from Casey Reed").is_none());
+        assert!(still_owes(&store, "Train Mia Chen Dec 11").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
