@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countLike, offLabel, owesNothingShown } from "../widget-host/kit";
+import { countLike, offLabel, owesNothingShown, paidFields } from "../widget-host/kit";
 
 describe("offLabel", () => {
   it("says an unticked box in plain words", () => {
@@ -33,5 +33,35 @@ describe("countLike", () => {
     expect(countLike({ key: "sessionsLeft", label: "Sessions left" })).toBe(true);
     expect(countLike({ key: "lessonPrice", label: "Price per lesson" })).toBe(false);
     expect(countLike({ key: "amount", label: "Amount" })).toBe(false);
+  });
+});
+
+describe("paidFields", () => {
+  const money = [
+    { key: "totalPrice", label: "Total price" },
+    { key: "deposit", label: "Deposit" },
+    { key: "amountPaid", label: "Amount paid" },
+  ];
+  it("counts an amount paid that already holds the deposit once (review 99)", () => {
+    const all = [
+      ...money,
+      {
+        key: "balanceOwed",
+        label: "Balance owed",
+        compute: (r: { totalPrice: number; amountPaid: number }) => r.totalPrice - r.amountPaid,
+      },
+    ];
+    expect(paidFields(money, [], all).map((f) => f.key)).toEqual(["amountPaid"]);
+  });
+  it("keeps both when the balance takes both off", () => {
+    const all = [
+      ...money,
+      {
+        key: "balanceOwed",
+        label: "Balance owed",
+        compute: (r: { totalPrice: number; deposit: number; amountPaid: number }) => r.totalPrice - r.deposit - r.amountPaid,
+      },
+    ];
+    expect(paidFields(money, [], all).map((f) => f.key)).toEqual(["deposit", "amountPaid"]);
   });
 });

@@ -304,6 +304,8 @@ impl RealmStore {
             .optional()?;
         let synced = sync_stamps(prior.as_deref(), value, &today);
         let value = synced.as_deref().unwrap_or(value);
+        let ticked = crate::appcalc::tick_supplies(&source, prior.as_deref(), value);
+        let value = ticked.as_deref().unwrap_or(value);
         if value.len() > MAX_VALUE || serde_json::from_str::<serde_json::Value>(value).is_err() {
             return Err(RealmError::Invalid(format!(
                 "App values must be JSON up to {} KB.",

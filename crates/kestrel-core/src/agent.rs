@@ -2434,6 +2434,8 @@ fn is_narration(sentence: &str) -> bool {
         "returns a string",
         "parse it into a date",
         "into a date first",
+        "had a date error",
+        "widget had an error",
         "needs '",
         "instead of '",
         // Tool names are machinery, never words for them.

@@ -583,6 +583,107 @@ fn value_of(
     })
 }
 
+/// "Supplies bought" ticks itself the moment an order's ingredient or material cost is first
+/// recorded (review 99: Grace's $42 of ingredients logged, her cake still listed as needing
+/// them). Only on that change, so they can untick it themselves.
+pub fn tick_supplies(source: &str, before: Option<&str>, after: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text_of = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let stuff = [
+        "suppl",
+        "ingredient",
+        "material",
+        "flower",
+        "fabric",
+        "lumber",
+    ];
+    let tick = fields.iter().find(|f| {
+        let t = text_of(f);
+        f.contains("checkbox")
+            && stuff.iter().any(|w| t.contains(w))
+            && ["bought", "purchased", "got", "ordered", "have"]
+                .iter()
+                .any(|w| t.contains(w))
+    })?;
+    let tick = quoted_after(tick, "key")?;
+    let costs: Vec<String> = fields
+        .iter()
+        .filter(|f| f.contains("money") && !f.contains("compute"))
+        .filter(|f| {
+            let t = text_of(f);
+            stuff.iter().any(|w| t.contains(w)) || t.contains("cost")
+        })
+        .filter_map(|f| quoted_after(f, "key"))
+        .collect();
+    if costs.is_empty() {
+        return None;
+    }
+    let spent = |o: &serde_json::Map<String, Value>| {
+        costs.iter().filter_map(|k| number(o.get(k))).sum::<f64>() > 0.0
+    };
+    let prior: Vec<Value> = before
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let Ok(Value::Array(mut rows)) = serde_json::from_str::<Value>(after) else {
+        return None;
+    };
+    let mut changed = false;
+    for row in rows.iter_mut() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        if !spent(obj) || obj.get(&tick) == Some(&Value::Bool(true)) {
+            continue;
+        }
+        let id = obj.get("id").cloned();
+        let was = prior
+            .iter()
+            .filter_map(Value::as_object)
+            .find(|p| id.is_some() && p.get("id") == id.as_ref());
+        if was.is_some_and(&spent) {
+            continue;
+        }
+        obj.insert(tick.clone(), Value::Bool(true));
+        changed = true;
+    }
+    changed.then(|| serde_json::to_string(&rows).ok()).flatten()
+}
+
+/// Whether the app's balance takes only a running "amount paid" off the price, leaving the
+/// deposit out: then that amount already includes the deposit.
+fn paid_includes_deposit(source: &str, paid: &[String]) -> bool {
+    let deposits: Vec<&String> = paid
+        .iter()
+        .filter(|k| k.to_lowercase().contains("deposit"))
+        .collect();
+    let others: Vec<&String> = paid
+        .iter()
+        .filter(|k| !k.to_lowercase().contains("deposit"))
+        .collect();
+    if deposits.is_empty() || others.is_empty() {
+        return false;
+    }
+    calcs(source)
+        .iter()
+        .filter(|c| is_owed_key(&c.key))
+        .any(|c| {
+            let names_field = |k: &String| {
+                c.body
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+                    .any(|w| w == k.as_str())
+            };
+            others.iter().any(|k| names_field(k)) && !deposits.iter().any(|k| names_field(k))
+        })
+}
+
 /// `value` (an app's stored JSON) with its computed fields filled in, if any changed.
 /// Money fields holding a fee (no-show fee, late-cancel fee) and money already paid against a
 /// row (deposit, amount paid).
@@ -612,6 +713,12 @@ fn fee_and_paid_keys(source: &str) -> (Vec<String>, Vec<String>) {
         {
             paid.push(key);
         }
+    }
+    // "Amount paid" that already holds the deposit (its balance is price − amount paid, with
+    // no deposit in it): counting the deposit as well doubled money in (review 99: "Taken in
+    // $1,012" for $597).
+    if paid.len() > 1 && paid_includes_deposit(source, &paid) {
+        paid.retain(|k| !k.to_lowercase().contains("deposit"));
     }
     (fees, paid)
 }
@@ -2721,5 +2828,35 @@ mod tests {
         assert_eq!(out[0]["balanceOwed"], "", "accepted, no day yet");
         assert_eq!(out[1]["balanceOwed"], "", "next Monday");
         assert_eq!(out[2]["balanceOwed"], 1680, "done");
+    }
+
+    #[test]
+    fn an_amount_paid_that_holds_the_deposit_is_counted_once() {
+        // Review 99: amountPaid already included the deposit (balance = total − amountPaid),
+        // and "Taken in" added the deposit again: $1,012 for $597.
+        let src = r#"<Tracker storageKey="orders" fields={[{key:"customer"},{key:"pickupDate",label:"Pickup date",type:"date"},{key:"totalPrice",label:"Total price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"balanceOwed",label:"Balance owed",type:"money",compute:(r)=>Math.max(0, Number(r.totalPrice||0) - Number(r.amountPaid||0))}]} totals={[{label:"Taken in",sum:"amountPaid"}]} />"#;
+        let rows = r#"[{"customer":"Ana","pickupDate":"2026-12-07","totalPrice":72,"deposit":0,"amountPaid":72},{"customer":"Grace","pickupDate":"2026-12-12","totalPrice":200,"deposit":90,"amountPaid":200},{"customer":"Okafors","pickupDate":"2026-12-19","totalPrice":650,"deposit":325,"amountPaid":325}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$597.00");
+        // A balance that takes both off keeps counting both.
+        let both = src.replace(
+            "Number(r.totalPrice||0) - Number(r.amountPaid||0)",
+            "Number(r.totalPrice||0) - Number(r.deposit||0) - Number(r.amountPaid||0)",
+        );
+        let rows2 = r#"[{"customer":"Grace","pickupDate":"2026-12-12","totalPrice":200,"deposit":90,"amountPaid":110}]"#;
+        assert_eq!(totals(&both, rows2, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn supplies_tick_when_their_cost_is_logged() {
+        let src = r#"<Tracker fields={[{key:"customer"},{key:"ingredientsCost",label:"Ingredients cost",type:"money"},{key:"suppliesBought",label:"Supplies bought",type:"checkbox"}]} />"#;
+        let before = r#"[{"id":"a","customer":"Grace","suppliesBought":false}]"#;
+        let after =
+            r#"[{"id":"a","customer":"Grace","ingredientsCost":42,"suppliesBought":false}]"#;
+        let out: Value =
+            serde_json::from_str(&tick_supplies(src, Some(before), after).unwrap()).unwrap();
+        assert_eq!(out[0]["suppliesBought"], true);
+        // Unticked by hand later, with the cost already there: left as they set it.
+        assert!(tick_supplies(src, Some(after), after).is_none());
     }
 }

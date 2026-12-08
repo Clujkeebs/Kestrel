@@ -427,6 +427,24 @@ export function owesNothingShown(
   return money.length > 0 && money.every((f) => num0(x[f.key]) === 0);
 }
 
+/** Money already paid on a row (deposit, amount paid). An "Amount paid" that already holds
+ *  the deposit (the balance is price − amount paid, no deposit in it) is the only one counted:
+ *  adding the deposit again doubled money in (review 99). Mirrors `appcalc::fee_and_paid_keys`. */
+export function paidFields<F extends { key: string; label?: string; compute?: unknown }>(money: F[], fees: F[], all: F[]): F[] {
+  const text = (f: F) => `${f.key} ${f.label ?? ""}`.toLowerCase();
+  const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+  const deposits = paid.filter((f) => /deposit/.test(f.key.toLowerCase()));
+  const others = paid.filter((f) => !/deposit/.test(f.key.toLowerCase()));
+  if (!deposits.length || !others.length) return paid;
+  const names = (body: string, k: string) => new RegExp(`\\b${k}\\b`).test(body);
+  const cumulative = all.some((f) => {
+    if (typeof f.compute !== "function" || !isOwedKey(text(f))) return false;
+    const body = String(f.compute);
+    return others.some((o) => names(body, o.key)) && !deposits.some((d) => names(body, d.key));
+  });
+  return cumulative ? others : paid;
+}
+
 /** A worked-out field meaning money still owed. */
 export function isOwedKey(text: string): boolean {
   return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
@@ -636,7 +654,7 @@ export function Tracker({
     const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
     const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
     const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
-    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    const paid = paidFields(money, fees, fields);
     return (x: Record<string, unknown>): number | null => {
       if (!fees.length) return null;
       const off = Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show|noshow/i.test(v));
@@ -659,7 +677,7 @@ export function Tracker({
     const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
     const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
     const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
-    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    const paid = paidFields(money, fees, fields);
     if (!paid.length) return null;
     return (x: Record<string, unknown>, sumKey: string): number => {
       const sum = (fs: FieldDef[]) => fs.reduce((a, f) => a + num0(x[f.key]), 0);
@@ -682,7 +700,7 @@ export function Tracker({
     const money = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
     const text = (f: FieldDef) => `${f.key} ${f.label ?? ""}`.toLowerCase();
     const fees = money.filter((f) => text(f).includes("fee") && !text(f).includes("coffee"));
-    const paid = money.filter((f) => !fees.includes(f) && /deposit|paid/.test(text(f)) && !text(f).includes("unpaid"));
+    const paid = paidFields(money, fees, fields);
     const costs = money.filter((f) => /material|ingredient|cost|suppl|parts|expense|spent/.test(text(f)));
     return (x: Record<string, unknown>): number | null => {
       const off = Object.values(x).some((v) => typeof v === "string" && v.trim().length <= 30 && /cancel|no.?show|noshow/i.test(v));
