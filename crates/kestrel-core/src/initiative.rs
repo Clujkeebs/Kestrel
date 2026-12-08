@@ -187,6 +187,12 @@ pub fn parse_report(text: &str) -> (Vec<String>, Vec<String>) {
             // Something they asked for in chat ("you asked for this", "you asked at setup") was
             // handled there: it isn't waiting on them.
             || (section == 2 && (low.contains("you asked") || low.contains("you requested")))
+            // Its own failed step ("Update the Jobs entry (id 374c7438) notes field … needs to be
+            // retried after confirming the app is accessible", review 98) isn't theirs to do.
+            || (section == 2
+                && ["retried", "retry", "(id ", " field", "accessible", "the tool"]
+                    .iter()
+                    .any(|w| low.contains(w)))
             // An offer ("if you want cash vs card added, say so") isn't something waiting on them.
             || (section == 2 && (low.starts_with("if you want") || low.contains("say so") || low.starts_with("if you'd like")))
             // "Nothing else — the reminders are ready" isn't waiting on them either.
@@ -851,6 +857,12 @@ mod tests {
             n,
             vec!["Price the planters — I need your costs.".to_string()]
         );
+    }
+
+    #[test]
+    fn its_own_failed_step_isnt_theirs() {
+        let (_, n) = parse_report("## Done for you\n- Drafted the Morrisons text\n## Needs you\n- Update the Jobs app entry for Morrisons (id 374c7438) notes field. This step needs to be retried after confirming the app is accessible.\n- Send the Morrisons text");
+        assert_eq!(n, vec!["Send the Morrisons text".to_string()]);
     }
 
     #[test]

@@ -730,10 +730,13 @@ export function Tracker({
           // A booked visit that hasn't happened yet owes nothing yet: its balance shows "—", as
           // the Owed total already leaves it out (review 77: future mows read "Balance owed $40").
           // Not when it takes a deposit: an order picked up next week owes its balance now.
-          const depositPaid = hasDeposit && Object.entries(x).some(([k, v]) => /deposit/i.test(k) && num0(v) > 0);
-          if (isOwedKey(`${f.key} ${f.label}`) && !depositPaid && !ordered && bookedOn) {
+          // Work paid on completion owes its balance from its day (or once done), deposit or
+          // not (review 98: a painter's booked jobs read as owed the day the deposit came in).
+          if (isOwedKey(`${f.key} ${f.label}`) && !ordered && bookedOn && !fee && !settled) {
             const d = String(x[bookedOn.key] ?? "");
-            if (/^\d{4}-\d{2}-\d{2}/.test(d) && d.slice(0, 10) > todayLocal() && !fee) {
+            const dated = /^\d{4}-\d{2}-\d{2}/.test(d);
+            const done = Object.values(x).some((v) => typeof v === "string" && /^(done|completed?|finished)$/i.test(v.trim()));
+            if ((dated && d.slice(0, 10) > todayLocal()) || (hasDeposit && !dated && !done)) {
               r[f.key] = "";
               continue;
             }

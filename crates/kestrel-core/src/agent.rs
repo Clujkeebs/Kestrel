@@ -3287,6 +3287,14 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
             "outside",
             "earlier",
             "previous",
+            // "$665 (quote $950, deposit $285 paid)": how a balance was worked out, not its
+            // parts (review 98: "add up to $1,235, not $665").
+            "deposit",
+            "paid",
+            "quote",
+            "minus",
+            " less ",
+            "after ",
         ]
         .iter()
         .any(|w| tail.contains(w))
@@ -10481,6 +10489,7 @@ mod tests {
         )
         .is_none());
         assert!(list_total_mismatch("Owed: $210 (Cleo $110, Ben $50, Dan $50, Eve $80)").is_some());
+        assert!(list_total_mismatch("Lena Fox — $665 (quote $950, deposit $285 paid)").is_none());
     }
 
     #[test]

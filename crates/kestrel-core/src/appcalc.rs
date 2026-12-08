@@ -1623,11 +1623,10 @@ fn visit_date_key(source: &str) -> Option<String> {
     };
     if fields.iter().any(|f| {
         let t = text_of(f);
-        t.contains("deposit")
-            || (is_date(f)
-                && ["due", "deadline", "ship", "until", "expires"]
-                    .iter()
-                    .any(|w| t.contains(w)))
+        is_date(f)
+            && ["due", "deadline", "ship", "until", "expires"]
+                .iter()
+                .any(|w| t.contains(w))
     }) {
         return None;
     }
@@ -1679,17 +1678,32 @@ pub fn blank_future_visits(source: &str, value: &str, today: &str) -> Option<Str
         return None;
     };
     let (_, paid) = fee_and_paid_keys(source);
+    // A deposit doesn't make the balance owed before the work (review 98); a payment does
+    // mean the row is settled its own way, so it's left as it is.
+    let deposit_app = source.to_lowercase().contains("deposit");
+    let paid: Vec<String> = paid
+        .into_iter()
+        .filter(|k| !k.to_lowercase().contains("deposit"))
+        .collect();
     let mut changed = false;
     for row in rows.iter_mut() {
         let Some(obj) = row.as_object_mut() else {
             continue;
         };
-        let later = obj
-            .get(&day)
-            .and_then(Value::as_str)
-            .is_some_and(|d| d.len() >= 10 && &d[..10] > today);
+        let date = obj.get(&day).and_then(Value::as_str).unwrap_or("");
+        let later = date.len() >= 10 && &date[..10] > today;
+        let finished = obj.values().any(|v| {
+            v.as_str().is_some_and(|t| {
+                matches!(
+                    t.trim().to_lowercase().as_str(),
+                    "done" | "completed" | "complete" | "finished" | "paid"
+                )
+            })
+        });
+        // Accepted, deposit in, no day set yet (Tom Akers' trim): nothing owed until it's done.
+        let undated = deposit_app && date.len() < 10 && !finished;
         let paid_in: f64 = paid.iter().filter_map(|k| number(obj.get(k))).sum();
-        if !later || paid_in > 0.0 {
+        if !(later || undated) || paid_in > 0.0 || finished {
             continue;
         }
         for k in &keys {
@@ -1994,14 +2008,28 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                         .unwrap_or("");
                     d.len() >= 10 && d[..10] > *today
                 };
+                let d = r
+                    .get(booked_key.as_deref().unwrap_or(""))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                // Work done on a day and paid on completion (a painter's job with a 30% deposit):
+                // the balance is owed once the job's day has come or it's marked done, never
+                // the day the deposit lands (review 98: "Owed $5,005" for $1,680 really owed).
+                let visit_app = booked_key.is_some() && !ordered;
+                if deposit_paid && visit_app {
+                    return !not_yet
+                        && (!owed_only
+                            || fee
+                            || (d.len() >= 10 && d[..10] <= *today)
+                            || finished(r));
+                }
                 !not_yet
-                    && (!owed_only || fee || deposit_paid || ordered || {
-                        let d = r
-                            .get(booked_key.as_deref().unwrap_or(""))
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        d.len() < 10 || d[..10] <= *today
-                    })
+                    && (!owed_only
+                        || fee
+                        || deposit_paid
+                        || ordered
+                        || d.len() < 10
+                        || d[..10] <= *today)
             })
             .collect();
         let shown = match sum_key {
@@ -2476,11 +2504,13 @@ mod tests {
     }
 
     #[test]
-    fn a_future_booking_owes_only_once_a_deposit_is_paid() {
+    fn a_future_booking_owes_nothing_yet_deposit_or_not() {
+        // Review 78 counted Bea's future groom as owed once her deposit came in; review 98
+        // (a painter) showed that reads as money owed for work not done. Owed waits for the day.
         let src = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Groom date",type:"date"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"owed",label:"Balance owed",type:"money",compute:(r)=>r.price - r.deposit}]} totals={[{ label: "Owed", sum: "owed" }]} />"#;
         let rows = r#"[{"client":"Tom","date":"2026-12-02","price":95,"deposit":40,"owed":55},{"client":"Sam","date":"2026-12-11","price":95,"deposit":0,"owed":95},{"client":"Bea","date":"2026-12-12","price":120,"deposit":60,"owed":60}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-        assert_eq!(totals(src, rows, today)[0].1, "$115.00");
+        assert_eq!(totals(src, rows, today)[0].1, "$55.00");
     }
 
     #[test]
@@ -2676,5 +2706,20 @@ mod tests {
             .replace("key: \"date\"", "key: \"pickup\"");
         let orows = rows.replace("\"date\"", "\"pickup\"");
         assert!(blank_future_visits(&order, &orows, "2026-12-08").is_none());
+    }
+
+    #[test]
+    fn a_painters_balance_is_owed_once_the_job_is_done() {
+        // Review 98: "Owed $5,005" when only the Morrisons' finished kitchen ($1,680) was owed;
+        // Lena's job is next Monday and Tom Akers' trim has no day yet.
+        let src = r#"<Tracker storageKey="jobs" fields={[{key:"customer",label:"Customer"},{key:"jobDate",label:"Job date",type:"date"},{key:"status",type:"select",options:["Quote","Booked","Done"]},{key:"quoteTotal",label:"Quote total",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"datePaid",label:"Date paid",type:"date"},{key:"balanceOwed",label:"Balance owed",type:"money",compute:(r)=>Math.max(0, Number(r.quoteTotal||0) - Number(r.deposit||0))}]} totals={[{label:"Owed",sum:"balanceOwed"}]} />"#;
+        let rows = r#"[{"customer":"Tom Akers","status":"Booked","quoteTotal":3800,"deposit":1140,"datePaid":"2026-12-08","balanceOwed":2660},{"customer":"Lena Fox","jobDate":"2026-12-14","status":"Booked","quoteTotal":950,"deposit":285,"datePaid":"2026-12-08","balanceOwed":665},{"customer":"Morrisons","jobDate":"2026-12-07","status":"Done","quoteTotal":2400,"deposit":720,"datePaid":"2026-12-02","balanceOwed":1680}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$1,680.00");
+        let out: Value =
+            serde_json::from_str(&blank_future_visits(src, rows, "2026-12-08").unwrap()).unwrap();
+        assert_eq!(out[0]["balanceOwed"], "", "accepted, no day yet");
+        assert_eq!(out[1]["balanceOwed"], "", "next Monday");
+        assert_eq!(out[2]["balanceOwed"], 1680, "done");
     }
 }
