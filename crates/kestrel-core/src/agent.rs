@@ -6253,7 +6253,7 @@ pub async fn run(
             }
             // A reply that ends by asking them something waits for their answer: sending it
             // back only makes it ask again (setup asked the same question three times).
-            let waits_for_them = turn.text.trim_end().ends_with('?');
+            let waits_for_them = asks_them(&turn.text);
             let unfinished = did_tools
                 && !waits_for_them
                 && (stops_midway(&turn.text)
@@ -8173,7 +8173,26 @@ fn claims_action(text: &str) -> bool {
 
 /// The reply's last paragraph says what it will do next ("Now let me build the app.") — the
 /// model stopped mid-job. A question or an offer ("Want me to…?") is a real stop.
+/// The reply ends by asking them something, a bracketed aside after the question aside
+/// (review 87: "…or something else?\n\n(One question at a time — tell me whichever matters
+/// most.)" was sent back to keep going, and setup asked the same question twice).
+fn asks_them(text: &str) -> bool {
+    let mut t = text.trim_end();
+    loop {
+        let (head, last) = t.rsplit_once("\n\n").unwrap_or(("", t));
+        let last = last.trim().trim_matches(['*', '_']);
+        if last.starts_with('(') && last.ends_with(')') && !head.trim().is_empty() {
+            t = head.trim_end();
+            continue;
+        }
+        return last.ends_with('?') || last.ends_with("?)");
+    }
+}
+
 fn stops_midway(text: &str) -> bool {
+    if asks_them(text) {
+        return false;
+    }
     let last = text
         .trim()
         .rsplit("\n\n")
@@ -10129,6 +10148,12 @@ mod tests {
             "Done the first part.\n\nNext, I'll build the tracker."
         ));
         assert!(!stops_midway("Built it. Want me to add a chart too?"));
+        assert!(asks_them(
+            "What takes up most of your week — scheduling, or payments?\n\n(One question at a time — tell me whichever matters most.)"
+        ));
+        assert!(!asks_them(
+            "Built the Lessons app.\n\n(It's on your desktop.)"
+        ));
         assert!(!stops_midway("All set: 3 tasks added."));
         assert!(stops_midway(
             "I'll confirm the exact total labels in both apps before building the widget."
