@@ -710,7 +710,16 @@ fn paid_only_in_notes(
         "fully paid",
     ]
     .iter()
-    .any(|p| note.contains(p));
+    .any(|p| note.contains(p))
+        // "$180 paid for December" (review 94: six subscribers' payments only in notes). A
+        // deposit's own note is about the deposit field, not a payment.
+        || ((note.contains("paid $") || note.contains("paid for ") || {
+            let months = [
+                "january", "february", "march", "april", "may ", "june", "july", "august",
+                "september", "october", "november", "december",
+            ];
+            note.contains("paid") && months.iter().any(|m| note.contains(m))
+        }) && !note.contains("deposit"));
     let denies = ["not paid", "unpaid", "still owe", "owes", "owed"]
         .iter()
         .any(|p| note.contains(p));
@@ -1636,6 +1645,15 @@ fn app_data_tool_on(
                     for (k, v) in &changes {
                         if k != "id" {
                             obj.insert(k.clone(), v.clone());
+                        }
+                    }
+                    // A payment written only into the notes never counts (review 94).
+                    if changes.keys().any(|k| {
+                        ["notes", "note", "details", "comments"]
+                            .contains(&k.to_lowercase().as_str())
+                    }) {
+                        if let Some(e) = paid_only_in_notes(obj, &app_field_meta(&app.source)) {
+                            return Err(format!("Nothing was changed. {e}"));
                         }
                     }
                     name = entry_name(obj);
@@ -4227,11 +4245,22 @@ fn summary(c: &ToolCall) -> String {
             "Look in {}",
             if matches!(s(i, "path").trim(), "" | "." | "~" | "./" | "/") {
                 "your files"
+            } else if s(i, "path").contains("Kestrel/Apps") {
+                // Never a path in the step list (review 94: "Look in Kestrel/Apps").
+                "your apps"
+            } else if s(i, "path").trim_start_matches("~/").starts_with("Kestrel") {
+                "your Kestrel files"
             } else {
                 s(i, "path")
             }
         ),
-        "read_file" => format!("Read {}", file_name(s(i, "path"))),
+        // "Read Weekly Regulars", not "Read Weekly Regulars.json".
+        "read_file" => format!(
+            "Read {}",
+            file_name(s(i, "path"))
+                .trim_end_matches(".json")
+                .trim_end_matches(".jsonl")
+        ),
         "create_folder" => format!("Create folder {}/{}", s(i, "parent"), s(i, "name")),
         "write_file" => format!("Write {}", file_name(s(i, "path"))),
         "move_to_trash" => format!("Move {} to the Trash", s(i, "path")),
@@ -7955,7 +7984,12 @@ fn unbacked_app_claims(
             || sentence.contains("(id ")
             || ["notes", "note on", "their row", "the entry"]
                 .iter()
-                .any(|w| sentence.contains(w));
+                .any(|w| sentence.contains(w))
+            // "Updated Nguyen wedding total to $1,850" with nothing saved (review 94).
+            || (["updated", "changed", "corrected", "set "]
+                .iter()
+                .any(|v| s.starts_with(v))
+                && sentence.contains('$'));
         let generic = "your app".to_string();
         if out.len() == before
             && moved
@@ -10050,6 +10084,10 @@ mod tests {
         let tom_ok =
             json!({ "customer": "Tom", "balancePaid": 18, "notes": "balance $18 paid at pickup" });
         assert!(paid_only_in_notes(tom_ok.as_object().unwrap(), &meta).is_none());
+        let sub = json!({ "customer": "Ana", "notes": "$180 paid for December" });
+        assert!(paid_only_in_notes(sub.as_object().unwrap(), &meta).is_some());
+        let dep = json!({ "customer": "Ana", "notes": "$900 deposit paid Dec 8 by Zelle" });
+        assert!(paid_only_in_notes(dep.as_object().unwrap(), &meta).is_none());
     }
 
     #[test]
@@ -10150,6 +10188,14 @@ mod tests {
         );
         assert_eq!(
             unbacked_app_claims("Added Home Depot to the Hendersons notes.", &store, &[]),
+            ["your app"]
+        );
+        assert_eq!(
+            unbacked_app_claims(
+                "Updated Nguyen wedding total to $1,850 (deposit $900 already paid).",
+                &store,
+                &[]
+            ),
             ["your app"]
         );
         assert!(unbacked_app_claims(
