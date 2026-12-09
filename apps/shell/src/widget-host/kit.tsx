@@ -1548,7 +1548,8 @@ export function Tracker({
             hint={list.items.length ? undefined : `Add your first ${itemName} above.`}
           />
         ) : (
-          <ul className="divide-y divide-white/[0.06]">
+          // Room under the last row while the Undo bar is up, so it never covers it (review 111).
+          <ul className={`divide-y divide-white/[0.06] ${undo ? "pb-16" : ""}`}>
             {shown.map((x) =>
               editing === x.id ? (
                 <li key={x.id} className="py-3" aria-label={`Edit ${String(x[main.key] ?? itemName)}`}>

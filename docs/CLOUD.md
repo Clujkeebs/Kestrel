@@ -161,6 +161,7 @@ To give accounts without a Claude key of their own a stronger model, set on the 
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
+| `KESTREL_KILO_FREE_KEY` | A free kilo.ai key the server sends with its free-model requests, so accounts without a key of their own don't share one IP's free allowance. Sent for free models only, so it never pays for anything | unset: keyless free requests |
 | `KESTREL_TRIAL_ANTHROPIC_KEY` | The owner's Anthropic key, lent to accounts with no Claude key | unset: no trial |
 | `KESTREL_TRIAL_TOKENS` | Tokens each account may use on it per month | 1,000,000 |
 | `KESTREL_TRIAL_TOTAL_TOKENS` | Tokens the whole server lends per month | 15,000,000 |

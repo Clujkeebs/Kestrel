@@ -5870,6 +5870,9 @@ async fn execute(
                 if let Some(why) = recounts_app_total(&store, &source) {
                     return Err(why);
                 }
+                if let Some(why) = crate::appcalc::money_in_adds_profit(&source) {
+                    return Err(why);
+                }
                 store
                     .apply_widget(
                         s(i, "name"),
@@ -5990,6 +5993,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
+                .or_else(|| crate::appcalc::money_in_adds_profit(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
@@ -7531,8 +7535,11 @@ pub async fn run(
             }
             Err(e) => return Err(e),
         };
-        let (turn, used) = turn;
+        let (mut turn, used) = turn;
         model = used;
+        if let Some((store, _)) = &ctx.memory {
+            name_the_app(&mut turn.calls, store);
+        }
         // Where a slow reply's time goes: one line per model step (no message content).
         eprintln!(
             "kestrel step={step} model={model} model_ms={} calls={} msgs={}",
@@ -7601,7 +7608,7 @@ pub async fn run(
             let unbacked = ctx
                 .memory
                 .as_ref()
-                .map(|(store, _)| unbacked_app_claims(&turn.text, store, &wrote_apps))
+                .map(|(store, _)| unbacked_app_claims(&text, store, &wrote_apps))
                 .unwrap_or_default();
             if !unbacked.is_empty() {
                 if !claim_checked && step + 1 < MAX_STEPS {
@@ -9117,6 +9124,49 @@ fn all_app_totals(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
 /// App titles the reply says it changed ("Added to Orders …", "marked it Sold in Card
 /// Inventory") that no successful call this reply changed. Questions, offers and negations
 /// ("Want me to add it to Orders?", "I didn't add it") aren't claims.
+/// A step on an app that names no app (`{"item":{…}}`, or `"appName"`): sixteen "Add to"
+/// steps failed in a row and the order was lost (review 111). The name under another key is
+/// used; with none, the only app they have. Deleting an app is never guessed.
+fn name_the_app(calls: &mut [ToolCall], store: &crate::realms::RealmStore) {
+    for c in calls.iter_mut() {
+        if !matches!(
+            c.name.as_str(),
+            "read_app" | "add_to_app" | "update_app_item" | "remove_app_item" | "import_into_app"
+        ) {
+            continue;
+        }
+        let Some(obj) = c.input.as_object_mut() else {
+            continue;
+        };
+        if obj
+            .get("app")
+            .and_then(Value::as_str)
+            .is_some_and(|a| !a.trim().is_empty())
+        {
+            continue;
+        }
+        let other = [
+            "appName",
+            "app_name",
+            "application",
+            "appTitle",
+            "title",
+            "name",
+        ]
+        .iter()
+        .find_map(|k| obj.get(*k).and_then(Value::as_str))
+        .map(str::to_string)
+        .filter(|n| find_app(store, n).is_some());
+        let only = || {
+            let apps = store.apps().unwrap_or_default();
+            (apps.len() == 1).then(|| apps[0].name.clone())
+        };
+        if let Some(name) = other.or_else(only) {
+            obj.insert("app".into(), Value::String(name));
+        }
+    }
+}
+
 fn unbacked_app_claims(
     text: &str,
     store: &crate::realms::RealmStore,
@@ -12740,6 +12790,41 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         ] {
             assert!(unbacked_app_claims(fine, &s, &[]).is_empty(), "{fine}");
         }
+    }
+
+    #[test]
+    fn a_step_that_names_no_app_uses_their_only_app() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"export default function E() { return <Tracker storageKey="orders" fields={[{key:"item",label:"Item"}]} />; }"#;
+        s.save_app("EtsyOrders", "Etsy Orders", "", src, "e")
+            .unwrap();
+        let call = |input: Value| ToolCall {
+            id: "c".into(),
+            name: "add_to_app".into(),
+            input,
+        };
+        let mut calls = vec![
+            call(json!({"item": {"item": "Mug"}})),
+            call(json!({"app": "", "item": {"item": "Mug"}})),
+            call(json!({"appName": "Etsy Orders", "item": {"item": "Mug"}})),
+        ];
+        name_the_app(&mut calls, &s);
+        assert_eq!(calls[0].input["app"], "EtsyOrders");
+        assert_eq!(calls[1].input["app"], "EtsyOrders");
+        assert_eq!(calls[2].input["app"], "Etsy Orders");
+        // Two apps: no guess, the step says which app is missing.
+        s.save_app("Costs", "Costs", "", src, "c").unwrap();
+        let mut calls = vec![call(json!({"item": {"item": "Mug"}}))];
+        name_the_app(&mut calls, &s);
+        assert!(calls[0].input.get("app").is_none());
+        // Deleting an app is never guessed.
+        let mut calls = vec![ToolCall {
+            id: "d".into(),
+            name: "remove_app".into(),
+            input: json!({}),
+        }];
+        name_the_app(&mut calls, &s);
+        assert!(calls[0].input.get("app").is_none());
     }
 
     #[test]

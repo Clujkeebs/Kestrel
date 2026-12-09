@@ -1678,6 +1678,66 @@ pub fn sums_a_tick_box(source: &str) -> Option<String> {
     None
 }
 
+/// Money in worked out by adding up profit ("Taken in $101.11" beside "$101.11 profit", review
+/// 111: `takenIn = rows.reduce((s, r) => s + r.profit)`): the two lines always match and the
+/// money taken in is never shown. A Tracker total labelled as money in that sums a profit field
+/// is the same mistake.
+pub fn money_in_adds_profit(source: &str) -> Option<String> {
+    let money_in = |w: &str| {
+        let w = w.to_lowercase().replace(['_', ' ', '-'], "");
+        [
+            "takenin",
+            "moneyin",
+            "revenue",
+            "income",
+            "sales",
+            "grosssales",
+            "totalsales",
+            "gross",
+            "earned",
+            "takings",
+        ]
+        .iter()
+        .any(|m| {
+            w == *m || w.starts_with(&format!("{m}this")) || w.starts_with(&format!("total{m}"))
+        })
+    };
+    let why = |what: &str| {
+        format!(
+            "Not saved: \"{what}\" adds up profit, so it always shows the same number as profit and never the money that came in. Work money in out from the sale price field (what the customer paid), and keep profit as its own line."
+        )
+    };
+    for d in objects_after(source, "totals") {
+        let (Some(label), Some(sum)) = (quoted_after(&d, "label"), quoted_after(&d, "sum")) else {
+            continue;
+        };
+        if money_in(&label) && sum.to_lowercase().contains("profit") {
+            return Some(why(&label));
+        }
+    }
+    for line in source.lines() {
+        let t = line.trim_start();
+        let rest = ["const ", "let ", "var "]
+            .iter()
+            .find_map(|k| t.strip_prefix(k))
+            .unwrap_or("");
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() || !money_in(&name) {
+            continue;
+        }
+        let Some((_, value)) = rest.split_once('=') else {
+            continue;
+        };
+        if value.to_lowercase().contains("profit") {
+            return Some(why(&name));
+        }
+    }
+    None
+}
+
 /// A worked-out field Kestrel can't work out itself (a block body with `const`/`if`/`return`,
 /// or a call it doesn't know): the app would show one number while widgets and agents, which
 /// read Kestrel's own calculation, show another. `Some(reason)` naming the field.
@@ -2900,6 +2960,22 @@ mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn money_in_is_never_profit_added_up() {
+        let bad =
+            "const takenIn = money(rows.reduce((sum, r) => sum + (Number(r.profit) || 0), 0));";
+        assert!(money_in_adds_profit(bad).unwrap().contains("takenIn"));
+        let tracker = "<Tracker fields={[{key:'price',label:'Price',type:'money'},{key:'profit',label:'Profit',type:'money'}]} totals={[{label:'Taken in',sum:'profit'}]} />";
+        assert!(money_in_adds_profit(tracker).is_some());
+        for fine in [
+            "const takenIn = money(rows.reduce((s, r) => s + (Number(r.soldPrice) || 0), 0));\nconst profit = rows.reduce((s, r) => s + r.profit, 0);",
+            "<Tracker fields={[{key:'profit',label:'Profit',type:'money'}]} totals={[{label:'Profit',sum:'profit'}]} />",
+            "const profitThisWeek = sum(rows, 'profit');",
+        ] {
+            assert!(money_in_adds_profit(fine).is_none(), "{fine}");
+        }
+    }
 
     #[test]
     fn a_total_never_adds_up_a_tick_box() {

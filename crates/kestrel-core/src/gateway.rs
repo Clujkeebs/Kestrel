@@ -116,6 +116,17 @@ pub(crate) fn free_chain(p: Provider, model: &str, cred: &Credential) -> Vec<&'s
         .collect()
 }
 
+/// The server's own key for Kilo's free models, for a free model only.
+fn shared_free_key(provider: Provider, model: &str) -> Option<String> {
+    if provider != Provider::Kilo || !Provider::is_kilo_free(model) {
+        return None;
+    }
+    std::env::var("KESTREL_KILO_FREE_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+}
+
 /// Which failures move a free request on to the next free model: anything except being
 /// stopped or a request that no model could take.
 pub(crate) fn switches_free_model(e: &GatewayError) -> bool {
@@ -338,14 +349,23 @@ impl Gateway {
         }
     }
 
-    /// Bearer auth for OpenAI-compatible APIs. Kilo's free models need no key, so none is sent.
+    /// Bearer auth for OpenAI-compatible APIs. Kilo's free models need no key, so none is sent,
+    /// unless the server has its own Kilo key for them (`KESTREL_KILO_FREE_KEY`): keyless, every
+    /// account on a server shares one IP's free allowance, and review 111 found it used up for
+    /// 25 minutes. That key is only ever sent for a free model, so it never pays for anything.
     pub(crate) fn bearer(
         provider: Provider,
+        model: &str,
         rb: reqwest::RequestBuilder,
         cred: &Credential,
     ) -> Result<reqwest::RequestBuilder, GatewayError> {
         match cred {
-            Credential::ApiKey(k) if k.is_empty() && provider.free_without_key() => Ok(rb),
+            Credential::ApiKey(k) if k.is_empty() && provider.free_without_key() => {
+                Ok(match shared_free_key(provider, model) {
+                    Some(key) => rb.bearer_auth(key),
+                    None => rb,
+                })
+            }
             _ => Ok(rb.bearer_auth(Self::key(provider, cred)?)),
         }
     }
@@ -396,7 +416,7 @@ impl Gateway {
                         .iter()
                         .map(|m| json!({ "role": m.role, "content": m.content })),
                 );
-                Self::bearer(p, self.http.post(format!("{}/chat/completions", self.openai_api(p))), cred)?
+                Self::bearer(p, &req.model, self.http.post(format!("{}/chat/completions", self.openai_api(p))), cred)?
                     .json(&json!({ "model": req.model, "stream": true, "stream_options": { "include_usage": true }, "messages": msgs }))
             }
             Provider::Google => {
@@ -663,6 +683,7 @@ impl Gateway {
             Provider::Openai | Provider::Xai | Provider::Kilo | Provider::Openrouter => {
                 Self::bearer(
                     provider,
+                    "",
                     self.http
                         .get(format!("{}/models", self.openai_api(provider))),
                     cred,
@@ -758,6 +779,19 @@ impl Default for Gateway {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_servers_free_key_only_goes_to_free_models() {
+        std::env::set_var("KESTREL_KILO_FREE_KEY", "sk-test-free");
+        assert_eq!(
+            shared_free_key(Provider::Kilo, Provider::KILO_FREE_TOOL_MODEL).as_deref(),
+            Some("sk-test-free")
+        );
+        assert!(shared_free_key(Provider::Kilo, "anthropic/claude-sonnet-4").is_none());
+        assert!(shared_free_key(Provider::Openai, Provider::KILO_FREE_TOOL_MODEL).is_none());
+        std::env::remove_var("KESTREL_KILO_FREE_KEY");
+        assert!(shared_free_key(Provider::Kilo, Provider::KILO_FREE_TOOL_MODEL).is_none());
+    }
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
