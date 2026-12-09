@@ -6489,6 +6489,17 @@ async fn execute(
                     if due.is_none() && title.is_none() {
                         return Err("Say the new day (due) or the new title.".into());
                     }
+                    // "Chen — Drivetrain job — done" is a finished to-do, not a new name: it
+                    // stayed open on Today beside the job it was for (review 110).
+                    if due.is_none() && title.is_some_and(says_done) {
+                        if let Some(why) = still_owes(&store, &t.title) {
+                            return Err(why);
+                        }
+                        return store
+                            .set_task_done(&t.id, true)
+                            .map(|t| format!("Ticked off “{}”: it's done, so it comes off Today.", t.title))
+                            .map_err(|e| e.to_string());
+                    }
                     let moved = store
                         .edit_task(&t.id, title, due.as_deref())
                         .map_err(|e| e.to_string())?;
@@ -9158,7 +9169,7 @@ fn unbacked_app_claims(
                     .iter()
                     .any(|who| sentence.contains(&format!("{who}{v}")))
         });
-        if !claims {
+        if !claims && !said_saved_unnamed(s) {
             continue;
         }
         let before = out.len();
@@ -9196,7 +9207,10 @@ fn unbacked_app_claims(
             || (["updated", "changed", "corrected", "set "]
                 .iter()
                 .any(|v| s.starts_with(v))
-                && sentence.contains('$'));
+                && sentence.contains('$'))
+            // "Added Rivera ($158.40 total …)", "Lee updated — …", "Patel booked — …" with
+            // nothing written (review 110: a paid job, a booking and a correction were lost).
+            || said_saved_unnamed(s);
         let generic = "your app".to_string();
         if out.len() == before
             && moved
@@ -9208,6 +9222,83 @@ fn unbacked_app_claims(
         }
     }
     out
+}
+
+/// A to-do title that only says the thing is finished ("Chen — drivetrain — done").
+fn says_done(title: &str) -> bool {
+    let l = title
+        .trim()
+        .trim_end_matches(['.', '!', ')'])
+        .to_lowercase();
+    [
+        "done",
+        "completed",
+        "complete",
+        "finished",
+        "fixed",
+        "picked up",
+        "delivered",
+    ]
+    .iter()
+    .any(|w| {
+        l.ends_with(&format!("— {w}"))
+            || l.ends_with(&format!("- {w}"))
+            || l.ends_with(&format!("({w}"))
+            || l.ends_with(&format!(": {w}"))
+    })
+}
+
+/// A sentence reporting a save that names no app: "Added Rivera ($158.40 …)" or "Lee
+/// updated — …" / "Patel booked — …" (a name, then the verb).
+fn said_saved_unnamed(s: &str) -> bool {
+    const VERBS: [&str; 7] = [
+        "added", "recorded", "logged", "marked", "booked", "saved", "updated",
+    ];
+    let words: Vec<&str> = s
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some(first) = words.first() else {
+        return false;
+    };
+    if VERBS[..6].contains(first) && (s.contains('$') || s.contains('(')) {
+        return true;
+    }
+    const NOT_NAMES: [&str; 16] = [
+        "i",
+        "it",
+        "that",
+        "this",
+        "which",
+        "what",
+        "who",
+        "nothing",
+        "everything",
+        "all",
+        "both",
+        "they",
+        "you",
+        "we",
+        "something",
+        "anything",
+    ];
+    words.len() >= 3
+        && VERBS.contains(&words[1])
+        && !NOT_NAMES.contains(first)
+        && first.chars().all(char::is_alphabetic)
+        && {
+            // "Lee updated — …", "Patel booked: …": the verb is the whole report, not a
+            // description ("Orders recorded this week: 3").
+            let rest = s
+                .trim_start()
+                .get(first.len()..)
+                .unwrap_or("")
+                .trim_start()
+                .get(words[1].len()..)
+                .unwrap_or("")
+                .trim_start();
+            rest.starts_with('—') || rest.starts_with(':') || rest.starts_with('(')
+        }
 }
 
 /// A message for them to send themselves: checked here, shown as a card with a button that
@@ -12589,6 +12680,66 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         assert!(!err, "{out}");
         assert!(store.app_data("Bookings").unwrap()["bookings"].contains("Mochi"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_to_do_renamed_done_is_ticked_off() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let (store, _) = c.memory.clone().unwrap();
+        let realm = store.list().unwrap()[0].id.clone();
+        let day = store
+            .zone()
+            .now_wall()
+            .date()
+            .format("%Y-%m-%d")
+            .to_string();
+        store
+            .add_task(
+                &realm,
+                "Chen — Drivetrain job — waiting on parts",
+                &day,
+                "",
+                "agent",
+            )
+            .unwrap();
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call(
+                "move_task",
+                json!({ "task": "Chen — Drivetrain", "title": "Chen — Drivetrain job — done" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err && out.contains("Ticked off"), "{out}");
+        assert!(store.tasks(0).unwrap().iter().all(|t| t.done_at.is_some()));
+        assert!(!says_done("Chen — pick up parts"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saves_claimed_without_naming_the_app_are_caught() {
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"export default function J() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"hours",label:"Hours",type:"number"}]} />; }"#;
+        s.save_app("Jobs", "Jobs", "", src, "j").unwrap();
+        for said in [
+            "Added Rivera ($158.40 total: $15 call-out, $105 labor, $38.40 parts). I recorded it as paid in full.",
+            "Lee updated — 1 hour of labor, job total is now $94.60, $35 is still owed.",
+            "Patel booked — tune-up, Tuesday Dec 15, status Booked.",
+        ] {
+            assert_eq!(unbacked_app_claims(said, &s, &[]), ["your app"], "{said}");
+            assert!(unbacked_app_claims(said, &s, &["jobs".into()]).is_empty());
+        }
+        for fine in [
+            "Chen owes $227 for the drivetrain job.",
+            "Taken in this week: $225.",
+            "It all adds up — nothing else to change.",
+        ] {
+            assert!(unbacked_app_claims(fine, &s, &[]).is_empty(), "{fine}");
+        }
     }
 
     #[test]

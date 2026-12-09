@@ -1420,6 +1420,53 @@ export function Tracker({
     !/\b(owed|owing|unpaid|outstanding|to collect|late|overdue|past due|month|week|year|today|all.?time)\b|\d{4}/i.test(t.label)
       ? "All time"
       : undefined;
+  // A row's one number on the right, as a list on iPad shows it: what's still owed, in the
+  // accent, or else what the entry comes to (review 110: a wall of 12 grey pairs, no total).
+  const owedField = fields.find((f) => (f.type === "money" || !!f.compute) && isOwedKey(`${f.key} ${f.label ?? ""}`));
+  const totalField =
+    fields.find(
+      (f) => f.type === "money" && /\b(total|grand total|amount due|job total|order total)\b/i.test(`${f.key} ${f.label ?? ""}`),
+    ) ??
+    fields.find(
+      (f) =>
+        f.type === "money" &&
+        !f.compute &&
+        /price|rate|charge|amount/i.test(`${f.key} ${f.label ?? ""}`) &&
+        !/paid|deposit|fee|cost|tip|owed|balance|profit/i.test(`${f.key} ${f.label ?? ""}`),
+    );
+  const headline = (x: Record<string, unknown>) => {
+    const owed = owedField ? num(x[owedField.key]) : 0;
+    if (owedField && owed > 0 && !isCancelled(x)) return { value: owed, label: "owed", owed: true };
+    if (totalField && x[totalField.key] !== "" && x[totalField.key] != null && num(x[totalField.key]) > 0)
+      return { value: num(x[totalField.key]), label: rowLabel(totalField).toLowerCase(), owed: false };
+    return null;
+  };
+  // "Paid by" with nothing picked on a row not paid yet is not a missing value: it's hidden.
+  const paidHow = (f: FieldDef) => /paid by|payment method|method|paid with|how (they )?paid/i.test(`${f.key} ${f.label ?? ""}`);
+  // The details under a row's name: dates first, then words, then numbers and money; $0 and
+  // the headline amount left out.
+  const rowDetails = (x: Record<string, unknown>) => {
+    const rank = (f: FieldDef) => (f.type === "date" ? 0 : f.type === "money" ? 3 : f.type === "number" ? 2 : 1);
+    return fields
+      .filter(
+        (f) =>
+          f !== main &&
+          f.type !== "select" &&
+          f.type !== "checkbox" &&
+          x[f.key] !== "" &&
+          x[f.key] !== undefined &&
+          x[f.key] !== null &&
+          !(f.type === "money" && num(x[f.key]) === 0) &&
+          !(headline(x) && (f === owedField || (f === totalField && !headline(x)?.owed))),
+      )
+      .sort((a, b) => rank(a) - rank(b));
+  };
+  // A Profit total that counts work not paid for yet says so: beside "Taken in" it read as a
+  // mistake (review 110: Profit $345 with $225 taken in, and two other profits elsewhere).
+  const profitHint = (t: TotalDef) =>
+    /profit|margin/i.test(`${t.label} ${t.sum ?? ""}`) && rows.some((x) => !isCancelled(x) && !owesNothingShown(x, fields))
+      ? "Includes unpaid work"
+      : undefined;
   return (
     <App title={title} subtitle={subtitle} actions={actions}>
       {shownTotals.length > 0 && (
@@ -1431,7 +1478,7 @@ export function Tracker({
               value={totalValue(t)}
               // Nothing late reads calm, not alarm-orange "$0.00".
               tone={/^\$?0(\.00)?$/.test(totalValue(t)) ? undefined : t.tone}
-              hint={periodHint(t)}
+              hint={periodHint(t) ?? profitHint(t)}
             />
           ))}
         </Stats>
@@ -1530,19 +1577,32 @@ export function Tracker({
                       {isLate(x) && <span className="rounded-full bg-danger/15 px-2 py-px text-[11px] font-medium text-danger">Late</span>}
                     </div>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-mute">
-                      {fields
-                        .filter(
-                          (f) => f !== main && f.type !== "select" && f.type !== "checkbox" && x[f.key] !== "" && x[f.key] !== undefined,
-                        )
-                        .map((f) => (
-                          <span key={f.key}>
-                            <span className="text-faint">{rowLabel(f)}</span> {fieldValue(f, x[f.key])}
-                          </span>
-                        ))}
+                      {(() => {
+                        const details = rowDetails(x);
+                        return (
+                          <>
+                            {details.slice(0, 6).map((f) => (
+                              <span key={f.key}>
+                                <span className="text-faint">{rowLabel(f)}</span> {fieldValue(f, x[f.key])}
+                              </span>
+                            ))}
+                            {details.length > 6 && <span className="text-faint">+{details.length - 6} more in Edit</span>}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
+                  {(() => {
+                    const h = headline(x);
+                    return h ? (
+                      <div className="shrink-0 text-right tabular-nums">
+                        <div className={`text-[15px] font-medium ${h.owed ? "text-accent" : "text-ink"}`}>{money(h.value)}</div>
+                        <div className="text-[11px] text-faint">{h.label}</div>
+                      </div>
+                    ) : null;
+                  })()}
                   {fields
-                    .filter((f) => f.type === "select")
+                    .filter((f) => f.type === "select" && !(paidHow(f) && String(x[f.key] ?? "") === "" && !owesNothingShown(x, fields)))
                     .map((f) => (
                       // Wide enough for its longest choice ("Whiteboard subscription" was cut off, review 88).
                       <div
