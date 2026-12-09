@@ -415,8 +415,7 @@ impl RealmStore {
             let people: Vec<String> = crate::appcalc::owed_by_name(&source, value)
                 .into_keys()
                 .chain(crate::appcalc::owed_by_name(&source, old).into_keys())
-                .filter_map(|w| w.split_whitespace().next().map(str::to_lowercase))
-                .filter(|w| w.chars().count() >= 3)
+                .filter_map(|w| crate::agent::name_word(&w))
                 .collect();
             for (label, from) in &was {
                 let Some((_, to)) = now.iter().find(|(l, _)| l == label) else {
@@ -430,9 +429,11 @@ impl RealmStore {
                         continue;
                     }
                     let low = t.title.to_lowercase();
-                    if low
-                        .split(|c: char| !c.is_alphanumeric())
-                        .any(|w| people.iter().any(|p| p == w))
+                    // A to-do about one person never takes a total, whoever it names.
+                    if (low.contains("collect") && low.contains(" from "))
+                        || low
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| people.iter().any(|p| p == w))
                     {
                         continue;
                     }
@@ -452,10 +453,9 @@ impl RealmStore {
                 if (to - from).abs() < 0.005 || *from <= 0.0 {
                     continue;
                 }
-                let first = who.split_whitespace().next().unwrap_or(who).to_lowercase();
-                if first.chars().count() < 3 {
+                let Some(first) = crate::agent::name_word(who) else {
                     continue;
-                }
+                };
                 let from_s = crate::appcalc::money_short(*from);
                 for t in self.tasks(0).unwrap_or_default() {
                     let low = t.title.to_lowercase();
@@ -902,6 +902,64 @@ mod tests {
         assert!(
             titles.iter().any(|t| t == "Collect $48 from Ana Ruiz"),
             "{titles:?}"
+        );
+    }
+
+    #[test]
+    fn helpers_pay_and_honorifics_never_make_wrong_collect_to_dos() {
+        // Review 108: Tia's pay made "Collect $100 from Priya Shah deep clean", and "Collect $60
+        // from Mrs. Okafor" turned into the Cleans total ($340, $440, $220) as rows changed.
+        let s = RealmStore::in_memory().unwrap();
+        let day = s.zone().now_wall().date().format("%Y-%m-%d").to_string();
+        let pay = r#"export default function T() { return <Tracker storageKey="tiaPay" title="Tia's pay" fields={[{key:"description",label:"Description",type:"text"},{key:"date",label:"Date",type:"date"},{key:"hours",label:"Hours",type:"number"},{key:"owed",label:"Owed",type:"money",compute:(r)=>(r.hours||0)*20}]} totals={[{label:"Owe Tia",sum:"owed"}]} />; }"#;
+        s.save_app("TiaPay", "Tia's pay", "", pay, "t").unwrap();
+        s.set_app_data("TiaPay", "tiaPay", Some("[]")).unwrap();
+        let one = format!(
+            r#"[{{"id":"p1","description":"Priya Shah deep clean","date":"{day}","hours":5,"owed":100}}]"#
+        );
+        s.set_app_data("TiaPay", "tiaPay", Some(&one)).unwrap();
+        assert!(
+            s.tasks(0)
+                .unwrap()
+                .iter()
+                .all(|t| !t.title.contains("Collect")),
+            "{:?}",
+            s.tasks(0).unwrap()
+        );
+        let src = r#"export default function C() { return <Tracker storageKey="cleans" title="Cleans" fields={[{key:"client",label:"Client"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.amountPaid}]} totals={[{label:"Owed",sum:"owed",tone:"bad"}]} />; }"#;
+        s.save_app("Cleans", "Cleans", "", src, "c").unwrap();
+        s.set_app_data("Cleans", "cleans", Some("[]")).unwrap();
+        let rows = |more: &str| {
+            format!(
+                r#"[{{"id":"o","client":"Mrs. Okafor","date":"{day}","price":120,"amountPaid":60,"owed":60}}{more}]"#
+            )
+        };
+        s.set_app_data("Cleans", "cleans", Some(&rows(""))).unwrap();
+        let okafor = s
+            .tasks(0)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.title.contains("Okafor"))
+            .unwrap();
+        assert_eq!(okafor.title, "Collect $60 from Mrs. Okafor");
+        let other = format!(
+            r#",{{"id":"g","client":"the Garcias","date":"{day}","price":40,"amountPaid":0,"owed":40}}"#
+        );
+        s.set_app_data("Cleans", "cleans", Some(&rows(&other)))
+            .unwrap();
+        assert_eq!(
+            s.task(&okafor.id).unwrap().unwrap().title,
+            "Collect $60 from Mrs. Okafor"
+        );
+        // Her balance changing moves her own to-do, matched by surname, not "mrs".
+        let paid = rows(&other).replace(
+            r#""amountPaid":60,"owed":60"#,
+            r#""amountPaid":100,"owed":20"#,
+        );
+        s.set_app_data("Cleans", "cleans", Some(&paid)).unwrap();
+        assert_eq!(
+            s.task(&okafor.id).unwrap().unwrap().title,
+            "Collect $20 from Mrs. Okafor"
         );
     }
 

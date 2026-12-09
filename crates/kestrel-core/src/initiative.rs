@@ -18,6 +18,8 @@ use serde::Serialize;
 
 /// Hours between runs.
 pub const EVERY_HOURS: i64 = 3;
+/// No run on its own within this long of their last chat message.
+const CHAT_QUIET_MS: i64 = 20 * 60_000;
 /// Local hours it may run in (start inclusive, end exclusive).
 pub const DAY: (u32, u32) = (7, 23);
 /// The first run after it's turned on (or a new account starts).
@@ -749,6 +751,14 @@ impl RoutineHost {
         if forced {
             let _ = self.store.set_setting("initiative.force", "0");
         }
+        // They're talking to Kestrel right now: a run on its own would save the same things
+        // chat is saving (review 108: a second Garcias row and a second $180 invoice).
+        if !forced && now - self.store.last_user_message_ms() < CHAT_QUIET_MS {
+            let _ = self
+                .store
+                .set_setting("initiative.next", &(now + CHAT_QUIET_MS).to_string());
+            return None;
+        }
         let slot = next_slot_in(now, zone);
         if slot > now && !forced {
             let _ = self.store.set_setting("initiative.next", &slot.to_string());
@@ -1055,5 +1065,15 @@ mod tests {
         s.set_setting("initiative.running", &crate::realms::now_ms().to_string())
             .unwrap();
         assert!(s.initiative_status(true).unwrap().running);
+    }
+
+    #[test]
+    fn a_chat_message_is_seen_so_runs_wait_while_they_talk() {
+        // Review 108: a run on its own saved the same clean and invoice chat was saving.
+        let s = crate::realms::RealmStore::in_memory().unwrap();
+        assert_eq!(s.last_user_message_ms(), 0);
+        let realm = s.list().unwrap().into_iter().next().unwrap();
+        s.append_user(&realm.id, "Garcias cancelled").unwrap();
+        assert!(crate::realms::now_ms() - s.last_user_message_ms() < CHAT_QUIET_MS);
     }
 }

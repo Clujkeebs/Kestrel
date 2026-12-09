@@ -678,6 +678,8 @@ function clockText(mins: number): string {
 function fieldValue(f: FieldDef, raw: unknown) {
   // Not worked out yet (a profit before it sells): a dash, not "$0.00".
   if (raw === undefined || raw === null || raw === "") return "—";
+  // A date field holding a tick ("Sent false", review 108): not a date, so not shown as one.
+  if (f.type === "date" && typeof raw === "boolean") return raw ? "Yes" : "—";
   if (f.type === "money" && !countLike(f)) return money(raw);
   if (f.type === "date") return shortDate(raw);
   if (f.type === "checkbox") return raw ? "Yes" : "No";
@@ -1250,13 +1252,22 @@ export function Tracker({
   // Editing a row in place: the same fields as adding, saved over that row.
   const [editing, setEditing] = useState<string | null>(null);
   const [edit, setEdit] = useState<Record<string, unknown>>({});
-  // The last entry removed, for a few seconds: Remove used to delete with no way back (review 106).
-  const [gone, setGone] = useState<{ item: Item; at: number } | null>(null);
+  // The last change made right on a row, for a few seconds, with a way back: Remove used to
+  // delete with no undo (review 106), and a status or price picked by a stray tap saved silently
+  // (review 108).
+  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   useEffect(() => {
-    if (!gone) return;
-    const t = setTimeout(() => setGone(null), 8000);
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
     return () => clearTimeout(t);
-  }, [gone]);
+  }, [undo]);
+  const changeRow = (x: Item, patch: Record<string, unknown>, what: string) => {
+    const before: Record<string, unknown> = {};
+    for (const k of Object.keys(patch)) before[k] = x[k];
+    list.update(x.id, patch);
+    const who = String(x[main.key] ?? "") || `the ${itemName}`;
+    setUndo({ text: `${who}: ${what}.`, run: () => list.update(x.id, before) });
+  };
   const save = () => {
     if (!editing) return;
     const missing = missingIn(edit);
@@ -1422,14 +1433,14 @@ export function Tracker({
           ) : undefined
         }
       >
-        {gone && (
+        {undo && (
           <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[13px] text-mute">
-            <span className="min-w-0 flex-1 truncate">Removed {String(gone.item[main.key] ?? "") || `the ${itemName}`}.</span>
+            <span className="min-w-0 flex-1 truncate">{undo.text}</span>
             <Button
               variant="ghost"
               onClick={() => {
-                list.restore(gone.item, gone.at);
-                setGone(null);
+                undo.run();
+                setUndo(null);
               }}
             >
               Undo
@@ -1497,7 +1508,7 @@ export function Tracker({
                           value={String(x[f.key] ?? "")}
                           // Not set yet shows as not set, never as the first choice.
                           placeholder={String(x[f.key] ?? "") === "" ? f.label : undefined}
-                          onChange={(v) => list.update(x.id, { [f.key]: v })}
+                          onChange={(v) => changeRow(x, { [f.key]: v }, `${f.label ?? f.key} set to ${v}`)}
                         />
                       </div>
                     ))}
@@ -1513,7 +1524,13 @@ export function Tracker({
                           key={f.key}
                           type="button"
                           aria-pressed={on}
-                          onClick={() => list.update(x.id, { [f.key]: !on, ...stampFor(f, !on, x, fields) })}
+                          onClick={() =>
+                            changeRow(
+                              x,
+                              { [f.key]: !on, ...stampFor(f, !on, x, fields) },
+                              on ? `marked ${offLabel(rowLabel(f)).toLowerCase()}` : `marked ${rowLabel(f).toLowerCase()}`,
+                            )
+                          }
                           // Same width on or off, so rows line up (review 88).
                           style={{ minWidth: `${Math.max(rowLabel(f).length, offLabel(rowLabel(f)).length) + 4}ch` }}
                           className={`rounded-full px-2.5 py-1 text-center text-[12px] font-medium transition-colors ${
@@ -1540,7 +1557,11 @@ export function Tracker({
                       aria-label="Remove"
                       onClick={() => {
                         const at = list.items.findIndex((i) => i.id === x.id);
-                        if (at >= 0) setGone({ item: list.items[at]!, at });
+                        if (at >= 0) {
+                          const item = list.items[at]!;
+                          const who = String(item[main.key] ?? "") || `the ${itemName}`;
+                          setUndo({ text: `Removed ${who}.`, run: () => list.restore(item, at) });
+                        }
                         list.remove(x.id);
                       }}
                     >

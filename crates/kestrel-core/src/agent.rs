@@ -852,6 +852,7 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
         "café",
         "business",
         "company",
+        "office",
         "buyer",
         "card",
         "title",
@@ -898,8 +899,8 @@ fn still_owes(store: &crate::realms::RealmStore, title: &str) -> Option<String> 
     for app in store.apps().ok()? {
         for v in store.app_data(&app.name).ok()?.values() {
             for (who, owed) in crate::appcalc::owed_by_name(&app.source, v) {
-                let first = who.split_whitespace().next().unwrap_or("").to_lowercase();
-                if owed > 0.005 && first.len() >= 3 && words.contains(&first.as_str()) {
+                let first = name_word(&who).unwrap_or_default();
+                if owed > 0.005 && !first.is_empty() && words.contains(&first.as_str()) {
                     return Some(format!(
                         "Not ticked off: {who} still owes {} in {}. Only tick it off once {} shows them paid (record the payment with update_app_item first); if they haven't paid, leave it and say so.",
                         crate::appcalc::money_short(owed),
@@ -911,6 +912,18 @@ fn still_owes(store: &crate::realms::RealmStore, title: &str) -> Option<String> 
         }
     }
     None
+}
+
+/// The word that picks a person out in a to-do title: "Mrs. Okafor" → "okafor", "the
+/// Garcias" → "garcias", "Dana Fox" → "dana" (review 108: "mrs." never matched "Mrs. Okafor"
+/// in a title, so her to-do took the app's whole total, and "the" matched every to-do).
+pub(crate) fn name_word(name: &str) -> Option<String> {
+    const SKIP: [&str; 10] = [
+        "the", "mr", "mrs", "ms", "miss", "dr", "mx", "and", "family", "sir",
+    ];
+    name.split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .find(|w| w.chars().count() >= 3 && !SKIP.contains(&w.as_str()))
 }
 
 /// Work already done that still owes money gets "Collect $40 from Dana Fox" on Today, due
@@ -983,7 +996,9 @@ pub(crate) fn add_collect_tasks(
     }
     let mut made = Vec::new();
     for (name, owed, due) in owing {
-        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        let Some(first) = name_word(&name) else {
+            continue;
+        };
         if open.iter().any(|t| {
             (t.contains("collect") || t.contains("owe") || t.contains("chase"))
                 && t.contains(&first)
@@ -1024,7 +1039,7 @@ pub(crate) fn drop_entry_tasks(
     row: &serde_json::Map<String, Value>,
 ) -> Option<String> {
     let name = entry_name(row)?;
-    let first = name.split_whitespace().next()?.to_lowercase();
+    let first = name_word(&name)?;
     let days: Vec<String> = row
         .iter()
         .filter(|(k, _)| {
@@ -1397,6 +1412,90 @@ fn row_at(list: &[Value], id: &str) -> Option<usize> {
 /// One save that gives the same person (or pet) a finished visit and a called-off one on the
 /// same day: a no-show became a cancelled row and an invented "Done" groom owing $85
 /// (review 107). The reason, or None.
+/// The day an entry is for ("date", "cleanDate"; not paid/due/created dates), as YYYY-MM-DD.
+fn work_day_of(o: &serde_json::Map<String, Value>) -> Option<String> {
+    o.iter()
+        .filter(|(k, _)| {
+            let k = k.to_lowercase();
+            k.contains("date")
+                && !["paid", "due", "created", "sent"]
+                    .iter()
+                    .any(|w| k.contains(w))
+        })
+        .filter_map(|(_, v)| v.as_str())
+        .find(|t| t.len() >= 10 && t.as_bytes()[4] == b'-')
+        .map(|t| t[..10].to_string())
+}
+
+fn called_off(o: &serde_json::Map<String, Value>) -> bool {
+    o.values().filter_map(Value::as_str).any(|t| {
+        let t = t.trim().to_lowercase();
+        t.contains("cancel") || t.contains("no-show") || t.contains("no show") || t == "noshow"
+    })
+}
+
+/// An add for someone the app already has on that same day (or, undated, at the same amount)
+/// is the same entry saved twice (review 108: a second Garcias row "Done", owing $120, and a
+/// second $180 Brightway invoice). Says which entry to change instead.
+fn already_saved(store: &crate::realms::RealmStore, input: &Value) -> Option<String> {
+    let app = find_app(store, input.get("app").and_then(Value::as_str)?)?;
+    let added: Vec<&serde_json::Map<String, Value>> = input
+        .get("item")
+        .into_iter()
+        .chain(
+            input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let money = |o: &serde_json::Map<String, Value>| -> Option<String> {
+        ["amount", "price", "total", "fee"].iter().find_map(|k| {
+            o.iter()
+                .find(|(key, _)| key.to_lowercase() == *k)
+                .and_then(|(_, v)| crate::appcalc::number_of(v))
+                .map(|n| format!("{n:.2}"))
+        })
+    };
+    let rows: Vec<serde_json::Map<String, Value>> = store
+        .app_data(&app.name)
+        .ok()?
+        .iter()
+        .filter(|(k, _)| !k.starts_with("__"))
+        .filter_map(|(_, v)| serde_json::from_str::<Value>(v).ok())
+        .filter_map(|v| v.as_array().cloned())
+        .flatten()
+        .filter_map(|v| v.as_object().cloned())
+        .collect();
+    for a in added {
+        let Some(name) = entry_name(a) else { continue };
+        let day = work_day_of(a);
+        let Some(same) = rows.iter().find(|r| {
+            entry_name(r).is_some_and(|n| n.eq_ignore_ascii_case(&name))
+                && match (&day, work_day_of(r)) {
+                    // Two services for one dog on one day are fine; a call-off and a visit, or
+                    // the same thing at the same price, are one entry.
+                    (Some(d), Some(e)) => {
+                        *d == e && (called_off(a) || called_off(r) || money(a) == money(r))
+                    }
+                    (None, None) => money(a).is_some() && money(a) == money(r),
+                    _ => false,
+                }
+        }) else {
+            continue;
+        };
+        let id = same.get("id").and_then(Value::as_str).unwrap_or("");
+        let when = day.map(|d| format!(" on {d}")).unwrap_or_default();
+        return Some(format!(
+            "Not saved: {} already has {name}{when} (id {id}). If that's the same one, change it with update_app_item (a cancellation is a change to it, with its fee); if it really is a second one, give it its own date. Nothing was changed.",
+            app.title
+        ));
+    }
+    None
+}
+
 fn same_day_clash(input: &Value) -> Option<String> {
     let rows: Vec<&serde_json::Map<String, Value>> = input
         .get("item")
@@ -1468,6 +1567,45 @@ fn a_no_show_is_not_also_a_groom() {
         {"dog": "Biscuit", "date": "2026-12-07", "service": "Nail trim", "status": "Done"}
     ]});
     assert!(same_day_clash(&ok).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn a_clean_saved_again_by_a_second_call_is_refused() {
+    // Review 108: the Garcias' late cancel was saved as Cancelled, then again as Done owing
+    // $120; the $180 Brightway clean went into Invoices twice.
+    let s = crate::realms::RealmStore::in_memory().unwrap();
+    let src = r#"export default function C() { return <Tracker storageKey="cleans" title="Cleans" fields={[{key:"client",label:"Client"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"},{key:"status",label:"Status",type:"select",options:["Booked","Done","Cancelled"]}]} />; }"#;
+    s.save_app("Cleans", "Cleans", "", src, "c").unwrap();
+    s.set_app_data(
+        "Cleans",
+        "cleans",
+        Some(r#"[{"id":"g1","client":"the Garcias","date":"2026-12-08","price":120,"status":"Cancelled","lateCancelFee":40},{"id":"b1","client":"Biscuit","date":"2026-12-07","price":60,"status":"Done"}]"#),
+    )
+    .unwrap();
+    let again = serde_json::json!({"app":"Cleans","item":{"client":"the Garcias","date":"2026-12-08","price":120,"status":"Done"}});
+    let why = already_saved(&s, &again).unwrap();
+    assert!(
+        why.contains("g1") && why.contains("update_app_item"),
+        "{why}"
+    );
+    // A second, different service the same day is its own entry.
+    let trim = serde_json::json!({"app":"Cleans","item":{"client":"Biscuit","date":"2026-12-07","price":20,"status":"Done"}});
+    assert!(already_saved(&s, &trim).is_none());
+    // Another day is another clean.
+    let next = serde_json::json!({"app":"Cleans","item":{"client":"the Garcias","date":"2026-12-15","price":120}});
+    assert!(already_saved(&s, &next).is_none());
+    let inv = r#"export default function I() { return <Tracker storageKey="invoices" title="Invoices" fields={[{key:"office",label:"Office"},{key:"amount",label:"Amount",type:"money"},{key:"due",label:"Due",type:"date"}]} />; }"#;
+    s.save_app("Invoices", "Invoices", "", inv, "i").unwrap();
+    s.set_app_data(
+        "Invoices",
+        "invoices",
+        Some(r#"[{"id":"i1","office":"Brightway Dental","amount":180,"due":"2026-12-31"}]"#),
+    )
+    .unwrap();
+    let twice =
+        serde_json::json!({"app":"Invoices","item":{"office":"Brightway Dental","amount":180}});
+    assert!(already_saved(&s, &twice).unwrap().contains("i1"));
 }
 
 fn existing_row(
@@ -4203,8 +4341,8 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "complete_task".into(),
-            description: "Tick off a task they say is done, or one you just did yourself in full. Never tick off a task that asks them to review, decide, pay or sign in — only they can do those. `task` is its id or a unique part of its title.".into(),
-            schema: obj(json!({ "task": { "type": "string" } }), &["task"]),
+            description: "Tick off a task they say is done, or one you just did yourself in full. Never tick off a task that asks them to review, decide, pay or sign in — only they can do those. `task` is its id or a unique part of its title. A to-do Kestrel added that is simply wrong (\"Collect $100\" that is really pay you owe, a duplicate): pass `wrong: true` and it is taken off Today instead of ticked.".into(),
+            schema: obj(json!({ "task": { "type": "string" }, "wrong": { "type": "boolean" } }), &["task"]),
         },
         ToolSpec {
             name: "move_task".into(),
@@ -5914,7 +6052,9 @@ async fn execute(
                 }
             }
             if call.name == "add_to_app" {
-                if let Some(why) = same_day_clash(&checked) {
+                if let Some(why) =
+                    same_day_clash(&checked).or_else(|| already_saved(&store, &checked))
+                {
                     return Err(why);
                 }
             }
@@ -6250,6 +6390,15 @@ async fn execute(
                             "No single open task matches that — call list_tasks and use the id."
                                 .to_string()
                         })?;
+                    // Review 108: "I can't delete tasks, so I'll leave them" — a wrong to-do
+                    // Kestrel made comes off Today. Theirs stay theirs.
+                    if i.get("wrong").and_then(Value::as_bool) == Some(true) {
+                        if t.source != "agent" {
+                            return Err(format!("“{}” is one they added themselves, so it stays; ask them before changing it.", t.title));
+                        }
+                        store.delete_task(&t.id).map_err(|e| e.to_string())?;
+                        return Ok(format!("Took “{}” off Today.", t.title));
+                    }
                     if let Some(why) = still_owes(&store, &t.title) {
                         return Err(why);
                     }
@@ -7239,7 +7388,7 @@ pub async fn run(
             Err(e) if !done.is_empty() && !matches!(e, GatewayError::Cancelled) => {
                 let note =
                     format!(
-                    "{}{}\n\n_The model's reply was cut off ({e}), but the steps above are done._",
+                    "{}{}\n\n_The model's reply was cut off ({e}). Only the steps listed above happened: anything else this reply mentions was not saved, so send that part again._",
                     if text.is_empty() || text.ends_with("\n\n") { "" } else { "\n\n" },
                     done.join("\n")
                 );
@@ -11165,6 +11314,12 @@ export default function Jobs() {
         assert!(why.contains("Dana Fox still owes $40"), "{why}");
         assert!(still_owes(&store, "Collect $70 from Casey Reed").is_none());
         assert!(still_owes(&store, "Train Mia Chen Dec 11").is_none());
+        // Review 108: "Mrs. Okafor" — the honorific isn't her name, so she was never matched
+        // and her reminder was ticked off with $60 still owing.
+        let more = json!({ "app": "Jobs", "item": { "customer": "Mrs. Okafor", "date": "2026-12-08", "price": 120, "deposit": 60 } });
+        app_data_tool(&store, "add_to_app", &more).unwrap();
+        let why = still_owes(&store, "Collect $60 from Mrs. Okafor").unwrap();
+        assert!(why.contains("Okafor still owes $60"), "{why}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

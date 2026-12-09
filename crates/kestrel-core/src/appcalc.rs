@@ -281,6 +281,11 @@ fn lex(body: &str) -> Option<Vec<Tok>> {
 }
 
 /// A stored value as a number: 600, "600", "$1,200.50"; empty or missing is None.
+/// A number as a field holds it: 40, "40", "$40.00".
+pub fn number_of(v: &Value) -> Option<f64> {
+    number(Some(v))
+}
+
 fn number(v: Option<&Value>) -> Option<f64> {
     match v? {
         Value::Number(n) => n.as_f64(),
@@ -1226,7 +1231,22 @@ fn price_of(source: &str, row: &serde_json::Map<String, Value>) -> Option<f64> {
 
 /// Rows of work that still owe money, with what each owes (filled in where the app works it
 /// out). Quotes, inquiries and called-off rows owe nothing.
+/// An app for money the owner pays out (a helper's pay, wages): what it shows as "owed" is owed
+/// BY them, so it never makes "Collect $100 from …" (review 108: Tia's pay became a debt).
+pub fn owner_pays(source: &str) -> bool {
+    let title = quoted_after(source, "title=")
+        .unwrap_or_default()
+        .to_lowercase();
+    owed_by_owner(&title)
+        || title.ends_with(" pay")
+        || title.ends_with("'s pay")
+        || title.contains("wages")
+}
+
 pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Value>, f64)> {
+    if owner_pays(source) {
+        return Vec::new();
+    }
     let filled = fill(source, value).unwrap_or_else(|| value.to_string());
     let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&filled) else {
         return Vec::new();
@@ -2648,6 +2668,9 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
 /// client or customer), read from the rows' owed field. Empty when the app has no owed field.
 pub fn owed_by_name(source: &str, rows_json: &str) -> std::collections::BTreeMap<String, f64> {
     let mut out = std::collections::BTreeMap::new();
+    if owner_pays(source) {
+        return out;
+    }
     let fields = objects_after(source, "fields");
     let name_key = fields.iter().find_map(|f| {
         let typed = [

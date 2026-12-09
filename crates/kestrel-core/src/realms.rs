@@ -683,6 +683,17 @@ impl RealmStore {
         Ok(())
     }
 
+    /// When they last sent a chat message (any space), in ms; 0 if never.
+    pub fn last_user_message_ms(&self) -> i64 {
+        self.db()
+            .query_row(
+                "SELECT COALESCE(MAX(created_at),0) FROM realm_messages WHERE role='user'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+    }
+
     pub fn append_user(&self, realm_id: &str, content: &str) -> Result<i64, RealmError> {
         self.get(realm_id)?;
         let db = self.db();
