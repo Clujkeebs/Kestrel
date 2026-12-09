@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   billedField,
+  moneyIn,
+  shortDate,
   countLike,
   offLabel,
   owesNothingShown,
@@ -120,5 +122,20 @@ describe("money totals look like money (review 103)", () => {
     expect(moneyTotal({ label: "Owed" }, { key: "balance", label: "Balance", type: "number", compute: () => 0 })).toBe(true);
     expect(moneyTotal({ label: "Hours" }, { key: "hours", label: "Hours", type: "number" })).toBe(false);
     expect(moneyTotal({ label: "Loaves" }, { key: "loaves", label: "Loaves", type: "number" })).toBe(false);
+  });
+});
+
+describe("money in counts deposits on their own day (review 104)", () => {
+  it("adds a deposit paid this month beside payments", () => {
+    const rows = [
+      { owner: "Jen Ortiz", date: "2026-12-06", paid: 66, datePaid: "2026-12-06" },
+      { owner: "Ada Kim", date: "2026-12-18", deposit: 75, depositPaidOn: "2026-12-06", paid: 0, datePaid: "" },
+      { owner: "Sam Patel", date: "2026-11-30", paid: 380, datePaid: "2026-11-30" },
+    ];
+    const dec = (d: unknown) => String(d ?? "").startsWith("2026-12");
+    expect(moneyIn(rows, dec)).toBe(141);
+  });
+  it("shows no date as a dash, never Jan 1, 1970", () => {
+    expect(shortDate(0)).toBe("—");
   });
 });

@@ -1721,7 +1721,15 @@ pub fn done_before_its_day(
         v.as_str().filter(|t| {
             matches!(
                 t.trim().to_lowercase().as_str(),
-                "done" | "completed" | "complete" | "finished" | "cleaned"
+                "done"
+                    | "completed"
+                    | "complete"
+                    | "finished"
+                    | "cleaned"
+                    | "walked"
+                    | "package"
+                    | "used"
+                    | "redeemed"
             )
         })
     })?;
@@ -1729,7 +1737,7 @@ pub fn done_before_its_day(
     let date = row.get(&day)?.as_str()?;
     (date.len() >= 10 && &date[..10] > today).then(|| {
         format!(
-            "Not saved: {} hasn't come yet (today is {today}), so it can't be \"{status}\". Keep it booked; it's marked done once it has happened. Don't count anything for it yet (no package session, no helper pay). If they meant a day that's already passed, ask which. Nothing was changed.",
+            "Not saved: {} hasn't come yet (today is {today}), so it can't be \"{status}\" (done, or taken off a package). Keep it Booked; it's marked done, and any package session used, once it has happened. Don't count anything for it yet (no package session, no helper pay). If they meant a day that's already passed, ask which. Nothing was changed.",
             &date[..10]
         )
     })
@@ -2755,6 +2763,8 @@ mod tests {
                 .contains("2026-12-10")
         );
         assert!(done_before_its_day(src, &row("2026-12-10", "Booked"), "2026-12-08").is_none());
+        // Taken off a prepaid pack before it happens (review 104: "walked Rocky tomorrow").
+        assert!(done_before_its_day(src, &row("2026-12-09", "Package"), "2026-12-08").is_some());
         assert!(done_before_its_day(src, &row("2026-12-03", "Done"), "2026-12-08").is_none());
         assert!(done_before_its_day(src, &row("2026-12-08", "Done"), "2026-12-08").is_none());
     }

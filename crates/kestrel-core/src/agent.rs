@@ -1024,12 +1024,12 @@ pub(crate) fn add_booked_tasks(
         )
         .filter_map(Value::as_object)
         .collect();
-    let open: Vec<String> = store
+    let open: Vec<(String, String)> = store
         .tasks(0)
         .ok()?
         .into_iter()
         .filter(|t| t.done_at.is_none())
-        .map(|t| t.title.to_lowercase())
+        .map(|t| (t.title.to_lowercase(), t.due.clone()))
         .collect();
     // Money already spent isn't something to do (review 92: "Costco — expense" on Today).
     let app_name = input
@@ -1087,10 +1087,14 @@ pub(crate) fn add_booked_tasks(
             continue;
         }
         let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        // Already on Today for that day (a weekly client has one each visit, review 104: a
+        // Wednesday walk added with the form got none because Monday's was open).
+        let on_day = day.format("%Y-%m-%d").to_string();
         if first.len() >= 2
-            && open
-                .iter()
-                .any(|t| t.split(|c: char| !c.is_alphanumeric()).any(|w| w == first))
+            && open.iter().any(|(t, due)| {
+                (due.is_empty() || due.starts_with(&on_day))
+                    && t.split(|c: char| !c.is_alphanumeric()).any(|w| w == first)
+            })
         {
             continue;
         }
@@ -2014,7 +2018,7 @@ fn fixed_period_text(source: &str) -> Option<String> {
 /// paid Dec 5 for a Dec 12 clean counted as this week's money on Dec 8). Money in is counted on
 /// the day it came in: paidDay(r).
 fn money_in_by_job_day(source: &str) -> Option<String> {
-    if !counts_a_period(source) || source.contains("paidDay(") {
+    if !counts_a_period(source) || source.contains("paidDay(") || source.contains("moneyIn(") {
         return None;
     }
     let lower = source.to_lowercase();
@@ -2040,8 +2044,53 @@ fn money_in_by_job_day(source: &str) -> Option<String> {
     .iter()
     .any(|w| lower.contains(w));
     (money_in && sums_paid).then(|| {
-        "Not saved: money taken in counts on the day it came in, not the day of the job (a deposit paid last week for a job this week is last week's money). Pick the period's payments with paidDay(r), e.g. `rows.filter((r) => inThisWeek(paidDay(r)))`, which reads the row's paid-on date and falls back to its date.".to_string()
+        "Not saved: money taken in counts on the day it came in, not the day of the job (a deposit paid last week for a job this week is last week's money). Add it up with moneyIn(rows, inThisWeek) (or inThisMonth): it counts every deposit and payment on the day it came in.".to_string()
     })
+}
+
+/// A "taken in" or profit figure that reads payments but leaves out the deposits an app it reads
+/// keeps (review 104: "Taken in $66.00" beside the app's own "$141.00", a $75 deposit missing).
+fn money_in_skips_deposits(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    if source.contains("moneyIn(") || source.to_lowercase().contains("deposit") {
+        return None;
+    }
+    let lower = source.to_lowercase();
+    if ![
+        "taken in",
+        "money in",
+        "received",
+        "collected",
+        "came in",
+        "income",
+        "profit",
+        "made",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        return None;
+    }
+    let mut rest = source;
+    while let Some(at) = rest.find("useAppData(") {
+        rest = &rest[at + 11..];
+        let arg = rest.trim_start();
+        let Some(q) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            continue;
+        };
+        let Some(end) = arg[1..].find(q) else {
+            continue;
+        };
+        let Some(app) = find_app(store, &arg[1..1 + end]) else {
+            continue;
+        };
+        if app.source.to_lowercase().contains("deposit") {
+            return Some(format!(
+                "Not saved: {} keeps deposits, and this widget's money in leaves them out, so it would show less than the app does. Add it up with moneyIn(rows, inThisMonth) (or inThisWeek): it counts every deposit and payment on the day it came in.",
+                app.title
+            ));
+        }
+    }
+    None
 }
 
 /// `\u2022` → `•` (not after a backslash: `\\u2022` is meant literally).
@@ -2092,6 +2141,20 @@ mod period_tests {
         )
         .is_none());
     }
+    #[test]
+    fn money_in_counts_the_deposits_the_app_keeps() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"owner",label:"Owner"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />; }"#;
+        store.save_app("Walks", "Walks", "", src, "w").unwrap();
+        let widget = r#"const rows = useAppData("Walks","walks",[]); const t = rows.filter((r) => inThisMonth(r.datePaid)).reduce((a, r) => a + Number(r.paid || 0), 0); <WidgetLabel>Taken in</WidgetLabel>{money(t)}"#;
+        assert!(money_in_skips_deposits(&store, widget).is_some());
+        assert!(money_in_skips_deposits(
+            &store,
+            r#"const rows = useAppData("Walks","walks",[]); <WidgetLabel>Taken in</WidgetLabel>{money(moneyIn(rows, inThisMonth))}"#
+        )
+        .is_none());
+    }
+
     #[test]
     fn a_weekly_widget_works_out_its_dates_and_counts_money_when_it_came_in() {
         let fixed = r#"const rows = useAppData("Cleans","cleans",[]).filter((r) => inThisWeek(r.date)); <WidgetLabel>Money · Dec 7–13</WidgetLabel>"#;
@@ -3761,7 +3824,7 @@ A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useApp
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", paidDay(row) -> the day a row's money came in (its paid-on date, else its date: count money taken in by it, never by the job's day), timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", moneyIn(rows, inThisMonth) -> money taken in that period, every deposit and payment counted on the day it came in (use it for every \"taken in\" or profit figure), paidDay(row) -> the day a row's money came in, timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -5226,6 +5289,9 @@ async fn execute(
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = money_in_skips_deposits(&store, &source) {
                     return Err(why);
                 }
                 if let Some(why) = recounts_app_total(&store, &source) {

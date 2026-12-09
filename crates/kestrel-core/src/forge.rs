@@ -787,6 +787,16 @@ mod tests {
         // Saving the same list again (an edit) adds nothing.
         s.set_app_data("Orders", "orders", Some(&one)).unwrap();
         assert_eq!(open(&s), before + 1);
+        // Another visit for the same customer on another day gets its own to-do.
+        let later = (s.zone().now_wall().date() + chrono::Duration::days(3))
+            .format("%Y-%m-%d")
+            .to_string();
+        let two = one.replace(
+            "}]",
+            &format!(r#"}},{{"id":"a2","customer":"Lena Park","item":"Cupcakes","date":"{later}","price":40}}]"#),
+        );
+        s.set_app_data("Orders", "orders", Some(&two)).unwrap();
+        assert_eq!(open(&s), before + 2);
     }
 
     #[test]

@@ -36,7 +36,8 @@ export function rowLabel(f: { label: string; type?: string }): string {
 }
 
 export function shortDate(d: unknown): string {
-  if (d === null || d === undefined || d === "") return "—";
+  // 0 or an empty date read as a number is "no date", not Jan 1, 1970 (review 104).
+  if (d === null || d === undefined || d === "" || (typeof d === "number" && d <= 0)) return "—";
   const date = typeof d === "number" ? new Date(d) : new Date(String(d).length === 10 ? `${d}T12:00:00` : String(d));
   if (Number.isNaN(date.getTime())) return String(d);
   const year = date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
@@ -113,6 +114,33 @@ export function weekRange(): string {
   return from.getMonth() === to.getMonth()
     ? `${mon(from)} ${from.getDate()}–${to.getDate()}`
     : `${mon(from)} ${from.getDate()} – ${mon(to)} ${to.getDate()}`;
+}
+
+/** Money that came in on the days `keep` picks, from every deposit and payment field on the rows,
+ *  each counted on its own day: a deposit on its deposit date, a payment on its paid date, else the
+ *  row's date (review 104: "Taken in $66" left out a $75 deposit paid the same week). */
+export function moneyIn(rows: unknown, keep: (d: unknown) => boolean): number {
+  if (!Array.isArray(rows)) return 0;
+  const amount = (v: unknown) =>
+    typeof v === "number" ? v : typeof v === "string" && /^\s*\$?[\d,.]+\s*$/.test(v) ? Number(v.replace(/[$,]/g, "")) : 0;
+  let total = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const dateKey = (re: RegExp) => Object.keys(r).find((k) => re.test(k) && !!dayOf(r[k]));
+    for (const [k, v] of Object.entries(r)) {
+      const l = k.toLowerCase();
+      if (!/deposit|paid|received|collected/.test(l) || /unpaid|date|on$|at$|by$|method|owed|balance|due|count|used|left/.test(l)) continue;
+      const n = amount(v);
+      if (!(n > 0)) continue;
+      const own = /deposit/.test(l)
+        ? dateKey(/deposit.*(date|on|paid)|(date|paid).*deposit/i)
+        : dateKey(/(paid|received).?(on|date|at)|date.?(paid|received)/i);
+      const day = own ? r[own] : /deposit/.test(l) ? paidDay(r) : paidDay(r);
+      if (keep(day)) total += n;
+    }
+  }
+  return total;
 }
 
 /** This month's name, e.g. "December". */
