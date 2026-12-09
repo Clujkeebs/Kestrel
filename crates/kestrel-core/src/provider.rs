@@ -67,12 +67,14 @@ impl Provider {
     pub const KILO_FREE_DEFAULT: &'static str = "kilo-auto/free";
     /// Free models checked to call tools reliably. Kilo's auto-router sometimes lands on
     /// one that can't; agent turns retry here when that happens (see `agent::run`).
-    pub const KILO_FREE_TOOL_MODEL: &'static str = "nvidia/nemotron-3.5-super-vl:free";
+    /// Lightning first: the super-vl model took 30–190 s a step, so a new user waited minutes
+    /// for the setup guide's first answer (lightning answered the same request in 5 s).
+    pub const KILO_FREE_TOOL_MODEL: &'static str = "nvidia/nemotron-3.5-lightning:free";
     /// Free Kilo models that call tools, tried in this order when the one in use is busy,
     /// failing or gone. Ends on the auto-router, which Kilo keeps pointed at what's up.
     pub const KILO_FREE_FALLBACKS: &'static [&'static str] = &[
-        "nvidia/nemotron-3.5-super-vl:free",
         "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3.5-super-vl:free",
         "baidu/ernie-5.5-flash-preview:free",
         "reflection/beam-free",
         "kilo-auto/free",
