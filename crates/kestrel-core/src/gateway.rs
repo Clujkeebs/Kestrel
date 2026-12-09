@@ -112,8 +112,33 @@ pub(crate) fn free_chain(p: Provider, model: &str, cred: &Credential) -> Vec<&'s
     Provider::KILO_FREE_FALLBACKS
         .iter()
         .copied()
-        .filter(|m| *m != model)
+        .filter(|m| *m != model && !is_gone(m))
         .collect()
+}
+
+/// Free models Kilo said no longer exist, skipped by every later request on this server
+/// (review 114: two retired models were tried on every busy turn for 45 minutes).
+static GONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn is_gone(model: &str) -> bool {
+    GONE.lock().is_ok_and(|g| g.iter().any(|m| m == model))
+}
+
+/// Remember a free model Kilo answered "does not exist" for.
+pub(crate) fn note_gone(model: &str, e: &GatewayError) {
+    let missing = match e {
+        GatewayError::Http {
+            status, message, ..
+        } => *status == 404 && message.to_lowercase().contains("does not exist"),
+        _ => false,
+    };
+    if missing && Provider::is_kilo_free(model) && model != Provider::KILO_FREE_DEFAULT {
+        if let Ok(mut g) = GONE.lock() {
+            if !g.iter().any(|m| m == model) {
+                g.push(model.to_string());
+            }
+        }
+    }
 }
 
 /// The server's own key for Kilo's free models, for a free model only.
@@ -270,6 +295,7 @@ impl Gateway {
             };
             if let Err(e) = &res {
                 println!("[gateway] {} {} failed: {e}", req.provider, req.model);
+                note_gone(&req.model, e);
             }
             match res {
                 // Kilo's free tier: a busy or failing free model hands over to the next one.
@@ -323,7 +349,7 @@ impl Gateway {
             401 | 403 => GatewayError::Auth { provider, status },
             // Everyone without a key shares Kilo's free allowance: say how to get your own.
             429 if keyless => GatewayError::FreeBusy(
-                "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → AI models → Kilo Gateway. Or try again in a few minutes.".into(),
+                "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → AI models → Free models (Kilo). Or try again in a few minutes.".into(),
             ),
             429 => GatewayError::RateLimited {
                 provider,
@@ -1104,6 +1130,22 @@ mod tests {
 
     fn anon() -> Credential {
         Credential::ApiKey(Zeroizing::new(String::new()))
+    }
+
+    #[test]
+    fn a_retired_free_model_is_skipped_from_then_on() {
+        let gone = GatewayError::Http {
+            provider: Provider::Kilo,
+            status: 404,
+            message: "The requested model 'test/retired:free' does not exist.".into(),
+        };
+        note_gone("test/retired:free", &gone);
+        assert!(is_gone("test/retired:free"));
+        // A busy model or the auto-router is never written off.
+        note_gone("test/busy:free", &GatewayError::FreeBusy("busy".into()));
+        assert!(!is_gone("test/busy:free"));
+        note_gone(Provider::KILO_FREE_DEFAULT, &gone);
+        assert!(!is_gone(Provider::KILO_FREE_DEFAULT));
     }
 
     #[tokio::test]

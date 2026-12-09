@@ -75,8 +75,8 @@ impl Provider {
     pub const KILO_FREE_FALLBACKS: &'static [&'static str] = &[
         "nvidia/nemotron-3.5-lightning:free",
         "nvidia/nemotron-3.5-super-vl:free",
-        "baidu/ernie-5.5-flash-preview:free",
-        "reflection/beam-free",
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-31b-it:free",
         "kilo-auto/free",
     ];
 

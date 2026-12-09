@@ -774,7 +774,7 @@ export function AiDrawer() {
             title="Clear conversation"
             disabled={streaming}
             onClick={() => useChat.getState().clear(realm.slug, realm.id)}
-            className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-white/[0.07] hover:text-ink disabled:opacity-30"
+            className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors [@media(pointer:coarse)]:size-11 hover:bg-white/[0.07] hover:text-ink disabled:opacity-30"
           >
             <Trash2 className="size-3.5" />
           </button>
@@ -789,7 +789,7 @@ export function AiDrawer() {
                 .getState()
                 .change({ chat: pinned ? "drawer" : "pinned" }, pinned ? "Unpinned the chat" : "Pinned the chat to the side")
             }
-            className={`grid size-7 place-items-center rounded-[7px] transition-colors hover:bg-white/[0.07] hover:text-ink ${pinned ? "text-accent" : "text-faint"}`}
+            className={`grid size-7 place-items-center rounded-[7px] transition-colors [@media(pointer:coarse)]:size-11 hover:bg-white/[0.07] hover:text-ink ${pinned ? "text-accent" : "text-faint"}`}
           >
             {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
           </button>
@@ -798,7 +798,7 @@ export function AiDrawer() {
           <button
             aria-label="Close drawer"
             onClick={() => useShell.getState().setDrawer(false)}
-            className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors hover:bg-white/[0.07] hover:text-ink"
+            className="grid size-7 place-items-center rounded-[7px] text-faint transition-colors [@media(pointer:coarse)]:size-11 hover:bg-white/[0.07] hover:text-ink"
           >
             <X className="size-4" />
           </button>

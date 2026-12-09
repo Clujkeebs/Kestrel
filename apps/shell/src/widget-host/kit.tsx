@@ -128,8 +128,18 @@ export function moneyIn(rows: unknown, keep: (d: unknown) => boolean): number {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
     const dateKey = (re: RegExp) => Object.keys(r).find((k) => re.test(k) && !!dayOf(r[k]));
+    // A day's sales ("Card sales", "Cash sales") are money in too (review 114: a food truck's
+    // "Taken in" stayed 0.00 all week). A total beside its parts is counted once.
+    const isSale = (l: string) => /sales|takings|revenue/.test(l) && !/fee|net|after|count|qty|tax|tip|date|cost|profit/.test(l);
+    const parts = Object.keys(r).filter((k) => isSale(k.toLowerCase()) && !/total|all/.test(k.toLowerCase()) && amount(r[k]) > 0);
     for (const [k, v] of Object.entries(r)) {
       const l = k.toLowerCase();
+      if (isSale(l)) {
+        if (/total|all/.test(l) && parts.length > 0) continue;
+        const n = amount(v);
+        if (n > 0 && keep(paidDay(r))) total += n;
+        continue;
+      }
       if (!/deposit|paid|received|collected/.test(l) || /unpaid|date|on$|at$|by$|method|owed|balance|due|count|used|left/.test(l)) continue;
       const n = amount(v);
       if (!(n > 0)) continue;
@@ -753,7 +763,14 @@ export function Tracker({
   actions?: ReactNode;
 }) {
   // Labels written as HTML ("Allergy &amp; diet notes") read as plain words.
-  const fields = rawFields.map((f) => (/&\w+;|&#\d+;/.test(f.label ?? "") ? { ...f, label: unescapeText(f.label) } : f));
+  // A money field's "$" is on its amount already: "Card Sales $ $1,080.00" reads "Card Sales $1,080.00" (review 114).
+  const fields = rawFields
+    .map((f) => (/&\w+;|&#\d+;/.test(f.label ?? "") ? { ...f, label: unescapeText(f.label) } : f))
+    .map((f) =>
+      f.type === "money" && f.label && /\s*\(?\$\)?\s*$/.test(f.label) && f.label.replace(/\s*\(?\$\)?\s*$/, "")
+        ? { ...f, label: f.label.replace(/\s*\(?\$\)?\s*$/, "") }
+        : f,
+    );
   const list = useList(storageKey);
   // The entry's own day starts at today (review 92: a blank mm/dd/yyyy on every new expense);
   // a paid, due or pickup date stays blank until it happens.

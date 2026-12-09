@@ -278,6 +278,7 @@ impl Gateway {
                 Err(e) => e,
             };
             println!("[gateway] {p} {current} failed: {e}");
+            crate::gateway::note_gone(&current, &e);
             if emitted || matches!(e, GatewayError::Cancelled) {
                 return Err(e);
             }

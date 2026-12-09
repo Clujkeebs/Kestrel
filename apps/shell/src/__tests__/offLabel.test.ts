@@ -135,6 +135,16 @@ describe("money in counts deposits on their own day (review 104)", () => {
     const dec = (d: unknown) => String(d ?? "").startsWith("2026-12");
     expect(moneyIn(rows, dec)).toBe(141);
   });
+  it("counts a day's card and cash sales as money in, a total beside them once", () => {
+    const dec = (d: unknown) => String(d ?? "").startsWith("2026-12");
+    const days = [
+      { date: "2026-12-07", card_sales: 410, cash_sales: 95, brewery_fee: 0, notes: "" },
+      { date: "2026-12-08", total_sales: 300, card_sales: 200, cash_sales: 100 },
+      { date: "2026-12-09", total_sales: 560 },
+      { date: "2026-11-30", card_sales: 999 },
+    ];
+    expect(moneyIn(days, dec)).toBe(505 + 300 + 560);
+  });
   it("shows no date as a dash, never Jan 1, 1970", () => {
     expect(shortDate(0)).toBe("—");
   });

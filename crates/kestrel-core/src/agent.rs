@@ -1245,7 +1245,7 @@ pub(crate) fn add_booked_tasks(
         .to_lowercase();
     if [
         "expense", "cost", "spend", "spent", "suppl", "purchase", "receipt", "mileage", "bill",
-        "income", "payment",
+        "income", "payment", "sale", "takings", "revenue",
     ]
     .iter()
     .any(|w| app_name.contains(w))
@@ -1254,6 +1254,17 @@ pub(crate) fn add_booked_tasks(
     }
     let mut soon = Vec::new();
     for o in items {
+        // A day's takings already happened (review 114: a food truck's "Wednesday lunch" sales
+        // row, added with the form, became a to-do).
+        let takings = o.keys().any(|k| {
+            let k = k.to_lowercase();
+            ["sales", "takings", "revenue", "tips"]
+                .iter()
+                .any(|w| k.contains(w))
+        });
+        if takings {
+            continue;
+        }
         let not_work = o.values().filter_map(Value::as_str).any(|v| {
             let v = v.trim().to_lowercase();
             v.len() <= 30
@@ -1476,6 +1487,52 @@ fn fixes_own_new_row(store: &crate::realms::RealmStore, i: &Value, now: i64) -> 
 /// Where an entry sits: by its id, or, when the id isn't one (a name passed as the id, an id
 /// from before a reload), by the one entry with that name (review 106: "paid in full" for
 /// Maria Lopez went to five updates and none saved).
+/// The same day with the same amounts under another name ("Monday office park" beside "Monday
+/// Dec 7 office park lunch", both $410 card and $95 cash): one day logged twice (review 114).
+fn same_day_same_money(
+    old: &serde_json::Map<String, Value>,
+    new: &serde_json::Map<String, Value>,
+) -> bool {
+    let (Some(a), Some(b)) = (work_day_of(old), work_day_of(new)) else {
+        return false;
+    };
+    if a != b {
+        return false;
+    }
+    let amounts: Vec<(&String, f64)> = new
+        .iter()
+        .filter_map(|(k, v)| v.as_f64().filter(|n| *n > 0.0).map(|n| (k, n)))
+        .collect();
+    amounts.len() >= 2
+        && amounts
+            .iter()
+            .all(|(k, n)| old.get(*k).and_then(Value::as_f64) == Some(*n))
+}
+
+/// "No entry with that id", with the ids it does have, so the next try picks one (review 114:
+/// fifteen failed updates in a row on one correction).
+fn missing_entry(list: &[Value], id: &str, title: &str) -> String {
+    let rows: Vec<String> = list
+        .iter()
+        .rev()
+        .take(12)
+        .filter_map(Value::as_object)
+        .filter_map(|o| {
+            let id = o.get("id")?.as_str()?;
+            let name = entry_name(o).unwrap_or_default();
+            let day = work_day_of(o).unwrap_or_default();
+            Some(format!("{id} = {name} {day}").trim().to_string())
+        })
+        .collect();
+    if rows.is_empty() {
+        return format!("{title} has no entries yet.");
+    }
+    format!(
+        "No entry with id \"{id}\" in {title}. Its latest entries (id = name date): {}. Use one of those ids.",
+        rows.join("; ")
+    )
+}
+
 fn row_at(list: &[Value], id: &str) -> Option<usize> {
     if let Some(at) = list
         .iter()
@@ -1995,12 +2052,13 @@ fn app_data_tool_on(
                                 .get("createdAt")
                                 .and_then(Value::as_i64)
                                 .is_some_and(|t| now - t < 3_600_000);
-                            recent
+                            let identical = recent
                                 && obj.iter().all(|(k, v)| {
                                     r.get(k).is_some_and(|x| {
                                         x == v || (x.as_f64().is_some() && x.as_f64() == v.as_f64())
                                     })
-                                })
+                                });
+                            identical || same_day_same_money(r, &obj)
                         });
                         if same {
                             skipped.push(entry_name(&obj).unwrap_or_else(|| "an entry".into()));
@@ -2056,7 +2114,7 @@ fn app_data_tool_on(
                     String::new()
                 } else {
                     format!(
-                        " Not added again — {} already had {} from the last hour. [Kestrel: never repeat this note in the reply. If they really have another identical one, send it again with repeat set to true.]",
+                        " Not added again — {} already has {} (same day and amounts, or saved in the last hour). [Kestrel: never repeat this note in the reply. If they really have another identical one, send it again with repeat set to true.]",
                         app.title,
                         skipped.join(", ")
                     )
@@ -2082,12 +2140,7 @@ fn app_data_tool_on(
                 format!("{base}{already}")
             } else if tool == "remove_app_item" {
                 let id = s("id");
-                let at = row_at(&list, id).ok_or_else(|| {
-                    format!(
-                        "No entry with id {id} in {} — call read_app for the ids.",
-                        app.title
-                    )
-                })?;
+                let at = row_at(&list, id).ok_or_else(|| missing_entry(&list, id, &app.title))?;
                 let gone = list.remove(at);
                 let label = gone
                     .as_object()
@@ -2106,14 +2159,10 @@ fn app_data_tool_on(
                 };
                 let mut changes = changes.clone();
                 fit_entry(&mut changes, &app_field_meta(&app.source), today)?;
-                let at = row_at(&list, id).ok_or_else(|| {
-                    format!(
-                        "No entry with id {id} in {} — call read_app for the ids.",
-                        app.title
-                    )
-                })?;
+                let at = row_at(&list, id).ok_or_else(|| missing_entry(&list, id, &app.title))?;
                 let row = &mut list[at];
                 sold_means_sold(&mut changes, row, &app_field_meta(&app.source));
+                follow_percent_fee(&mut changes, row, &app_field_keys(&app.source));
                 let mut name = None;
                 let labels = app_field_keys(&app.source);
                 let said: Vec<String> = changes
@@ -3900,9 +3949,28 @@ fn plan_first(
     call: &ToolCall,
     latest_ask: &str,
     plan_shown: bool,
+    awaiting_yes: bool,
     ctx: &AgentCtx,
 ) -> Option<String> {
-    if plan_shown
+    let go = {
+        let t = latest_ask.to_lowercase();
+        crate::context::is_go_ahead(latest_ask)
+            || [
+                "build it",
+                "go ahead",
+                "just build",
+                "build everything",
+                "do it",
+                "don't ask",
+                "no need to ask",
+            ]
+            .iter()
+            .any(|k| t.contains(k))
+    };
+    // Changes asked in answer to "Build it?" get a revised plan first, not a build without
+    // them (review 114: supplies and Leo's pay were asked for and the build left both out).
+    let revising = plan_shown && awaiting_yes && !go;
+    if (plan_shown && !revising)
         || ctx.unattended
         || !matches!(
             call.name.as_str(),
@@ -3915,19 +3983,11 @@ fn plan_first(
     if store.setup_summary().is_some() {
         return None;
     }
+    if revising {
+        return Some("Not built yet: they answered \"Build it?\" with changes, not a yes. Reply with the whole plan again as a short numbered list with every change they asked for worked in (say which lines changed), then ask \"Build it?\" as the last line. Build nothing in this reply.".into());
+    }
     let t = latest_ask.to_lowercase();
-    if [
-        "build it",
-        "go ahead",
-        "just build",
-        "build everything",
-        "do it",
-        "don't ask",
-        "no need to ask",
-    ]
-    .iter()
-    .any(|k| t.contains(k))
-    {
+    if go {
         return None;
     }
     // A direct ask for one thing ("make a widget that shows the time") is just done.
@@ -4311,6 +4371,101 @@ fn preparing_label(name: &str) -> String {
 
 /// A sale price set on an item still In stock or Listed marks it Sold as well (review 112:
 /// "the Carhartt sold for $85" saved the price and left it In stock, so no total counted it).
+/// A fee kept as a percentage of the sales ("Brewery Fee 10%") follows a corrected sale when it
+/// was that percentage before (review 114: cash fixed from $221 to $212, fee left at $86.10).
+fn follow_percent_fee(
+    changes: &mut serde_json::Map<String, Value>,
+    row: &Value,
+    labels: &[(String, String)],
+) {
+    let Some(obj) = row.as_object() else {
+        return;
+    };
+    let num = |v: Option<&Value>| -> Option<f64> {
+        match v? {
+            Value::Number(n) => n.as_f64(),
+            Value::String(t) => t
+                .trim()
+                .trim_start_matches('$')
+                .replace(',', "")
+                .parse()
+                .ok(),
+            _ => None,
+        }
+    };
+    for (key, label) in labels {
+        let both = format!("{key} {label}").to_lowercase();
+        if changes.contains_key(key)
+            || !["fee", "commission", "cut"]
+                .iter()
+                .any(|w| both.contains(w))
+        {
+            continue;
+        }
+        let Some(pct) = label.split('%').next().and_then(|t| {
+            let digits: String = t
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            digits.parse::<f64>().ok()
+        }) else {
+            continue;
+        };
+        if !label.contains('%') || !(0.0..=100.0).contains(&pct) {
+            continue;
+        }
+        let Some(fee) = num(obj.get(key)) else {
+            continue;
+        };
+        let bases: Vec<&String> = labels
+            .iter()
+            .map(|(k, _)| k)
+            .filter(|k| *k != key)
+            .filter(|k| {
+                let k = k.to_lowercase();
+                [
+                    "sales", "card", "cash", "revenue", "takings", "sold", "price",
+                ]
+                .iter()
+                .any(|w| k.contains(w))
+                    && !["fee", "total", "net", "profit"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+            .filter(|k| num(obj.get(*k)).is_some())
+            .collect();
+        if !bases.iter().any(|k| changes.contains_key(*k)) {
+            continue;
+        }
+        let value = |k: &String, new: bool| -> f64 {
+            if new {
+                num(changes.get(k))
+                    .or_else(|| num(obj.get(k)))
+                    .unwrap_or(0.0)
+            } else {
+                num(obj.get(k)).unwrap_or(0.0)
+            }
+        };
+        // Which sales it was taken from: all of them, or one alone.
+        let mut sets: Vec<Vec<&String>> = vec![bases.clone()];
+        sets.extend(bases.iter().map(|k| vec![*k]));
+        let fits = sets.into_iter().find(|set| {
+            let old: f64 = set.iter().map(|k| value(k, false)).sum();
+            old > 0.0 && (old * pct / 100.0 - fee).abs() < 0.011
+        });
+        if let Some(set) = fits {
+            if set.iter().any(|k| changes.contains_key(*k)) {
+                let new: f64 = set.iter().map(|k| value(k, true)).sum();
+                changes.insert(key.clone(), json!((new * pct).round() / 100.0));
+            }
+        }
+    }
+}
+
 fn sold_means_sold(
     changes: &mut serde_json::Map<String, Value>,
     row: &Value,
@@ -7323,6 +7478,13 @@ pub async fn run(
         })
         .collect::<Vec<_>>()
         .join("\n");
+    // Kestrel's last reply asked "Build it?": their answer is a yes or changes to the plan.
+    let awaiting_yes = history
+        .iter()
+        .rev()
+        .skip_while(|m| m.role == Role::User)
+        .find(|m| m.role == Role::Assistant)
+        .is_some_and(|m| m.content.to_lowercase().contains("build it?"));
     // A plan already shown: a numbered list in one of Kestrel's replies.
     let plan_shown = history.iter().any(|m| {
         m.role == Role::Assistant
@@ -8102,7 +8264,7 @@ pub async fn run(
             } else {
                 call
             };
-            if let Some(why) = plan_first(call, &latest_ask, plan_shown, ctx) {
+            if let Some(why) = plan_first(call, &latest_ask, plan_shown, awaiting_yes, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -10332,7 +10494,7 @@ mod tests {
         assert!(add == "Added Charizard to Card Inventory.", "{add}");
         let again = app_data_tool(&store, "add_to_app", &json!({ "app": "card inventory", "item": { "name": "Charizard", "paid": 45, "status": "Listed" } })).unwrap();
         assert!(
-            again.starts_with("Nothing new") && again.contains("already had Charizard"),
+            again.starts_with("Nothing new") && again.contains("already has Charizard"),
             "{again}"
         );
         let read = app_data_tool(&store, "read_app", &json!({ "app": "Card Inventory" })).unwrap();
@@ -10834,17 +10996,30 @@ mod tests {
         let app = call("create_app", json!({ "name": "Grooms" }));
         let about =
             "I'm a mobile dog groomer, I see 5 dogs a day by appointment and get paid cash or card";
-        assert!(plan_first(&app, about, false, &c).is_some());
+        assert!(plan_first(&app, about, false, false, &c).is_some());
         assert!(
-            plan_first(&app, about, true, &c).is_none(),
+            plan_first(&app, about, true, false, &c).is_none(),
             "plan already shown"
         );
-        assert!(plan_first(&app, "yes, build it", false, &c).is_none());
-        assert!(plan_first(&app, "make an app for my grooming appointments", false, &c).is_none());
+        assert!(plan_first(&app, "yes, build it", false, false, &c).is_none());
+        assert!(plan_first(
+            &app,
+            "make an app for my grooming appointments",
+            false,
+            false,
+            &c
+        )
+        .is_none());
+        // Changes in answer to "Build it?" get the plan again, a yes builds.
+        let changes = "Two changes. The brewery takes 10% of all my sales. And I also need to track supply runs and what I've paid Leo.";
+        let why = plan_first(&app, changes, true, true, &c).unwrap();
+        assert!(why.contains("whole plan again"), "{why}");
+        assert!(plan_first(&app, "Yes", true, true, &c).is_none());
+        assert!(plan_first(&app, "Looks right, build it", true, true, &c).is_none());
         let long = "I sell Pokemon cards on eBay and Whatnot. Pricing and listing eats my nights. I want inventory tracked and a reminder on ship days. Dark look, green accent.";
-        assert!(plan_first(&app, long, false, &c).is_some());
+        assert!(plan_first(&app, long, false, false, &c).is_some());
         let task = call("add_task", json!({ "title": "x" }));
-        assert!(plan_first(&task, about, false, &c).is_none());
+        assert!(plan_first(&task, about, false, false, &c).is_none());
     }
 
     #[test]
@@ -12865,6 +13040,58 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         ] {
             assert!(unbacked_app_claims(fine, &s, &[]).is_empty(), "{fine}");
         }
+    }
+
+    #[test]
+    fn one_day_logged_twice_under_another_name_is_caught() {
+        let m = |v: Value| v.as_object().unwrap().clone();
+        let saved = m(
+            json!({"item":"Monday Dec 7 office park lunch","date":"2026-12-07","card_sales":410,"cash_sales":95,"leo_hours":4}),
+        );
+        let again = m(
+            json!({"item":"Monday office park","date":"2026-12-07","card_sales":410,"cash_sales":95,"leo_hours":4,"notes":"Costco"}),
+        );
+        assert!(same_day_same_money(&saved, &again));
+        // Another day, or other amounts, is its own entry.
+        let tue = m(json!({"item":"Tuesday","date":"2026-12-08","card_sales":410,"cash_sales":95}));
+        assert!(!same_day_same_money(&saved, &tue));
+        let other =
+            m(json!({"item":"Monday dinner","date":"2026-12-07","card_sales":200,"cash_sales":95}));
+        assert!(!same_day_same_money(&saved, &other));
+        // One amount alone (two $3 scarves the same day) isn't enough to call it a repeat.
+        let scarf = m(json!({"item":"Scarf","date":"2026-12-07","cost":3}));
+        assert!(!same_day_same_money(&scarf, &scarf.clone()));
+    }
+
+    #[test]
+    fn a_percentage_fee_follows_a_corrected_sale() {
+        let labels: Vec<(String, String)> = [
+            ("card_sales", "Card Sales $"),
+            ("cash_sales", "Cash Sales $"),
+            ("brewery_fee", "Brewery Fee 10%"),
+            ("leo_hours", "Leo Hours"),
+        ]
+        .iter()
+        .map(|(k, l)| (k.to_string(), l.to_string()))
+        .collect();
+        let row =
+            json!({"id":"t1","card_sales":640,"cash_sales":221,"brewery_fee":86.1,"leo_hours":5});
+        let mut changes = serde_json::Map::new();
+        changes.insert("cash_sales".into(), json!(212));
+        follow_percent_fee(&mut changes, &row, &labels);
+        assert_eq!(changes.get("brewery_fee"), Some(&json!(85.2)));
+        // A fee they set by hand (not 10% of anything) stays theirs.
+        let odd =
+            json!({"id":"t2","card_sales":640,"cash_sales":221,"brewery_fee":50,"leo_hours":5});
+        let mut changes = serde_json::Map::new();
+        changes.insert("cash_sales".into(), json!(212));
+        follow_percent_fee(&mut changes, &odd, &labels);
+        assert!(!changes.contains_key("brewery_fee"));
+        // Changing the hours leaves the fee alone.
+        let mut changes = serde_json::Map::new();
+        changes.insert("leo_hours".into(), json!(4));
+        follow_percent_fee(&mut changes, &row, &labels);
+        assert!(!changes.contains_key("brewery_fee"));
     }
 
     #[test]
