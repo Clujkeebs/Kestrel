@@ -1049,6 +1049,7 @@ pub(crate) fn names_not_saved(
     store: &crate::realms::RealmStore,
     ask: &str,
     written: &str,
+    wrote_apps: &[String],
 ) -> Vec<String> {
     let lower = ask.to_lowercase();
     let first = lower.split_whitespace().next().unwrap_or("");
@@ -1088,6 +1089,32 @@ pub(crate) fn names_not_saved(
             .any(|x| x == w)
     };
     let mut out: Vec<String> = Vec::new();
+    // An app their message is about ("Jordan worked 4h" → Pay Jordan, "Costco supplies $62" →
+    // Supplies) that nothing was written to (review 117: hours, a receipt and a $100 payment to
+    // the helper dropped while Jobs was saved).
+    let ask_words: Vec<String> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4)
+        .map(|w| w.trim_end_matches('s').to_string())
+        .collect();
+    const PLAIN: [&str; 14] = [
+        "this", "week", "money", "list", "home", "client", "customer", "contact", "people", "note",
+        "task", "tracker", "today", "month",
+    ];
+    for app in store.apps().unwrap_or_default() {
+        let title = app.title.to_lowercase();
+        if wrote_apps.contains(&title) {
+            continue;
+        }
+        let hit = title
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 4)
+            .map(|w| w.trim_end_matches('s'))
+            .any(|w| !PLAIN.contains(&w) && ask_words.iter().any(|a| a == w));
+        if hit {
+            out.push(format!("the {} app", app.title));
+        }
+    }
     for word in ask.split(|c: char| !c.is_alphanumeric()) {
         let w = word.to_lowercase();
         if word.chars().next().is_some_and(char::is_uppercase)
@@ -2285,10 +2312,25 @@ fn app_data_tool_on(
                 format!("Removed {label}from {} ({} left).", app.title, list.len())
             } else {
                 let id = s("id");
-                let Some(changes) = i.get("changes").and_then(Value::as_object) else {
-                    return Err("`changes` must be an object of field values.".into());
+                // Weaker models send `changes` as a JSON string, or the fields at the top level
+                // (review 117: twelve "`changes` must be an object" failures on one correction).
+                let changes: Option<serde_json::Map<String, Value>> = match i.get("changes") {
+                    Some(Value::Object(m)) => Some(m.clone()),
+                    Some(Value::String(t)) => serde_json::from_str::<Value>(t)
+                        .ok()
+                        .and_then(|v| v.as_object().cloned()),
+                    _ => i.as_object().map(|o| {
+                        o.iter()
+                            .filter(|(k, _)| {
+                                !["app", "id", "changes", "title"].contains(&k.as_str())
+                            })
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect()
+                    }),
                 };
-                let mut changes = changes.clone();
+                let Some(mut changes) = changes.filter(|m| !m.is_empty()) else {
+                    return Err("Say what to change: `changes` is an object like {\"type\": \"Deep\"} with the entry's field keys (read_app shows them).".into());
+                };
                 fit_entry(&mut changes, &app_field_meta(&app.source), today)?;
                 let at = row_at(&list, id).ok_or_else(|| missing_entry(&list, id, &app.title))?;
                 let row = &mut list[at];
@@ -4316,7 +4358,13 @@ fn bad_arithmetic(text: &str) -> Option<(String, String)> {
                     _ => break,
                 }
             }
-            rest = &rest[at + 1..];
+            // Past the whole sum just read: "− $62 − $200 = $288" inside "$550 − $62 − $200
+            // = $288" is not a sum of its own (review 117: "Check: − $62 − $200 = −$262").
+            rest = if terms >= 2 {
+                &rest[(from + used).min(rest.len())..]
+            } else {
+                &rest[at + 1..]
+            };
         }
     }
     None
@@ -4533,7 +4581,7 @@ fn follow_choice_price(
         .iter()
         .filter(|(k, ty, _)| {
             let t = format!("{k} {}", label(k)).to_lowercase();
-            ty == "money"
+            (ty == "money" || ty == "number")
                 && ["price", "rate", "charge", "amount"]
                     .iter()
                     .any(|w| t.contains(w))
@@ -4568,8 +4616,11 @@ fn follow_choice_price(
                 .iter()
                 .rev()
                 .filter(|r| r.get("id") != id.as_ref() || id.is_none())
-                .filter(|r| text(r.get(&k)) == new)
-                .find_map(|r| r.get(p).and_then(Value::as_f64).filter(|n| *n > 0.0));
+                .filter(|r| {
+                    let t = text(r.get(&k));
+                    !t.is_empty() && (t == new || t.starts_with(&new) || new.starts_with(&t))
+                })
+                .find_map(|r| crate::appcalc::number_of(r.get(p)?).filter(|n| *n > 0.0));
             if let Some(n) = usual {
                 if row.get(p).and_then(Value::as_f64) != Some(n) {
                     changes.insert(p.clone(), json!(n));
@@ -8065,7 +8116,7 @@ pub async fn run(
             }
             if let Some((_, right)) = bad_arithmetic(&turn.text) {
                 let note = format!("\n\n_Check: {right}._");
-                if !ctx.unattended {
+                if !ctx.unattended && !text.contains(&note) {
                     events.text(&note);
                     text.push_str(&note);
                 }
@@ -8090,7 +8141,8 @@ pub async fn run(
                     "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
                     unbacked.join(" or ")
                 );
-                if !ctx.unattended {
+                // Said once per reply (review 117: the same line four times).
+                if !ctx.unattended && !text.contains("_Not saved: nothing was written") {
                     events.text(&note);
                     text.push_str(&note);
                 }
@@ -8337,7 +8389,7 @@ pub async fn run(
             let unsaved = if did_tools {
                 ctx.memory
                     .as_ref()
-                    .map(|(store, _)| names_not_saved(store, &latest_ask, &written))
+                    .map(|(store, _)| names_not_saved(store, &latest_ask, &written, &wrote_apps))
                     .unwrap_or_default()
             } else {
                 Vec::new()
@@ -8923,7 +8975,7 @@ pub async fn run(
             let unsaved = ctx
                 .memory
                 .as_ref()
-                .map(|(store, _)| names_not_saved(store, &latest_ask, &written))
+                .map(|(store, _)| names_not_saved(store, &latest_ask, &written, &wrote_apps))
                 .unwrap_or_default();
             if !unsaved.is_empty() {
                 if let Some(r) = results.last_mut() {
@@ -12052,6 +12104,9 @@ export default function Jobs() {
             "{said} / {right}"
         );
         assert!(bad_arithmetic("Profit: $50.50 − $76.75 = −$26.25").is_none());
+        // Review 117: the tail of a right sum isn't a sum of its own.
+        assert!(bad_arithmetic("Profit this week: $550 − $62 − $200 = $288").is_none());
+        assert!(bad_arithmetic("Profit: $550 − $62 = $480").is_some());
         assert!(bad_arithmetic("$100 + $50 = $150 this month").is_none());
         assert!(bad_arithmetic("$220 taken in − $190 costs = $30").is_none());
         assert!(bad_arithmetic("Ana owes $80 - she paid $20 on Dec 3.").is_none());
@@ -12172,7 +12227,7 @@ export default function Jobs() {
         let written = r#"{"app":"Walks","id":"x","changes":{"paid":25}}
 Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert_eq!(
-            names_not_saved(&store, ask, written),
+            names_not_saved(&store, ask, written, &["walks".to_string()]),
             vec!["Daisy".to_string()]
         );
         // Nothing written yet: both are still to save ("Daisy ✓ recorded" with nothing saved).
@@ -12180,12 +12235,41 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             names_not_saved(
                 &store,
                 "And Daisy's Wednesday walk too: $40 cash, paid.",
-                ""
+                "",
+                &[]
             ),
-            vec!["Daisy".to_string()]
+            vec!["the Walks app".to_string(), "Daisy".to_string()]
         );
         // A question changes nothing.
-        assert!(names_not_saved(&store, "What does Daisy owe?", "").is_empty());
+        assert!(names_not_saved(&store, "What does Daisy owe?", "", &[]).is_empty());
+        // Review 117: the helper's pay and a receipt dropped while the jobs were saved.
+        let pay = r#"export default function W() { return <Tracker storageKey="pay" fields={[{key:"date",label:"Date",type:"date"},{key:"hours",label:"Hours",type:"number"}]} />; }"#;
+        store
+            .save_app("PayJordan", "Pay Jordan", "", pay, "p")
+            .unwrap();
+        let sup = r#"export default function W() { return <Tracker storageKey="sup" fields={[{key:"store",label:"Store"},{key:"amount",label:"Amount",type:"money"}]} />; }"#;
+        store
+            .save_app("Supplies", "Supplies", "", sup, "s")
+            .unwrap();
+        let week = "Mon Dec 7 Lindqvist deep clean $220 paid Zelle, Jordan worked 4h; Costco supplies $62 Dec 7.";
+        assert_eq!(
+            {
+                let mut v = names_not_saved(&store, week, "", &["walks".to_string()]);
+                v.sort();
+                v
+            },
+            vec![
+                "the Pay Jordan app".to_string(),
+                "the Supplies app".to_string()
+            ]
+        );
+        assert!(names_not_saved(
+            &store,
+            week,
+            "",
+            &["walks".into(), "pay jordan".into(), "supplies".into()]
+        )
+        .is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -12231,6 +12315,21 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             .find(|r| r["dog"] == "Bella")
             .unwrap();
         assert_eq!(bella["price"], json!(20));
+        // Review 117: `changes` sent as a JSON string, or the fields at the top level.
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "id": id, "changes": "{\"walk_type\": \"Hour\"}" }),
+        )
+        .unwrap();
+        assert!(out.contains("Hour") && out.contains("$40"), "{out}");
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "id": id, "paid": 40 }),
+        )
+        .unwrap();
+        assert!(out.contains("$40"), "{out}");
     }
 
     #[test]

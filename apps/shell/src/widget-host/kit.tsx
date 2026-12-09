@@ -385,7 +385,7 @@ export function Tabs({ value, onChange, options }: { value: string; onChange: (v
           type="button"
           onClick={() => onChange(o)}
           className={cx(
-            "h-7 rounded-[7px] px-3 text-[12px] shadow-none [@media(pointer:coarse)]:h-10",
+            "h-7 rounded-[7px] px-3 text-[12px] shadow-none [@media(pointer:coarse)]:h-11",
             o === value ? "bg-white/[0.1] text-ink" : "bg-transparent text-mute hover:text-ink",
           )}
         >
