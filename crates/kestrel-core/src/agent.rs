@@ -1394,6 +1394,82 @@ fn row_at(list: &[Value], id: &str) -> Option<usize> {
     (hits.len() == 1).then(|| hits[0])
 }
 
+/// One save that gives the same person (or pet) a finished visit and a called-off one on the
+/// same day: a no-show became a cancelled row and an invented "Done" groom owing $85
+/// (review 107). The reason, or None.
+fn same_day_clash(input: &Value) -> Option<String> {
+    let rows: Vec<&serde_json::Map<String, Value>> = input
+        .get("item")
+        .into_iter()
+        .chain(
+            input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let kind = |o: &serde_json::Map<String, Value>| -> Option<bool> {
+        o.values().filter_map(Value::as_str).find_map(|t| {
+            let t = t.trim().to_lowercase();
+            if t.contains("cancel")
+                || t.contains("no-show")
+                || t.contains("no show")
+                || t == "noshow"
+            {
+                Some(false)
+            } else if matches!(t.as_str(), "done" | "completed" | "complete" | "finished") {
+                Some(true)
+            } else {
+                None
+            }
+        })
+    };
+    let day = |o: &serde_json::Map<String, Value>| {
+        o.iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                k.contains("date") && !k.contains("paid") && !k.contains("due")
+            })
+            .filter_map(|(_, v)| v.as_str())
+            .find(|t| t.len() >= 10 && t.as_bytes()[4] == b'-')
+            .map(|t| t[..10].to_string())
+    };
+    for (n, a) in rows.iter().enumerate() {
+        let (Some(name), Some(d), Some(done)) = (entry_name(a), day(a), kind(a)) else {
+            continue;
+        };
+        for b in &rows[n + 1..] {
+            if entry_name(b).as_deref() == Some(name.as_str())
+                && day(b).as_deref() == Some(d.as_str())
+                && kind(b) == Some(!done)
+            {
+                return Some(format!(
+                    "Not saved: {name} has a finished entry and a called-off one on the same day. A no-show or cancellation is one entry (its fee on it), not a visit as well. Save only what they said happened. Nothing was changed."
+                ));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn a_no_show_is_not_also_a_groom() {
+    let input = serde_json::json!({"app": "Grooming Log", "items": [
+        {"dog": "Luna", "date": "2026-12-08", "service": "Full groom", "status": "Cancelled", "noShowFee": 25},
+        {"dog": "Luna", "date": "2026-12-08", "service": "Full groom", "status": "Done"},
+        {"dog": "Max", "date": "2026-12-08", "service": "Full groom", "status": "Done"}
+    ]});
+    assert!(same_day_clash(&input).unwrap().contains("Luna"));
+    let ok = serde_json::json!({"items": [
+        {"dog": "Biscuit", "date": "2026-12-07", "service": "Full groom", "status": "Done"},
+        {"dog": "Biscuit", "date": "2026-12-07", "service": "Nail trim", "status": "Done"}
+    ]});
+    assert!(same_day_clash(&ok).is_none());
+}
+
 fn existing_row(
     store: &crate::realms::RealmStore,
     app: &str,
@@ -5835,6 +5911,11 @@ async fn execute(
                             }
                         }
                     }
+                }
+            }
+            if call.name == "add_to_app" {
+                if let Some(why) = same_day_clash(&checked) {
+                    return Err(why);
                 }
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
