@@ -27,7 +27,7 @@ fn calcs(source: &str) -> Vec<Calc> {
         let Some(arrow) = rest.find("=>") else {
             continue;
         };
-        // "(r) =>" or "r =>", after an optional ":".
+        // "(r) =>", "r =>" or "(r: any) =>", after an optional ":".
         let head = rest[..arrow]
             .trim()
             .trim_start_matches(':')
@@ -36,6 +36,7 @@ fn calcs(source: &str) -> Vec<Calc> {
             .trim_end()
             .trim_end_matches(')')
             .trim();
+        let head = head.split(':').next().unwrap_or("").trim();
         if head.is_empty() || !head.chars().all(|c| c.is_alphanumeric() || c == '_') {
             continue;
         }
@@ -60,13 +61,112 @@ fn calcs(source: &str) -> Vec<Calc> {
         if out.iter().any(|c| c.key == key) {
             continue;
         }
+        let body = body[..end].trim();
+        // A block of `if (…) return …;` lines and a last `return …;` reads as one expression
+        // (review 107: a groomer's prices and balances were never worked out on the server).
+        let body = if body.starts_with('{') {
+            // Anything else stays as written, so `uncomputable` sends it back.
+            block_expr(body).unwrap_or_else(|| body.to_string())
+        } else {
+            body.to_string()
+        };
         out.push(Calc {
             key,
             arg: head.to_string(),
-            body: body[..end].trim().to_string(),
+            body,
         });
     }
     out
+}
+
+/// The text up to the bracket that closes the one `t` starts with, and what follows it.
+fn balanced(t: &str) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for (i, c) in t.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' | '`' => quote = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&t[1..i], &t[i + 1..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// An expression up to the `;` (or the end) at its own level, and what follows it.
+fn until_semi(t: &str) -> (&str, &str) {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for (i, c) in t.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' | '`' => quote = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ';' if depth == 0 => return (&t[..i], &t[i + 1..]),
+            _ => {}
+        }
+    }
+    (t, "")
+}
+
+/// `{ if (a) return x; if (b) { return y; } return z; }` → `(a) ? (x) : ((b) ? (y) : (z))`.
+/// None for anything else (a variable, a loop): that formula is left to the app.
+fn block_expr(block: &str) -> Option<String> {
+    let (inner, _) = balanced(block.trim())?;
+    let mut rest = inner.trim();
+    let mut branches: Vec<(String, String)> = Vec::new();
+    let mut last: Option<String> = None;
+    while !rest.is_empty() {
+        if last.is_some() {
+            return None;
+        }
+        if let Some(after) = rest.strip_prefix("if") {
+            let after = after.trim_start();
+            if !after.starts_with('(') {
+                return None;
+            }
+            let (cond, after) = balanced(after)?;
+            let after = after.trim_start();
+            let (value, after) = if after.starts_with('{') {
+                let (b, a) = balanced(after)?;
+                (block_expr(&format!("{{{b}}}"))?, a)
+            } else {
+                let stmt = after.strip_prefix("return")?;
+                let (e, a) = until_semi(stmt);
+                (e.trim().to_string(), a)
+            };
+            branches.push((cond.trim().to_string(), value));
+            rest = after.trim_start().trim_start_matches(';').trim_start();
+        } else {
+            let stmt = rest.strip_prefix("return")?;
+            let (e, a) = until_semi(stmt);
+            last = Some(e.trim().to_string());
+            rest = a.trim();
+        }
+    }
+    let mut out = last.unwrap_or_else(|| "\"\"".into());
+    for (cond, value) in branches.into_iter().rev() {
+        out = format!("({cond}) ? ({value}) : ({out})");
+    }
+    Some(out)
 }
 
 fn quoted_after(text: &str, word: &str) -> Option<String> {
@@ -2158,7 +2258,12 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
     if defs.is_empty() {
         return Vec::new();
     }
-    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(rows_json) else {
+    // Worked-out fields filled in first, as the app shows them (review 107: "Sessions left 0"
+    // saved while the app showed 2).
+    let filled = fill(source, rows_json);
+    let Ok(Value::Array(rows)) =
+        serde_json::from_str::<Value>(filled.as_deref().unwrap_or(rows_json))
+    else {
         return Vec::new();
     };
     let rows: Vec<&serde_json::Map<String, Value>> =
@@ -2653,7 +2758,12 @@ pub fn owes_nothing(row: &serde_json::Map<String, Value>) -> bool {
         ),
         Value::Bool(true) => {
             let k = k.to_lowercase();
-            !amount_paid && k.contains("paid") && !k.contains("deposit") && !k.contains("part")
+            (!amount_paid && k.contains("paid") && !k.contains("deposit") && !k.contains("part"))
+                // Drawn from a prepaid pack: the pack's price is the money (review 107:
+                // Coco's pack groom read "Owed $85").
+                || ["package", "prepaid", "bundle", "frompack", "from_pack", "packsession"]
+                    .iter()
+                    .any(|w| k.contains(w))
         }
         _ => false,
     })
@@ -2837,6 +2947,117 @@ mod tests {
             profit_formula_problem(&gated).is_some(),
             "a paid tick still can't gate profit"
         );
+    }
+
+    #[test]
+    fn typed_block_formulas_are_worked_out_and_pack_grooms_owe_nothing() {
+        // Review 107: "(r: any) => { if …; return … }" was never read, so Owed and
+        // "Sessions left" disagreed everywhere.
+        let groom = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function GroomingLog() {
+  return (
+    <Tracker
+      storageKey="grooms"
+      title="Grooming Log"
+      itemName="groom"
+      fields={[
+        { key: "dog", label: "Dog", required: true, type: "text" },
+        { key: "date", label: "Date", required: true, type: "date" },
+        { key: "time", label: "Time", type: "text" },
+        {
+          key: "service",
+          label: "Service",
+          type: "select",
+          options: ["Bath & tidy", "Full groom", "Nail trim"]
+        },
+        {
+          key: "price",
+          label: "Price",
+          type: "money",
+          compute: (r: any) => {
+            if (r.service === "Bath & tidy") return 55;
+            if (r.service === "Full groom") return 85;
+            if (r.service === "Nail trim") return 15;
+            return "";
+          }
+        },
+        { key: "packageSession", label: "Package session", type: "checkbox" },
+        { key: "deposit", label: "Deposit paid", type: "money" },
+        { key: "amountPaid", label: "Amount paid", type: "money" },
+        { key: "paid", label: "Paid", type: "checkbox" },
+        { key: "datePaid", label: "Date paid", type: "date" },
+        { key: "noShowFee", label: "No-show fee", type: "money" },
+        {
+          key: "status",
+          label: "Status",
+          type: "select",
+          options: ["Booked", "Done", "Cancelled"]
+        },
+        {
+          key: "owed",
+          label: "Owed",
+          type: "money",
+          compute: (r: any) => {
+            if (r.status === "Cancelled") return Math.max(0, r.noShowFee || 0);
+            return Math.max(0, (r.price || 0) - (r.deposit || 0) - (r.amountPaid || 0));
+          }
+        }
+      ]}
+      totals={[
+        { label: "Owed", sum: "owed" },
+        { label: "Taken in", sum: "amountPaid" }
+      ]}
+    />
+  );
+}"#;
+        let rows = r#"[{"amountPaid": 0, "createdAt": 1796794224380, "date": "2026-12-11", "deposit": 0, "dog": "Daisy", "id": "e03493ec", "noShowFee": 0, "packageSession": false, "paid": false, "service": "Full groom", "status": "Booked", "time": "2pm"}, {"amountPaid": 0, "createdAt": 1796794220811, "date": "2026-12-10", "deposit": 0, "dog": "Rocky", "id": "8dfae72e", "noShowFee": 0, "packageSession": false, "paid": false, "service": "Bath & tidy", "status": "Booked", "time": "10am"}, {"amountPaid": 85, "createdAt": 1796793762659, "date": "2026-12-07", "datePaid": "2026-12-07", "deposit": 0, "dog": "Biscuit", "id": "66200277", "noShowFee": 0, "packageSession": false, "paid": true, "service": "Full groom", "status": "Done"}, {"amountPaid": 15, "createdAt": 1796793762658, "date": "2026-12-07", "datePaid": "2026-12-07", "deposit": 0, "dog": "Biscuit", "id": "068f5c36", "noShowFee": 0, "packageSession": false, "paid": true, "service": "Nail trim", "status": "Done"}, {"amountPaid": 55, "createdAt": 1796793762657, "date": "2026-12-07", "datePaid": "2026-12-07", "deposit": 0, "dog": "Pepper", "id": "4f97675f", "noShowFee": 0, "packageSession": false, "paid": true, "service": "Bath & tidy", "status": "Done"}, {"amountPaid": 85, "createdAt": 1796793762656, "date": "2026-12-08", "datePaid": "2026-12-09", "deposit": 0, "dog": "Max", "id": "234abd05", "noShowFee": 0, "packageSession": false, "paid": true, "service": "Full groom", "status": "Done"}, {"amountPaid": 0, "createdAt": 1796793762655, "date": "2026-12-08", "deposit": 0, "dog": "Luna", "id": "a2774c0b", "noShowFee": 25, "packageSession": false, "paid": false, "service": "Full groom", "status": "Cancelled"}, {"amountPaid": 0, "createdAt": 1796793762653, "date": "2026-12-09", "deposit": 0, "dog": "Coco", "id": "36ab135e", "noShowFee": 0, "packageSession": true, "paid": false, "service": "Full groom", "status": "Done"}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let t = totals(groom, rows, today);
+        assert_eq!(t[0], ("Owed".into(), "$25.00".into()), "{t:?}");
+        let filled: Value = serde_json::from_str(&fill(groom, rows).unwrap()).unwrap();
+        let coco = filled
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["dog"] == "Coco")
+            .unwrap();
+        assert_eq!(coco["price"], 85);
+        assert_eq!(coco["owed"], 0, "drawn from the pack");
+        let packs = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function Packages() {
+  return (
+    <Tracker
+      storageKey="packs"
+      title="Packages"
+      itemName="pack"
+      fields={[
+        { key: "owner", label: "Owner", required: true, type: "text" },
+        { key: "dog", label: "Dog", type: "text" },
+        { key: "sessionsBought", label: "Sessions bought", type: "number" },
+        { key: "sessionsUsed", label: "Sessions used", type: "number" },
+        {
+          key: "sessionsLeft",
+          label: "Sessions left",
+          type: "number",
+          compute: (r: any) => Math.max(0, (r.sessionsBought || 0) - (r.sessionsUsed || 0))
+        },
+        { key: "price", label: "Pack price", type: "money" },
+        { key: "amountPaid", label: "Amount paid", type: "money" },
+        { key: "paidOn", label: "Date paid", type: "date" }
+      ]}
+      totals={[
+        { label: "Sessions left", sum: "sessionsLeft" },
+        { label: "Taken in", sum: "amountPaid" }
+      ]}
+    />
+  );
+}"#;
+        let t = totals(
+            packs,
+            r#"[{"owner":"Kim Bell","sessionsBought":3,"sessionsUsed":1,"price":240,"amountPaid":240}]"#,
+            today,
+        );
+        assert_eq!(t[0], ("Sessions left".into(), "2".into()), "{t:?}");
     }
 
     #[test]

@@ -635,7 +635,9 @@ export function owesNothing(row: Record<string, unknown>): boolean {
       ? /^(paid|paid in full|fully paid|cancell?ed|declined|quote|quoted|estimate|quote sent|not booked|inquiry|enquiry|lead|package|prepaid|package session|comp|free)$/i.test(
           v.trim(),
         )
-      : v === true && !amountPaid && /paid/i.test(k) && !/deposit|part/i.test(k),
+      : v === true &&
+        // Drawn from a prepaid pack: the pack's price is the money (appcalc::owes_nothing).
+        ((!amountPaid && /paid/i.test(k) && !/deposit|part/i.test(k)) || /package|prepaid|bundle|frompack|from_pack|packsession/i.test(k)),
   );
 }
 

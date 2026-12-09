@@ -856,6 +856,31 @@ mod tests {
     }
 
     #[test]
+    fn a_booked_groom_is_named_for_the_dog() {
+        // Review 107: bookings made "Full groom — Full groom" beside the agent's own task.
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function G() { return <Tracker storageKey="grooms" fields={[{key:"dog",label:"Dog"},{key:"date",label:"Date",type:"date"},{key:"service",label:"Service",type:"select",options:["Bath & tidy","Full groom"]},{key:"status",type:"select",options:["Booked","Done"]}]} />; }"#;
+        s.save_app("GroomingLog", "Grooming Log", "", src, "g")
+            .unwrap();
+        let day = (s.zone().now_wall().date() + chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        s.set_app_data("GroomingLog", "grooms", Some("[]")).unwrap();
+        let one = format!(
+            r#"[{{"id":"r1","dog":"Rocky","date":"{day}","service":"Bath & tidy","status":"Booked"}}]"#
+        );
+        s.set_app_data("GroomingLog", "grooms", Some(&one)).unwrap();
+        let titles: Vec<String> = s
+            .tasks(0)
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.done_at.is_none())
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(titles, vec!["Rocky — Bath & tidy".to_string()]);
+    }
+
+    #[test]
     fn a_part_paid_job_added_with_the_form_gets_a_collect_to_do() {
         // Review 106: Ana Ruiz, added with the form, owed $48 and Today said nothing.
         let s = RealmStore::in_memory().unwrap();

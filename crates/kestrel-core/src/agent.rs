@@ -844,6 +844,10 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
         "guest",
         "family",
         "pet",
+        "dog",
+        "cat",
+        "horse",
+        "animal",
         "cafe",
         "café",
         "business",
@@ -1226,6 +1230,8 @@ pub(crate) fn add_booked_tasks(
                 .and_then(|(_, v)| v.as_str())
                 .map(str::trim)
                 .filter(|v| !v.is_empty() && v.len() <= 40)
+                // Never "Full groom — Full groom" (review 107).
+                .filter(|v| !v.eq_ignore_ascii_case(name.trim()))
         });
         // No kind kept on the row: the app's own noun ("Sessions" → "session"), so a task is
         // never a bare "Ben Ortiz" (review 88).
