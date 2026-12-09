@@ -1642,6 +1642,42 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
     None
 }
 
+/// A total that adds up a tick box ("Pack paid" summing `packPaid`): it shows 1 in one place
+/// and $0.00 in another, never the money (review 109: "Pack paid $0.00" with $200 paid).
+pub fn sums_a_tick_box(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    for d in objects_after(source, "totals") {
+        let Some(key) = quoted_after(&d, "sum") else {
+            continue;
+        };
+        let Some(f) = fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(key.as_str()))
+        else {
+            continue;
+        };
+        if !f.contains("checkbox") {
+            continue;
+        }
+        let label = quoted_after(&d, "label").unwrap_or_else(|| key.clone());
+        // The money the tick is about: a money field sharing its first word (packPaid → packPrice).
+        let stem: String = key
+            .chars()
+            .take_while(|c| c.is_lowercase())
+            .collect::<String>();
+        let money = fields
+            .iter()
+            .filter(|g| g.contains("money"))
+            .filter_map(|g| quoted_after(g, "key"))
+            .find(|k| stem.len() >= 3 && k.starts_with(&stem) && *k != key)
+            .unwrap_or_else(|| "price".into());
+        return Some(format!(
+            "Not saved: the \"{label}\" total adds up the tick box \"{key}\", so it shows 1 or $0.00, never the money. For the money paid write {{label:\"{label}\", sum:\"{money}\", where:{{ {key}: true }}}}; to count ticked rows write {{label:\"{label}\", count: true, where:{{ {key}: true }}}}. Keep every other field and total as it was."
+        ));
+    }
+    None
+}
+
 /// A worked-out field Kestrel can't work out itself (a block body with `const`/`if`/`return`,
 /// or a call it doesn't know): the app would show one number while widgets and agents, which
 /// read Kestrel's own calculation, show another. `Some(reason)` naming the field.
@@ -2864,6 +2900,18 @@ mod tests {
     use super::*;
 
     const SRC: &str = r#"<Tracker fields={[{key:"name",label:"Client"},{key:"price",type:"money"},{key:"paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - (r.paid || 0)},{key:"left",label:"Sessions left",compute: r => Number(r.bought) - Number(r.used)},{ key: 'profit', compute: (r) => r.price !== "" && r.cost !== "" ? r.price - r.cost : "" },{key:"tag",compute:(r)=>r.name.toUpperCase()}]} />"#;
+
+    #[test]
+    fn a_total_never_adds_up_a_tick_box() {
+        let bad = "<Tracker fields={[{key:'name',label:'Name'},{key:'packPrice',label:'Pack price',type:'money'},{key:'packPaid',label:'Pack paid',type:'checkbox'}]} totals={[{label:'Pack price',sum:'packPrice'},{label:'Pack paid',sum:'packPaid'}]} />";
+        let why = sums_a_tick_box(bad).unwrap();
+        assert!(
+            why.contains("sum:\"packPrice\", where:{ packPaid: true }"),
+            "{why}"
+        );
+        let good = bad.replace("sum:'packPaid'", "sum:'packPrice',where:{packPaid:true}");
+        assert!(sums_a_tick_box(&good).is_none());
+    }
 
     #[test]
     fn an_invoiced_tick_holds_owed_with_deposits_and_due_dates() {

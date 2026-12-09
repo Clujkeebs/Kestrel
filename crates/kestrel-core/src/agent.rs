@@ -386,6 +386,32 @@ fn looks_made_up(i: &Value) -> bool {
                 "test" | "sample" | "example" | "demo" | "placeholder" | "dummy" | "lorem"
             )
         })
+    }) || looks_placeholder(i)
+}
+
+/// A stand-in row ("Temp", "placeholder", "dummy") never belongs in their apps, even while
+/// they watch (review 109: a "Temp" booking added to get past a refusal raised Owed and left
+/// "Collect $22 from Temp" on Today, three times over).
+fn looks_placeholder(i: &Value) -> bool {
+    fn strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.to_lowercase()),
+            Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for k in ["item", "items"] {
+        if let Some(v) = i.get(k) {
+            strings(v, &mut all);
+        }
+    }
+    all.iter().any(|s| {
+        let s = s.trim();
+        matches!(s, "temp" | "tmp" | "temp row" | "xxx" | "asdf")
+            || s.split(|c: char| !c.is_alphanumeric())
+                .any(|w| matches!(w, "placeholder" | "dummy" | "lorem"))
     })
 }
 
@@ -480,8 +506,11 @@ fn import_rows(csv: &str, columns: &serde_json::Map<String, Value>) -> Result<Ve
 /// The fields a Tracker app declares (`key` and `label`), from its source. Empty for apps
 /// written by hand, which keep whatever shape their code expects.
 pub(crate) fn app_field_keys(source: &str) -> Vec<(String, String)> {
+    // `{key:'client',label:'Client'}` is the same list: read it with double quotes
+    // (review 109: single quotes read as "no fields", so widgets and entries were refused).
+    let source = &double_quoted(source);
     let mut out = Vec::new();
-    let mut rest = source;
+    let mut rest = source.as_str();
     while let Some(at) = rest.find("\"key\"").or_else(|| rest.find("key:")) {
         let after = &rest[at..];
         let val = |s: &str| -> Option<String> {
@@ -514,10 +543,71 @@ pub(crate) fn app_field_keys(source: &str) -> Vec<(String, String)> {
     }
 }
 
+/// The source with its single-quoted strings written in double quotes, for reading an app's
+/// field and total lists ('30-minute walk' → "30-minute walk"). Double-quoted strings,
+/// template strings and comments are left as they are. Only used when a field list is
+/// single-quoted.
+fn double_quoted(source: &str) -> String {
+    let squeezed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    if !squeezed.contains("key:'") && !squeezed.contains("'key':") {
+        return source.to_string();
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' | '`' => {
+                out.push(c);
+                while let Some(d) = chars.next() {
+                    out.push(d);
+                    if d == '\\' {
+                        if let Some(e) = chars.next() {
+                            out.push(e);
+                        }
+                    } else if d == c {
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                out.push(c);
+                for d in chars.by_ref() {
+                    out.push(d);
+                    if d == '\n' {
+                        break;
+                    }
+                }
+            }
+            '\'' => {
+                out.push('"');
+                while let Some(d) = chars.next() {
+                    match d {
+                        '\\' => match chars.next() {
+                            Some('\'') => out.push('\''),
+                            Some(e) => {
+                                out.push('\\');
+                                out.push(e);
+                            }
+                            None => {}
+                        },
+                        '"' => out.push_str("\\\""),
+                        '\'' | '\n' => break,
+                        _ => out.push(d),
+                    }
+                }
+                out.push('"');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// A Tracker field's type and its fixed choices, read from the app's source:
 /// key → (type, options). Only fields that declare them are listed.
 fn app_field_meta(source: &str) -> Vec<(String, String, Vec<String>)> {
     let keys: Vec<String> = app_field_keys(source).into_iter().map(|(k, _)| k).collect();
+    let source = &double_quoted(source);
     let mut out = Vec::new();
     for k in keys {
         // The field's own object: from its "key" to the closing brace of that object.
@@ -525,6 +615,7 @@ fn app_field_meta(source: &str) -> Vec<(String, String, Vec<String>)> {
             .find(&format!("\"key\": \"{k}\""))
             .or_else(|| source.find(&format!("key: \"{k}\"")))
             .or_else(|| source.find(&format!("\"key\":\"{k}\"")))
+            .or_else(|| source.find(&format!("key:\"{k}\"")))
         else {
             continue;
         };
@@ -1793,9 +1884,24 @@ fn app_data_tool_on(
                     .or_else(|| i.get("items"))
                     .and_then(Value::as_array)
                     .cloned();
+                // Entries sent as JSON text (`"items": "[{…}]"`, `"item": "{…}"`) are the same
+                // entries (review 109: "Each entry must be an object" until it gave up).
+                let as_json = |v: &Value| {
+                    v.as_str()
+                        .and_then(|t| serde_json::from_str::<Value>(t.trim()).ok())
+                        .unwrap_or_else(|| v.clone())
+                };
+                let many = many.or_else(|| {
+                    i.get("items")
+                        .map(as_json)
+                        .and_then(|v| v.as_array().cloned())
+                });
                 let items: Vec<Value> = match (many, i.get("item")) {
-                    (Some(v), _) => v,
-                    (None, Some(one)) => vec![one.clone()],
+                    (Some(v), _) => v.iter().map(as_json).collect(),
+                    (None, Some(one)) => match as_json(one) {
+                        Value::Array(v) => v,
+                        one => vec![one],
+                    },
                     _ => return Err("`item` must be an object of field values.".into()),
                 };
                 // A total or summary isn't an entry: the app adds up its own rows, so a
@@ -1841,7 +1947,13 @@ fn app_data_tool_on(
                 let mut skipped: Vec<String> = Vec::new();
                 for (n, it) in items.iter().enumerate() {
                     let Some(obj) = it.as_object() else {
-                        return Err("Each entry must be an object of field values.".into());
+                        return Err(format!(
+                            "Each entry must be an object of field values, like {{\"{}\": …}}.",
+                            app_field_keys(&app.source)
+                                .first()
+                                .map(|(k, _)| k.as_str())
+                                .unwrap_or("name")
+                        ));
                     };
                     let mut obj = obj.clone();
                     // A file's rows keep what they say; what an agent writes must fit the app.
@@ -2732,7 +2844,13 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
                 )
             });
         };
-        keys.extend(app_field_keys(&app.source).into_iter().map(|(k, _)| k));
+        let found = app_field_keys(&app.source);
+        // Fields Kestrel can't read from the app's code: it can't say any are wrong, and
+        // "Its fields are: ." sent the model making up rows to "register" them (review 109).
+        if found.is_empty() {
+            return None;
+        }
+        keys.extend(found.into_iter().map(|(k, _)| k));
         apps.push(app.title);
     }
     if apps.is_empty() {
@@ -5871,6 +5989,7 @@ async fn execute(
             if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
                 .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
+                .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
@@ -5910,6 +6029,9 @@ async fn execute(
             // Nobody's watching: their apps hold real numbers, so no test or sample rows.
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
+            }
+            if call.name == "add_to_app" && looks_placeholder(i) {
+                return Err("Not added: their apps hold only real entries, never a temp or placeholder row. Nothing needs a row to exist first: an empty app already has its fields (read_app lists them) and widgets can be built on it. Save only what they told you.".into());
             }
             // Nobody's watching: whether someone has paid is theirs to say. A routine or a run
             // on its own never marks money paid or unpaid (one reset a month of payments, another
@@ -12407,6 +12529,66 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         );
         assert_eq!(k[0].1, "Item");
         assert!(app_field_keys("export default function X() { return null; }").is_empty());
+    }
+
+    #[tokio::test]
+    async fn single_quoted_apps_have_fields_and_take_entries_and_widgets() {
+        let src = "import { Tracker } from '@kestrel/widget-sdk';\nexport default function Bookings() {\n  return <Tracker storageKey='bookings' title='Bookings' fields={[\n    {key:'client',label:'Client',required:true,type:'text'},\n    {key:'service',label:'Service',type:'select',options:['30-minute walk','60-minute walk','Overnight pet-sit']},\n    {key:'price',label:'Price',type:'money'},\n    {key:'date',label:'Date',type:'date'},\n    {key:'notes',label:\"Pet's name\",type:'note'},\n    {key:'owed',label:'Owed',type:'money',compute:(r)=>r.status==='Cancelled' ? 0 : (r.price||0)}\n  ]} totals={[{label:'Owed',sum:'owed'}]} />;\n}";
+        let keys = app_field_keys(src);
+        assert_eq!(
+            keys.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["client", "service", "price", "date", "notes", "owed"]
+        );
+        assert_eq!(keys[4].1, "Pet's name");
+        let meta = app_field_meta(src);
+        let service = meta.iter().find(|m| m.0 == "service").unwrap();
+        assert_eq!(service.1, "select");
+        assert_eq!(service.2.len(), 3, "{meta:?}");
+        assert_eq!(double_quoted("const a = \"x\";"), "const a = \"x\";");
+
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let (store, _) = c.memory.clone().unwrap();
+        store
+            .save_app("Bookings", "Bookings", "", src, "p")
+            .unwrap();
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        // A widget on the empty app is built: nothing needs a row first.
+        let w = "import { WidgetCard, WidgetTitle, ItemRow, useAppData } from \"@kestrel/widget-sdk\";\nexport default function Coming() { const rows = useAppData(\"Bookings\", \"bookings\", []); return <WidgetCard><WidgetTitle>Coming up</WidgetTitle>{rows.map((r) => <ItemRow key={r.id} title={r.notes} detail={r.client} value={r.price} />)}</WidgetCard>; }";
+        let (out, err) = handle_call(
+            &call("create_widget", json!({ "name": "Coming", "source": w })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        // A stand-in row is refused.
+        let (out, err) = handle_call(
+            &call(
+                "add_to_app",
+                json!({ "app": "Bookings", "item": { "client": "Temp", "price": 22 } }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("placeholder"), "{out}");
+        // Entries sent as JSON text are saved like any others.
+        let (out, err) = handle_call(
+            &call(
+                "add_to_app",
+                json!({ "app": "Bookings", "items": "[{\"client\": \"the Nguyens\", \"service\": \"30-minute walk\", \"price\": 22, \"notes\": \"Mochi\"}]" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert!(store.app_data("Bookings").unwrap()["bookings"].contains("Mochi"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

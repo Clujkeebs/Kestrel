@@ -939,7 +939,7 @@ mod tests {
             .tasks(0)
             .unwrap()
             .into_iter()
-            .find(|t| t.title.contains("Okafor"))
+            .find(|t| t.title.contains("Okafor") && t.title.starts_with("Collect"))
             .unwrap();
         assert_eq!(okafor.title, "Collect $60 from Mrs. Okafor");
         let other = format!(

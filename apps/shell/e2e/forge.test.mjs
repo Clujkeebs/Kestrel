@@ -195,3 +195,43 @@ test("A no-show owes its fee: the app's Owed total and its row agree with Kestre
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Adding a visit: its service fills the price and fee, and paying it in full ticks Paid", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const source = [
+      'import { Tracker } from "@kestrel/widget-sdk";',
+      "export default function Walks() {",
+      "  return <Tracker storageKey='walks' title='Walks' itemName='walk' fields={[{key:'client',label:'Client',required:true},{key:'service',label:'Service',type:'select',options:['30-minute walk','60-minute walk']},{key:'date',label:'Date',type:'date'},{key:'price',label:'Price',type:'money'},{key:'fee',label:'Booking-app fee',type:'money'},{key:'amountPaid',label:'Amount paid',type:'money'},{key:'paid',label:'Paid',type:'checkbox'},{key:'paidOn',label:'Date paid',type:'date'}]} />;",
+      "}",
+    ].join("\n");
+    db.apps = [{ name: "Walks", title: "Walks", blurb: "", source, prompt: "", version: 1, updatedAt: Date.now() }];
+    const rows = [{ id: "a", createdAt: 1, client: "Hall family", service: "60-minute walk", date: "2026-01-05", price: 35, fee: 4, amountPaid: 35, paid: true, paidOn: "2026-01-05" }];
+    db.appData = { Walks: { walks: JSON.stringify(rows) } };
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(1100);
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("walks");
+  await page.keyboard.press("Enter");
+  const frame = page.frameLocator('iframe[title="Walks app"]');
+  await frame.getByRole("button", { name: "+ Add walk" }).click();
+  await frame.getByLabel("Client").fill("Ms. Park");
+  await frame.getByLabel("Service").first().selectOption("60-minute walk");
+  assert.equal(await frame.getByLabel("Price").inputValue(), "35");
+  assert.equal(await frame.getByLabel("Booking-app fee").inputValue(), "4");
+  assert.equal(await frame.getByLabel("Amount paid").inputValue(), "");
+  await frame.getByLabel("Amount paid").fill("35");
+  await frame.getByRole("button", { name: "Add walk", exact: true }).click();
+  await frame.getByText("Ms. Park").first().waitFor();
+  await page.waitForTimeout(400);
+  const saved = await page.evaluate(() => JSON.parse(JSON.parse(sessionStorage.getItem("__fakeRealmDb")).appData.Walks.walks));
+  const park = saved.find((r) => r.client === "Ms. Park");
+  assert.equal(park.price, 35);
+  assert.equal(park.paid, true);
+  assert.match(park.paidOn, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

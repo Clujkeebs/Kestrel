@@ -1234,6 +1234,47 @@ export function Tracker({
     return picked.length.toLocaleString();
   };
 
+  // Picking a choice in the form ("60-minute walk") fills the money fields still empty from the
+  // last entry with that choice: its price and fee are known (review 109 retyped $35 and $4).
+  const fillFrom = (d: Record<string, unknown>, k: string, v: unknown): Record<string, unknown> => {
+    const next = { ...d, [k]: v };
+    const f = fields.find((x) => x.key === k);
+    if (f?.type !== "select" || v === "" || v == null) return next;
+    const last = [...rows].filter((r) => sameValue(r[k], v)).sort((a, b) => num(b.createdAt) - num(a.createdAt))[0];
+    if (!last) return next;
+    for (const m of fields) {
+      if (m.compute || (m.type !== "money" && m.type !== "number")) continue;
+      // What was paid differs per visit; only what it costs carries over.
+      if (/paid|deposit|tip|owed|balance|taken/i.test(`${m.key} ${m.label}`)) continue;
+      if (next[m.key] !== "" && next[m.key] != null) continue;
+      if (last[m.key] === "" || last[m.key] == null || num(last[m.key]) === 0) continue;
+      next[m.key] = String(last[m.key]);
+    }
+    return next;
+  };
+  // An amount paid that covers the price ticks Paid (review 109: $35 of $35 saved "not paid").
+  const paidInFull = (clean: Record<string, unknown>) => {
+    const box = fields.find(
+      (f) => f.type === "checkbox" && /\bpaid\b/i.test(`${f.key} ${f.label}`) && !/unpaid|pack/i.test(`${f.key} ${f.label}`),
+    );
+    const amount = fields.find(
+      (f) => !f.compute && f.type === "money" && /paid/i.test(`${f.key} ${f.label}`) && !/deposit|unpaid/i.test(`${f.key} ${f.label}`),
+    );
+    const price = fields.find(
+      (f) =>
+        !f.compute &&
+        f.type === "money" &&
+        /price|rate|charge|total|cost of/i.test(`${f.key} ${f.label}`) &&
+        !/paid|deposit|fee/i.test(`${f.key} ${f.label}`),
+    );
+    if (!box || !amount || !price || clean[box.key] === true) return;
+    const p = num(clean[price.key]);
+    if (p > 0 && num(clean[amount.key]) >= p) {
+      clean[box.key] = true;
+      Object.assign(clean, stampFor(box, true, clean, fields));
+    }
+  };
+
   // The list first, the form behind "+ Add" (open by itself only while the list is empty).
   const [adding, setAdding] = useState(() => list.items.length === 0);
   const add = () => {
@@ -1243,6 +1284,7 @@ export function Tracker({
       fields.map((f) => [f.key, f.type === "money" || f.type === "number" ? (draft[f.key] === "" ? "" : num(draft[f.key])) : draft[f.key]]),
     );
     for (const f of fields) if (f.type === "checkbox" && clean[f.key] === true) Object.assign(clean, stampFor(f, true, clean, fields));
+    paidInFull(clean);
     list.add(clean);
     setDraft(blank());
     setError("");
@@ -1289,6 +1331,7 @@ export function Tracker({
     for (const f of fields)
       if (f.type === "checkbox" && !!clean[f.key] !== !!before[f.key])
         Object.assign(clean, stampFor(f, !!clean[f.key], { ...before, ...clean }, fields));
+    paidInFull(clean);
     list.update(editing, clean);
     setEditing(null);
     setError("");
@@ -1401,7 +1444,7 @@ export function Tracker({
         </div>
       ) : (
         <Section title={`Add ${itemName}`}>
-          {formFields(draft, (k, v) => setDraft((d) => ({ ...d, [k]: v })), add, true)}
+          {formFields(draft, (k, v) => setDraft((d) => fillFrom(d, k, v)), add, true)}
           {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
           <div className="mt-3 flex justify-end gap-2">
             {list.items.length > 0 && (
@@ -1434,7 +1477,12 @@ export function Tracker({
         }
       >
         {undo && (
-          <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[13px] text-mute">
+          // Pinned to the bottom of the window, so it shows wherever the change was made
+          // (review 109: it sat at the top of a long list, out of sight).
+          <div
+            role="status"
+            className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] text-ink shadow-[0_8px_30px_rgb(0_0_0/0.35)]"
+          >
             <span className="min-w-0 flex-1 truncate">{undo.text}</span>
             <Button
               variant="ghost"
