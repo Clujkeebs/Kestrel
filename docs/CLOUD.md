@@ -30,6 +30,18 @@ the shell and `kestrel-runner` are built in the image, then `deploy/railway-boot
 computer on the `/data` volume (Chromium, Node, the owner's terminal tools) and starts the program. Nothing
 is uploaded by hand. Keep a volume at `/data` and a public domain on port 7171.
 
+Switching an existing service over from the boot loader below, check three settings. Each one silently kept
+the old setup on kestrel.sh:
+
+- Clear the service's own start command, or set it to `python3 -u /opt/kestrel/boot.py`. A start command set on
+  the service beats `railway.toml`. The old `KESTREL_BOOT` one starts the uploaded `/data/bin` program instead
+  of the one built in the image.
+- Set `RAILWAY_DOCKERFILE_PATH` to `deploy/Dockerfile.railway`, or remove it. The root `Dockerfile.runner`
+  declares a `VOLUME`, which Railway refuses to build.
+- Name the branch when connecting the repository. Without one, Railway builds `main`.
+
+A good boot logs `kestrel boot: starting /opt/kestrel/kestrel-runner`.
+
 ## Railway, no GitHub needed
 
 The service only needs the container built from `Dockerfile.runner`, a volume at `/data` and a public domain.
