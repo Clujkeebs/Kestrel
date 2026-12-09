@@ -3,7 +3,7 @@
  * of assembly instead of hand-styled markup — fewer tokens, fewer mistakes, one look.
  * Everything here works at any width (an iPad, a phone, a resized window).
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAppStorage } from "./sdk";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -198,6 +198,9 @@ export function useList<T extends Record<string, unknown> = Record<string, unkno
     },
     update: (id: string, patch: Partial<T>) => setItems((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x))),
     remove: (id: string) => setItems((l) => l.filter((x) => x.id !== id)),
+    /** Put a removed item back where it was (Undo). */
+    restore: (item: Item<T>, at: number) =>
+      setItems((l) => (l.some((x) => x.id === item.id) ? l : [...l.slice(0, at), item, ...l.slice(at)])),
     clear: () => setItems([]),
   };
 }
@@ -897,6 +900,13 @@ export function Tracker({
       );
   const hasDeposit = fields.some((f) => /deposit/i.test(`${f.key} ${f.label ?? ""}`));
   const billed = billedField(fields);
+  // Money paid on the spot (not a deposit): a walk-up customer who paid part in cash isn't
+  // waiting for a month-end bill, so the rest is owed now (review 106, `appcalc::part_paid`).
+  const partPaid = useMemo(() => {
+    const cash = fields.filter((f) => !f.compute && (f.type === "money" || f.type === "number"));
+    const keys = paidFields(cash, [], fields).filter((f) => !/deposit/i.test(`${f.key} ${f.label ?? ""}`));
+    return (x: Record<string, unknown>) => keys.some((f) => num0(x[f.key]) > 0);
+  }, [fields]);
   // An order (a cake picked up Saturday) owes its balance once booked; only a visit waits for
   // its day (mirrors appcalc::is_order_date).
   const ordered = !!bookedOn && /pickup|pick.up|collection|deliver|order|ready/i.test(`${bookedOn.key} ${bookedOn.label ?? ""}`);
@@ -927,7 +937,7 @@ export function Tracker({
             }
           }
           // Billed at month end and not on an invoice yet: nothing owed yet (review 100).
-          if (isOwedKey(`${f.key} ${f.label}`) && billed && !fee && !settled && unbilled(x, billed.key)) {
+          if (isOwedKey(`${f.key} ${f.label}`) && billed && !fee && !settled && unbilled(x, billed.key) && !partPaid(x)) {
             r[f.key] = "";
             continue;
           }
@@ -1033,7 +1043,7 @@ export function Tracker({
         return r as (typeof list.items)[number];
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list.items, fields, feeOwed, keptLessSpent],
+    [list.items, fields, feeOwed, keptLessSpent, partPaid],
   );
   // Late by itself: a due-type date (due, ship by, deadline) before today, and no status that
   // means it's finished (paid, done, shipped…). No setup needed in the app's code.
@@ -1238,6 +1248,13 @@ export function Tracker({
   // Editing a row in place: the same fields as adding, saved over that row.
   const [editing, setEditing] = useState<string | null>(null);
   const [edit, setEdit] = useState<Record<string, unknown>>({});
+  // The last entry removed, for a few seconds: Remove used to delete with no way back (review 106).
+  const [gone, setGone] = useState<{ item: Item; at: number } | null>(null);
+  useEffect(() => {
+    if (!gone) return;
+    const t = setTimeout(() => setGone(null), 8000);
+    return () => clearTimeout(t);
+  }, [gone]);
   const save = () => {
     if (!editing) return;
     const missing = missingIn(edit);
@@ -1403,6 +1420,20 @@ export function Tracker({
           ) : undefined
         }
       >
+        {gone && (
+          <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[13px] text-mute">
+            <span className="min-w-0 flex-1 truncate">Removed {String(gone.item[main.key] ?? "") || `the ${itemName}`}.</span>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                list.restore(gone.item, gone.at);
+                setGone(null);
+              }}
+            >
+              Undo
+            </Button>
+          </div>
+        )}
         {shown.length === 0 ? (
           <Empty
             title={list.items.length ? `Nothing ${filter.toLowerCase()} yet` : `No ${plural(itemName)} yet`}
@@ -1502,7 +1533,15 @@ export function Tracker({
                     >
                       Edit
                     </Button>
-                    <Button variant="ghost" aria-label="Remove" onClick={() => list.remove(x.id)}>
+                    <Button
+                      variant="ghost"
+                      aria-label="Remove"
+                      onClick={() => {
+                        const at = list.items.findIndex((i) => i.id === x.id);
+                        if (at >= 0) setGone({ item: list.items[at]!, at });
+                        list.remove(x.id);
+                      }}
+                    >
                       Remove
                     </Button>
                   </div>

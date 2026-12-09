@@ -287,6 +287,11 @@ impl Eval<'_> {
                     Some(Value::String(s)) => s.trim().is_empty(),
                     _ => false,
                 };
+                // Compared as it is: `r.laborHours !== "" && r.laborHours != null ? … : ""` on
+                // a booked job with no hours yet is blank, as in the app, not "$35" (review 106).
+                if blank && matches!(self.peek(), Some(Tok::P("===" | "==" | "!==" | "!="))) {
+                    return V::from_json(v);
+                }
                 if blank && !zero {
                     self.missing = true;
                 }
@@ -1086,21 +1091,33 @@ pub fn profit_ceiling(
 /// A row's price: its first typed-in money field named like one (price, rate, fee, total).
 fn price_of(source: &str, row: &serde_json::Map<String, Value>) -> Option<f64> {
     let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
-    objects_after(source, "fields").iter().find_map(|f| {
+    let fields = objects_after(source, "fields");
+    let price_key = |f: &String, words: &[&str]| -> Option<String> {
         if !(f.contains("money") || f.contains("number")) {
             return None;
         }
         let key = quoted_after(f, "key")?;
         let t = format!("{key} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
-        let pricey = ["price", "rate", "total", "charge", "amount", "fee"]
-            .iter()
-            .any(|w| t.contains(w));
+        let pricey = words.iter().any(|w| t.contains(w));
         let other = [
             "paid", "deposit", "owed", "balance", "cost", "profit", "tip", "taken",
         ]
         .iter()
         .any(|w| t.contains(w));
-        (pricey && !other && !worked_out.contains(&key))
+        (pricey && !other).then_some(key)
+    };
+    // A total the app works out (call-out + hours + parts) is the price: blank until the work
+    // is known, never the call-out fee alone (review 106: booked jobs read "Owed $35").
+    if let Some(key) = fields
+        .iter()
+        .filter_map(|f| price_key(f, &["price", "total", "charge"]))
+        .find(|k| worked_out.contains(k))
+    {
+        return number(row.get(&key)).filter(|n| *n > 0.0);
+    }
+    fields.iter().find_map(|f| {
+        let key = price_key(f, &["price", "rate", "total", "charge", "amount", "fee"])?;
+        (!worked_out.contains(&key))
             .then(|| number(row.get(&key)))
             .flatten()
             .filter(|n| *n > 0.0)
@@ -2049,6 +2066,14 @@ fn unbilled(row: &serde_json::Map<String, Value>, key: &str) -> bool {
     }
 }
 
+/// Money paid on the spot (not a deposit): a walk-up customer who paid part in cash isn't
+/// waiting for a month-end bill, so the rest is owed now (review 106: Owed read $0.00).
+fn part_paid(row: &serde_json::Map<String, Value>, paid: &[String]) -> bool {
+    paid.iter()
+        .filter(|k| !k.to_lowercase().contains("deposit"))
+        .any(|k| number(row.get(k)).is_some_and(|n| n > 0.0))
+}
+
 /// Rows booked for a later day that nothing has been paid on yet keep their worked-out owed and
 /// profit blank, as the app shows them: a widget summing the stored "balanceOwed" counted Ben's
 /// Thursday session as owed while the app said $0 (review 97). `today` is "YYYY-MM-DD".
@@ -2422,7 +2447,7 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                     || fee_row(r)
                     || billed
                         .as_deref()
-                        .is_none_or(|k| !unbilled(r, k) || marked_paid(r))
+                        .is_none_or(|k| !unbilled(r, k) || marked_paid(r) || part_paid(r, &paid))
             })
             .filter(|r| !late_only || !owes_nothing(r))
             .filter(|r| {
@@ -2811,6 +2836,31 @@ mod tests {
         assert!(
             profit_formula_problem(&gated).is_some(),
             "a paid tick still can't gate profit"
+        );
+    }
+
+    #[test]
+    fn part_paid_walk_ups_owe_the_rest_now_billed_or_not() {
+        let src = r#"<Tracker storageKey="jobs" fields={[
+      {key:"customer",label:"Customer",type:"text"},
+      {key:"date",label:"Date",type:"date"},
+      {key:"totalPrice",label:"Total price",type:"money"},
+      {key:"amountPaid",label:"Amount paid",type:"money"},
+      {key:"status",label:"Status",type:"select",options:["Booked","Done"]},
+      {key:"billed",label:"Billed",type:"checkbox"},
+      {key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Done" ? Math.max(0, Number(r.totalPrice || 0) - Number(r.amountPaid || 0)) : 0}
+    ]} totals={[{label:"Taken in",sum:"amountPaid"},{label:"Owed",sum:"owed"}]} />"#;
+        let rows = r#"[
+      {"customer":"Ana Ruiz","date":"2026-12-09","totalPrice":98,"amountPaid":50,"status":"Done","billed":false,"owed":48},
+      {"customer":"Spoke & Chain","date":"2026-12-07","totalPrice":94.4,"amountPaid":0,"status":"Done","billed":false,"owed":94.4},
+      {"customer":"Tom Becker","date":"2026-12-07","totalPrice":124.1,"amountPaid":124.1,"status":"Done","billed":true,"owed":0}
+    ]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let t = totals(src, rows, today);
+        assert_eq!(
+            t[1],
+            ("Owed".into(), "$48.00".into()),
+            "Ana paid part in cash: the rest is owed now; the shop waits for its bill"
         );
     }
 

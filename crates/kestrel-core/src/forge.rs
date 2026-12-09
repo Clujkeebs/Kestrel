@@ -308,6 +308,9 @@ impl RealmStore {
         let today = self.zone().now_wall().date();
         let input = serde_json::json!({ "app": app, "items": new });
         let _ = crate::agent::add_booked_tasks(self, &realm, &input, today);
+        // Finished work saved with money still owing gets the same "Collect" to-do as from chat
+        // (review 106: Ana Ruiz, added with the form, owed $48 and nothing said to collect it).
+        let _ = crate::agent::add_collect_tasks(self, &realm, &input, today);
     }
 
     pub fn set_app_data(
@@ -850,6 +853,31 @@ mod tests {
             .map(|t| t.title)
             .collect();
         assert_eq!(left, vec!["Call Maya's mom".to_string()]);
+    }
+
+    #[test]
+    fn a_part_paid_job_added_with_the_form_gets_a_collect_to_do() {
+        // Review 106: Ana Ruiz, added with the form, owed $48 and Today said nothing.
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function J() { return <Tracker storageKey="jobs" fields={[{key:"customer",label:"Customer"},{key:"date",label:"Date",type:"date"},{key:"totalPrice",label:"Total price",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"status",label:"Status",type:"select",options:["Booked","Done"]},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Done" ? r.totalPrice - r.amountPaid : 0}]} />; }"#;
+        s.save_app("Jobs", "Jobs", "", src, "j").unwrap();
+        let day = s.zone().now_wall().date().format("%Y-%m-%d").to_string();
+        s.set_app_data("Jobs", "jobs", Some("[]")).unwrap();
+        let one = format!(
+            r#"[{{"id":"a1","customer":"Ana Ruiz","date":"{day}","totalPrice":98,"amountPaid":50,"status":"Done","owed":48}}]"#
+        );
+        s.set_app_data("Jobs", "jobs", Some(&one)).unwrap();
+        let titles: Vec<String> = s
+            .tasks(0)
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.done_at.is_none())
+            .map(|t| t.title)
+            .collect();
+        assert!(
+            titles.iter().any(|t| t == "Collect $48 from Ana Ruiz"),
+            "{titles:?}"
+        );
     }
 
     #[test]

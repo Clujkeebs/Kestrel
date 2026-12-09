@@ -911,7 +911,7 @@ fn still_owes(store: &crate::realms::RealmStore, title: &str) -> Option<String> 
 
 /// Work already done that still owes money gets "Collect $40 from Dana Fox" on Today, due
 /// today: chat said Dana was 3 days overdue and nothing on Today said to collect it (review 89).
-fn add_collect_tasks(
+pub(crate) fn add_collect_tasks(
     store: &crate::realms::RealmStore,
     realm: &str,
     input: &Value,
@@ -1361,6 +1361,33 @@ fn fixes_own_new_row(store: &crate::realms::RealmStore, i: &Value, now: i64) -> 
 }
 
 /// The stored entry with this id in an app, if there is one.
+/// Where an entry sits: by its id, or, when the id isn't one (a name passed as the id, an id
+/// from before a reload), by the one entry with that name (review 106: "paid in full" for
+/// Maria Lopez went to five updates and none saved).
+fn row_at(list: &[Value], id: &str) -> Option<usize> {
+    if let Some(at) = list
+        .iter()
+        .position(|x| x.get("id").and_then(Value::as_str) == Some(id))
+    {
+        return Some(at);
+    }
+    let want = id.trim().to_lowercase();
+    if want.len() < 3 {
+        return None;
+    }
+    let hits: Vec<usize> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| {
+            x.as_object()
+                .and_then(entry_name)
+                .is_some_and(|n| n.trim().to_lowercase() == want)
+        })
+        .map(|(n, _)| n)
+        .collect();
+    (hits.len() == 1).then(|| hits[0])
+}
+
 fn existing_row(
     store: &crate::realms::RealmStore,
     app: &str,
@@ -1373,8 +1400,7 @@ fn existing_row(
         .filter(|(k, _)| !k.starts_with("__"))
         .filter_map(|(_, v)| serde_json::from_str::<Value>(v).ok())
         .filter_map(|v| v.as_array().cloned())
-        .flatten()
-        .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+        .find_map(|list| row_at(&list, id).map(|at| list[at].clone()))
         .and_then(|x| x.as_object().cloned())
 }
 
@@ -1722,15 +1748,12 @@ fn app_data_tool_on(
                 format!("{base}{already}")
             } else if tool == "remove_app_item" {
                 let id = s("id");
-                let at = list
-                    .iter()
-                    .position(|x| x.get("id").and_then(Value::as_str) == Some(id))
-                    .ok_or_else(|| {
-                        format!(
-                            "No entry with id {id} in {} — call read_app for the ids.",
-                            app.title
-                        )
-                    })?;
+                let at = row_at(&list, id).ok_or_else(|| {
+                    format!(
+                        "No entry with id {id} in {} — call read_app for the ids.",
+                        app.title
+                    )
+                })?;
                 let gone = list.remove(at);
                 let label = gone
                     .as_object()
@@ -1749,15 +1772,13 @@ fn app_data_tool_on(
                 };
                 let mut changes = changes.clone();
                 fit_entry(&mut changes, &app_field_meta(&app.source), today)?;
-                let row = list
-                    .iter_mut()
-                    .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
-                    .ok_or_else(|| {
-                        format!(
-                            "No entry with id {id} in {} — call read_app for the ids.",
-                            app.title
-                        )
-                    })?;
+                let at = row_at(&list, id).ok_or_else(|| {
+                    format!(
+                        "No entry with id {id} in {} — call read_app for the ids.",
+                        app.title
+                    )
+                })?;
+                let row = &mut list[at];
                 let mut name = None;
                 let labels = app_field_keys(&app.source);
                 let said: Vec<String> = changes
@@ -5716,16 +5737,26 @@ async fn execute(
             // Dropdown values are one of the app's own choices (a "Paid" status in an app that
             // only has Ordered…Picked up would show as the first choice and disagree with search).
             let mut checked = i.clone();
-            if call.name == "update_app_item" {
+            if call.name != "read_app" {
                 if let Some(app) = find_app(&store, s(i, "app")) {
                     let worked_out = computed_keys(&app.source);
-                    if let Some(o) = checked.get_mut("changes").and_then(Value::as_object_mut) {
-                        // Worked-out fields left out of the change follow on their own.
-                        let dropped: Vec<String> =
-                            o.keys().filter(|k| worked_out.contains(k)).cloned().collect();
-                        for k in &dropped {
-                            o.remove(k);
+                    // Worked-out fields left out of the change follow on their own. A new entry
+                    // doesn't bring its own either: a booked job saved "Total price $35" and
+                    // "Owed $35" before any work was done (review 106).
+                    let mut rows: Vec<&mut serde_json::Map<String, Value>> = Vec::new();
+                    if let Some(o) = checked.as_object_mut() {
+                        for (k, v) in o.iter_mut() {
+                            match (k.as_str(), v) {
+                                ("changes" | "item", Value::Object(r)) => rows.push(r),
+                                ("items", Value::Array(list)) => {
+                                    rows.extend(list.iter_mut().filter_map(Value::as_object_mut))
+                                }
+                                _ => {}
+                            }
                         }
+                    }
+                    for o in rows {
+                        o.retain(|k, _| !worked_out.contains(k));
                     }
                 }
             }
@@ -10397,6 +10428,114 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[tokio::test]
+    async fn paid_in_full_later_saves_on_a_part_paid_job() {
+        // Review 106: "the Lopez job was paid in full by Venmo today" — five updates, none saved.
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        store.save_app("Jobs", "Jobs", "", r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function Jobs() {
+  return (
+    <Tracker
+      storageKey="jobs"
+      title="Jobs"
+      itemName="job"
+      filterBy="status"
+      fields={[
+        {key:"customer",label:"Customer",required:true,type:"text"},
+        {key:"date",label:"Date",required:true,type:"date"},
+        {key:"time",label:"Time",type:"text"},
+        {key:"address",label:"Address",type:"text"},
+        {key:"calloutFee",label:"Call-out fee",type:"money"},
+        {key:"laborHours",label:"Labor hours",type:"number"},
+        {key:"laborRate",label:"Labor rate",type:"money"},
+        {key:"partsCost",label:"Parts cost",type:"money"},
+        {key:"partsCharged",label:"Parts charged",type:"money",compute:(r)=>r.partsCost !== "" && r.partsCost != null ? Number(r.partsCost) * 1.2 : ""},
+        {key:"totalPrice",label:"Total price",type:"money",compute:(r)=>r.calloutFee !== "" && r.calloutFee != null && r.laborHours !== "" && r.laborHours != null && r.laborRate !== "" && r.laborRate != null && r.partsCost !== "" && r.partsCost != null ? Number(r.calloutFee) + Number(r.laborHours) * Number(r.laborRate) + Number(r.partsCost) * 1.2 : ""},
+        {key:"amountPaid",label:"Amount paid",type:"money"},
+        {key:"paidBy",label:"Paid by",type:"select",options:["Cash","Venmo","Card","Invoice"]},
+        {key:"paidOn",label:"Date paid",type:"date"},
+        {key:"status",label:"Status",type:"select",options:["Booked","Done","Cancelled","Quote"]},
+        {key:"billed",label:"Billed",type:"checkbox"},
+        {key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Done" ? Math.max(0, Number(r.totalPrice || 0) - Number(r.amountPaid || 0)) : 0},
+        {key:"notes",label:"Notes",type:"note"}
+      ]}
+      totals={[
+        {label:"Taken in",sum:"amountPaid"},
+        {label:"Owed",sum:"owed",tone:"accent"}
+      ]}
+    />
+  );
+}"#, "t").unwrap();
+        store
+            .set_app_data(
+                "Jobs",
+                "jobs",
+                Some(r#"[{"id":"m1","customer":"Maria Lopez","date":"2026-12-08","calloutFee":35,"laborHours":2,"laborRate":45,"partsCost":60,"partsCharged":72,"totalPrice":197,"amountPaid":100,"paidBy":"Venmo","paidOn":"2026-12-08","status":"Done","billed":false,"owed":97,"notes":"Paid $100 Venmo, owes $97."}]"#),
+            )
+            .unwrap();
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let today = c.today().format("%Y-%m-%d").to_string();
+        for changes in [
+            json!({"amountPaid": 197, "paidOn": today, "notes": "Paid in full by Venmo."}),
+            json!({"amountPaid": 197, "paidOn": today, "owed": 0, "billed": true}),
+            json!({"amountPaid": 197}),
+        ] {
+            let (out, err) = handle_call(
+                &call(
+                    "update_app_item",
+                    json!({"app": "Jobs", "id": "m1", "changes": changes}),
+                ),
+                &c,
+                &cancel,
+                &mut ev,
+            )
+            .await;
+            assert!(!err, "{changes}: {out}");
+        }
+        // A booked job brings no price of its own; a done one has its total worked out.
+        let (out, err) = handle_call(
+            &call("add_to_app", json!({"app": "Jobs", "items": [
+                {"customer": "Greg Hall", "date": today, "calloutFee": 35, "status": "Booked", "totalPrice": 35, "owed": 35},
+                {"customer": "Tom Becker", "date": today, "calloutFee": 35, "laborHours": 1.5, "laborRate": 45, "partsCost": 18, "amountPaid": 50, "status": "Done", "owed": 0}
+            ]})),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        let greg = existing_row(&store, "Jobs", "Greg Hall").unwrap();
+        assert_ne!(greg.get("totalPrice"), Some(&json!(35)), "{greg:?}");
+        assert_ne!(greg.get("owed"), Some(&json!(35)), "{greg:?}");
+        let tom = existing_row(&store, "Jobs", "Tom Becker").unwrap();
+        assert_eq!(
+            tom.get("totalPrice").and_then(Value::as_f64),
+            Some(124.1),
+            "{tom:?}"
+        );
+        assert_eq!(
+            tom.get("owed").and_then(Value::as_f64),
+            Some(74.1),
+            "{tom:?}"
+        );
+        for id in ["Maria Lopez", "2f9e932c"] {
+            let (out, err) = handle_call(
+                &call(
+                    "update_app_item",
+                    json!({"app": "Jobs", "id": id, "changes": {"amountPaid": 197}}),
+                ),
+                &c,
+                &cancel,
+                &mut ev,
+            )
+            .await;
+            assert_eq!(err, id != "Maria Lopez", "{id}: {out}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

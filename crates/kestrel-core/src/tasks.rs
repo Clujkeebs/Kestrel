@@ -494,6 +494,10 @@ mod tests {
         assert!(!same_task("Lesson with Sofia", "Lesson with Maya"));
         assert!(same_task("Kim's 60-min lesson", "Kim's 60 min lesson"));
         assert!(same_task(
+            "Greg Hall — Full service",
+            "Full service for Greg Hall at 412 Oak St (10am Thu Dec 10)"
+        ));
+        assert!(same_task(
             "Set a price for the 12oz planters",
             "Price the 12oz planters"
         ));
@@ -983,6 +987,9 @@ pub fn same_task(a: &str, b: &str) -> bool {
     let common = x.intersection(&y).count();
     let (small, big) = (x.len().min(y.len()), x.len().max(y.len()));
     (common == small && small >= 2 && big - small <= 1)
+        // Every word of one in the other: "Greg Hall — Full service" and "Full service for
+        // Greg Hall at 412 Oak St (10am Thu Dec 10)" are one job (review 106).
+        || (common == small && small >= 4)
         || common * 4 >= big * 3
         || same_followup(a, b)
 }
