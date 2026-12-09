@@ -117,3 +117,14 @@ describe("pricing", () => {
     expect(cacheSavingsUsd("some-unknown-model", 1_000_000)).toBe(0);
   });
 });
+
+describe("plainKeys", () => {
+  it("says field keys in words and drops entry ids, but leaves code and file names", async () => {
+    const { plainKeys } = await import("../lib/markdown");
+    expect(plainKeys("Fee is `list_price` × 3.3% (id bc5c348a), sold_price stays.")).toBe("Fee is list price × 3.3%, sold price stays.");
+    expect(plainKeys("Saved to Kestrel/Drafts/late_reminder.md and my_notes.txt")).toBe(
+      "Saved to Kestrel/Drafts/late_reminder.md and my_notes.txt",
+    );
+    expect(plainKeys("```\nconst list_price = 4;\n```")).toBe("```\nconst list_price = 4;\n```");
+  });
+});

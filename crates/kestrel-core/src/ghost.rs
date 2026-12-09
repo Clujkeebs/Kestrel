@@ -1279,12 +1279,25 @@ impl GhostManager {
                     .ok()
                     .and_then(|v| Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?)))
                     .unwrap_or((200.0, 200.0));
+                // Where the page is now (the window, or the panel under the middle of it).
+                const WHERE: &str = "(() => { let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); while (e && e !== document.body && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return [scrollY, e && e !== document.body ? e.scrollTop : 0]; })()";
+                let before = page.eval(WHERE).await.ok();
                 page.cmd(
                     "Input.dispatchMouseEvent",
                     json!({ "type": "mouseWheel", "x": mid.0, "y": mid.1, "deltaX": 0, "deltaY": dy }),
                 )
-                .await
-                .map(|_| ())
+                .await?;
+                // Some sites ignore a synthetic wheel (review 115: Depop and Poshmark never
+                // scrolled): move the page itself when the wheel didn't.
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                let after = page.eval(WHERE).await.ok();
+                if before.is_some() && before == after {
+                    let js = format!(
+                        "(() => {{ let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); while (e && e !== document.body && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; if (e && e !== document.body) e.scrollBy(0, {dy}); else (document.scrollingElement || document.documentElement).scrollBy(0, {dy}); return true; }})()"
+                    );
+                    page.eval(&js).await?;
+                }
+                Ok(())
             }
             RemoteInput::Resize {
                 width,

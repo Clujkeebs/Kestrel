@@ -23,7 +23,7 @@ import type { ApprovalRequest, Autonomy, ProviderId, ToolEvent } from "@kestrel/
 import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { files, hasHost, inServer, MOD } from "../lib/host";
-import { Markdown } from "../lib/markdown";
+import { Markdown, plainKeys } from "../lib/markdown";
 import { canSpeak, speak, stopSpeaking } from "../lib/voice";
 import { MicButton } from "./MicButton";
 import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore";
@@ -488,7 +488,7 @@ function AssistantBubbleImpl({ m, quietMemory = false }: { m: ChatMessage; quiet
       )}
       {m.content ? (
         <div className="text-[13px] select-text [&_p]:my-2">
-          <Markdown source={withoutDoneNote(m.content)} />
+          <Markdown source={plainKeys(withoutDoneNote(m.content))} />
           {streaming && <span className="ml-0.5 inline-block h-[13px] w-[6px] translate-y-[2px] animate-k-blink bg-accent" />}
         </div>
       ) : null}
@@ -1046,7 +1046,7 @@ export function AiDrawer() {
                     if (speakReplies) stopSpeaking();
                     useSettings.getState().set({ speakReplies: !speakReplies });
                   }}
-                  className={`grid size-[26px] place-items-center rounded-[8px] text-[13px] [@media(pointer:coarse)]:size-9 transition-colors ${speakReplies ? "bg-accent/20 text-accent" : "bg-white/[0.08] text-mute hover:text-ink"}`}
+                  className={`grid size-[26px] place-items-center rounded-[8px] text-[13px] [@media(pointer:coarse)]:size-11 transition-colors ${speakReplies ? "bg-accent/20 text-accent" : "bg-white/[0.08] text-mute hover:text-ink"}`}
                 >
                   {speakReplies ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
                 </button>
@@ -1063,7 +1063,7 @@ export function AiDrawer() {
                   aria-label="Stop"
                   title="Stop"
                   onClick={stop}
-                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-9 bg-white/[0.12] text-ink transition-transform active:scale-95"
+                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-11 bg-white/[0.12] text-ink transition-transform active:scale-95"
                 >
                   <Square className="size-3" fill="currentColor" />
                 </button>
@@ -1072,7 +1072,7 @@ export function AiDrawer() {
                   aria-label="Send"
                   onClick={() => send()}
                   disabled={!draft.trim()}
-                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-9 bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
+                  className="grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-11 bg-accent text-accent-ink transition-[opacity,transform] active:scale-95 disabled:opacity-25"
                 >
                   <ArrowUp className="size-3.5" strokeWidth={2.5} />
                 </button>

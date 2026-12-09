@@ -334,3 +334,20 @@ export function Markdown({ source }: { source: string }) {
     </div>
   );
 }
+
+/** Chat prose with the app's field keys in plain words ("list_price" → "list price") and
+ *  "(id bc5c348a)" dropped: the person sees labels, never what's behind them (review 115).
+ *  Code blocks, file names and paths are left as they are. */
+export function plainKeys(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part
+            .replace(/\s*\((?:entry )?id:? [0-9a-f]{6,12}\)/gi, "")
+            .replace(/`([a-z]+(?:_[a-z0-9]+)+)`/g, (_, k: string) => k.replace(/_/g, " "))
+            .replace(/(^|[^\w/.\\-])([a-z]+(?:_[a-z0-9]+)+)(?![\w/\\-]|\.\w)/g, (_, pre: string, k: string) => pre + k.replace(/_/g, " ")),
+    )
+    .join("");
+}

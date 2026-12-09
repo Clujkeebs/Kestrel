@@ -3778,3 +3778,96 @@ export default function Packages() {
         assert!(tick_supplies(src, Some(after), after).is_none());
     }
 }
+
+/// A selling fee worked out from the asking price, or one rule for every platform in an app
+/// that sells on several (review 115: Depop's 3.3% + $0.45 of the list price on Poshmark sales,
+/// and on items that never sold). The reason, or None.
+pub fn fee_rule_problem(source: &str) -> Option<String> {
+    let keys: Vec<String> = objects_after(source, "fields")
+        .iter()
+        .filter_map(|f| quoted_after(f, "key"))
+        .collect();
+    let is_day = |k: &str| {
+        let k = k.to_lowercase();
+        k.contains("date") || k.ends_with("on") || k.ends_with("at") || k.contains("day")
+    };
+    let sold = keys.iter().find(|k| {
+        let l = k.to_lowercase();
+        (l.contains("sold") || l.contains("sale")) && !is_day(k) && !l.contains("fee")
+    });
+    let asking = keys.iter().find(|k| {
+        let l = k.to_lowercase();
+        (l.contains("list") || l.contains("asking")) && !is_day(k)
+    });
+    let platform = keys.iter().find(|k| {
+        let l = k.to_lowercase();
+        l.contains("platform") || l.contains("site") || l.contains("marketplace")
+    });
+    let lower = source.to_lowercase();
+    let sites: Vec<&str> = [
+        "depop", "poshmark", "ebay", "etsy", "mercari", "stockx", "grailed", "whatnot", "vinted",
+    ]
+    .into_iter()
+    .filter(|s| lower.contains(s))
+    .collect();
+    let reads = |c: &Calc, k: &str| {
+        let r = format!("{}.{k}", c.arg);
+        c.body.match_indices(&r).any(|(at, _)| {
+            !c.body[at + r.len()..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+        })
+    };
+    for c in calcs(source) {
+        let k = c.key.to_lowercase();
+        if !(k.contains("fee") || k.contains("commission")) {
+            continue;
+        }
+        if let (Some(sold), Some(asking)) = (sold, asking) {
+            if reads(&c, asking) && !reads(&c, sold) {
+                return Some(format!(
+                    "Not saved: {} is worked out from {asking}, but a platform charges its fee on the sale. Work it out from {sold}, and only on rows that sold (e.g. ({a}) => {a}.{sold} ? {a}.{sold} * 0.033 + 0.45 : 0).",
+                    c.key,
+                    a = c.arg
+                ));
+            }
+        }
+        if let Some(platform) = platform {
+            if sites.len() >= 2 && !reads(&c, platform) {
+                return Some(format!(
+                    "Not saved: {} charge different fees, but {} uses one rule for every row. Pick the rule by {}.{platform} (e.g. {}.{platform} === \"Poshmark\" ? … : …), using each platform's rule they gave.",
+                    sites.join(" and "),
+                    c.key,
+                    c.arg,
+                    c.arg
+                ));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod fee_rule_tests {
+    use super::fee_rule_problem;
+
+    #[test]
+    fn a_fee_follows_the_sale_and_each_platform() {
+        let head = r#"<Tracker storageKey="items" fields={[{key:"item",label:"Item"},{key:"platform",label:"Platform",type:"select",options:["Depop","Poshmark"]},{key:"list_price",label:"List price",type:"money"},{key:"sold_price",label:"Sold price",type:"money"},"#;
+        let wrong = format!(
+            r#"{head}{{key:"fee",label:"Fee",type:"money",compute:(r) => r.list_price * 0.033 + 0.45}}]}} />"#
+        );
+        let why = fee_rule_problem(&wrong).unwrap();
+        assert!(why.contains("sold_price"), "{why}");
+        let one_rule = format!(
+            r#"{head}{{key:"fee",label:"Fee",type:"money",compute:(r) => r.sold_price ? r.sold_price * 0.033 + 0.45 : 0}}]}} />"#
+        );
+        let why = fee_rule_problem(&one_rule).unwrap();
+        assert!(why.contains("depop and poshmark"), "{why}");
+        let right = format!(
+            r#"{head}{{key:"fee",label:"Fee",type:"money",compute:(r) => !r.sold_price ? 0 : r.platform === "Poshmark" ? (r.sold_price < 15 ? 2.95 : r.sold_price * 0.2) : r.sold_price * 0.033 + 0.45}}]}} />"#
+        );
+        assert!(fee_rule_problem(&right).is_none());
+    }
+}

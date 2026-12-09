@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+
+/** Kestrel's "open this in the Browser" requests already carried out (each runs once). */
+const handledGotos = new Set<string>();
 import { ArrowRight, CreditCard, Globe, KeyRound, LoaderCircle, X } from "lucide-react";
 import type { WalletEntry } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
@@ -157,6 +160,11 @@ export function BrowserWindow({ props }: AppProps) {
   const gotoAt = props.gotoAt;
   useEffect(() => {
     if (!goto || available === false) return;
+    // A window drawn again keeps its props: the same request must not take them back to it
+    // after they've typed another address (review 115: poshmark.com snapped back to Depop).
+    const ask = `${goto}@${gotoAt ?? ""}`;
+    if (handledGotos.has(ask)) return;
+    handledGotos.add(ask);
     setAddress(goto);
     void go(goto);
     // Each request once: `gotoAt` changes when Kestrel asks again for the same address.

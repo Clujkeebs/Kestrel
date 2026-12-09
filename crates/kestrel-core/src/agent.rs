@@ -6225,6 +6225,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
+                .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
             {
                 return Err(why);
             }
