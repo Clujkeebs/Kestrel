@@ -124,7 +124,9 @@ export function RemoteBrowser({
       });
       es.onerror = () => {
         failures += 1;
-        if (failures >= 3) {
+        // A refused stream (403/404) closes for good: switch to pictures at once, not after
+        // three tries that never come.
+        if (failures >= 3 || es?.readyState === EventSource.CLOSED) {
           es?.close();
           es = null;
           if (alive) snapshots();

@@ -4,6 +4,7 @@
  * storage, Tauri IPC or access to the shell's DOM. The shell sends the widget
  * source; we compile it with Sucrase and render it with our own React.
  */
+import { noDoubleDollar } from "./fixups";
 import "@tailwindcss/browser";
 import * as React from "react";
 import * as JsxRuntime from "react/jsx-runtime";
@@ -95,7 +96,8 @@ const { useState, useEffect, useMemo, useRef, useCallback } = require("react");`
 type Loaded = (require: (m: string) => unknown, exports: Record<string, unknown>, module: { exports: Record<string, unknown> }) => void;
 
 function load(source: string): Promise<React.ComponentType> {
-  const { code } = transform(source, { transforms: ["typescript", "jsx", "imports"], jsxRuntime: "automatic", production: true });
+  const { code: compiled } = transform(source, { transforms: ["typescript", "jsx", "imports"], jsxRuntime: "automatic", production: true });
+  const code = noDoubleDollar(compiled);
   return new Promise((resolve, reject) => {
     const w = window as unknown as { __kestrelWidget?: (f: Loaded) => void };
     w.__kestrelWidget = (factory) => {

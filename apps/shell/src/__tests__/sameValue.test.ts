@@ -11,3 +11,33 @@ describe("sameValue: totals and filter tabs match how an agent or the form wrote
     expect(sameValue("Paid", "Unpaid")).toBe(false);
   });
 });
+
+describe("periodOfTotal: a total's period is a day test, never a value to match", () => {
+  it("reads this week / today / this month from the label or a where value", async () => {
+    const { periodOfTotal, isPeriodWord } = await import("../widget-host/kit");
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const now = new Date();
+    const today = iso(now);
+    const longAgo = iso(new Date(now.getFullYear() - 1, now.getMonth(), 1));
+    // Review 116: "This week's taken" and "This week's earned" stayed $0.00 while rows held money.
+    const week = periodOfTotal({ label: "This week's taken" })!;
+    expect(week(today)).toBe(true);
+    expect(week(longAgo)).toBe(false);
+    expect(periodOfTotal({ label: "Earned", where: { date: "this week" } })!(today)).toBe(true);
+    expect(periodOfTotal({ label: "Taken in today" })!(today)).toBe(true);
+    expect(periodOfTotal({ label: "Taken in today" })!(longAgo)).toBe(false);
+    expect(periodOfTotal({ label: "Owed" })).toBeUndefined();
+    expect(isPeriodWord("this week")).toBe(true);
+    expect(isPeriodWord("Paid")).toBe(false);
+  });
+});
+
+describe("noDoubleDollar: money() writes the $ itself", () => {
+  it("drops a $ written in front of money() in JSX text or a template", async () => {
+    const { noDoubleDollar } = await import("../widget-host/fixups");
+    expect(noDoubleDollar('children: ["Earned: $", money(earned)]')).toBe('children: ["Earned: ", money(earned)]');
+    expect(noDoubleDollar("`at $${money(rate)} = $${money(pay)}`")).toBe("`at ${money(rate)} = ${money(pay)}`");
+    expect(noDoubleDollar("`${money(pay)}`")).toBe("`${money(pay)}`");
+    expect(noDoubleDollar('"Price $", price')).toBe('"Price $", price');
+  });
+});

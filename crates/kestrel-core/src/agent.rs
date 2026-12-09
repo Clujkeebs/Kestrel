@@ -623,8 +623,15 @@ fn app_field_meta(source: &str) -> Vec<(String, String, Vec<String>)> {
         let end = rest.find('}').unwrap_or(rest.len());
         let obj = &rest[..end];
         // "type": "date" — the value after the colon, between its quotes.
-        let ty = obj
-            .find("type")
+        // The `type` property itself, not "type" inside a key or label ("walk_type", "Walk
+        // type" read as the field's type, so a select was never seen as one: review 116).
+        let type_at = obj.match_indices("type").map(|(i, _)| i).find(|&i| {
+            let before = obj[..i].chars().next_back();
+            let after = obj[i + 4..].trim_start_matches('"').trim_start();
+            !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ' ')
+                && after.starts_with(':')
+        });
+        let ty = type_at
             .and_then(|t| obj[t..].find(':').map(|c| &obj[t + c + 1..]))
             .and_then(|r| r.find('"').map(|q| &r[q + 1..]))
             .and_then(|r| r.find('"').map(|e| r[..e].to_string()))
@@ -1017,6 +1024,83 @@ pub(crate) fn name_word(name: &str) -> Option<String> {
         .find(|w| w.chars().count() >= 3 && !SKIP.contains(&w.as_str()))
 }
 
+/// A reply that repeats a plan already shown: nearly every line of it was in that plan.
+fn same_plan(before: &str, now: &str) -> bool {
+    let lines = |t: &str| -> Vec<String> {
+        t.lines()
+            .map(|l| l.trim().to_lowercase())
+            .filter(|l| l.len() > 12)
+            .collect()
+    };
+    let (old, new) = (lines(before), lines(now));
+    if old.len() < 3 || new.len() < 3 {
+        return false;
+    }
+    let kept = new.iter().filter(|l| old.contains(l)).count();
+    kept * 10 >= new.len() * 9
+}
+
+/// Names of entries their message is about (a row's name in one of their apps: "Bella",
+/// "Daisy", "Rocky") that no write this reply touched. Review 116: "Sarah paid $50 for Bella's
+/// two walks, Liz paid $80 for Daisy's two, Rocky's pack was paid Dec 1" saved one walk, and a
+/// later "Daisy's Wednesday walk too: $40 cash" was reported "✓ recorded" with nothing saved.
+/// Empty for a question, or a message that isn't about changing data.
+pub(crate) fn names_not_saved(
+    store: &crate::realms::RealmStore,
+    ask: &str,
+    written: &str,
+) -> Vec<String> {
+    let lower = ask.to_lowercase();
+    let first = lower.split_whitespace().next().unwrap_or("");
+    let question = ask.contains('?')
+        || [
+            "what", "who", "how", "which", "show", "tell", "list", "when", "why", "is", "are",
+            "can", "could", "do", "does",
+        ]
+        .contains(&first.trim_matches(|c: char| !c.is_alphanumeric()));
+    let data = ask.contains('$')
+        || [
+            "paid", "cancel", "log ", "add ", "mark", "record", "change", "correct", " was ",
+            "not ", "walked", "done", "used",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
+    if question || !data {
+        return Vec::new();
+    }
+    let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for app in store.apps().unwrap_or_default() {
+        for v in store.app_data(&app.name).unwrap_or_default().values() {
+            let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(v) else {
+                continue;
+            };
+            for r in rows.iter().filter_map(Value::as_object) {
+                if let Some(w) = entry_name(r).as_deref().and_then(name_word) {
+                    names.insert(w);
+                }
+            }
+        }
+    }
+    let written = written.to_lowercase();
+    let wrote = |w: &str| {
+        written
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|x| x == w)
+    };
+    let mut out: Vec<String> = Vec::new();
+    for word in ask.split(|c: char| !c.is_alphanumeric()) {
+        let w = word.to_lowercase();
+        if word.chars().next().is_some_and(char::is_uppercase)
+            && names.contains(&w)
+            && !wrote(&w)
+            && !out.iter().any(|o| o.to_lowercase() == w)
+        {
+            out.push(word.to_string());
+        }
+    }
+    out
+}
+
 /// Work already done that still owes money gets "Collect $40 from Dana Fox" on Today, due
 /// today: chat said Dana was 3 days overdue and nothing on Today said to collect it (review 89).
 pub(crate) fn add_collect_tasks(
@@ -1252,8 +1336,55 @@ pub(crate) fn add_booked_tasks(
     {
         return None;
     }
+    // A helper's hours or pay ("Ana's pay", "Timesheet") is work already done, never a to-do
+    // (review 116: "Daisy walk (Wed)" on Today from Ana's hours).
+    if app_name.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        [
+            "pay",
+            "payroll",
+            "wages",
+            "wage",
+            "hours",
+            "timesheet",
+            "timesheets",
+        ]
+        .contains(&w)
+    }) {
+        return None;
+    }
+    let done_word = |v: &Value| {
+        v.as_str().is_some_and(|t| {
+            let t = t.trim().to_lowercase();
+            t.len() <= 30
+                && ["done", "complete", "walked", "finished"]
+                    .iter()
+                    .any(|w| t.contains(w))
+        })
+    };
+    // Days this message logs as done ("All of these are done"): the other rows that day were
+    // done too, whatever their status says (review 116: "Rocky — Pack session" on Today from a
+    // walk logged with the day's done walks).
+    let logged_days: Vec<String> = items
+        .iter()
+        .filter(|o| o.values().any(done_word))
+        .flat_map(|o| {
+            o.iter()
+                .filter(|(k, _)| k.to_lowercase().contains("date"))
+                .filter_map(|(_, v)| v.as_str())
+                .filter_map(|t| t.get(..10).map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let mut soon = Vec::new();
     for o in items {
+        if o.iter().any(|(k, v)| {
+            k.to_lowercase().contains("date")
+                && v.as_str()
+                    .and_then(|t| t.get(..10))
+                    .is_some_and(|d| logged_days.iter().any(|l| l == d))
+        }) {
+            continue;
+        }
         // A day's takings already happened (review 114: a food truck's "Wednesday lunch" sales
         // row, added with the form, became a to-do).
         let takings = o.keys().any(|k| {
@@ -2163,6 +2294,9 @@ fn app_data_tool_on(
                 let row = &mut list[at];
                 sold_means_sold(&mut changes, row, &app_field_meta(&app.source));
                 follow_percent_fee(&mut changes, row, &app_field_keys(&app.source));
+                let others: Vec<Value> = list.clone();
+                let row = &mut list[at];
+                follow_choice_price(&mut changes, row, &others, &app.source);
                 let mut name = None;
                 let labels = app_field_keys(&app.source);
                 let said: Vec<String> = changes
@@ -3974,7 +4108,12 @@ fn plan_first(
         || ctx.unattended
         || !matches!(
             call.name.as_str(),
-            "create_app" | "create_widget" | "schedule_routine" | "set_appearance"
+            "create_app"
+                | "create_widget"
+                | "schedule_routine"
+                | "set_appearance"
+                | "create_realm"
+                | "create_agent"
         )
     {
         return None;
@@ -4371,6 +4510,75 @@ fn preparing_label(name: &str) -> String {
 
 /// A sale price set on an item still In stock or Listed marks it Sold as well (review 112:
 /// "the Carhartt sold for $85" saved the price and left it In stock, so no total counted it).
+/// A choice changed on an entry ("30 min" → "Hour") brings that choice's usual price with it,
+/// unless the change sets a price itself (review 116: Bella's walk became an hour walk and kept
+/// the $25 half-hour price, so Sarah's $15 was missing everywhere). The price is the latest
+/// other entry's with that choice.
+fn follow_choice_price(
+    changes: &mut serde_json::Map<String, Value>,
+    row: &Value,
+    list: &[Value],
+    source: &str,
+) {
+    let meta = app_field_meta(source);
+    let labels = app_field_keys(source);
+    let label = |k: &str| {
+        labels
+            .iter()
+            .find(|(x, _)| x == k)
+            .map(|(_, l)| l.clone())
+            .unwrap_or_default()
+    };
+    let prices: Vec<String> = meta
+        .iter()
+        .filter(|(k, ty, _)| {
+            let t = format!("{k} {}", label(k)).to_lowercase();
+            ty == "money"
+                && ["price", "rate", "charge", "amount"]
+                    .iter()
+                    .any(|w| t.contains(w))
+                && ![
+                    "paid", "deposit", "cost", "tip", "owed", "balance", "profit", "fee", "earned",
+                ]
+                .iter()
+                .any(|w| t.contains(w))
+        })
+        .map(|(k, _, _)| k.clone())
+        .collect();
+    if prices.iter().any(|p| changes.contains_key(p)) {
+        return;
+    }
+    let text = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .map(|t| t.trim().to_lowercase())
+            .unwrap_or_default()
+    };
+    let id = row.get("id").cloned();
+    let chosen: Vec<(String, String)> = meta
+        .iter()
+        .filter(|(_, ty, _)| ty == "select")
+        .filter_map(|(k, _, _)| {
+            let new = text(changes.get(k));
+            (!new.is_empty() && new != text(row.get(k))).then(|| (k.clone(), new))
+        })
+        .collect();
+    for (k, new) in chosen {
+        for p in &prices {
+            let usual = list
+                .iter()
+                .rev()
+                .filter(|r| r.get("id") != id.as_ref() || id.is_none())
+                .filter(|r| text(r.get(&k)) == new)
+                .find_map(|r| r.get(p).and_then(Value::as_f64).filter(|n| *n > 0.0));
+            if let Some(n) = usual {
+                if row.get(p).and_then(Value::as_f64) != Some(n) {
+                    changes.insert(p.clone(), json!(n));
+                }
+            }
+        }
+    }
+}
+
 /// A fee kept as a percentage of the sales ("Brewery Fee 10%") follows a corrected sale when it
 /// was that percentage before (review 114: cash fixed from $221 to $212, fee left at $86.10).
 fn follow_percent_fee(
@@ -5389,7 +5597,17 @@ fn summary(c: &ToolCall) -> String {
         },
         other => match crate::mcp::split_tool_name(other) {
             Some((server, tool)) => format!("MCP {server}: {tool}"),
-            None => format!("Unknown tool {other}"),
+            // A tool this agent doesn't have (review 116: "Unknown tool shell" three times in
+            // a money answer): plain words, the name only as a hint.
+            None => match other {
+                "shell" | "bash" | "terminal" | "run_command" => {
+                    "Tried to run a command (not available here)".to_string()
+                }
+                _ => format!(
+                    "Tried a step that isn't available here ({})",
+                    other.replace('_', " ")
+                ),
+            },
         },
     }
 }
@@ -7486,6 +7704,18 @@ pub async fn run(
         .skip_while(|m| m.role == Role::User)
         .find(|m| m.role == Role::Assistant)
         .is_some_and(|m| m.content.to_lowercase().contains("build it?"));
+    // The reply that asked "Build it?", to tell a revised plan from the same one again.
+    let asked_plan: String = if awaiting_yes {
+        history
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant)
+            .map(|m| m.content.clone())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut revise_checked = false;
     // A plan already shown: a numbered list in one of Kestrel's replies.
     let plan_shown = history.iter().any(|m| {
         m.role == Role::Assistant
@@ -7632,6 +7862,8 @@ pub async fn run(
     let mut done: Vec<String> = Vec::new();
     // Entries sent to add_to_app this turn, to hold a reply that saved fewer than they listed.
     let mut entries_sent = 0usize;
+    // What every write this reply sent and got back (names in it count as saved).
+    let mut written = String::new();
     // Widgets first built in this reply.
     let mut built_now: Vec<String> = Vec::new();
     // Every write sent in this reply, and how often: the same failing update sent again and
@@ -8072,15 +8304,51 @@ pub async fn run(
             }
             // It did some of the work, then stopped while saying what it would do next, or
             // before doing every kind of work that was asked: send it back to finish.
-            let mut plan_left = crate::context::plan_missing(&approved_plan, &called);
+            let mut plan_left: Vec<String> = crate::context::plan_missing(&approved_plan, &called)
+                .into_iter()
+                .map(String::from)
+                .collect();
             for m in crate::context::claimed_unbuilt(&turn.text, &called) {
-                if !plan_left.contains(&m) {
-                    plan_left.push(m);
+                if !plan_left.iter().any(|p| p == m) {
+                    plan_left.push(m.to_string());
                 }
+            }
+            // They answered "Build it?" with a change and got the same plan back, word for
+            // word (review 116: "also show me which dogs I haven't walked this week").
+            if !revise_checked
+                && step + 1 < MAX_STEPS
+                && !crate::context::is_go_ahead(&latest_ask)
+                && !latest_ask.to_lowercase().contains("build it")
+                && same_plan(&asked_plan, &turn.text)
+            {
+                revise_checked = true;
+                messages.push(text_message(
+                    "user",
+                    &format!(
+                        "[Kestrel system] That is the same plan as before, but they asked for a change: \"{}\". Write the plan again with that change worked in (add or change the lines it needs, and say which), then ask \"Build it?\" once, as the last line. Build nothing yet.",
+                        latest_ask.trim()
+                    ),
+                ));
+                continue;
             }
             // A reply that ends by asking them something waits for their answer: sending it
             // back only makes it ask again (setup asked the same question three times).
             let waits_for_them = asks_them(&turn.text);
+            let unsaved = if did_tools {
+                ctx.memory
+                    .as_ref()
+                    .map(|(store, _)| names_not_saved(store, &latest_ask, &written))
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            if !unsaved.is_empty() {
+                plan_left.push(format!(
+                    "saving what they said about {} in their app (update_app_item / add_to_app; nothing was saved for {} this reply, so never report it as recorded)",
+                    unsaved.join(", "),
+                    if unsaved.len() == 1 { "it" } else { "them" },
+                ));
+            }
             let unfinished = did_tools
                 && !waits_for_them
                 && (stops_midway(&turn.text)
@@ -8111,7 +8379,10 @@ pub async fn run(
             if unfinished && !stalled && kept_going < 3 && step + 1 < MAX_STEPS {
                 kept_going += 1;
                 calls_at_sendback = called.len();
-                let mut missing = crate::context::missing_work(&latest_ask, &called);
+                let mut missing: Vec<String> = crate::context::missing_work(&latest_ask, &called)
+                    .into_iter()
+                    .map(String::from)
+                    .collect();
                 missing.extend(plan_left);
                 messages.push(text_message(
                     "user",
@@ -8549,6 +8820,10 @@ pub async fn run(
                         wrote_apps.push(app.title.to_lowercase());
                     }
                 }
+                written.push_str(&call.input.to_string());
+                written.push('\n');
+                written.push_str(&out);
+                written.push('\n');
             }
             if !err && call.name == "add_to_app" {
                 entries_sent += call
@@ -8643,7 +8918,23 @@ pub async fn run(
                     ));
                 }
             }
-            let reports = reports.filter(|_| !short);
+            // "Bella's two walks and Daisy's two": one saved (review 116). Names still unsaved
+            // send it on instead of Kestrel calling it done.
+            let unsaved = ctx
+                .memory
+                .as_ref()
+                .map(|(store, _)| names_not_saved(store, &latest_ask, &written))
+                .unwrap_or_default();
+            if !unsaved.is_empty() {
+                if let Some(r) = results.last_mut() {
+                    r.1.push_str(&format!(
+                        "\nTheir message also names {}: nothing was saved for {} yet. Save every one now (update_app_item for each entry they changed, add_to_app for new ones; several in one step is fine), then reply.",
+                        unsaved.join(", "),
+                        if unsaved.len() == 1 { "it" } else { "them" },
+                    ));
+                }
+            }
+            let reports = reports.filter(|_| !short && unsaved.is_empty());
             if let Some(mut lines) = reports {
                 // Earlier steps did work too ("added 2 cards", then "built the widget"): the
                 // report covers the whole turn, not just the last step.
@@ -11021,6 +11312,19 @@ mod tests {
         assert!(plan_first(&app, long, false, false, &c).is_some());
         let task = call("add_task", json!({ "title": "x" }));
         assert!(plan_first(&task, about, false, false, &c).is_none());
+        // Review 116: a space made while answering a change closed setup with nothing built.
+        let space = call("create_realm", json!({ "name": "Dog Walking" }));
+        let more = "Looks good, but also show me which dogs I haven't walked this week.";
+        assert!(plan_first(&space, more, true, true, &c).is_some());
+        assert!(plan_first(&space, "build it", true, true, &c).is_none());
+        // The same plan sent back after a change is caught; a revised one isn't.
+        let plan = "Full setup plan:\n1. Space: Dog Walking — green accent\n2. Walks app — dog, owner, date, price\n3. Who owes me widget — each client with a balance\n4. Unpaid walks check every weekday at 5 PM\n\nBuild it?";
+        assert!(same_plan(plan, plan));
+        let revised = plan.replace(
+            "4. Unpaid",
+            "4. Not walked this week widget — dogs with no walk since Monday (new)\n5. Unpaid",
+        );
+        assert!(!same_plan(plan, &revised));
     }
 
     #[test]
@@ -11835,6 +12139,98 @@ export default function Jobs() {
         let why = still_owes(&store, "Collect $60 from Mrs. Okafor").unwrap();
         assert!(why.contains("Okafor still owes $60"), "{why}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn walks_logged_as_done_make_no_tasks_and_unsaved_names_are_caught() {
+        let dir = std::env::temp_dir().join(format!("kestrel-logged-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let realm = store.list().unwrap()[0].id.clone();
+        // Review 116: the day's walks, all done; Rocky's pack walk had no "Done" status.
+        let input = json!({ "app": "Walks", "items": [
+            { "dog": "Cooper", "date": "2026-12-09", "price": 40, "status": "Done" },
+            { "dog": "Rocky", "date": "2026-12-09", "status": "Pack session" }
+        ] });
+        assert!(add_booked_tasks(&store, &realm, &input, today).is_none());
+        let pay = json!({ "app": "Ana's pay", "items": [{ "walk": "Daisy walk (Wed)", "date": "2026-12-09", "hours": 1 }] });
+        assert!(add_booked_tasks(&store, &realm, &pay, today).is_none());
+        assert!(store.tasks(0).unwrap().is_empty());
+        // A walk booked for Friday still gets its reminder.
+        let fri =
+            json!({ "app": "Walks", "item": { "dog": "Milo", "date": "2026-12-11", "price": 25 } });
+        assert!(add_booked_tasks(&store, &realm, &fri, today).is_some());
+
+        let src = r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"dog",label:"Dog"},{key:"owner",label:"Owner"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />; }"#;
+        store.save_app("Walks", "Walks", "", src, "w").unwrap();
+        let rows = json!({ "app": "Walks", "items": [
+            { "dog": "Bella", "owner": "Sarah Kim", "date": "2026-12-07", "price": 25 },
+            { "dog": "Daisy", "owner": "Liz Moreno", "date": "2026-12-08", "price": 40 }
+        ] });
+        app_data_tool(&store, "add_to_app", &rows).unwrap();
+        let ask = "Sarah Kim paid $50 for Bella's two walks, and Liz paid $80 cash for Daisy's two walks.";
+        let written = r#"{"app":"Walks","id":"x","changes":{"paid":25}}
+Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
+        assert_eq!(
+            names_not_saved(&store, ask, written),
+            vec!["Daisy".to_string()]
+        );
+        // Nothing written yet: both are still to save ("Daisy ✓ recorded" with nothing saved).
+        assert_eq!(
+            names_not_saved(
+                &store,
+                "And Daisy's Wednesday walk too: $40 cash, paid.",
+                ""
+            ),
+            vec!["Daisy".to_string()]
+        );
+        // A question changes nothing.
+        assert!(names_not_saved(&store, "What does Daisy owe?", "").is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_walk_changed_to_an_hour_takes_the_hour_price() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"dog",label:"Dog"},{key:"date",label:"Date",type:"date"},{key:"walk_type",label:"Walk type",type:"select",options:["30 min","Hour","Pack session"]},{key:"price",label:"Price",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />; }"#;
+        store.save_app("Walks", "Walks", "", src, "w").unwrap();
+        let rows = json!({ "app": "Walks", "items": [
+            { "dog": "Bella", "date": "2026-12-08", "walk_type": "30 min", "price": 25, "paid": 25 },
+            { "dog": "Cooper", "date": "2026-12-07", "walk_type": "Hour", "price": 40 }
+        ] });
+        app_data_tool(&store, "add_to_app", &rows).unwrap();
+        let data = store.app_data("Walks").unwrap();
+        let list: Value = serde_json::from_str(data.values().next().unwrap()).unwrap();
+        let bella = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["dog"] == "Bella")
+            .unwrap();
+        let id = bella["id"].as_str().unwrap().to_string();
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "id": id, "changes": { "walk_type": "Hour" } }),
+        )
+        .unwrap();
+        assert!(out.contains("$40"), "{out}");
+        // A price they gave with the change is theirs.
+        app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "id": id, "changes": { "walk_type": "30 min", "price": 20 } }),
+        )
+        .unwrap();
+        let data = store.app_data("Walks").unwrap();
+        let list: Value = serde_json::from_str(data.values().next().unwrap()).unwrap();
+        let bella = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["dog"] == "Bella")
+            .unwrap();
+        assert_eq!(bella["price"], json!(20));
     }
 
     #[test]

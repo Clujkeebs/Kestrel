@@ -544,7 +544,7 @@ impl Bridge {
 
     /// The Browser's live view as Server-Sent Events: `event: frame` with
     /// `{frame, width, height}` whenever the page changes (Chrome's screencast, ≤12 a
-    /// second). Owner only, like the Browser itself. `GET /v1/browser/live?realm=<id>`.
+    /// second). For any account that has a Browser. `GET /v1/browser/live?realm=<id>`.
     pub async fn browser_live(&self, sock: &mut TcpStream, req: Request) {
         let acct = req
             .auth
@@ -569,12 +569,14 @@ impl Bridge {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
             .collect();
-        let Some(ghost) = os.ghost.clone().filter(|_| os.owner) else {
+        // Every account that has a Browser (the owner's, or a shared one) gets its live view:
+        // `os.ghost` is only set for accounts allowed one.
+        let Some(ghost) = os.ghost.clone() else {
             return respond(
                 sock,
                 Reply::json(
                     403,
-                    json!({ "error": "The Browser is for this server's owner." }),
+                    json!({ "error": "The Browser isn't turned on for this account." }),
                 ),
             )
             .await;

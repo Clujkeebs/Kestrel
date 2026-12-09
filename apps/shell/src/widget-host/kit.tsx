@@ -153,6 +153,23 @@ export function moneyIn(rows: unknown, keep: (d: unknown) => boolean): number {
   return total;
 }
 
+/** A `where` value that names a period ("this week", "today"), not a value a row holds. */
+export function isPeriodWord(v: unknown): boolean {
+  return typeof v === "string" && /^\s*(this (week|month)|today|this_week|this_month|week|month)\s*$/i.test(v);
+}
+
+/** The period a total's label or `where` names, as a day test: "This week's taken" counts this
+ *  week only, "Earned today" today only. Undefined when it names none (an all-time total). */
+export function periodOfTotal(t: { label: string; where?: Record<string, unknown> }): ((d: unknown) => boolean) | undefined {
+  const text = `${t.label} ${Object.values(t.where ?? {})
+    .filter(isPeriodWord)
+    .join(" ")}`.toLowerCase();
+  if (/\b(this week|week's|this_week|weekly)\b|^\s*week\b/.test(text)) return inThisWeek;
+  if (/\b(this month|month's|this_month|monthly)\b|^\s*month\b/.test(text)) return inThisMonth;
+  if (/\btoday('s)?\b/.test(text)) return (d) => daysUntil(d) === 0;
+  return undefined;
+}
+
 /** This month's name, e.g. "December". */
 export function monthName(): string {
   return new Date().toLocaleString("en-US", { month: "long" });
@@ -1159,6 +1176,14 @@ export function Tracker({
   );
   const num = (v: unknown) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, "")) || 0);
   const totalValue = (t: TotalDef) => {
+    // "This week's taken", "Earned today", or a `where` of "this week": a period, never a value
+    // to match (review 116: both headers stayed $0.00 while the rows held $90 and $72).
+    const span = periodOfTotal(t);
+    const where = Object.fromEntries(Object.entries(t.where ?? {}).filter(([, v]) => !isPeriodWord(v)));
+    const dateField = sortField ?? fields.find((f) => f.type === "date");
+    const inSpan = (x: Record<string, unknown>, paidFirst: boolean) =>
+      !span || span(paidFirst ? (paidDay(x) ?? x[dateField?.key ?? ""]) : (x[dateField?.key ?? ""] ?? paidDay(x)));
+    t = { ...t, where };
     // "Late", "Overdue", "Past due": only rows really past their date, whatever `where` says.
     const lateOnly = /\b(late|overdue|past due)\b/i.test(t.label);
     // "Revenue", "Earned", "Collected": money that came in. With a paid tick, unpaid jobs aren't it.
@@ -1209,6 +1234,7 @@ export function Tracker({
     const sumText = sumDef ? `${sumDef.key} ${sumDef.label ?? ""}` : "";
     if (moneyIn && paidIn && t.sum && sumDef && (!/deposit|paid/i.test(sumText) || (depositField && !/deposit/i.test(sumText)))) {
       const s = rows
+        .filter((x) => inSpan(x, true))
         .filter((x) => Object.entries(t.where ?? {}).every(([k, v]) => paidKeyed(k, v) || sameValue(x[k], v)))
         .reduce((a, x) => a + paidIn(x, t.sum!), 0);
       return money(s);
@@ -1241,7 +1267,8 @@ export function Tracker({
         (!lateOnly || isLate(x)) &&
         (!owedOnly || happened(x)) &&
         (!profitOnly || notAhead(x)) &&
-        (!inOnly || sameValue(x[paidBox.key], true)),
+        (!inOnly || sameValue(x[paidBox.key], true)) &&
+        inSpan(x, moneyIn || inOnly),
     );
     if (t.sum) {
       const f = fields.find((x) => x.key === t.sum);
