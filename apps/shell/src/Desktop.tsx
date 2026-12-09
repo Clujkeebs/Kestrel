@@ -39,6 +39,7 @@ import { useDocs } from "./stores/docsStore";
 import { useAppearance } from "./stores/appearanceStore";
 import { useTeam } from "./stores/teamStore";
 import { useVault } from "./stores/vaultStore";
+import { openApp } from "./lib/actions";
 import { useShortcuts } from "./lib/useShortcuts";
 import { useActiveRealm, useRealms } from "./stores/realmStore";
 import { useSettings } from "./stores/settingsStore";
@@ -146,7 +147,12 @@ export function Desktop() {
     const keep = (u: () => void) => (dead ? u() : offs.push(u));
     void onToken((e) => useChat.getState().handleToken(e)).then(keep);
     void sendTimezone();
-    void onTool((e) => useChat.getState().handleTool(e)).then(keep);
+    void onTool((e) => {
+      useChat.getState().handleTool(e);
+      // "Open Depop in the Browser": the agent's open_in_browser step brings the Browser up.
+      const url = e.name === "open_in_browser" && e.status === "done" ? e.output?.split("\n")[0]?.trim() : "";
+      if (url && /^https?:\/\//i.test(url)) openApp("browser", { goto: url, gotoAt: Date.now() });
+    }).then(keep);
     void onApproval((e) => useChat.getState().handleApproval(e)).then(keep);
     void onWidgetsChanged(() => void useMutations.getState().load()).then(keep);
     void onGhost((e) => useGhostTabs.getState().handle(e)).then(keep);

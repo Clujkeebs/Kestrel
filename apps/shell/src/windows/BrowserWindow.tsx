@@ -24,7 +24,7 @@ export function toUrl(input: string): string {
  * Every realm has its own profile, so the logins you make here are the ones that realm's
  * agents and background tabs use.
  */
-export function BrowserWindow(_: AppProps) {
+export function BrowserWindow({ props }: AppProps) {
   const realm = useActiveRealm();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
@@ -151,6 +151,17 @@ export function BrowserWindow(_: AppProps) {
       setBusy(false);
     }
   };
+
+  // Kestrel brought the Browser up at an address ("open Depop in the Browser"): go there.
+  const goto = typeof props.goto === "string" ? props.goto : "";
+  const gotoAt = props.gotoAt;
+  useEffect(() => {
+    if (!goto || available === false) return;
+    setAddress(goto);
+    void go(goto);
+    // Each request once: `gotoAt` changes when Kestrel asks again for the same address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goto, gotoAt]);
 
   const close = async () => {
     try {

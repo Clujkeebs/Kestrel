@@ -185,6 +185,24 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     if (built && !streaming && !asking) markOnboardingDone();
   }, [built, streaming]);
 
+  // "Open AI models" (adding a key when the free models are busy) opens Settings: step
+  // aside while it's open, instead of covering it (review 112: the link seemed to do nothing).
+  const settingsOpen = useWindows((s) => Object.values(s.windows).some((w) => w.appId === "vault" && !w.closing && !w.minimized));
+  if (settingsOpen) {
+    return (
+      <button
+        className="k-btn k-shadow-pop fixed bottom-6 left-1/2 z-[9500] -translate-x-1/2 !h-10 !px-5"
+        data-testid="onboarding-back"
+        onClick={() => {
+          const st = useWindows.getState();
+          for (const w of Object.values(st.windows)) if (w.appId === "vault") st.close(w.id);
+        }}
+      >
+        Back to setup
+      </button>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[9500] flex flex-col bg-canvas" data-testid="onboarding" role="dialog" aria-label="Set up Kestrel">
       <div className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-2 sm:px-8">
