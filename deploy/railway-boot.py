@@ -1,4 +1,5 @@
-# Railway boot loader for Kestrel, for hosts with no GitHub link and no image registry.
+# Railway boot loader for Kestrel. Built from GitHub (deploy/Dockerfile.railway), it starts the
+# program in the image. Without that (no GitHub link, no registry):
 # Runs on the public python:3.13-slim image. If /data/bin/kestrel-runner matches KESTREL_SHA256
 # it execs it. Otherwise it accepts one upload (PUT /upload) whose SHA-256 must equal
 # KESTREL_SHA256 — only the exact program the operator pinned can be installed, so no
@@ -123,6 +124,12 @@ def run():
     print(f"kestrel boot: starting {BIN}", flush=True)
     os.execv(BIN, [BIN, "--serve", f"0.0.0.0:{PORT}", "--data", DATA])
 
+
+# Built from GitHub (deploy/Dockerfile.railway): the program is in the image, no upload.
+BUILT = os.environ.get("KESTREL_BUILT_BIN", "")
+if BUILT and os.path.exists(BUILT):
+    BIN = BUILT
+    run()
 
 if len(WANT) != 64:
     sys.exit("kestrel boot: KESTREL_SHA256 must be set to the program's SHA-256")

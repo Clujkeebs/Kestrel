@@ -1,0 +1,30 @@
+# Kestrel OS on Railway, built from GitHub on every push.
+# Same server computer as before: deploy/railway-boot.py sets up Chromium, Node and the
+# owner's terminal tools on the /data volume, then starts the program built here.
+# 1. The desktop shell, embedded in the server program.
+FROM node:22-bookworm AS shell
+WORKDIR /src
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
+COPY packages ./packages
+COPY apps/shell ./apps/shell
+RUN pnpm install --frozen-lockfile --filter @kestrel/shell... && pnpm --filter @kestrel/shell build
+
+# 2. The server program.
+FROM rust:1-bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends libdbus-1-dev pkg-config && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps/shell/src/assets/fonts ./apps/shell/src/assets/fonts
+COPY --from=shell /src/apps/shell/dist ./apps/shell/dist
+# The desktop host isn't needed on a server: drop it from the workspace for this build.
+RUN sed -i 's#, "apps/shell/src-tauri"##' Cargo.toml && cargo build --release -p kestrel-runner
+
+# 3. The server computer.
+FROM python:3.13-slim
+COPY --from=build /src/target/release/kestrel-runner /opt/kestrel/kestrel-runner
+COPY deploy/railway-boot.py /opt/kestrel/boot.py
+ENV PORT=7171 KESTREL_BUILT_BIN=/opt/kestrel/kestrel-runner
+EXPOSE 7171
+CMD ["python3", "-u", "/opt/kestrel/boot.py"]

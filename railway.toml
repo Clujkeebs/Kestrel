@@ -1,8 +1,8 @@
-# Deploy Kestrel Metal (runner + web client) on Railway: see docs/CLOUD.md.
+# Kestrel OS on Railway, built from GitHub on every push: see docs/CLOUD.md.
 [build]
 builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile.runner"
+dockerfilePath = "deploy/Dockerfile.railway"
 
 [deploy]
-healthcheckPath = "/"
-restartPolicyType = "ON_FAILURE"
+startCommand = "python3 -u /opt/kestrel/boot.py"
+restartPolicyType = "ALWAYS"

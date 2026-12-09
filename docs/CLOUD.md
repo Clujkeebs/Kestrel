@@ -23,6 +23,13 @@ Each account is isolated: its own realm database, its own file area and its own 
 with the server's private key in `/data/master.key`. The agent has no shell on a shared server, and nothing that
 needs approval is ever done from the browser; those steps come back as "needs you".
 
+## Railway from GitHub (how kestrel.sh's server runs)
+
+Connect the service to this repository. `railway.toml` builds `deploy/Dockerfile.railway` on every push:
+the shell and `kestrel-runner` are built in the image, then `deploy/railway-boot.py` prepares the server
+computer on the `/data` volume (Chromium, Node, the owner's terminal tools) and starts the program. Nothing
+is uploaded by hand. Keep a volume at `/data` and a public domain on port 7171.
+
 ## Railway, no GitHub needed
 
 The service only needs the container built from `Dockerfile.runner`, a volume at `/data` and a public domain.
