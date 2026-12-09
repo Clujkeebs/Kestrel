@@ -4356,7 +4356,7 @@ fn open_in_browser(raw: &str) -> Result<String, String> {
     };
     let u = crate::ghost::check_url(&full)?;
     Ok(format!(
-        "{}\nThe Browser is open on their screen at {}. Say so in a few words; you don't see the page, so don't describe it. If they want something read from it, use browse.",
+        "{}\nOpening {} in the Browser now. Tell them in a few words (\"Opening it in your Browser.\"). You don't see the page, so don't say it loaded or describe it; to read it for them, use browse.",
         u.as_str(),
         u.host_str().unwrap_or("that page")
     ))
@@ -12908,7 +12908,7 @@ export default function Inventory() { return <Tracker storageKey="items" title="
     fn open_in_browser_hands_the_shell_a_checked_address() {
         let out = open_in_browser("depop.com").unwrap();
         assert_eq!(out.lines().next(), Some("https://depop.com/"));
-        assert!(out.contains("open on their screen at depop.com"));
+        assert!(out.contains("Opening depop.com in the Browser"));
         assert!(open_in_browser("http://localhost:8080").is_err());
         assert_eq!(risk_of("open_in_browser"), Risk::Read);
     }

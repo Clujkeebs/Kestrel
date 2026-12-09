@@ -104,6 +104,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         .at(-1) ?? "",
     );
 
+  // The build hit the step limit partway (review 113: "Paused after 30 tool steps", then
+  // "Your setup is ready" with no widgets built): offer to keep going, not "ready".
+  const paused = last?.role === "assistant" && /Paused after \d+ tool steps/.test(last.content ?? "");
+
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [mine.length, mine[mine.length - 1]?.content, mine[mine.length - 1]?.tools?.length, approvals.length, built]);
@@ -182,8 +186,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   // Once the guide has built something, setup counts as done: a reload goes to the desktop.
   useEffect(() => {
-    if (built && !streaming && !asking) markOnboardingDone();
-  }, [built, streaming]);
+    if (built && !streaming && !asking && !paused) markOnboardingDone();
+  }, [built, streaming, paused]);
 
   // "Open AI models" (adding a key when the free models are busy) opens Settings: step
   // aside while it's open, instead of covering it (review 112: the link seemed to do nothing).
@@ -212,7 +216,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {aiProvider === "kilo" ? "free model · no key needed" : model}
         </span>
         {/* One way out at a time: once the setup is ready, the card below has the button. */}
-        {!(built && !streaming && !asking) && (
+        {!(built && !streaming && !asking && !paused) && (
           <button className="k-btn ml-auto !h-8" onClick={finish} data-testid="onboarding-done">
             Skip for now
           </button>
@@ -254,7 +258,25 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
-          {built && !streaming && !asking && (
+          {paused && !streaming && (
+            <div
+              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-white/[0.04] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
+              data-testid="onboarding-paused"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-ink">Part of your setup is built.</div>
+                <div className="text-[12.5px] text-mute">Kestrel stopped partway through the plan. Keep going to build the rest.</div>
+              </div>
+              <button
+                className="k-btn k-btn-accent !h-9"
+                onClick={() => send("Continue building the rest of the plan.")}
+                data-testid="onboarding-continue"
+              >
+                Keep going
+              </button>
+            </div>
+          )}
+          {built && !streaming && !asking && !paused && (
             <div
               className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
               data-testid="onboarding-ready"
