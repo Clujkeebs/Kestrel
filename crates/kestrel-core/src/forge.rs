@@ -265,6 +265,24 @@ impl RealmStore {
         else {
             return;
         };
+        // One entry removed with the app's own Remove button takes its to-do along.
+        let now = ids(Some(after));
+        let removed: Vec<serde_json::Value> = before
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                r.get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|id| !now.iter().any(|n| n == id))
+            })
+            .collect();
+        if let [gone] = removed.as_slice() {
+            if let Some(row) = gone.as_object() {
+                let _ = crate::agent::drop_entry_tasks(self, row);
+            }
+        }
         let new: Vec<serde_json::Value> = rows
             .into_iter()
             .filter(|r| {
@@ -797,6 +815,41 @@ mod tests {
         );
         s.set_app_data("Orders", "orders", Some(&two)).unwrap();
         assert_eq!(open(&s), before + 2);
+    }
+
+    #[test]
+    fn removing_an_entry_takes_its_to_do_along() {
+        // Review 105: a deleted Dec 11 lesson left "Maya Chen — Private 1hr" on Today.
+        let s = RealmStore::in_memory().unwrap();
+        let src = r#"export default function L() { return <Tracker storageKey="lessons" fields={[{key:"student",label:"Student"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"}]} />; }"#;
+        s.save_app("Lessons", "Lessons", "", src, "l").unwrap();
+        let day = (s.zone().now_wall().date() + chrono::Duration::days(2))
+            .format("%Y-%m-%d")
+            .to_string();
+        s.set_app_data("Lessons", "lessons", Some("[]")).unwrap();
+        let one = format!(r#"[{{"id":"m1","student":"Maya Chen","date":"{day}","price":60}}]"#);
+        s.set_app_data("Lessons", "lessons", Some(&one)).unwrap();
+        let maya = |s: &RealmStore| {
+            s.tasks(0)
+                .unwrap()
+                .into_iter()
+                .filter(|t| t.done_at.is_none() && t.title.contains("Maya"))
+                .count()
+        };
+        assert_eq!(maya(&s), 1);
+        // Their own to-do about Maya stays.
+        let realm = s.list().unwrap()[0].id.clone();
+        s.add_task(&realm, "Call Maya's mom", &day, "", "you")
+            .unwrap();
+        s.set_app_data("Lessons", "lessons", Some("[]")).unwrap();
+        let left: Vec<String> = s
+            .tasks(0)
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.done_at.is_none() && t.title.contains("Maya"))
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(left, vec!["Call Maya's mom".to_string()]);
     }
 
     #[test]

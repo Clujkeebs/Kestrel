@@ -952,7 +952,7 @@ fn add_collect_tasks(
     };
     // One to-do per person, for everything they owe from this save (review 100: four mows
     // saved at once made four "Collect $45 from Kowalski").
-    let mut owing: Vec<(String, f64)> = Vec::new();
+    let mut owing: Vec<(String, f64, chrono::NaiveDate)> = Vec::new();
     for v in store.app_data(&app.name).ok()?.values() {
         for (row, owed) in crate::appcalc::owed_rows(&app.source, v) {
             // Only rows saved in this call: same name (saving reshapes values — "$32.50" → 32.5,
@@ -967,14 +967,18 @@ fn add_collect_tasks(
             let Some(name) = row_name else {
                 continue;
             };
-            match owing.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, sum)) => *sum += owed,
-                None => owing.push((name, owed)),
+            let due = collect_day(&row, today);
+            match owing.iter_mut().find(|(n, _, _)| *n == name) {
+                Some((_, sum, d)) => {
+                    *sum += owed;
+                    *d = (*d).max(due);
+                }
+                None => owing.push((name, owed, due)),
             }
         }
     }
     let mut made = Vec::new();
-    for (name, owed) in owing {
+    for (name, owed, due) in owing {
         let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
         if open.iter().any(|t| {
             (t.contains("collect") || t.contains("owe") || t.contains("chase"))
@@ -992,16 +996,108 @@ fn add_collect_tasks(
             .add_task(
                 realm,
                 &title,
-                &today.format("%Y-%m-%d").to_string(),
+                &due.format("%Y-%m-%d").to_string(),
                 "",
                 "agent",
             )
             .is_ok()
         {
-            made.push(title);
+            made.push(if due > today {
+                format!("{title} (due {})", due.format("%a %b %-d"))
+            } else {
+                title
+            });
         }
     }
     (!made.is_empty()).then(|| format!(" Added to Today: {}.", made.join(", ")))
+}
+
+/// A removed entry takes the to-dos Kestrel made for it along (review 105: a deleted Dec 11
+/// lesson left "Maya Chen — Private 1hr" on Fri, and chat then called it a lesson). Only
+/// open to-dos Kestrel added, naming the entry's person and due on its day.
+pub(crate) fn drop_entry_tasks(
+    store: &crate::realms::RealmStore,
+    row: &serde_json::Map<String, Value>,
+) -> Option<String> {
+    let name = entry_name(row)?;
+    let first = name.split_whitespace().next()?.to_lowercase();
+    let days: Vec<String> = row
+        .iter()
+        .filter(|(k, _)| {
+            let k = k.to_lowercase();
+            (k.contains("date") || k.contains("pickup") || k.contains("deliver"))
+                && !["paid", "deposit", "sent", "created", "ordered"]
+                    .iter()
+                    .any(|w| k.contains(w))
+        })
+        .filter_map(|(_, v)| v.as_str()?.get(..10).map(str::to_string))
+        .collect();
+    if days.is_empty() {
+        return None;
+    }
+    let mut gone = Vec::new();
+    for t in store.tasks(0).ok()? {
+        let title = t.title.to_lowercase();
+        if t.done_at.is_none()
+            && t.source == "agent"
+            && title.contains(&first)
+            && !title.contains("collect")
+            && days.contains(&t.due)
+            && store.delete_task(&t.id).unwrap_or(false)
+        {
+            gone.push(t.title);
+        }
+    }
+    (!gone.is_empty()).then(|| format!(" Also took its to-do off Today: {}.", gone.join(", ")))
+}
+
+/// The day money on this entry is due: its own due date, the last day of the month when its
+/// notes say they pay at month end (review 105: "Collect $120 from Maya" was due the day of
+/// the lesson, though her parents pay on the 31st), else today.
+pub(crate) fn collect_day(
+    row: &serde_json::Map<String, Value>,
+    today: chrono::NaiveDate,
+) -> chrono::NaiveDate {
+    use chrono::Datelike;
+    let own = row
+        .iter()
+        .filter(|(k, _)| k.to_lowercase().contains("due"))
+        .filter_map(|(_, v)| v.as_str())
+        .filter_map(|t| chrono::NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok())
+        .next();
+    if let Some(d) = own {
+        return d.max(today);
+    }
+    let words: String = row
+        .values()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let month_end = [
+        "month end",
+        "month-end",
+        "end of the month",
+        "end of month",
+        "last day of the month",
+        "monthly on the last",
+        "pay monthly",
+        "pays monthly",
+        "paid monthly",
+    ]
+    .iter()
+    .any(|w| words.contains(w));
+    if month_end {
+        let (y, m) = if today.month() == 12 {
+            (today.year() + 1, 1)
+        } else {
+            (today.year(), today.month() + 1)
+        };
+        if let Some(first) = chrono::NaiveDate::from_ymd_opt(y, m, 1) {
+            return first.pred_opt().unwrap_or(today);
+        }
+    }
+    today
 }
 
 /// Booked work in the next 7 days with no task for it yet goes on Today by itself, due that
@@ -2149,6 +2245,74 @@ mod period_tests {
         )
         .is_none());
     }
+    #[test]
+    fn setup_cant_invent_entries_on_days_nobody_named() {
+        // Review 105: "Build it" put a paid Dec 7 lesson and a Dec 5 workbook in a tutor's
+        // brand-new apps.
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let row = |d: &str| {
+            json!({ "student": "Maya Chen", "date": d, "price": 60 })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let interview = "I tutor Maya Chen, $60 an hour; her parents pay monthly. Build it";
+        assert_eq!(
+            unsaid_day(&row("2026-12-07"), interview, today).as_deref(),
+            Some("Mon Dec 7")
+        );
+        // Days they did name are fine, however they said them.
+        for said in [
+            "Maya had a lesson Monday",
+            "maya on dec 7",
+            "Maya, December 7th",
+            "lesson on 12/7",
+            "Maya came on the 7th",
+            "group class on Mondays",
+        ] {
+            assert_eq!(unsaid_day(&row("2026-12-07"), said, today), None, "{said}");
+        }
+        assert_eq!(unsaid_day(&row("2026-12-09"), interview, today), None);
+        assert_eq!(
+            unsaid_day(&row("2026-12-10"), "Maya tomorrow at 4", today),
+            None
+        );
+        // "the 17th" doesn't say the 7th, and a paid-on day isn't the work's day.
+        assert!(unsaid_day(&row("2026-12-07"), "due the 17th", today).is_some());
+        let paid = json!({ "student": "Leo", "datePaid": "2026-11-02" });
+        assert_eq!(unsaid_day(paid.as_object().unwrap(), "", today), None);
+    }
+
+    #[test]
+    fn month_end_money_is_collected_at_month_end() {
+        // Review 105: "Collect $120 from Maya Chen" was due today; her parents pay on the 31st.
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let row = |v: Value| v.as_object().unwrap().clone();
+        assert_eq!(
+            collect_day(
+                &row(
+                    json!({ "student": "Maya", "notes": "Parents pay monthly on the last day — not due yet." })
+                ),
+                today
+            ),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+        );
+        assert_eq!(
+            collect_day(
+                &row(json!({ "student": "Leo", "balanceDue": "2026-12-15" })),
+                today
+            ),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()
+        );
+        assert_eq!(
+            collect_day(
+                &row(json!({ "student": "Leo", "notes": "paid $50 cash" })),
+                today
+            ),
+            today
+        );
+    }
+
     #[test]
     fn one_card_per_widget() {
         assert!(nested_cards(
@@ -3821,7 +3985,7 @@ fn risk_of(name: &str) -> Risk {
         "create_folder" | "write_file" | "remember" | "create_widget" | "create_app"
         | "schedule_routine" | "set_appearance" => Risk::Create,
         // Drafting a rule changes nothing until the operator approves it.
-        "propose_rule" | "list_rules" | "list_agents" => Risk::Read,
+        "propose_rule" | "list_rules" | "list_agents" | "list_widgets" => Risk::Read,
         "create_agent" | "create_realm" => Risk::Create,
         "move_to_trash" | "remove_widget" => Risk::Modify,
         // They asked to go back; their entries are kept and the change is in history.
@@ -4118,6 +4282,11 @@ pub fn tool_specs() -> Vec<ToolSpec> {
             name: "undo_widget".into(),
             description: "Put one of their desktop widgets back to how it was before its last change, when they ask to undo it or see the old version. `name` is the widget's name. Never rebuild it instead.".into(),
             schema: obj(json!({ "name": { "type": "string" } }), &["name"]),
+        },
+        ToolSpec {
+            name: "list_widgets".into(),
+            description: "List their desktop widgets: each one's name and what it shows right now. Read this before changing or fixing a widget.".into(),
+            schema: obj(json!({}), &[]),
         },
         ToolSpec {
             name: "remove_widget".into(),
@@ -4631,6 +4800,7 @@ fn summary(c: &ToolCall) -> String {
             s(i, "title").chars().take(80).collect::<String>()
         ),
         "list_rules" => "Read your rule cards".to_string(),
+        "list_widgets" => "Look at your widgets".to_string(),
         "create_agent" => format!("Set up agent {}", s(i, "name")),
         "create_realm" => format!("Make a space: {}", s(i, "name")),
         "list_agents" => "Read your Kestrel team".to_string(),
@@ -5227,6 +5397,30 @@ async fn execute(
                 .collect::<Vec<_>>()
                 .join("\n"))
         }
+        "list_widgets" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Widgets aren't available here.".to_string())?;
+            let all = store.widgets().map_err(|e| e.to_string())?;
+            if all.is_empty() {
+                return Ok("No widgets on their desktop yet.".into());
+            }
+            Ok(all
+                .iter()
+                .map(|w| {
+                    let shows = store
+                        .widget_text(&w.name)
+                        .map(|(t, _)| t.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|t| !t.is_empty())
+                        .map(|t| t.chars().take(160).collect::<String>())
+                        .unwrap_or_else(|| "nothing reported yet".into());
+                    format!("- {} (name \"{}\"): shows {shows}", spaced(&w.name), w.name)
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\nThese are already built: change one with create_widget and the same name, never build a second one beside it or remove it to start over.")
+        }
         "list_rules" => {
             let (store, _) = ctx
                 .memory
@@ -5583,7 +5777,13 @@ async fn execute(
                         if let Some(why) = crate::appcalc::same_money_twice(&app.source, row) {
                             return Err(why);
                         }
-                        if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, row) {
+                        // The whole entry when this change touches money or a tick (review 105:
+                        // "Paid" ticked on its own later left Leo's $40 balance marked paid).
+                        let touches_paid = row
+                            .values()
+                            .any(|v| v.is_boolean() || v.is_number());
+                        let judged = if touches_paid { &whole } else { &*row };
+                        if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, judged) {
                             return Err(why);
                         }
                         for (k, v) in row.iter_mut() {
@@ -5638,7 +5838,27 @@ async fn execute(
                         .into(),
                 );
             }
-            app_data_tool(&store, "remove_app_item", i)
+            // Removing it takes its own to-do along (in the store): say which went.
+            let open = |store: &crate::realms::RealmStore| -> Vec<String> {
+                store
+                    .tasks(0)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|t| t.done_at.is_none())
+                    .map(|t| t.title)
+                    .collect()
+            };
+            let had = open(&store);
+            let mut out = app_data_tool(&store, "remove_app_item", i)?;
+            let now = open(&store);
+            let gone: Vec<String> = had.into_iter().filter(|t| !now.contains(t)).collect();
+            if !gone.is_empty() {
+                out.push_str(&format!(
+                    " Also took its to-do off Today: {}.",
+                    gone.join(", ")
+                ));
+            }
+            Ok(out)
         }
         "remove_app" => {
             let (store, _) = ctx
@@ -6181,6 +6401,90 @@ pub(crate) fn look_wish_as_memory(content: &str, ask: &str) -> bool {
     LOOK.iter().any(|w| c.contains(w))
         && LOOK.iter().any(|w| a.contains(w))
         && asks.iter().any(|w| a.contains(w))
+}
+
+/// A new entry dated on a day nobody mentioned (review 105: setup "built" a tutor's apps
+/// with a paid Dec 7 lesson, a Dec 11 lesson and a $45 workbook they never had). A work
+/// date is said when what they wrote or a tool returned names it: today, tomorrow,
+/// yesterday, its weekday, "Dec 7" / "December 7" / "12/7", or the date itself. The first
+/// unsaid date, or None.
+const UNSAID: &str = "Not saved: nobody said anything happened on ";
+
+pub(crate) fn unsaid_day(
+    item: &serde_json::Map<String, Value>,
+    heard: &str,
+    today: chrono::NaiveDate,
+) -> Option<String> {
+    use chrono::Datelike;
+    let h = heard.to_lowercase();
+    let word = |w: &str| {
+        h.match_indices(w).any(|(at, _)| {
+            let before = h[..at].chars().last();
+            let after = h[at + w.len()..].chars().next();
+            let letter_end = w.ends_with(|c: char| c.is_alphabetic());
+            !before.is_some_and(|c| c.is_alphanumeric())
+                && !after.is_some_and(|c| c.is_ascii_digit() || (letter_end && c.is_alphabetic()))
+        })
+    };
+    for (k, v) in item {
+        let k = k.to_lowercase();
+        if !(k.contains("date") || k == "day" || k.contains("pickup") || k.contains("deliver"))
+            || [
+                "paid", "deposit", "due", "sent", "created", "ordered", "placed", "booked",
+                "billed", "start", "end", "birth",
+            ]
+            .iter()
+            .any(|w| k.contains(w))
+        {
+            continue;
+        }
+        let Some(text) = v.as_str() else { continue };
+        let Some(d) = text
+            .get(..10)
+            .and_then(|t| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").ok())
+        else {
+            continue;
+        };
+        let gap = (d - today).num_days();
+        let month = d.format("%B").to_string().to_lowercase();
+        let said = gap == 0
+            || (gap == 1 && h.contains("tomorrow"))
+            || (gap == -1 && h.contains("yesterday"))
+            || h.contains(&d.format("%Y-%m-%d").to_string())
+            || (gap.abs() <= 14 && word(&d.format("%A").to_string().to_lowercase()))
+            || (gap.abs() <= 62 && word(&d.format("%As").to_string().to_lowercase()))
+            || (gap.abs() <= 62
+                && h.contains(&format!(
+                    "every {}",
+                    d.format("%A").to_string().to_lowercase()
+                )))
+            || (gap.abs() <= 14 && word(&d.format("%a").to_string().to_lowercase()))
+            || [
+                format!("{} {}", &month[..3], d.day()),
+                format!("{month} {}", d.day()),
+                format!("{}/{}", d.month(), d.day()),
+                format!("{} {}", d.day(), &month[..3]),
+                format!("{} of {month}", ordinal(d.day())),
+                format!("the {}", ordinal(d.day())),
+            ]
+            .iter()
+            .any(|w| word(w));
+        if !said {
+            return Some(d.format("%a %b %-d").to_string());
+        }
+    }
+    None
+}
+
+fn ordinal(n: u32) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
 }
 
 /// A memory the person never gave: most of its words appear nowhere in what they wrote or
@@ -7463,6 +7767,59 @@ pub async fn run(
                     results.push((
                         call.id.clone(),
                         "Not saved: they never told you that. Memory holds only what they said or what's in their files, in their words. If you need to know, ask them — don't guess, and don't answer your own questions.".into(),
+                        true,
+                    ));
+                    continue;
+                }
+            }
+            if call.name == "add_to_app" && !ctx.unattended {
+                // What they wrote (not the context Kestrel puts before it) and what tools returned.
+                let heard: String = history
+                    .iter()
+                    .filter(|m| m.role == Role::User)
+                    .map(|m| {
+                        m.content
+                            .rsplit("\n\n---\n\n")
+                            .next()
+                            .unwrap_or(&m.content)
+                            .to_string()
+                    })
+                    .chain(
+                        messages
+                            .iter()
+                            .filter(|m| m["role"] != "assistant")
+                            .map(|m| m.to_string())
+                            .filter(|t| t.contains("tool_result") || t.contains("\"tool\""))
+                            .map(|t| t.replace("\\n", " ")),
+                    )
+                    .chain(results.iter().map(|r| r.1.clone()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                // Its own refusal names the day: that isn't them saying it.
+                let mut heard = heard;
+                while let Some(at) = heard.find(UNSAID) {
+                    let end = heard[at..].find(". ").map_or(heard.len(), |e| at + e);
+                    heard.replace_range(at..end, "");
+                }
+                let items = call
+                    .input
+                    .get("item")
+                    .into_iter()
+                    .chain(
+                        call.input
+                            .get("items")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten(),
+                    )
+                    .filter_map(Value::as_object);
+                if let Some(day) = items
+                    .filter_map(|o| unsaid_day(o, &heard, ctx.today()))
+                    .next()
+                {
+                    results.push((
+                        call.id.clone(),
+                        format!("{UNSAID}{day}. Their apps start empty and hold only what they tell you or what their own files show: no sample, example or guessed entries, ever. If they did tell you about it, save it on the day they said; otherwise add nothing and say the app is ready for their first entry."),
                         true,
                     ));
                     continue;

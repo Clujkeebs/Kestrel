@@ -31,6 +31,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         &[
             "create_app",
             "create_widget",
+            "list_widgets",
             "remove_widget",
             "undo_app",
             "undo_widget",
