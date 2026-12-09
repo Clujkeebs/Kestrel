@@ -177,7 +177,9 @@ export function WidgetCard({ children, className = "" }: { children: ReactNode; 
   return <div className={`k-glass rounded-[16px] p-3.5 ${className}`}>{children}</div>;
 }
 
-export function WidgetLabel({ children }: { children: ReactNode }) {
-  return <div className="k-label">{children}</div>;
+/** A small label. Its className is kept (review 103: widgets styled their numbers through it, and
+ *  every line came out in the same faint label style). */
+export function WidgetLabel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`k-label ${className}`}>{children}</div>;
 }
 export * from "./kit";

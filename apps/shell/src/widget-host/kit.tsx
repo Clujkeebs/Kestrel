@@ -399,6 +399,84 @@ export function Stat({
   );
 }
 
+const shown = (v: ReactNode): ReactNode => (typeof v === "number" ? money(v) : v);
+
+/** A widget's one title, with an optional quiet note beside it ("Dec 7–13", "December"). */
+export function WidgetTitle({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-3">
+      <div className="truncate text-[13px] font-semibold text-ink">{children}</div>
+      {note != null && <div className="shrink-0 text-[11.5px] text-faint tabular-nums">{note}</div>}
+    </div>
+  );
+}
+
+/** The number the widget is about, large: "Profit · $111.00". A number is shown as money. */
+export function Figure({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: "accent" | "good" | "bad";
+}) {
+  const v = shown(value);
+  const negative = typeof v === "string" && /^[-−]/.test(v.trim());
+  const color =
+    tone === "bad" || (tone === "good" && negative)
+      ? "text-danger"
+      : tone === "good"
+        ? "text-ok"
+        : tone === "accent"
+          ? "text-accent"
+          : "text-ink";
+  return (
+    <div className="mb-2">
+      <div className="k-label">{label}</div>
+      <div className={cx("text-[26px] leading-[1.15] font-semibold tracking-[-0.01em] tabular-nums", color)}>{v}</div>
+      {hint != null && <div className="mt-0.5 text-[11.5px] text-faint">{hint}</div>}
+    </div>
+  );
+}
+
+/** One line of figures under the main number: label left, amount right. */
+export function FigureRow({ label, value, tone }: { label: ReactNode; value: ReactNode; tone?: "good" | "bad" | "mute" }) {
+  const color = tone === "bad" ? "text-danger" : tone === "good" ? "text-ok" : tone === "mute" ? "text-mute" : "text-ink";
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-t border-line/60 py-1.5 text-[12.5px] first:border-t-0">
+      <span className="truncate text-mute">{label}</span>
+      <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value)}</span>
+    </div>
+  );
+}
+
+/** One thing in a list: what or who first ("Biscuit's walk"), then its day or detail, an amount at the end. */
+export function ItemRow({
+  title,
+  detail,
+  value,
+  tone,
+}: {
+  title: ReactNode;
+  detail?: ReactNode;
+  value?: ReactNode;
+  tone?: "good" | "bad" | "mute";
+}) {
+  const color = tone === "bad" ? "text-danger" : tone === "good" ? "text-ok" : tone === "mute" ? "text-mute" : "text-ink";
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-line/60 py-1.5 first:border-t-0">
+      <div className="min-w-0">
+        <div className="truncate text-[12.5px] text-ink">{title}</div>
+        {detail != null && <div className="truncate text-[11px] text-faint">{detail}</div>}
+      </div>
+      {value != null && <span className={cx("shrink-0 text-[12.5px] font-medium tabular-nums", color)}>{shown(value)}</span>}
+    </div>
+  );
+}
+
 export function Stats({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap gap-3">{children}</div>;
 }
