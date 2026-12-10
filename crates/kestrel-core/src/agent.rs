@@ -1327,6 +1327,12 @@ pub(crate) fn collect_day(
         "pay monthly",
         "pays monthly",
         "paid monthly",
+        // Choice values as apps store them ("monthEnd", "end_of_month", review 120).
+        "monthend",
+        "month_end",
+        "end_of_month",
+        "endofmonth",
+        "at month",
     ]
     .iter()
     .any(|w| words.contains(w));
@@ -3780,6 +3786,72 @@ fn asks_something(ask: &str) -> bool {
 /// They said someone paid ("Maria … picked up Nov 25 and paid the rest that day") and the entry
 /// for them records no payment: refused, so it's saved right the first time (review 90: Maria
 /// and Jake were saved as still owing, Owed showed $173 for $155).
+/// Hours they never gave, filled in on entries (review 120: Joy "worked" 3 h on two cleans
+/// nobody gave hours for, and her pay read $300 instead of $240). More entries with hours
+/// than hour amounts in their recent messages is refused: save only what they said.
+fn invented_hours(call: &ToolCall, recent_asks: &str) -> Option<String> {
+    if call.name != "add_to_app" {
+        return None;
+    }
+    let items: Vec<&serde_json::Map<String, Value>> = call
+        .input
+        .get("item")
+        .into_iter()
+        .chain(
+            call.input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(Value::as_object)
+        .collect();
+    let with_hours = items
+        .iter()
+        .filter(|o| {
+            o.iter().any(|(k, v)| {
+                let k = k.to_lowercase();
+                (k.contains("hour") || k == "hrs")
+                    && crate::appcalc::number_of(v).is_some_and(|n| n > 0.0)
+            })
+        })
+        .count();
+    if with_hours == 0 {
+        return None;
+    }
+    // "3 hours", "4h", "2.5 hrs", "3 hours Tuesday and 4 hours Wednesday".
+    let ask = recent_asks.to_lowercase();
+    let b = ask.as_bytes();
+    let mut said = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit()
+            && (i == 0 || !b[i - 1].is_ascii_digit() && b[i - 1] != b'.' && b[i - 1] != b'$')
+        {
+            let mut j = i;
+            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.') {
+                j += 1;
+            }
+            let rest = ask[j..].trim_start();
+            if ["hour", "hr", "h ", "h,", "h.", "h)"]
+                .iter()
+                .any(|u| rest.starts_with(u))
+                || rest == "h"
+            {
+                said += 1;
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    (with_hours > said).then(|| {
+        format!(
+            "Nothing was saved: {with_hours} entries have hours, but their messages give hours for only {said}. Never fill in hours they didn't say: leave hours empty on the others (or ask), then save again."
+        )
+    })
+}
+
 fn said_paid_not_saved(call: &ToolCall, latest_ask: &str) -> Option<String> {
     if call.name != "add_to_app" {
         return None;
@@ -8777,6 +8849,10 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = invented_hours(call, &recent_asks) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = unasked_task(call, &latest_ask, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -12832,6 +12908,27 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(repeat_note(2, true, 2).contains("already failed"));
         assert!(repeat_note(2, false, 0).contains("already saved"));
         assert!(repeat_note(1, true, 4).contains("Stop retrying"));
+    }
+
+    #[test]
+    fn hours_they_never_gave_are_not_filled_in() {
+        let call = |items: Value| ToolCall {
+            id: "x".into(),
+            name: "add_to_app".into(),
+            input: json!({ "app": "Joy pay", "items": items }),
+        };
+        let ask = "Joy worked 3 hours at Okafor, 4h at Kim and 2.5 hrs at Novak. Lindqvist $120 at month end.";
+        let three = call(
+            json!([{ "client": "Okafor", "hours": 3 }, { "client": "Kim", "hours": 4 }, { "client": "Novak", "hours": 2.5 }]),
+        );
+        assert!(invented_hours(&three, ask).is_none());
+        let five = call(
+            json!([{ "client": "Okafor", "hours": 3 }, { "client": "Kim", "hours": 4 }, { "client": "Novak", "hours": 2.5 }, { "client": "Lindqvist", "hours": 3 }, { "client": "Patel", "hours": "3" }]),
+        );
+        let why = invented_hours(&five, ask).unwrap();
+        assert!(why.contains("only 3"), "{why}");
+        let none = call(json!([{ "client": "Lindqvist", "price": 120 }]));
+        assert!(invented_hours(&none, ask).is_none());
     }
 
     #[test]

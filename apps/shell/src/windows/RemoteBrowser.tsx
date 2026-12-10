@@ -38,9 +38,9 @@ interface Live {
  * screencast, pushed as it changes) that you use directly — tap to click, drag to scroll, and
  * type with the keyboard straight into the page. Logins stay in this realm's profile.
  */
-/** Bot checks and block pages, by their title. */
+/** Bot checks and block pages, by their title (a 429 "Too many requests" too: review 120). */
 const BOT_WALL =
-  /just a moment|security verification|attention required|access denied|are you a robot|verify you are human|unusual traffic|you have been blocked|captcha/i;
+  /just a moment|security verification|attention required|access denied|are you a robot|verify you are human|unusual traffic|you have been blocked|captcha|too many requests|wikimedia error|forbidden|^sorry\.?$|error 403|error 429|rate limit/i;
 
 export function RemoteBrowser({
   realmId,
@@ -288,8 +288,8 @@ export function RemoteBrowser({
       {wall && (
         <div role="status" className="flex flex-wrap items-center gap-2 bg-accent/10 px-3 py-2 text-[12px] text-ink">
           <span className="min-w-0 flex-1">
-            This site is checking whether a person is visiting. Tap its checkbox if one shows. Many sites refuse servers outright: then open
-            it on this device.
+            This site is checking or refusing visits from servers. Tap its checkbox if one shows; if the page won't load, open it on this
+            device.
           </span>
           <button className="k-btn !h-7 shrink-0 !text-[11.5px]" onClick={() => url && window.open(url, "_blank", "noopener")}>
             Open on this device
