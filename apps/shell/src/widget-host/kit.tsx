@@ -735,14 +735,26 @@ export function plainHyphens(t: string): string {
 /** A new entry starts open: "Unpaid", not "Paid"; "To do", not "Done" — whatever order the options are in. */
 /** A status starts open ("Inquiry", "Unpaid"); any other choice (a cake type) starts unchosen,
  *  so the form never looks filled in before they pick (review 90). */
-export function startChoice(options: string[] | undefined): string {
+export function startChoice(options: unknown[] | undefined): string {
   const done = /^(paid|done|complete[d]?|sold|shipped|closed|delivered|finished|cancel+ed|archived|yes)$/i;
-  return options?.some((o) => done.test(o.trim())) ? openOption(options) : "";
+  return options?.some((o) => done.test(optionText(o).trim())) ? openOption(options) : "";
 }
 
-export function openOption(options: string[] | undefined): string {
+export function openOption(options: unknown[] | undefined): string {
   const done = /^(paid|done|complete[d]?|sold|shipped|closed|delivered|finished|cancel+ed|archived|yes)$/i;
-  return options?.find((o) => !done.test(o.trim())) ?? options?.[0] ?? "";
+  const found = options?.find((o) => !done.test(optionText(o).trim())) ?? options?.[0];
+  return found === undefined ? "" : optionText(found);
+}
+
+/** A choice as text: apps write options as strings, numbers or { value, label } (review 118: a
+ *  Costs app with numeric options crashed the app runtime with "e.trim is not a function"). */
+export function optionText(o: unknown): string {
+  if (typeof o === "string") return o;
+  if (o && typeof o === "object") {
+    const r = o as { value?: unknown; label?: unknown };
+    return String(r.value ?? r.label ?? "");
+  }
+  return o == null ? "" : String(o);
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -786,6 +798,12 @@ export function Tracker({
     .map((f) =>
       f.type === "money" && f.label && /\s*\(?\$\)?\s*$/.test(f.label) && f.label.replace(/\s*\(?\$\)?\s*$/, "")
         ? { ...f, label: f.label.replace(/\s*\(?\$\)?\s*$/, "") }
+        : f,
+    )
+    // Choices as text, whatever the app wrote them as (numbers, { value, label }).
+    .map((f) =>
+      Array.isArray(f.options) && f.options.some((o) => typeof o !== "string")
+        ? { ...f, options: (f.options as unknown[]).map(optionText) }
         : f,
     );
   const list = useList(storageKey);

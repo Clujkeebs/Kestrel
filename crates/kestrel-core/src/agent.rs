@@ -1685,10 +1685,64 @@ fn missing_entry(list: &[Value], id: &str, title: &str) -> String {
     if rows.is_empty() {
         return format!("{title} has no entries yet.");
     }
+    if id.trim().is_empty() {
+        return format!(
+            "No id was given. Call update_app_item with \"id\" set to the entry's id and \"changes\" with only the fields to change. {title}'s latest entries (id = name date): {}.",
+            rows.join("; ")
+        );
+    }
     format!(
         "No entry with id \"{id}\" in {title}. Its latest entries (id = name date): {}. Use one of those ids.",
         rows.join("; ")
     )
+}
+
+/// The one row a change with no id names: its name field equals the row's name (and its date,
+/// when given, the row's date). Returns the row and the keys that only identified it.
+fn row_by_name(
+    list: &[Value],
+    changes: &serde_json::Map<String, Value>,
+) -> Option<(usize, Vec<String>)> {
+    let name = entry_name(changes)?.trim().to_lowercase();
+    if name.is_empty() {
+        return None;
+    }
+    let name_key = changes
+        .iter()
+        .find(|(_, v)| v.as_str().is_some_and(|t| t.trim().to_lowercase() == name))
+        .map(|(k, _)| k.clone())?;
+    let date_key = changes
+        .iter()
+        .find(|(k, v)| {
+            k.to_lowercase().contains("date")
+                && v.as_str()
+                    .and_then(|t| t.get(..10))
+                    .is_some_and(|t| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").is_ok())
+        })
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("")[..10].to_string()));
+    let hits: Vec<usize> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            r.as_object()
+                .and_then(entry_name)
+                .is_some_and(|n| n.trim().to_lowercase() == name)
+                && date_key.as_ref().is_none_or(|(k, d)| {
+                    r.get(k)
+                        .and_then(Value::as_str)
+                        .is_some_and(|t| t.starts_with(d.as_str()))
+                })
+        })
+        .map(|(n, _)| n)
+        .collect();
+    if hits.len() != 1 {
+        return None;
+    }
+    let mut keys = vec![name_key];
+    if let Some((k, _)) = date_key {
+        keys.push(k);
+    }
+    Some((hits[0], keys))
 }
 
 fn row_at(list: &[Value], id: &str) -> Option<usize> {
@@ -2044,7 +2098,7 @@ fn app_data_tool_on(
             for (k, v) in &data {
                 if k == "__totals" {
                     out.push_str(&format!(
-                        "The app's own totals, as shown at its top (quote these exact numbers; never add them up yourself): {v}\n"
+                        "The app's own totals, as shown at its top (use these numbers as they are; never add them up yourself): {v}\n"
                     ));
                     continue;
                 }
@@ -2311,7 +2365,23 @@ fn app_data_tool_on(
                     .unwrap_or_default();
                 format!("Removed {label}from {} ({} left).", app.title, list.len())
             } else {
-                let id = s("id");
+                // The id where weaker models put it: "item_id", inside `changes` or `item`
+                // (review 118: every update failed with `No entry with id ""`).
+                let id_keys = ["id", "item_id", "entry_id", "row_id", "itemId", "entryId"];
+                let id_from = |v: Option<&Value>| -> Option<String> {
+                    v.and_then(|v| {
+                        v.as_str()
+                            .map(str::to_string)
+                            .or_else(|| v.as_i64().map(|n| n.to_string()))
+                    })
+                    .filter(|t| !t.trim().is_empty())
+                };
+                let mut id = id_keys
+                    .iter()
+                    .find_map(|k| id_from(i.get(*k)))
+                    .or_else(|| id_from(i.get("changes").and_then(|c| c.get("id"))))
+                    .or_else(|| id_from(i.get("item").and_then(|c| c.get("id"))))
+                    .unwrap_or_default();
                 // Weaker models send `changes` as a JSON string, or the fields at the top level
                 // (review 117: twelve "`changes` must be an object" failures on one correction).
                 let changes: Option<serde_json::Map<String, Value>> = match i.get("changes") {
@@ -2319,15 +2389,46 @@ fn app_data_tool_on(
                     Some(Value::String(t)) => serde_json::from_str::<Value>(t)
                         .ok()
                         .and_then(|v| v.as_object().cloned()),
-                    _ => i.as_object().map(|o| {
-                        o.iter()
-                            .filter(|(k, _)| {
-                                !["app", "id", "changes", "title"].contains(&k.as_str())
+                    _ => i
+                        .get("item")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .or_else(|| {
+                            i.as_object().map(|o| {
+                                o.iter()
+                                    .filter(|(k, _)| {
+                                        !["changes", "title", "item"].contains(&k.as_str())
+                                            && !k.starts_with("app")
+                                            && !id_keys.contains(&k.as_str())
+                                    })
+                                    .map(|(k, v)| (k.clone(), v.clone()))
+                                    .collect()
                             })
-                            .map(|(k, v)| (k.clone(), v.clone()))
-                            .collect()
-                    }),
+                        }),
                 };
+                let mut changes = changes.map(|mut m| {
+                    for k in id_keys {
+                        m.remove(k);
+                    }
+                    m
+                });
+                // No id at all: the one entry the change names ("Lily", Dec 8). Its name and
+                // date pick the row and aren't changed.
+                if id.trim().is_empty() {
+                    if let Some(m) = changes.as_mut() {
+                        if let Some((at, keys)) = row_by_name(&list, m) {
+                            id = list[at]
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            for k in keys {
+                                m.remove(&k);
+                            }
+                        }
+                    }
+                }
+                let id = id.as_str();
                 let Some(mut changes) = changes.filter(|m| !m.is_empty()) else {
                     return Err("Say what to change: `changes` is an object like {\"type\": \"Deep\"} with the entry's field keys (read_app shows them).".into());
                 };
@@ -3499,10 +3600,28 @@ fn without_narration(t: &str) -> String {
         }
         from = end;
     }
+    let out = without_instructions(&out);
     if t.contains("```") {
         return out;
     }
     plain_names(&out)
+}
+
+/// Kestrel's own notes to the model, echoed into a reply ("App totals now (quote these exact
+/// numbers):", "Quote these exact figures:", review 118): the words go, the numbers stay.
+fn without_instructions(t: &str) -> String {
+    let mut out = t.to_string();
+    for phrase in [
+        " (quote these exact numbers; never add them up yourself)",
+        " (quote these exact numbers)",
+        "(quote these exact numbers)",
+        "Quote these exact figures: ",
+        "Quote these exact figures:",
+        "quote these exact numbers: ",
+    ] {
+        out = out.replace(phrase, "");
+    }
+    out
 }
 
 /// A field's code name in a sentence ("balanceOwed", `amountPaid`) read as words ("balance
@@ -12330,6 +12449,35 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         )
         .unwrap();
         assert!(out.contains("$40"), "{out}");
+        // Review 118: no id at all, the entry named in the change, or the id under another key.
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "changes": { "dog": "Cooper", "date": "2026-12-07", "paid": 40 } }),
+        )
+        .unwrap();
+        assert!(out.contains("Cooper") && out.contains("$40"), "{out}");
+        let data = store.app_data("Walks").unwrap();
+        let list: Value = serde_json::from_str(data.values().next().unwrap()).unwrap();
+        assert!(list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["dog"] == "Cooper" && r["paid"] == json!(40)));
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "item_id": id, "changes": { "paid": 35 } }),
+        )
+        .unwrap();
+        assert!(out.contains("Bella"), "{out}");
+        let err = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({ "app": "Walks", "changes": { "paid": 5 } }),
+        )
+        .unwrap_err();
+        assert!(err.contains("No id was given"), "{err}");
     }
 
     #[test]

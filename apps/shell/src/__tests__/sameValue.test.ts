@@ -41,3 +41,13 @@ describe("noDoubleDollar: money() writes the $ itself", () => {
     expect(noDoubleDollar('"Price $", price')).toBe('"Price $", price');
   });
 });
+
+describe("choices written as numbers or objects", () => {
+  it('never crash the app (review 118: "e.trim is not a function")', async () => {
+    const { startChoice, openOption, optionText } = await import("../widget-host/kit");
+    expect(optionText(18)).toBe("18");
+    expect(optionText({ value: "Books", label: "Books" })).toBe("Books");
+    expect(startChoice([18, 45])).toBe("");
+    expect(openOption([{ value: "Paid" }, { value: "Unpaid" }])).toBe("Unpaid");
+  });
+});

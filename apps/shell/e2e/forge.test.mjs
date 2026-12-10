@@ -114,7 +114,11 @@ test("OS shortcuts still work while a sandboxed app has keyboard focus", async (
   await page.locator("header[aria-label='Menu bar']").getByText("Focus").first().waitFor({ timeout: 15000 });
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Spotlight" }).waitFor({ timeout: 15000 });
-  assert.deepEqual(errors, []);
+  // Chrome's warning about this test app's own autoFocus, depending on timing; not an error.
+  assert.deepEqual(
+    errors.filter((e) => !/focus-without-user-activation/.test(e)),
+    [],
+  );
   await context.close();
 });
 
