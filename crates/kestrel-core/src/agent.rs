@@ -659,6 +659,64 @@ fn app_field_meta(source: &str) -> Vec<(String, String, Vec<String>)> {
 /// Fit one entry to the app before it's saved: a choice field takes one of its choices
 /// (matched without regard to case, "Unsold" → the in-stock choice), and a date field gets
 /// a real YYYY-MM-DD date ("Thursday", "Dec 3"). A value that fits no choice is refused.
+/// What weaker models wrap or rename before an entry fits (review 137): the fields sent inside
+/// `{"values": {…}}` come out to the top, and a person sent as "name" or "student" goes in the
+/// app's one person field ("pupil"), so the row shows who it is instead of "—".
+fn unwrap_entry(obj: &mut serde_json::Map<String, Value>, fields: &[String]) {
+    const WRAPS: [&str; 11] = [
+        "values", "fields", "data", "updates", "update", "set", "patch", "entry", "record", "row",
+        "item",
+    ];
+    for w in WRAPS {
+        if fields.iter().any(|f| f == w) {
+            continue;
+        }
+        if let Some(Value::Object(inner)) = obj.get(w).cloned() {
+            obj.remove(w);
+            for (k, v) in inner {
+                obj.entry(k).or_insert(v);
+            }
+        }
+    }
+    const PEOPLE: [&str; 15] = [
+        "name", "client", "customer", "student", "pupil", "person", "who", "kid", "child",
+        "patient", "guest", "member", "contact", "learner", "family",
+    ];
+    let person = |k: &str| {
+        let k = k.to_lowercase();
+        PEOPLE
+            .iter()
+            .any(|p| k == *p || k.starts_with(p) || k.ends_with(p))
+    };
+    let targets: Vec<&String> = fields.iter().filter(|f| person(f)).collect();
+    let [target] = targets.as_slice() else {
+        return;
+    };
+    if obj.contains_key(target.as_str()) {
+        return;
+    }
+    let sent: Vec<String> = obj
+        .keys()
+        .filter(|k| !fields.contains(k) && person(k))
+        .cloned()
+        .collect();
+    if let [k] = sent.as_slice() {
+        if let Some(v) = obj.remove(k) {
+            obj.insert((*target).clone(), v);
+        }
+    }
+}
+
+/// The field a row is known by (its first plain text field, not the notes): an entry with
+/// nothing there shows as "—" (review 137: a blank lesson and five lessons with no pupil).
+fn main_field(meta: &[(String, String, Vec<String>)]) -> Option<&String> {
+    meta.iter()
+        .find(|(k, ty, opts)| {
+            (ty.is_empty() || ty == "text") && opts.is_empty() && !k.to_lowercase().contains("note")
+        })
+        .map(|m| &m.0)
+}
+
 fn fit_entry(
     obj: &mut serde_json::Map<String, Value>,
     meta: &[(String, String, Vec<String>)],
@@ -868,6 +926,111 @@ fn weekday_word(w: &str) -> Option<u32> {
         "sun" | "sunday" => Some(6),
         _ => None,
     }
+}
+
+/// The weekdays a message names ("what do I need to do Friday?" → [4]).
+fn asked_weekdays(ask: &str) -> Vec<u32> {
+    let mut out: Vec<u32> = ask
+        .split(|c: char| !c.is_alphabetic())
+        .filter_map(|w| weekday_word(&w.to_lowercase()))
+        .collect();
+    out.dedup();
+    out
+}
+
+/// "Friday (Dec 12)" when Friday is Dec 11 (review 137): a weekday written next to a date
+/// that isn't that weekday. When they named the weekday, the date moves to it (the nearest one,
+/// at most three days off); otherwise the date stays and the weekday is set right.
+fn fix_day_dates(text: &str, today: chrono::NaiveDate, asked: &[u32]) -> String {
+    use chrono::Datelike;
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    const FULL: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    // Words with their byte spans.
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            start.get_or_insert(i);
+        } else if let Some(s0) = start.take() {
+            words.push((s0, i));
+        }
+    }
+    if let Some(s0) = start {
+        words.push((s0, text.len()));
+    }
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for k in 0..words.len().saturating_sub(2) {
+        let (ws, we) = words[k];
+        let w = &text[ws..we];
+        if !w.starts_with(|c: char| c.is_ascii_uppercase()) {
+            continue;
+        }
+        let Some(wd) = weekday_word(&w.to_lowercase()) else {
+            continue;
+        };
+        // Only spaces, commas and an opening bracket between the weekday and the month.
+        let (ms, me) = words[k + 1];
+        if !text[we..ms].chars().all(|c| matches!(c, ' ' | ',' | '(')) || ms - we > 3 {
+            continue;
+        }
+        let m = text[ms..me].to_lowercase();
+        let Some(month) = MONTHS.iter().position(|p| m.len() >= 3 && m.starts_with(p)) else {
+            continue;
+        };
+        let (ds, de) = words[k + 2];
+        if text[me..ds] != *" " || !text[ds..de].chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(day) = text[ds..de].parse::<u32>() else {
+            continue;
+        };
+        // The year that puts it nearest today.
+        let Some(date) = [today.year() - 1, today.year(), today.year() + 1]
+            .iter()
+            .filter_map(|y| chrono::NaiveDate::from_ymd_opt(*y, month as u32 + 1, day))
+            .min_by_key(|d| (*d - today).num_days().abs())
+        else {
+            continue;
+        };
+        let actual = date.weekday().num_days_from_monday();
+        if actual == wd {
+            continue;
+        }
+        if asked.contains(&wd) {
+            let Some(fixed) = (-3i64..=3)
+                .map(|n| date + chrono::Duration::days(n))
+                .find(|d| d.weekday().num_days_from_monday() == wd)
+            else {
+                continue;
+            };
+            let mon = fixed.format("%b").to_string();
+            let mon = if text[ms..me].len() > 3 {
+                fixed.format("%B").to_string()
+            } else {
+                mon
+            };
+            edits.push((ms, de, format!("{mon} {}", fixed.day())));
+        } else {
+            let name = FULL[actual as usize];
+            let name = if w.len() <= 4 { &name[..3] } else { name };
+            edits.push((ws, we, name.to_string()));
+        }
+    }
+    let mut out = text.to_string();
+    for (a, b, r) in edits.into_iter().rev() {
+        out.replace_range(a..b, &r);
+    }
+    out
 }
 
 /// Models still turn "Mon:" into the wrong date by one day (review 133: Monday's visit saved
@@ -2571,6 +2734,18 @@ fn app_data_tool_on(
                         vec![Value::Object(loose)]
                     }
                 };
+                let field_names: Vec<String> = app_field_keys(&app.source)
+                    .into_iter()
+                    .map(|(k, _)| k)
+                    .collect();
+                let mut items = items;
+                if i.get("_rows").is_none() && !field_names.is_empty() {
+                    for it in items.iter_mut() {
+                        if let Some(o) = it.as_object_mut() {
+                            unwrap_entry(o, &field_names);
+                        }
+                    }
+                }
                 // A total or summary isn't an entry: the app adds up its own rows, so a
                 // "Monthly total — November" row counts that month twice.
                 if let Some(t) = items.iter().find_map(summary_row) {
@@ -2642,6 +2817,26 @@ fn app_data_tool_on(
                         }
                         Err(e) if !importing => return Err(e),
                         _ => {}
+                    }
+                    if let (false, Some(main)) = (importing, main_field(&meta)) {
+                        let blank = match obj.get(main.as_str()) {
+                            Some(Value::String(t)) => t.trim().is_empty(),
+                            Some(Value::Null) | None => true,
+                            _ => false,
+                        };
+                        if blank {
+                            let label = app_field_keys(&app.source)
+                                .into_iter()
+                                .find(|(k, _)| k == main)
+                                .map(|(_, l)| l)
+                                .unwrap_or_else(|| main.clone());
+                            return Err(format!(
+                                "Nothing was added. Entry {} of {} has no {label} (`{main}`): every entry needs it, or the row shows \"—\". Put who or what it is in `{main}` and send all {} entries again in one call.",
+                                n + 1,
+                                items.len(),
+                                items.len()
+                            ));
+                        }
                     }
                     if let (false, Some(e)) = (
                         importing,
@@ -2838,7 +3033,29 @@ fn app_data_tool_on(
                 let Some(mut changes) = changes.filter(|m| !m.is_empty()) else {
                     return Err("Say what to change: `changes` is an object like {\"type\": \"Deep\"} with the entry's field keys (read_app shows them).".into());
                 };
-                fit_entry(&mut changes, &app_field_meta(&app.source), today)?;
+                let meta = app_field_meta(&app.source);
+                if !meta.is_empty() {
+                    let fields: Vec<String> = meta.iter().map(|m| m.0.clone()).collect();
+                    unwrap_entry(&mut changes, &fields);
+                    // "name": "Lessons" is the app, not a change (review 137).
+                    changes.retain(|k, v| {
+                        fields.contains(k)
+                            || !v.as_str().is_some_and(|t| {
+                                t.eq_ignore_ascii_case(&app.title)
+                                    || t.eq_ignore_ascii_case(&app.name)
+                            })
+                    });
+                }
+                fit_entry(&mut changes, &meta, today)?;
+                if !meta.is_empty() && !changes.keys().any(|k| meta.iter().any(|m| &m.0 == k)) {
+                    return Err(format!(
+                        "Nothing was changed: {} has no field {}. Its fields are: {}. Send `changes` with these keys, like {{\"{}\": …}}.",
+                        app.title,
+                        changes.keys().cloned().collect::<Vec<_>>().join(", "),
+                        meta.iter().map(|m| m.0.as_str()).collect::<Vec<_>>().join(", "),
+                        meta[0].0
+                    ));
+                }
                 let at = row_at(&list, id).ok_or_else(|| missing_entry(&list, id, &app.title))?;
                 let row = &mut list[at];
                 sold_means_sold(&mut changes, row, &app_field_meta(&app.source));
@@ -4109,6 +4326,8 @@ fn plain_names(t: &str) -> String {
 struct Narration {
     buf: String,
     code: bool,
+    /// Today and the weekdays their message named: "Friday (Dec 12)" is set right.
+    days: Option<(chrono::NaiveDate, Vec<u32>)>,
 }
 
 impl Narration {
@@ -4137,7 +4356,7 @@ impl Narration {
                     }
                     return kept;
                 }
-                without_narration(&ready)
+                self.dated(without_narration(&ready))
             }
             None => String::new(),
         }
@@ -4148,7 +4367,14 @@ impl Narration {
         if self.code {
             return rest;
         }
-        without_narration(&rest)
+        self.dated(without_narration(&rest))
+    }
+
+    fn dated(&self, t: String) -> String {
+        match &self.days {
+            Some((today, asked)) => fix_day_dates(&t, *today, asked),
+            None => t,
+        }
     }
 }
 
@@ -6271,6 +6497,7 @@ fn summary(c: &ToolCall) -> String {
             }
         }
         "list_tasks" => "Look at your tasks".into(),
+        "list_routines" => "Look at your routines".into(),
         "read_app" => match s(i, "app") {
             "" => "Look at your apps".into(),
             a => format!("Read {a}"),
@@ -7844,6 +8071,30 @@ async fn execute(
                 })
             }
         }
+        // Not a tool they're offered, but the one weaker models reach for to check what's
+        // scheduled (review 137: "Tried a step that isn't available here (list routines)").
+        "list_routines" => {
+            let (store, realm) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Routines aren't available here.".to_string())?;
+            let list = store.routines(Some(&realm)).map_err(|e| e.to_string())?;
+            Ok(if list.is_empty() {
+                "No routines in this space yet.".into()
+            } else {
+                list.iter()
+                    .map(|r| {
+                        format!(
+                            "- {} · {}{}",
+                            r.name,
+                            crate::routines::describe_schedule(&r.schedule),
+                            if r.enabled { "" } else { " · paused" }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+        }
         other => Err(format!("Unknown tool '{other}'.")),
     }
 }
@@ -9015,7 +9266,10 @@ pub async fn run(
             }
         }
         let mut prepared: Vec<String> = Vec::new();
-        let mut narration = Narration::default();
+        let mut narration = Narration {
+            days: Some((ctx.today(), asked_weekdays(&latest_ask))),
+            ..Narration::default()
+        };
         let model_started = std::time::Instant::now();
         let turn = {
             let mut on_delta = |d: &str| match crate::turn::parse_tool_mark(d) {
@@ -9112,7 +9366,11 @@ pub async fn run(
             ));
             continue;
         }
-        text.push_str(&without_narration(&turn.text));
+        text.push_str(&fix_day_dates(
+            &without_narration(&turn.text),
+            ctx.today(),
+            &asked_weekdays(&latest_ask),
+        ));
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
             // "Owed: $210 — Cleo $110, Ben $50, Dan $50, Eve $80" (review 86): a total that
@@ -13183,6 +13441,9 @@ export default function Jobs() {
         let r = store.routines(Some("realm_ebay")).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].schedule, "daily:07:30");
+        // The made-up "list_routines" still answers with what's scheduled.
+        let (out, err) = handle_call(&call("list_routines", json!({})), &c, &cancel, &mut ev).await;
+        assert!(!err && out.contains("daily at 7:30 AM"), "{out}");
         // Bad schedules are explained, and unattended runs can't spawn more routines.
         let (out, err) = handle_call(
             &call(
@@ -15024,6 +15285,65 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             0
         );
         assert_eq!(listed_amounts("How much did I make, over $100?"), 0);
+    }
+
+    #[test]
+    fn wrapped_and_renamed_fields_reach_the_app() {
+        let fields: Vec<String> = ["pupil", "date", "length", "price", "status"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        // {"name": "Lessons", "values": {"price": 40}}: the price comes out of the wrapper.
+        let mut c = json!({ "values": { "price": 40 } });
+        super::unwrap_entry(c.as_object_mut().unwrap(), &fields);
+        assert_eq!(c, json!({ "price": 40 }));
+        // "student" goes in the one person field.
+        let mut e = json!({ "student": "Sam", "price": 60 });
+        super::unwrap_entry(e.as_object_mut().unwrap(), &fields);
+        assert_eq!(e["pupil"], "Sam", "{e}");
+        // Two person-like keys: nothing is guessed.
+        let mut two = json!({ "name": "Sam", "parent": "x", "client": "Ava" });
+        super::unwrap_entry(two.as_object_mut().unwrap(), &fields);
+        assert!(two.get("pupil").is_none(), "{two}");
+        let src = r#"const FIELDS = [
+  {"key": "notes", "label": "Notes"},
+  {"key": "pupil", "label": "Pupil"},
+  {"key": "status", "label": "Status", "type": "select", "options": ["Paid", "Owed"]}
+];
+export default function A() { return <Tracker storageKey="lessons" fields={FIELDS} />; }"#;
+        let meta = super::app_field_meta(src);
+        assert_eq!(super::main_field(&meta).map(String::as_str), Some("pupil"));
+    }
+
+    #[test]
+    fn a_weekday_beside_the_wrong_date_is_set_right() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        // They asked about Friday: the date moves to Friday.
+        assert_eq!(
+            super::fix_day_dates("Friday (Dec 12) — Collect the $58.", today, &[4]),
+            "Friday (Dec 11) — Collect the $58."
+        );
+        // Nobody named a day: the date is kept, the weekday follows it.
+        assert_eq!(
+            super::fix_day_dates(
+                "Lily's lesson is on Tue Dec 8 and Sam's on Monday, December 7.",
+                today,
+                &[]
+            ),
+            "Lily's lesson is on Tue Dec 8 and Sam's on Monday, December 7."
+        );
+        assert_eq!(
+            super::fix_day_dates("Next lesson: Wed Dec 8.", today, &[]),
+            "Next lesson: Tue Dec 8."
+        );
+        assert_eq!(
+            super::fix_day_dates("Friday, December 12 and may 3 items", today, &[4]),
+            "Friday, December 11 and may 3 items"
+        );
+        assert_eq!(
+            super::asked_weekdays("What do I need to do Friday?"),
+            vec![4]
+        );
     }
 
     #[test]
