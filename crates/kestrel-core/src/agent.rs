@@ -8150,6 +8150,19 @@ pub async fn run(
             )
         })
         .collect();
+    // A money question ("who owes me", "what did I make this week") gets what their screen
+    // shows right now, so the answer matches the widgets and comes in one step instead of
+    // re-adding every row over minutes (reviews 119–120: chat and widgets disagreed).
+    if let Some(snap) = ctx
+        .memory
+        .as_ref()
+        .filter(|_| money_question(&latest_ask))
+        .and_then(|(store, _)| screen_snapshot(store))
+    {
+        if let Some(last) = messages.iter_mut().rev().find(|m| m["role"] == "user") {
+            *last = text_message("user", &format!("{snap}\n\n---\n\n{latest_ask}"));
+        }
+    }
     let mut total = Usage::default();
     let mut text = String::new();
     // Honesty guard: a turn that claims it did things but never ran a tool gets one
@@ -9933,6 +9946,67 @@ fn label_value_lines(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// A plain question about money: what they made, spent, are owed or owe.
+fn money_question(ask: &str) -> bool {
+    let a = ask.trim().to_lowercase().replace('\u{2019}', "'");
+    let asks = a.ends_with('?')
+        && !tells_payments(&a)
+        && ![
+            "build", "make me", "create", "add ", "change ", "log ", "update", "fix ",
+        ]
+        .iter()
+        .any(|w| a.contains(w));
+    asks && [
+        "owe", "owed", "make", "made", "profit", "earn", "taken in", "take in", "spent", "spend",
+        "paid", "pay ", "money", "revenue", "sales", "income", "costs",
+    ]
+    .iter()
+    .any(|w| a.contains(w))
+}
+
+/// What their screen shows now: each Home widget's words and each app's totals, by app.
+/// Nothing when no app or widget has reported yet (a device draws them).
+fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
+    let mut lines = Vec::new();
+    for w in store.widgets().unwrap_or_default().iter().take(8) {
+        if let Some((t, _)) = store.widget_text(&w.name) {
+            let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !t.is_empty() {
+                lines.push(format!(
+                    "- Widget {}: {}",
+                    spaced(&w.name),
+                    t.chars().take(220).collect::<String>()
+                ));
+            }
+        }
+    }
+    for a in store.apps().unwrap_or_default() {
+        let Some(t) = store
+            .app_data(&a.name)
+            .ok()
+            .and_then(|d| d.get("__totals").cloned())
+        else {
+            continue;
+        };
+        let Ok(m) = serde_json::from_str::<serde_json::Map<String, Value>>(&t) else {
+            continue;
+        };
+        let parts: Vec<String> = m
+            .iter()
+            .filter_map(|(k, v)| Some(format!("{k} {}", v.as_str()?)))
+            .collect();
+        if !parts.is_empty() {
+            lines.push(format!("- {} app totals: {}", a.title, parts.join(" · ")));
+        }
+    }
+    (!lines.is_empty()).then(|| {
+        format!(
+            "[What their screen shows now — Kestrel worked these out from their apps]\n{}\nAnswer from these numbers in one short reply, naming where each comes from. Read an app only for a detail these don't show; if you find a number here is wrong, say which and why.",
+            lines.join("\n")
+        )
+    })
 }
 
 /// Every app's totals as the app shows them now. A label two apps both use with different
@@ -12908,6 +12982,29 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(repeat_note(2, true, 2).contains("already failed"));
         assert!(repeat_note(2, false, 0).contains("already saved"));
         assert!(repeat_note(1, true, 4).contains("Stop retrying"));
+    }
+
+    #[test]
+    fn money_questions_get_what_the_screen_shows() {
+        assert!(money_question("Who owes me money right now?"));
+        assert!(money_question("what did I make this week?"));
+        assert!(!money_question("Build me an orders app"));
+        assert!(!money_question("Kim paid $40 today"));
+        let dir = std::env::temp_dir().join(format!("kestrel-snap-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        assert!(screen_snapshot(&store).is_none());
+        let src = r#"export default function C() { return <Tracker storageKey="cleans" title="Cleans" fields={[{key:"client",label:"Client"},{key:"date",label:"Date",type:"date"},{key:"price",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.amountPaid}]} totals={[{label:"Owed",sum:"owed",tone:"bad"}]} />; }"#;
+        store.save_app("Cleans", "Cleans", "", src, "t").unwrap();
+        store
+            .set_app_data(
+                "Cleans",
+                "cleans",
+                Some(r#"[{"id":"a","client":"Harper","date":"2026-12-07","price":120,"amountPaid":120},{"id":"b","client":"Lindqvist","date":"2026-12-09","price":120,"amountPaid":0}]"#),
+            )
+            .unwrap();
+        let snap = screen_snapshot(&store).unwrap();
+        assert!(snap.contains("Cleans app totals: Owed $120"), "{snap}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

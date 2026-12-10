@@ -37,9 +37,9 @@ export function luminance(hex: string) {
 }
 
 const FONT_STACKS: Record<Appearance["font"], string> = {
-  // The default is the device's own interface font (San Francisco, Segoe UI, Roboto):
-  // crisp at every size and nothing to download.
-  kestrel: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+  // The default is Geist, bundled with Kestrel; "system" is the device's own font.
+  kestrel:
+    '"Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
   system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif',
   serif: 'ui-serif, "New York", "Iowan Old Style", Georgia, "Times New Roman", serif',
   rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif',

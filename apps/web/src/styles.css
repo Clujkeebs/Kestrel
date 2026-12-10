@@ -5,6 +5,14 @@
 @import "tailwindcss";
 
 @font-face {
+  font-family: "Geist";
+  src: url("./assets/fonts/Geist-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Kestrel Mono";
   src: url("./assets/fonts/KestrelMono-Variable.woff2") format("woff2-variations");
   font-weight: 100 800;
@@ -13,7 +21,7 @@
 }
 
 @theme {
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-sans: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: "Kestrel Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --color-wall: #070709;

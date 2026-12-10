@@ -13,22 +13,23 @@ import { transform } from "sucrase";
 import * as sdk from "./sdk";
 import { initStorage, post, receiveAppData, replaceStorage, setState } from "./sdk";
 import type { ToFrame } from "./protocol";
+import geistFont from "../assets/fonts/Geist-Variable.woff2?inline";
 
 // Design tokens so generated Tailwind classes match the OS.
 const tokens = document.createElement("style");
 tokens.setAttribute("type", "text/tailwindcss");
 tokens.textContent = `
 @theme {
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   /* Generated widgets reach for font-mono for numbers and end up with typewriter text:
      the interface font with even-width digits reads like a real OS. */
-  --font-mono: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --color-surface: #121216; --color-raised: #18181d; --color-line: #1f1f28;
   --color-ink: #ececef; --color-mute: #9a9aa6; --color-faint: #7c7c88; --color-ghost: #3a3a44;
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
-:root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 /* A desktop widget is a card, not a column one word wide. */
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
 html.k-fill:not(.k-app) #root > * { width: var(--k-fill); min-width: 0; max-width: none; box-sizing: border-box; }
@@ -86,6 +87,10 @@ html.k-app #root { padding-bottom: 16px; box-sizing: border-box; overflow: auto;
 :root[data-theme="light"] input[type=date], :root[data-theme="light"] input[type=time], :root[data-theme="light"] input[type=datetime-local] { color-scheme: light; }
 `;
 document.head.appendChild(tokens);
+// The interface font, inside the script: a sandboxed frame can't fetch the shell's files.
+const font = document.createElement("style");
+font.textContent = `@font-face { font-family: "Geist"; src: url(${geistFont}) format("woff2"); font-weight: 100 900; font-display: swap; }`;
+document.head.appendChild(font);
 
 const MODULES: Record<string, unknown> = {
   react: React,
