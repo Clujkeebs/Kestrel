@@ -1891,6 +1891,72 @@ pub fn no_owed_field(source: &str) -> Option<String> {
     })
 }
 
+/// A priced list that keeps how each one was paid ("Venmo" / "Card") but has no way to say it
+/// wasn't (review 127: an unpaid session and a late cancel read as paid, and "who owes me?"
+/// answered $0 when $160 was owed).
+pub fn no_paid_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let is_method = |t: &str| {
+        [
+            "method",
+            "paid by",
+            "paidby",
+            "paid via",
+            "paidvia",
+            "pay by",
+            "payment type",
+        ]
+        .iter()
+        .any(|w| t.contains(w))
+    };
+    let priced = fields.iter().any(|f| {
+        let t = text(f);
+        ["price", "rate", "fee", "charge", "amount"]
+            .iter()
+            .any(|w| t.contains(w))
+    });
+    let method = fields.iter().any(|f| is_method(&text(f)));
+    // Someone pays them: a list of what they bought themselves can't be "owed".
+    let customer = fields.iter().any(|f| {
+        let t = text(f);
+        [
+            "client", "customer", "student", "patient", "buyer", "guest", "owner",
+        ]
+        .iter()
+        .any(|w| t.contains(w))
+    });
+    let paid_state = fields.iter().any(|f| {
+        let t = text(f);
+        let lower = f.to_lowercase();
+        lower.contains("unpaid")
+            || lower.contains("not paid")
+            || lower.contains("not yet")
+            || (!is_method(&t)
+                && [
+                    "paid",
+                    "status",
+                    "owed",
+                    "owing",
+                    "balance",
+                    "outstanding",
+                    "due",
+                ]
+                .iter()
+                .any(|w| t.contains(w)))
+    });
+    (priced && method && customer && !paid_state).then(|| {
+        "Not saved: it keeps how each one was paid but nothing says when one isn't paid yet, so an unpaid row reads as paid and \"who owes me?\" comes out $0. Add {key:\"paid\", label:\"Paid\", type:\"checkbox\"} (or an \"Unpaid\" option in the payment field) and an Owed total over the unpaid rows, and keep every other field and total as it was.".to_string()
+    })
+}
+
 /// What the owner paid for stock ("What you paid", "Bought for", "Purchase price"): a cost, never
 /// money a customer paid (live check: a card seller's profit = sale − what you paid was refused).
 fn owner_spent(text: &str) -> bool {
@@ -3637,6 +3703,21 @@ export default function Packages() {
         assert!(count_as_money(named).is_none());
         let sum = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"}]} totals={[{ label: "Owed", sum: "price", where: { paid: false } }]} />"#;
         assert!(count_as_money(sum).is_none());
+    }
+
+    #[test]
+    fn a_paid_list_can_say_unpaid() {
+        let bad = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"date",type:"date"},{key:"price",label:"Price ($)",type:"money"},{key:"method",label:"Payment method",type:"select",options:["Venmo","Card"]}]} />"#;
+        assert!(no_paid_field(bad).is_some());
+        let with_option = bad.replace(r#""Card"]"#, r#""Card","Unpaid"]"#);
+        assert!(no_paid_field(&with_option).is_none());
+        let with_tick = bad.replace(
+            r#"{key:"date""#,
+            r#"{key:"paid",label:"Paid",type:"checkbox"},{key:"date""#,
+        );
+        assert!(no_paid_field(&with_tick).is_none());
+        let expenses = r#"<Tracker fields={[{key:"item",label:"Item"},{key:"amount",type:"money"},{key:"method",label:"Paid by",type:"select",options:["Card","Cash"]}]} />"#;
+        assert!(no_paid_field(expenses).is_none());
     }
 
     #[test]

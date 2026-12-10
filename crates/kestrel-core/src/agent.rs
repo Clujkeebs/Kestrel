@@ -5786,6 +5786,14 @@ pub(crate) fn asks_for_writing(ask: &str) -> bool {
 
 /// Risk can depend on the call itself: a Ghost-Tab recipe that clicks or types is high risk.
 fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
+    // A command where commands aren't allowed, or a tool it doesn't have, is refused when it
+    // runs: nothing to approve (review 127: "Tried to run a command (not available here)" sat
+    // on an approval card, and saying no to it cost the save that followed).
+    if (call.name == "run_command" && !ctx.allow_shell)
+        || matches!(call.name.as_str(), "shell" | "bash" | "terminal")
+    {
+        return Risk::Read;
+    }
     if call.name == "run_command" {
         return crate::risk::command_risk(s(&call.input, "command"));
     }
@@ -6853,6 +6861,11 @@ async fn execute(
                     s(i, "name")
                 ));
             }
+            // A trial app to see what the checker allows (review 127: "Minimal" and "Test"
+            // stayed in their dock while the real app was never built).
+            if junk_app_name(s(i, "name")) || junk_app_name(s(i, "title")) {
+                return Err("Not built: they only want their real apps, never a test or minimal one. Build the app they asked for under its real name; the last refusal says what to change in it.".into());
+            }
             // A second app for the same list (review 125: the week went into "House Cleaning
             // Jobs" while their Jobs app stayed empty): change the one they have instead.
             if store.app(s(i, "name")).ok().flatten().is_none() {
@@ -6885,6 +6898,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
                 .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
+                .or_else(|| crate::appcalc::no_paid_field(s(i, "source")))
                 .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
             {
                 return Err(why);
@@ -7632,12 +7646,50 @@ pub(crate) fn said_paid(ask: &str) -> bool {
         || a.trim() == "done"
 }
 
+/// An app named as a trial run: "Minimal", "Test", "Test App", "Demo 2", "Untitled".
+pub(crate) fn junk_app_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let words: Vec<&str> = n
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    !words.is_empty()
+        && words.iter().all(|w| {
+            [
+                "test",
+                "tests",
+                "testing",
+                "minimal",
+                "min",
+                "demo",
+                "sample",
+                "example",
+                "untitled",
+                "temp",
+                "tmp",
+                "placeholder",
+                "scratch",
+                "debug",
+                "probe",
+                "trial",
+                "new",
+                "app",
+                "my",
+                "dummy",
+                "foo",
+                "check",
+            ]
+            .contains(w)
+        })
+        && words.iter().any(|w| !["new", "app", "my"].contains(w))
+}
+
 /// A file named as the agent's own scratch work: "Debug_Lessons.txt", "test.json", "tmp.md".
 pub(crate) fn scratch_file(path: &str) -> bool {
     let name = file_name(path).to_lowercase();
     let stem = name.split('.').next().unwrap_or("");
     stem.split(|c: char| !c.is_alphanumeric())
-        .any(|w| ["debug", "test", "tmp", "temp", "scratch"].contains(&w))
+        .any(|w| ["debug", "test", "tmp", "temp", "scratch", "source"].contains(&w))
 }
 
 /// A row saved with how it was paid ("Zelle", "cash") was paid: its Paid tick or status says
@@ -7652,8 +7704,11 @@ pub(crate) fn paid_by_method(
             && v.as_str().is_some_and(|t| {
                 let t = t.trim().to_lowercase();
                 !t.is_empty()
-                    && !["unpaid", "not paid", "none", "pack", "package", "-", "—"]
-                        .contains(&t.as_str())
+                    && !t.starts_with("not paid")
+                    && ![
+                        "unpaid", "owed", "owes", "due", "none", "pack", "package", "-", "—",
+                    ]
+                    .contains(&t.as_str())
             })
     });
     if !method {
@@ -8465,6 +8520,7 @@ pub async fn run(
     let mut sums_checked = false;
     let reply_started = crate::realms::now_ms();
     let mut rebuild_checked = false;
+    let mut routine_checked = false;
     let mut blocked_checked = false;
     // Widget changes this turn: whether one saved, and why the last refused one was refused.
     let mut widget_saved = false;
@@ -8673,6 +8729,36 @@ pub async fn run(
                 if !ctx.unattended && !text.contains("_Not saved: nothing was written") {
                     events.text(&note);
                     text.push_str(&note);
+                }
+            }
+            // "Overdue payments routine scheduled ✓" with no such routine (review 127).
+            let no_routine = ctx
+                .memory
+                .as_ref()
+                .filter(|_| !called.iter().any(|c| c == "schedule_routine"))
+                .map(|(store, _)| {
+                    let names: Vec<String> = store
+                        .routines(None)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|r| r.name)
+                        .collect();
+                    unbacked_routines(&turn.text, &names)
+                })
+                .unwrap_or_default();
+            if !no_routine.is_empty() {
+                if !routine_checked && step + 1 < MAX_STEPS {
+                    routine_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] Your reply says a routine was set up (\"{}\") but no routine like that exists and schedule_routine wasn't called. Set it up now with schedule_routine if they asked for it, or say plainly it isn't set up.", no_routine[0]),
+                    ));
+                    continue;
+                }
+                if !ctx.unattended && !text.contains("_Not set up:") {
+                    let note = "\n\n_Not set up: no routine like that was made. Ask again to schedule it._";
+                    events.text(note);
+                    text.push_str(note);
                 }
             }
             if claims_rebuild(&turn.text)
@@ -9862,6 +9948,59 @@ fn claims_blocked(text: &str) -> bool {
     .any(|w| t.contains(w))
 }
 
+/// Routines a reply says were set up ("Mark overdue payments routine scheduled ✓") that no
+/// routine of theirs matches (review 127: the chat listed one; Routines had only another).
+fn unbacked_routines(text: &str, names: &[String]) -> Vec<String> {
+    let names: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    let mut out = Vec::new();
+    for s in text.to_lowercase().split(['.', '\n', '!']) {
+        let s = s.trim();
+        if s.contains('?')
+            || !s.contains("routine")
+            || [
+                "n't", "not ", "want me", "shall i", "should i", "if you", "i can ", "could ",
+                "would ", "once ", "suggest",
+            ]
+            .iter()
+            .any(|n| s.contains(n))
+            || ![
+                "scheduled",
+                "set up",
+                "✓",
+                "created",
+                "added",
+                "is on",
+                "runs every",
+                "will run",
+                "now runs",
+                "is live",
+            ]
+            .iter()
+            .any(|w| s.contains(w))
+        {
+            continue;
+        }
+        let known = names.iter().any(|n| {
+            let words: Vec<&str> = n
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| w.len() >= 4 && !["routine", "weekly", "daily", "every"].contains(w))
+                .collect();
+            s.contains(n.as_str())
+                || (!words.is_empty()
+                    && words.iter().filter(|w| s.contains(*w)).count() >= words.len().min(2))
+        });
+        if !known {
+            let t: String = s
+                .trim_start_matches(|c: char| !c.is_alphanumeric())
+                .chars()
+                .take(70)
+                .collect();
+            out.push(t);
+        }
+    }
+    out
+}
+
 fn claims_rebuild(text: &str) -> bool {
     text.to_lowercase().split(['.', '\n', '!']).any(|s| {
         !s.contains('?')
@@ -10524,6 +10663,15 @@ fn said_saved_unnamed(s: &str) -> bool {
         return false;
     };
     if VERBS[..6].contains(first) && (s.contains('$') || s.contains('(')) {
+        return true;
+    }
+    // "Added Nadia's 10-session pack + first session" with nothing saved (review 127).
+    if VERBS[..6].contains(first)
+        && (words
+            .get(1)
+            .is_some_and(|w| w.len() > 3 && w.ends_with("'s"))
+            || words.get(2) == Some(&"s"))
+    {
         return true;
     }
     const NOT_NAMES: [&str; 16] = [
@@ -13106,6 +13254,26 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             unbacked_app_claims("Added Home Depot to the Hendersons notes.", &store, &[]),
             ["your app"]
         );
+        // Review 127: a pack and a session said to be added, nothing saved.
+        assert_eq!(
+            unbacked_app_claims("Added Nadia's 10-session pack + first session", &store, &[]),
+            ["your app"]
+        );
+        assert!(unbacked_app_claims(
+            "Added Nadia's 10-session pack + first session",
+            &store,
+            &["orders".into()]
+        )
+        .is_empty());
+        let names = vec!["Weekly fee summary".to_string()];
+        assert_eq!(
+            unbacked_routines("Mark overdue payments routine scheduled ✓", &names).len(),
+            1
+        );
+        assert!(unbacked_routines("Weekly fee summary routine scheduled ✓", &names).is_empty());
+        assert!(unbacked_routines("Fee summary routine is set up for Mondays.", &names).is_empty());
+        assert!(unbacked_routines("Want me to set up a routine for that?", &names).is_empty());
+        assert!(unbacked_routines("I can add a routine that reminds you.", &names).is_empty());
         assert_eq!(
             unbacked_app_claims(
                 "Updated Nguyen wedding total to $1,850 (deposit $900 already paid).",
@@ -13336,6 +13504,7 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(!none.contains_key("paid"));
         assert!(scratch_file("Kestrel/Debug_Lessons.txt"));
         assert!(scratch_file("test.json"));
+        assert!(scratch_file("training_sessions_source.txt"));
         assert!(!scratch_file("Kestrel/Drafts/Contest entry.md"));
         assert!(!scratch_file("Latest prices.md"));
         assert!(money_todo("Collect $340 from Bikeshare Co."));
@@ -14215,6 +14384,30 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn trial_app_names_are_junk() {
+        for n in [
+            "Minimal",
+            "Test",
+            "test_app",
+            "Demo 2",
+            "Untitled",
+            "My Test App",
+            "minimal-test",
+        ] {
+            assert!(junk_app_name(n), "{n}");
+        }
+        for n in [
+            "Training Sessions",
+            "Test Kitchen Orders",
+            "My Clients",
+            "Apps",
+            "Sample Sales",
+        ] {
+            assert!(!junk_app_name(n), "{n}");
+        }
+    }
+
     #[tokio::test]
     async fn removing_a_widget_it_just_built_does_not_ask() {
         let (c, dir) = ctx(Autonomy::AskRisky);
@@ -14231,6 +14424,13 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(!err, "{out}");
         let rm = call("remove_widget", json!({ "name": "Fresh" }));
         assert_eq!(risk_of_call(&rm, &c), Risk::Create);
+        // A command where commands aren't allowed is refused when it runs: no approval.
+        let cmd = call("run_command", json!({ "command": "rm -rf ~/x" }));
+        assert_eq!(risk_of_call(&cmd, &c), Risk::High);
+        let (mut no_shell, _) = ctx(Autonomy::AskRisky);
+        no_shell.allow_shell = false;
+        assert_eq!(risk_of_call(&cmd, &no_shell), Risk::Read);
+        assert_eq!(risk_of_call(&call("shell", json!({})), &c), Risk::Read);
         // One they've had for a while (or changed) is still theirs: removing it asks.
         let old = call("remove_widget", json!({ "name": "Someone else's" }));
         assert_eq!(risk_of_call(&old, &c), Risk::Modify);
