@@ -7516,6 +7516,58 @@ pub(crate) fn about_this_chat(content: &str) -> bool {
     .any(|w| c.contains(w))
 }
 
+/// A message that only asks something ("who owes me?", "what's booked tomorrow"), with
+/// nothing to add, log, book or change.
+pub(crate) fn only_asks(ask: &str) -> bool {
+    let a = ask.trim().to_lowercase();
+    let asks = a.ends_with('?')
+        || [
+            "what", "who", "how", "when", "which", "where", "is ", "are ", "do ", "does ",
+        ]
+        .iter()
+        .any(|w| a.starts_with(w));
+    let tells = [
+        "add ", "log ", "save", "book ", "record", "mark", "paid", "sold", "spent", "bought",
+        "did ", "change", "update", "remove", "delete", "put ",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    asks && !tells && a.lines().count() <= 2
+}
+
+/// A to-do about money still to come in: "Collect $340 from Bikeshare Co.", "Chase Omar".
+pub(crate) fn money_todo(title: &str) -> bool {
+    let t = title.to_lowercase();
+    [
+        "collect",
+        "chase",
+        "unpaid",
+        "owes",
+        "invoice",
+        "payment from",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Their message says money came in: "Bikeshare paid", "got the $340", "received".
+pub(crate) fn said_paid(ask: &str) -> bool {
+    let a = ask.to_lowercase();
+    [
+        "paid",
+        "got ",
+        "received",
+        "came in",
+        "collected",
+        "settled",
+        "venmo'd",
+        "cleared",
+    ]
+    .iter()
+    .any(|w| a.contains(w))
+        || a.trim() == "done"
+}
+
 /// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
 pub(crate) fn spaced(name: &str) -> String {
     let mut out = String::new();
@@ -8464,9 +8516,12 @@ pub async fn run(
             }
             // "Added to Orders: Umbreon, $780" with no call that changed Orders: the sale
             // would be lost. Checked against the app list in Rust, not the model's word.
+            // A plain question ("what's booked tomorrow?") asks for nothing to be saved: a reply
+            // reading out what an app holds isn't a claim (review 123 got "Not saved" on one).
             let unbacked = ctx
                 .memory
                 .as_ref()
+                .filter(|_| !only_asks(&latest_ask))
                 .map(|(store, _)| unbacked_app_claims(&text, store, &wrote_apps))
                 .unwrap_or_default();
             if !unbacked.is_empty() {
@@ -9131,6 +9186,34 @@ pub async fn run(
                     results.push((
                         call.id.clone(),
                         format!("{UNSAID}{day}. Their apps start empty and hold only what they tell you or what their own files show: no sample, example or guessed entries, ever. If they did tell you about it, save it on the day they said; otherwise add nothing and say the app is ready for their first entry."),
+                        true,
+                    ));
+                    continue;
+                }
+            }
+            // A money to-do ("Collect $340 from Bikeshare Co.") comes off Today only when they
+            // say the money came in (review 123: ticked off while booking an unrelated job).
+            if call.name == "complete_task"
+                && call.input.get("wrong").and_then(Value::as_bool) != Some(true)
+                && !said_paid(&latest_ask)
+            {
+                let title = ctx
+                    .memory
+                    .as_ref()
+                    .and_then(|(store, _)| {
+                        store
+                            .find_open_task(
+                                call.input.get("task").and_then(Value::as_str).unwrap_or(""),
+                            )
+                            .ok()
+                            .flatten()
+                    })
+                    .map(|t| t.title)
+                    .unwrap_or_default();
+                if money_todo(&title) {
+                    results.push((
+                        call.id.clone(),
+                        format!("Not ticked off: “{title}” is money still to come in, and their message doesn't say it was paid. Leave it on Today."),
                         true,
                     ));
                     continue;
@@ -13082,6 +13165,14 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     fn money_questions_get_what_the_screen_shows() {
         assert!(money_question("Who owes me money right now?"));
         assert!(money_question("what did I make this week?"));
+        assert!(only_asks("What's booked tomorrow?"));
+        assert!(only_asks("who owes me"));
+        assert!(money_todo("Collect $340 from Bikeshare Co."));
+        assert!(!money_todo("Buy brake pads"));
+        assert!(said_paid("Bikeshare paid the invoice"));
+        assert!(!said_paid("Book Dana a tune-up tomorrow at 10"));
+        assert!(!only_asks("Tomorrow book Dana a tune-up, ok?"));
+        assert!(!only_asks("Priya paid, can you mark it?"));
         assert!(!money_question("Build me an orders app"));
         assert!(!money_question("Kim paid $40 today"));
         let dir = std::env::temp_dir().join(format!("kestrel-snap-{}", crate::realms::now_ms()));
