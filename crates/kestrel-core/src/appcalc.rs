@@ -2199,6 +2199,64 @@ pub fn same_money_twice(source: &str, row: &serde_json::Map<String, Value>) -> O
         })
 }
 
+/// A new row sent with its deposit in both the Deposit and the Amount paid fields, in an app
+/// whose Owed takes off both: the deposit came off twice (review 129: an $1,800 job with a
+/// $540 deposit showed "$720 owed", not $1,260). The amount paid is the deposit: it's cleared.
+pub fn deposit_paid_twice(source: &str, obj: &mut serde_json::Map<String, Value>) -> bool {
+    let nums = number_fields(source);
+    let fields = objects_after(source, "fields");
+    let text = |k: &str| {
+        fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(k))
+            .map(|f| format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase())
+            .unwrap_or_else(|| k.to_lowercase())
+    };
+    let num = |k: &str| {
+        obj.get(k).and_then(|v| {
+            v.as_f64().or_else(|| {
+                v.as_str()
+                    .and_then(|t| t.replace(['$', ','], "").trim().parse().ok())
+            })
+        })
+    };
+    let deps: Vec<&String> = nums
+        .keys()
+        .filter(|k| {
+            let t = text(k);
+            t.contains("deposit") || t.contains("retainer")
+        })
+        .collect();
+    let paids: Vec<&String> = nums
+        .keys()
+        .filter(|k| {
+            let t = text(k);
+            (t.contains("paid") || t.contains("received") || t.contains("collected"))
+                && !t.contains("deposit")
+                && !t.contains("retainer")
+                && !t.contains("balance")
+                && !t.contains("after")
+        })
+        .collect();
+    for c in calcs(source).iter().filter(|c| is_owed_key(&c.key)) {
+        let reads = |k: &str| c.body.contains(&format!("{}.{k}", c.arg));
+        for d in &deps {
+            for p in &paids {
+                if !reads(d) || !reads(p) {
+                    continue;
+                }
+                if let (Some(dv), Some(pv)) = (num(d), num(p)) {
+                    if dv > 0.0 && (dv - pv).abs() < 0.005 {
+                        obj.insert((*p).clone(), Value::from(0));
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn balance_formula_problem(source: &str) -> Option<String> {
     let nums = number_fields(source);
     let fields = objects_after(source, "fields");
@@ -3718,6 +3776,33 @@ export default function Packages() {
         assert!(no_paid_field(&with_tick).is_none());
         let expenses = r#"<Tracker fields={[{key:"item",label:"Item"},{key:"amount",type:"money"},{key:"method",label:"Paid by",type:"select",options:["Card","Cash"]}]} />"#;
         assert!(no_paid_field(expenses).is_none());
+    }
+
+    #[test]
+    fn a_deposit_is_taken_off_once() {
+        let src = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0,(r.price||0)-(r.deposit||0)-(r.amountPaid||0))}]} />"#;
+        let mut patel =
+            serde_json::json!({"client":"Patel","price":1800,"deposit":540,"amountPaid":540})
+                .as_object()
+                .unwrap()
+                .clone();
+        assert!(deposit_paid_twice(src, &mut patel));
+        assert_eq!(patel["amountPaid"], serde_json::json!(0));
+        let mut both =
+            serde_json::json!({"client":"Lee","price":1000,"deposit":300,"amountPaid":700})
+                .as_object()
+                .unwrap()
+                .clone();
+        assert!(!deposit_paid_twice(src, &mut both));
+        assert_eq!(both["amountPaid"], serde_json::json!(700));
+        // An Owed that takes off only what was paid: the deposit is in it, nothing to clear.
+        let one = src.replace("-(r.deposit||0)", "");
+        let mut p2 =
+            serde_json::json!({"client":"Patel","price":1800,"deposit":540,"amountPaid":540})
+                .as_object()
+                .unwrap()
+                .clone();
+        assert!(!deposit_paid_twice(&one, &mut p2));
     }
 
     #[test]

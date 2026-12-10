@@ -2319,6 +2319,7 @@ fn app_data_tool_on(
                     let mut obj = obj.clone();
                     if !importing {
                         paid_by_method(&mut obj, &meta);
+                        crate::appcalc::deposit_paid_twice(&app.source, &mut obj);
                     }
                     // A file's rows keep what they say; what an agent writes must fit the app.
                     match fit_entry(&mut obj, &meta, today) {
