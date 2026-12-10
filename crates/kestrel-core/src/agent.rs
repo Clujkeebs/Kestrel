@@ -5771,6 +5771,22 @@ fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
             .map(|h| h.risk(&call.name))
             .unwrap_or(Risk::High);
     }
+    // A widget it built a few minutes ago and nobody has changed since: taking it back down
+    // is part of building, not deleting their things (a setup build sat 4.5 min on this
+    // approval in the live check).
+    if call.name == "remove_widget" && !ctx.unattended {
+        let fresh = ctx.memory.as_ref().is_some_and(|(store, _)| {
+            let now = crate::realms::now_ms();
+            store.widgets().unwrap_or_default().iter().any(|w| {
+                w.name == s(&call.input, "name")
+                    && w.version == 1
+                    && now - w.updated_at < 30 * 60 * 1000
+            })
+        });
+        if fresh {
+            return Risk::Create;
+        }
+    }
     if call.name == "run_ghost_tab" {
         return ctx
             .memory
@@ -13933,6 +13949,28 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             Risk::High,
             "unknown recipes are treated as risky"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn removing_a_widget_it_just_built_does_not_ask() {
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cancel = CancellationToken::new();
+        let mut ev = Rec(vec![]);
+        let src = "export default function Fresh() { return <div>hi</div>; }";
+        let (out, err) = handle_call(
+            &call("create_widget", json!({ "name": "Fresh", "source": src })),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        let rm = call("remove_widget", json!({ "name": "Fresh" }));
+        assert_eq!(risk_of_call(&rm, &c), Risk::Create);
+        // One they've had for a while (or changed) is still theirs: removing it asks.
+        let old = call("remove_widget", json!({ "name": "Someone else's" }));
+        assert_eq!(risk_of_call(&old, &c), Risk::Modify);
         let _ = std::fs::remove_dir_all(dir);
     }
 
