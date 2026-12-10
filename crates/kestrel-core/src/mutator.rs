@@ -120,6 +120,225 @@ pub fn check_syntax(source: &str) -> Result<(), RealmError> {
     )))
 }
 
+/// Names every widget and app has in scope without importing them (the widget host's prelude:
+/// every SDK export and the common React hooks). `sdkNames.test.ts` keeps this in step.
+const SDK_NAMES: &[&str] = &[
+    "setState",
+    "post",
+    "useRealm",
+    "useAccent",
+    "useClock24",
+    "useReducedMotion",
+    "useAgentStats",
+    "useTokenRoi",
+    "useClock",
+    "openApp",
+    "askKestrel",
+    "initStorage",
+    "receiveAppData",
+    "useAppData",
+    "useAppTotals",
+    "totalsText",
+    "replaceStorage",
+    "useAppStorage",
+    "WidgetCard",
+    "WidgetLabel",
+    "money",
+    "unescapeText",
+    "rowLabel",
+    "shortDate",
+    "today",
+    "daysUntil",
+    "inThisWeek",
+    "moneyTotal",
+    "weekRange",
+    "moneyIn",
+    "isPeriodWord",
+    "periodOfTotal",
+    "monthName",
+    "paidDay",
+    "inThisMonth",
+    "timeText",
+    "dueWithin",
+    "useList",
+    "App",
+    "Section",
+    "Row",
+    "Field",
+    "Input",
+    "TextArea",
+    "Select",
+    "Button",
+    "Tabs",
+    "Stat",
+    "words",
+    "notRealmOwned",
+    "WidgetTitle",
+    "Figure",
+    "FigureRow",
+    "ItemRow",
+    "Stats",
+    "Badge",
+    "Empty",
+    "offLabel",
+    "owesNothingShown",
+    "billedField",
+    "unbilled",
+    "paidFields",
+    "isOwedKey",
+    "isCancelled",
+    "owesNothing",
+    "plainName",
+    "minutesOf",
+    "countLike",
+    "plainHyphens",
+    "startChoice",
+    "openOption",
+    "optionText",
+    "sameValue",
+    "Tracker",
+    "useState",
+    "useEffect",
+    "useMemo",
+    "useRef",
+    "useCallback",
+];
+
+/// A name the code reads but never defines, imports or gets from the browser: it crashes on
+/// first render (review 132: "Fields is not defined", review 131: "ms is not defined").
+pub fn undefined_name(source: &str) -> Option<String> {
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_semantic::SemanticBuilder;
+    use oxc_span::SourceType;
+    const GLOBALS: &[&str] = &[
+        "Math",
+        "Date",
+        "JSON",
+        "Number",
+        "String",
+        "Array",
+        "Object",
+        "Boolean",
+        "Intl",
+        "Promise",
+        "Map",
+        "Set",
+        "Symbol",
+        "Error",
+        "RegExp",
+        "Infinity",
+        "NaN",
+        "BigInt",
+        "URL",
+        "URLSearchParams",
+        "WeakMap",
+        "WeakSet",
+        "Reflect",
+        "Proxy",
+        "TypeError",
+        "RangeError",
+        "SyntaxError",
+        "AbortController",
+        "Blob",
+        "File",
+        "FormData",
+        "Response",
+        "Request",
+        "Headers",
+        "TextEncoder",
+        "TextDecoder",
+        "Uint8Array",
+        "Float32Array",
+        "Float64Array",
+        "Int32Array",
+        "ArrayBuffer",
+        "DataView",
+        "IntersectionObserver",
+        "ResizeObserver",
+        "MutationObserver",
+        "Notification",
+        "Image",
+        "Audio",
+        "Event",
+        "CustomEvent",
+        "KeyboardEvent",
+        "MouseEvent",
+        "HTMLElement",
+        "HTMLInputElement",
+        "Node",
+        "Element",
+        "DOMParser",
+        "React",
+        "window",
+        "document",
+        "console",
+        "navigator",
+        "location",
+        "setTimeout",
+        "setInterval",
+        "clearTimeout",
+        "clearInterval",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "parseInt",
+        "parseFloat",
+        "isNaN",
+        "isFinite",
+        "fetch",
+        "localStorage",
+        "sessionStorage",
+        "alert",
+        "confirm",
+        "prompt",
+        "globalThis",
+        "undefined",
+        "queueMicrotask",
+        "structuredClone",
+        "encodeURIComponent",
+        "decodeURIComponent",
+        "encodeURI",
+        "decodeURI",
+        "atob",
+        "btoa",
+        "performance",
+        "crypto",
+        "self",
+        "getComputedStyle",
+        "matchMedia",
+        "arguments",
+        "history",
+        "screen",
+        "innerWidth",
+        "innerHeight",
+        "addEventListener",
+        "removeEventListener",
+        "Function",
+        "eval",
+    ];
+    let alloc = Allocator::default();
+    let ret = Parser::new(&alloc, source, SourceType::tsx()).parse();
+    if !ret.errors.is_empty() {
+        return None;
+    }
+    let sem = SemanticBuilder::new().build(&ret.program).semantic;
+    let scoping = sem.scoping();
+    let mut names: Vec<&str> = scoping
+        .root_unresolved_references()
+        .iter()
+        .filter(|(name, ids)| {
+            !GLOBALS.contains(name)
+                && !SDK_NAMES.contains(name)
+                && ids
+                    .iter()
+                    .any(|id| scoping.get_reference(*id).flags().is_value())
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    names.sort_unstable();
+    names.first().map(|n| n.to_string())
+}
+
 /// Every `import … from "x"` / `export … from "x"` in the module: (specifier, is a bare
 /// side-effect import). `None` if the code doesn't parse.
 fn module_specifiers(source: &str) -> Option<Vec<(String, bool)>> {
@@ -293,6 +512,11 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
         return Err(RealmError::Invalid(
             "toISOString() gives the date in UTC, which is already tomorrow in the evening. Use today() for today's date (\"YYYY-MM-DD\", the device's own day).".into(),
         ));
+    }
+    if let Some(name) = undefined_name(source) {
+        return Err(RealmError::Invalid(format!(
+            "`{name}` isn't defined anywhere: it would crash with \"{name} is not defined\" the moment it opens. Use only what the SDK lists (import it from @kestrel/widget-sdk) or define it in the code."
+        )));
     }
     if !source.contains("export default") {
         return Err(RealmError::Invalid(
@@ -551,6 +775,21 @@ impl RealmStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_nothing_defines_is_caught() {
+        // Review 132: the Costs app used <Fields>, which the SDK doesn't have.
+        let bad =
+            r#"export default function Costs() { return <App title="Costs"><Fields /></App>; }"#;
+        assert_eq!(super::undefined_name(bad).as_deref(), Some("Fields"));
+        // Review 131: `ms` read but never declared.
+        let ms = r#"export default function P() { const t = useAppTotals("Jobs"); return <Stat label="Profit" value={ms(t.Profit)} />; }"#;
+        assert_eq!(super::undefined_name(ms).as_deref(), Some("ms"));
+        // SDK names and hooks come without importing; browser globals are fine; types too.
+        let ok = r#"type Row = Record<string, unknown>; export default function W() { const [n] = useState(0); const rows: Row[] = useAppData("Jobs", "jobs", []); return <WidgetCard><Stat label="Jobs" value={String(rows.length + n + Math.round(Date.now() / 1e12))} /></WidgetCard>; }"#;
+        assert_eq!(super::undefined_name(ok), None);
+        assert!(super::validate_source(bad).is_err());
+    }
+
     #[test]
     fn imports_are_checked_however_the_code_is_laid_out() {
         let one_line = r#"import { Tracker } from "@kestrel/widget-sdk"; export default function A() { return <Tracker storageKey="x" title="X" fields={[]} />; }"#;

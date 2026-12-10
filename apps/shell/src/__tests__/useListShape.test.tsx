@@ -24,3 +24,11 @@ describe("useList", () => {
     expect(objectItems).toEqual(seen);
   });
 });
+
+describe("totalsText", () => {
+  it("gives every app total as text (review 132: a number crashed .replace)", async () => {
+    const { totalsText } = await import("../widget-host/sdk");
+    expect(totalsText({ "Taken in": 130, Owed: "$175.00", x: null })).toEqual({ "Taken in": "130.00", Owed: "$175.00" });
+    expect(totalsText(undefined)).toEqual({});
+  });
+});

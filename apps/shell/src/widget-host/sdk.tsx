@@ -2,7 +2,7 @@
  * The widget SDK as seen from inside the sandbox. Same API as
  * `src/widget-sdk`, but backed by postMessage snapshots from the shell.
  */
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { FromFrame, WidgetState } from "./protocol";
 
 let state: WidgetState = {
@@ -133,7 +133,19 @@ export function useAppData<T>(app: string, key: string, fallback: T): T {
  * → "$1,140.00". Use these for any total an app already shows, so the widget never disagrees.
  */
 export function useAppTotals(app: string): Record<string, string> {
-  return useAppData<Record<string, string>>(app, "__totals", EMPTY_TOTALS);
+  const raw = useAppData<Record<string, unknown>>(app, "__totals", EMPTY_TOTALS);
+  // Always text, so `t.Owed.replace(…)` works (review 132: a total saved as a number crashed
+  // a widget with "takenIn.replace is not a function").
+  return useMemo(() => totalsText(raw), [raw]);
+}
+/** An app's totals as text: numbers become "$1,234.00"-style text, anything else String(). */
+export function totalsText(raw: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw ?? {})) {
+    if (v == null) continue;
+    out[k] = typeof v === "string" ? v : typeof v === "number" ? (Math.round(v * 100) / 100).toFixed(2) : String(v);
+  }
+  return out;
 }
 const EMPTY_TOTALS: Record<string, string> = {};
 
