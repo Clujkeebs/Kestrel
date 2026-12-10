@@ -5789,8 +5789,10 @@ fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
     // A command where commands aren't allowed, or a tool it doesn't have, is refused when it
     // runs: nothing to approve (review 127: "Tried to run a command (not available here)" sat
     // on an approval card, and saying no to it cost the save that followed).
+    // A made-up name ("example_function_name", review 128) is the same: "Unknown tool".
     if (call.name == "run_command" && !ctx.allow_shell)
-        || matches!(call.name.as_str(), "shell" | "bash" | "terminal")
+        || (!call.name.starts_with("mcp__")
+            && !tool_specs().iter().any(|t| t.name == call.name.as_str()))
     {
         return Risk::Read;
     }
@@ -7711,6 +7713,30 @@ pub(crate) fn paid_by_method(
                     .contains(&t.as_str())
             })
     });
+    // Said as not paid ("Not paid yet") but sent with an amount paid: nothing came in
+    // (review 128: "Amount paid $40.00" beside "Not paid yet" made taken in $130, not $90).
+    let unpaid = obj.iter().any(|(k, v)| {
+        let k = k.to_lowercase();
+        (k.contains("method") || k == "paidby" || k == "paid_by" || k == "paidvia")
+            && v.as_str().is_some_and(|t| {
+                let t = t.trim().to_lowercase();
+                t.starts_with("not paid") || t == "unpaid"
+            })
+    });
+    if unpaid {
+        for (key, ty, _) in meta {
+            let k = key.to_lowercase();
+            if ty == "money"
+                && (k.contains("paid") || k.contains("received") || k.contains("collected"))
+                && obj
+                    .get(key)
+                    .and_then(Value::as_f64)
+                    .is_some_and(|n| n > 0.0)
+            {
+                obj.insert(key.clone(), Value::from(0));
+            }
+        }
+    }
     if !method {
         return;
     }
@@ -13502,6 +13528,24 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         let mut none = json!({"student": "Mina"}).as_object().unwrap().clone();
         paid_by_method(&mut none, &meta);
         assert!(!none.contains_key("paid"));
+        // Review 128: "Not paid yet" sent with an amount paid: nothing came in.
+        let walk_meta = vec![
+            (
+                "method".to_string(),
+                "select".to_string(),
+                vec!["Venmo".into(), "Cash".into(), "Not paid yet".into()],
+            ),
+            ("amountPaid".to_string(), "money".to_string(), vec![]),
+            ("price".to_string(), "money".to_string(), vec![]),
+        ];
+        let mut owed =
+            json!({"dog": "Max", "price": 40, "amountPaid": 40, "method": "Not paid yet"})
+                .as_object()
+                .unwrap()
+                .clone();
+        paid_by_method(&mut owed, &walk_meta);
+        assert_eq!(owed["amountPaid"], json!(0));
+        assert_eq!(owed["price"], json!(40));
         assert!(scratch_file("Kestrel/Debug_Lessons.txt"));
         assert!(scratch_file("test.json"));
         assert!(scratch_file("training_sessions_source.txt"));
@@ -14431,6 +14475,14 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         no_shell.allow_shell = false;
         assert_eq!(risk_of_call(&cmd, &no_shell), Risk::Read);
         assert_eq!(risk_of_call(&call("shell", json!({})), &c), Risk::Read);
+        assert_eq!(
+            risk_of_call(&call("example_function_name", json!({})), &c),
+            Risk::Read
+        );
+        assert_eq!(
+            risk_of_call(&call("remove_app_item", json!({ "app": "x" })), &c),
+            Risk::High
+        );
         // One they've had for a while (or changed) is still theirs: removing it asks.
         let old = call("remove_widget", json!({ "name": "Someone else's" }));
         assert_eq!(risk_of_call(&old, &c), Risk::Modify);

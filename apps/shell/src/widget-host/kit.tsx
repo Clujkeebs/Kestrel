@@ -234,6 +234,12 @@ export function useList<T extends Record<string, unknown> = Record<string, unkno
     restore: (item: Item<T>, at: number) =>
       setItems((l) => (l.some((x) => x.id === item.id) ? l : [...l.slice(0, at), item, ...l.slice(at)])),
     clear: () => setItems([]),
+    /** Also reads as `const [items, setItems] = useList(key)` (review 128: an app written that
+     *  way crashed with "object is not iterable" on first open). */
+    *[Symbol.iterator]() {
+      yield items;
+      yield setItems;
+    },
   };
 }
 
