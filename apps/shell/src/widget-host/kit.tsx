@@ -96,7 +96,12 @@ export function inThisWeek(d: unknown): boolean {
 /** A total shown as money: a money field, or a worked-out balance / price / paid field (review 103:
  *  "Owed 460" beside "Taken in $235.00", because the balance was computed as a plain number). */
 export function moneyTotal(t: { label: string }, f?: { key: string; label?: string; type?: string; compute?: unknown }): boolean {
-  if (!f) return false;
+  // A sum whose field isn't listed still reads as money when its label says so (review 126:
+  // "Owed 0" and "Profit 0" with no dollar sign).
+  if (!f)
+    return (
+      /owed|balance|profit|revenue|taken in|spent|earned|income|cost|paid|\$/i.test(t.label) && !/hour|count|session|mile/i.test(t.label)
+    );
   if (f.type === "money") return true;
   if (/hour|qty|quantity|count|session|minute|mile|weight|\bkg\b|\blb/i.test(`${f.key} ${f.label ?? ""} ${t.label}`)) return false;
   return /owed|balance|paid|price|total|deposit|profit|cost|amount|revenue|taken in|spent|\$/i.test(`${f.key} ${f.label ?? ""} ${t.label}`);

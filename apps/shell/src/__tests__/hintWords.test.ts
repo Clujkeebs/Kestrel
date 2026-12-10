@@ -36,3 +36,14 @@ describe("plainName", () => {
     expect(plainName("")).toBe("item");
   });
 });
+
+import { moneyTotal } from "../widget-host/kit";
+
+describe("moneyTotal without a listed field", () => {
+  it("shows Owed and Profit as dollars (review 126)", () => {
+    expect(moneyTotal({ label: "Owed" })).toBe(true);
+    expect(moneyTotal({ label: "Profit" })).toBe(true);
+    expect(moneyTotal({ label: "Hours" })).toBe(false);
+    expect(moneyTotal({ label: "Dogs groomed" })).toBe(false);
+  });
+});

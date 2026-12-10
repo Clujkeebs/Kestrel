@@ -5812,6 +5812,25 @@ fn risk_of_call(call: &ToolCall, ctx: &AgentCtx) -> Risk {
             return Risk::Create;
         }
     }
+    // The same for an app it just built that holds nothing yet (review 126: "Delete the app
+    // Grooming Jobs and everything saved in it" right after building it). Any entry: it asks.
+    if call.name == "remove_app" && !ctx.unattended {
+        let fresh = ctx.memory.as_ref().is_some_and(|(store, _)| {
+            let now = crate::realms::now_ms();
+            let name = s(&call.input, "app");
+            find_app(store, name).is_some_and(|a| {
+                let empty = store
+                    .app_data(&a.name)
+                    .unwrap_or_default()
+                    .iter()
+                    .all(|(k, v)| k.starts_with("__") || v.trim().is_empty() || v.trim() == "[]");
+                a.version == 1 && now - a.updated_at < 30 * 60 * 1000 && empty
+            })
+        });
+        if fresh {
+            return Risk::Create;
+        }
+    }
     if call.name == "run_ghost_tab" {
         return ctx
             .memory
@@ -14215,6 +14234,23 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         // One they've had for a while (or changed) is still theirs: removing it asks.
         let old = call("remove_widget", json!({ "name": "Someone else's" }));
         assert_eq!(risk_of_call(&old, &c), Risk::Modify);
+        // An app it just built, still empty: taking it down doesn't ask. Once it holds an
+        // entry, it does (review 126).
+        let (store, _) = c.memory.clone().unwrap();
+        let app = r#"import { Tracker } from "@kestrel/widget-sdk"; export default function App() { return <Tracker storageKey="jobs" title="Jobs" fields={[{key:"client"},{key:"price",type:"money"}]} />; }"#;
+        store
+            .save_app("GroomingJobs", "Grooming Jobs", "", app, "p")
+            .unwrap();
+        let rm = call("remove_app", json!({ "app": "Grooming Jobs" }));
+        assert_eq!(risk_of_call(&rm, &c), Risk::Create);
+        store
+            .set_app_data(
+                "GroomingJobs",
+                "jobs",
+                Some(r#"[{"client":"Kims","price":85}]"#),
+            )
+            .unwrap();
+        assert_eq!(risk_of_call(&rm, &c), Risk::High);
         let _ = std::fs::remove_dir_all(dir);
     }
 
