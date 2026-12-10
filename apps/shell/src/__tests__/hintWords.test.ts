@@ -25,3 +25,14 @@ describe("notRealmOwned", () => {
     expect(notRealmOwned("Money This Week", undefined)).toBe("Money This Week");
   });
 });
+
+import { plainName } from "../widget-host/kit";
+
+describe("plainName", () => {
+  it("reads a code name as words (review 125)", () => {
+    expect(plainName("payEntry")).toBe("pay entry");
+    expect(plainName("cost_entry")).toBe("cost entry");
+    expect(plainName("lesson")).toBe("lesson");
+    expect(plainName("")).toBe("item");
+  });
+});

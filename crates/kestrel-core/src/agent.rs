@@ -6834,6 +6834,21 @@ async fn execute(
                     s(i, "name")
                 ));
             }
+            // A second app for the same list (review 125: the week went into "House Cleaning
+            // Jobs" while their Jobs app stayed empty): change the one they have instead.
+            if store.app(s(i, "name")).ok().flatten().is_none() {
+                if let Some(twin) = store
+                    .apps()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|a| same_list(&a.source, s(i, "source")))
+                {
+                    return Err(format!(
+                        "Not built: {} already keeps this list (same fields). Change that app instead (create_app with name \"{}\"), so everything stays in one place.",
+                        twin.title, twin.name
+                    ));
+                }
+            }
             if let Some(old) = store.app(s(i, "name")).ok().flatten() {
                 let data = store.app_data(s(i, "name")).unwrap_or_default();
                 if let Some(why) = rebuild_hides_rows(&old, &data, &plain_escapes(s(i, "source"))) {
@@ -6850,6 +6865,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
+                .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
                 .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
             {
                 return Err(why);
@@ -7646,6 +7662,23 @@ pub(crate) fn paid_by_method(
             }
         }
     }
+}
+
+/// Two apps that keep the same list: most of the new one's fields are the old one's.
+pub(crate) fn same_list(old: &str, new: &str) -> bool {
+    let a: Vec<String> = app_field_keys(old)
+        .into_iter()
+        .map(|(k, _)| k.to_lowercase())
+        .collect();
+    let b: Vec<String> = app_field_keys(new)
+        .into_iter()
+        .map(|(k, _)| k.to_lowercase())
+        .collect();
+    if a.len() < 3 || b.len() < 3 {
+        return false;
+    }
+    let shared = b.iter().filter(|k| a.contains(k)).count();
+    shared * 5 >= b.len().max(a.len()) * 4
 }
 
 /// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
@@ -13247,6 +13280,11 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(money_question("what did I make this week?"));
         assert!(only_asks("What's booked tomorrow?"));
         assert!(only_asks("who owes me"));
+        let jobs = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"service"},{key:"price",type:"money"},{key:"paid",type:"checkbox"}]} />"#;
+        let twin = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"service"},{key:"price",type:"money"},{key:"paid",type:"checkbox"}]} />"#;
+        let pay = r#"<Tracker fields={[{key:"helper"},{key:"date",type:"date"},{key:"hours",type:"number"},{key:"rate",type:"money"},{key:"paid",type:"checkbox"}]} />"#;
+        assert!(same_list(jobs, twin));
+        assert!(!same_list(jobs, pay));
         let meta = vec![
             ("student".to_string(), "text".to_string(), vec![]),
             (

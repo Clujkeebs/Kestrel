@@ -1794,6 +1794,34 @@ pub fn no_name_field(source: &str) -> Option<String> {
     })
 }
 
+/// A total labelled as money ("Owed", "Taken in") that counts rows: it shows "2" where they
+/// read dollars (review 125: Owed 2 in the Jobs and Pay apps).
+pub fn count_as_money(source: &str) -> Option<String> {
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        let counts = t.contains("count") && quoted_after(&t, "sum").is_none();
+        let money = [
+            "owed", "owing", "taken in", "profit", "spent", "earned", "revenue", "income", "paid",
+            "cost", "balance", "made",
+        ]
+        .iter()
+        .any(|w| l.contains(w));
+        let says_count = [
+            "count", "number", "#", "how many", "jobs", "sessions", "visits", "orders", "unpaid",
+            "entries", "lessons", "items",
+        ]
+        .iter()
+        .any(|w| l.contains(w));
+        if counts && money && !says_count {
+            return Some(format!(
+                "Not saved: the total \"{label}\" counts entries, so it shows a number like 2 where they'd read dollars. Make it add up the money field (sum: the amount or owed field), or label it as a count (\"Unpaid jobs\"), and keep every other field and total as it was."
+            ));
+        }
+    }
+    None
+}
+
 /// Bookings with no date: "who's booked tomorrow" and this week's money can't be worked out,
 /// and a booked visit reads as owed (review 122: a stylist's Services app had no date at all).
 pub fn no_date_field(source: &str) -> Option<String> {
@@ -3599,6 +3627,16 @@ export default function Packages() {
         let sale =
             r#"<Tracker fields={[{key:"item"},{key:"price",label:"Price",type:"money"}]} />"#;
         assert!(no_owed_field(sale).is_none());
+    }
+
+    #[test]
+    fn a_money_total_adds_money() {
+        let bad = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"}]} totals={[{ label: "Owed", count: true, where: { paid: false } }]} />"#;
+        assert!(count_as_money(bad).is_some());
+        let named = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"}]} totals={[{ label: "Unpaid jobs", count: true, where: { paid: false } }]} />"#;
+        assert!(count_as_money(named).is_none());
+        let sum = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"}]} totals={[{ label: "Owed", sum: "price", where: { paid: false } }]} />"#;
+        assert!(count_as_money(sum).is_none());
     }
 
     #[test]

@@ -692,6 +692,18 @@ export function owesNothing(row: Record<string, unknown>): boolean {
   );
 }
 
+/** "payEntry", "cost_entry", "PayEntries" → "pay entry", "cost entry", "pay entries". */
+export function plainName(name: string): string {
+  return (
+    name
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase() || "item"
+  );
+}
+
 /** "entry" → "entries", "box" → "boxes", "card" → "cards". */
 function plural(w: string): string {
   if (/[^aeiou]y$/i.test(w)) return w.slice(0, -1) + "ies";
@@ -803,7 +815,7 @@ export function Tracker({
   fields: rawFields,
   totals = [],
   filterBy,
-  itemName = "item",
+  itemName: rawItemName = "item",
   actions,
 }: {
   storageKey: string;
@@ -815,6 +827,8 @@ export function Tracker({
   itemName?: string;
   actions?: ReactNode;
 }) {
+  // "payEntry" → "pay entry": a code name isn't what they'd call it (review 125: "+ Add payEntry").
+  const itemName = plainName(rawItemName);
   // Labels written as HTML ("Allergy &amp; diet notes") read as plain words.
   // A money field's "$" is on its amount already: "Card Sales $ $1,080.00" reads "Card Sales $1,080.00" (review 114).
   const fields = rawFields

@@ -187,8 +187,17 @@ fn periods(day: chrono::NaiveDate) -> String {
     };
     let last = next_month.map(|n| n - Duration::days(1)).unwrap_or(day);
     let f = |d: chrono::NaiveDate| d.format("%a %Y-%m-%d").to_string();
+    // Each day spelled out: models map "Mon" to a date wrong by a day (review 125: every
+    // job one day late).
+    let days = (0..7)
+        .map(|n| {
+            let d = monday + Duration::days(n);
+            format!("{} = {}", d.format("%A"), d.format("%Y-%m-%d"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
-        "This week is {} to {} (it includes the days before today); last week was {} to {}; this month is {} to {}. Count entries from the whole period, not from today on.",
+        "This week's days: {days}. This week is {} to {} (it includes the days before today); last week was {} to {}; this month is {} to {}. Count entries from the whole period, not from today on.",
         f(monday),
         f(monday + Duration::days(6)),
         f(monday - Duration::days(7)),
@@ -327,6 +336,11 @@ mod tests {
             l.contains("This week is Mon 2026-11-30 to Sun 2026-12-06"),
             "{l}"
         );
+        assert!(
+            l.contains("Monday = 2026-11-30, Tuesday = 2026-12-01"),
+            "{l}"
+        );
+        assert!(l.contains("Thursday = 2026-12-03"), "{l}");
         assert!(
             l.contains("last week was Mon 2026-11-23 to Sun 2026-11-29"),
             "{l}"
