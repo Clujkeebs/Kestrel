@@ -474,8 +474,40 @@ pub fn request_covered(ask: &str, called: &[String]) -> bool {
         .replace("to mark ", "to ");
     // Several amounts and no question: entries to save ("Kim $120 cash, Hendersons $40
     // Venmo, …"), whatever words they're written in.
+    // A day's log ("Mon: shot a full session for the Nguyens, they paid the $175 deposit")
+    // or one payment is data too: review 135's first two messages were only remembered.
+    let day_log = lower.split_once(':').is_some_and(|(head, _)| {
+        [
+            "mon",
+            "monday",
+            "tue",
+            "tues",
+            "tuesday",
+            "wed",
+            "wednesday",
+            "thu",
+            "thur",
+            "thurs",
+            "thursday",
+            "fri",
+            "friday",
+            "sat",
+            "saturday",
+            "sun",
+            "sunday",
+            "today",
+            "yesterday",
+        ]
+        .contains(&head.trim())
+    });
+    let paid_one = !lower.contains('?')
+        && ["paid the $", "paid $", "paid me $"]
+            .iter()
+            .any(|w| lower.contains(w));
     let data_act = DATA_ACTS.iter().any(|w| lower.contains(w))
-        || (lower.matches('$').count() >= 2 && !lower.contains('?'));
+        || (lower.matches('$').count() >= 2 && !lower.contains('?'))
+        || day_log
+        || paid_one;
     // "Sold it, ship by Friday": the shipment is a to-do, or it gets missed.
     if (lower.contains("ship by") || lower.contains("ships by"))
         && !called.iter().any(|c| c == "add_task")
@@ -868,6 +900,18 @@ mod tests {
             "the app is still to do"
         );
         assert!(request_covered(ask, &called(&["remember", "create_app"])));
+        // Review 135: a day's log or one payment isn't done by remembering it.
+        let log = "Mon: shot a full session for the Nguyens, they paid the $175 deposit last week.";
+        assert!(!request_covered(log, &called(&["remember"])));
+        assert!(request_covered(log, &called(&["add_to_app"])));
+        assert!(!request_covered(
+            "Tue: booked a mini for Carla on Sat Dec 19",
+            &called(&["remember"])
+        ));
+        assert!(request_covered(
+            "I take a 50% deposit when they book",
+            &called(&["remember"])
+        ));
         let import = "Import my eBay export into a Sales app";
         assert!(!request_covered(import, &called(&["create_app"])));
         assert!(request_covered(

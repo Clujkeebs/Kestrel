@@ -927,15 +927,31 @@ fn pin_weekdays(input: &mut Value, ask: &str, today: chrono::NaiveDate) {
         } else {
             last + Duration::days(7)
         };
-        for v in obj.values_mut() {
+        // Only the entry's one day of its own: a due date or a second date is worked out from
+        // something else (review 135: a gallery due Dec 8 was moved onto "Wed").
+        let dated: Vec<String> = obj
+            .iter()
+            .filter(|(k, v)| {
+                let k = k.to_lowercase();
+                !["due", "deadline", "until", "expires", "deliver"]
+                    .iter()
+                    .any(|w| k.contains(w))
+                    && v.as_str().is_some_and(|t| {
+                        chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").is_ok()
+                    })
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let [key] = dated.as_slice() else { return };
+        if let Some(v) = obj.get_mut(key) {
             let Some(d) = v
                 .as_str()
                 .and_then(|t| chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok())
             else {
-                continue;
+                return;
             };
             if d.weekday().num_days_from_monday() == day {
-                continue;
+                return;
             }
             for target in [last, next] {
                 if (d - target).num_days().abs() == 1 {
@@ -1022,6 +1038,65 @@ pub(crate) fn app_aliases(input: &Value) -> Value {
 
 /// The notes say it was paid ("paid the rest at pickup") while every paid field is blank: the
 /// payment would never count (review 90: Owed $173 for $155, "this week" $0 for $18).
+/// A paid date with no amount beside it (review 135: "Balance paid on Dec 9" and no balance
+/// paid, so Ruiz showed $175 owed after paying in full). The amount goes in with its date.
+fn paid_date_without_amount(
+    obj: &serde_json::Map<String, Value>,
+    meta: &[(String, String, Vec<String>)],
+) -> Option<String> {
+    let squash = |k: &str| {
+        k.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    for (k, v) in obj {
+        let sk = squash(k);
+        let is_date = v
+            .as_str()
+            .is_some_and(|t| chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").is_ok());
+        if !is_date || !(sk.contains("paid") || sk.contains("received")) {
+            continue;
+        }
+        let what = sk
+            .replace("paid", "")
+            .replace("received", "")
+            .replace("date", "")
+            .trim_end_matches("on")
+            .trim_start_matches("on")
+            .to_string();
+        let amount = meta.iter().find(|(m, ty, _)| {
+            let sm = squash(m);
+            sm != sk
+                && ty == "money"
+                && (sm.contains("paid") || sm.contains("received"))
+                && !sm.contains("date")
+                && (what.is_empty() || sm.contains(&what))
+        });
+        let Some((m, _, _)) = amount else { continue };
+        let set = obj
+            .get(m)
+            .and_then(|x| {
+                x.as_f64().or_else(|| {
+                    x.as_str().and_then(|t| {
+                        t.trim()
+                            .trim_start_matches('$')
+                            .replace(',', "")
+                            .parse()
+                            .ok()
+                    })
+                })
+            })
+            .is_some_and(|n| n > 0.0);
+        if !set {
+            return Some(format!(
+                "{k} is set but {m} (the amount) is empty, so it would still show as owed. Send {m} with the amount they paid, in the same entry."
+            ));
+        }
+    }
+    None
+}
+
 fn paid_only_in_notes(
     obj: &serde_json::Map<String, Value>,
     meta: &[(String, String, Vec<String>)],
@@ -2553,7 +2628,11 @@ fn app_data_tool_on(
                         Err(e) if !importing => return Err(e),
                         _ => {}
                     }
-                    if let (false, Some(e)) = (importing, paid_only_in_notes(&obj, &meta)) {
+                    if let (false, Some(e)) = (
+                        importing,
+                        paid_only_in_notes(&obj, &meta)
+                            .or_else(|| paid_date_without_amount(&obj, &meta)),
+                    ) {
                         return Err(format!(
                             "Nothing was added. Entry {} of {} ({}): {e} Fix that entry and send all {} entries again in one call.",
                             n + 1,
@@ -14841,6 +14920,24 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_paid_date_needs_its_amount() {
+        let meta = vec![
+            ("client".to_string(), "text".to_string(), vec![]),
+            ("balance_paid".to_string(), "money".to_string(), vec![]),
+            ("balance_paid_on".to_string(), "date".to_string(), vec![]),
+            ("deposit_paid".to_string(), "money".to_string(), vec![]),
+        ];
+        let bad = json!({"client": "Ruiz", "balance_paid_on": "2026-12-09"});
+        assert!(paid_date_without_amount(bad.as_object().unwrap(), &meta)
+            .unwrap()
+            .contains("balance_paid"));
+        let ok = json!({"client": "Ruiz", "balance_paid_on": "2026-12-09", "balance_paid": 200});
+        assert!(paid_date_without_amount(ok.as_object().unwrap(), &meta).is_none());
+        let none = json!({"client": "Carla"});
+        assert!(paid_date_without_amount(none.as_object().unwrap(), &meta).is_none());
+    }
+
+    #[test]
     fn a_named_weekday_pins_a_date_one_day_off() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(); // Thursday
         let mut one =
@@ -14865,6 +14962,18 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         let mut far = json!({"item": {"client": "Keisha", "date": "2026-11-20"}});
         pin_weekdays(&mut far, "Mon: Keisha", today);
         assert_eq!(far["item"]["date"], "2026-11-20");
+        // Review 135: a due date, or an entry with two dates of its own, is left alone.
+        let mut due = json!({"item": {"client": "Ruiz", "shot_on": "2026-11-28", "gallery_due": "2026-12-08", "balance_paid_on": "2026-12-09"}});
+        pin_weekdays(
+            &mut due,
+            "Wed: delivered the Ruiz gallery, they paid the balance",
+            today,
+        );
+        assert_eq!(due["item"]["gallery_due"], "2026-12-08");
+        let mut two_dates =
+            json!({"item": {"client": "Ruiz", "shot_on": "2026-12-08", "paid_on": "2026-12-10"}});
+        pin_weekdays(&mut two_dates, "Wed: Ruiz", today);
+        assert_eq!(two_dates["item"]["shot_on"], "2026-12-08");
         let mut none = json!({"item": {"client": "Keisha", "date": "2026-12-08"}});
         pin_weekdays(&mut none, "Keisha's tip was $20", today);
         assert_eq!(none["item"]["date"], "2026-12-08");
