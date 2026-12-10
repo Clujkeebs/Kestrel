@@ -2241,7 +2241,29 @@ fn app_data_tool_on(
                         Value::Array(v) => v,
                         one => vec![one],
                     },
-                    _ => return Err("`item` must be an object of field values.".into()),
+                    // The fields sent beside `app` instead of inside `item` (review 124: twenty
+                    // "Add to Lessons" calls failed this way): they are the entry.
+                    _ => {
+                        let loose: serde_json::Map<String, Value> = i
+                            .as_object()
+                            .into_iter()
+                            .flatten()
+                            .filter(|(k, _)| !["app", "repeat", "_rows"].contains(&k.as_str()))
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect();
+                        if loose.is_empty() {
+                            return Err(format!(
+                                "Nothing was added: send the entry as `item`, an object of {}'s fields ({}).",
+                                app.title,
+                                app_field_keys(&app.source)
+                                    .iter()
+                                    .map(|(k, _)| k.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                        vec![Value::Object(loose)]
+                    }
                 };
                 // A total or summary isn't an entry: the app adds up its own rows, so a
                 // "Monthly total — November" row counts that month twice.
@@ -2295,6 +2317,9 @@ fn app_data_tool_on(
                         ));
                     };
                     let mut obj = obj.clone();
+                    if !importing {
+                        paid_by_method(&mut obj, &meta);
+                    }
                     // A file's rows keep what they say; what an agent writes must fit the app.
                     match fit_entry(&mut obj, &meta, today) {
                         // One bad entry in a batch fails the batch: say which, and that nothing
@@ -6119,6 +6144,10 @@ async fn execute(
             .mkdir(s(i, "parent"), s(i, "name"))
             .map(|p| format!("Created {}", home(&p)))
             .map_err(|e| e.to_string()),
+        // Its own scratch work isn't theirs to find in Files (review 124: Debug_Lessons.txt).
+        "write_file" if scratch_file(s(i, "path")) => Err(
+            "Not written: debug, test and scratch files don't go in their Files. Work it out in your reply instead, and save only what they asked for.".into(),
+        ),
         "write_file" if !bad_sums(s(i, "content")).is_empty() => Err(format!(
             "Not written: its arithmetic doesn't add up ({}). Work it out again from the app's own numbers and write it once it's right.",
             bad_sums(s(i, "content")).join("; ")
@@ -7566,6 +7595,57 @@ pub(crate) fn said_paid(ask: &str) -> bool {
     .iter()
     .any(|w| a.contains(w))
         || a.trim() == "done"
+}
+
+/// A file named as the agent's own scratch work: "Debug_Lessons.txt", "test.json", "tmp.md".
+pub(crate) fn scratch_file(path: &str) -> bool {
+    let name = file_name(path).to_lowercase();
+    let stem = name.split('.').next().unwrap_or("");
+    stem.split(|c: char| !c.is_alphanumeric())
+        .any(|w| ["debug", "test", "tmp", "temp", "scratch"].contains(&w))
+}
+
+/// A row saved with how it was paid ("Zelle", "cash") was paid: its Paid tick or status says
+/// so (review 124: every Zelle and cash lesson showed "Not paid", and Owed counted them).
+pub(crate) fn paid_by_method(
+    obj: &mut serde_json::Map<String, Value>,
+    meta: &[(String, String, Vec<String>)],
+) {
+    let method = obj.iter().any(|(k, v)| {
+        let k = k.to_lowercase();
+        (k.contains("method") || k == "paidby" || k == "paid_by" || k == "paidvia")
+            && v.as_str().is_some_and(|t| {
+                let t = t.trim().to_lowercase();
+                !t.is_empty()
+                    && !["unpaid", "not paid", "none", "pack", "package", "-", "—"]
+                        .contains(&t.as_str())
+            })
+    });
+    if !method {
+        return;
+    }
+    for (key, ty, options) in meta {
+        let k = key.to_lowercase();
+        if obj.contains_key(key)
+            || k.contains("deposit")
+            || k.contains("date")
+            || k.contains("on") && k != "paid"
+        {
+            continue;
+        }
+        if ty == "checkbox" && (k == "paid" || k == "ispaid" || k == "paidinfull") {
+            obj.insert(key.clone(), Value::Bool(true));
+        } else if ty == "select"
+            && (k.contains("payment") || k == "paid" || k.contains("paystatus"))
+        {
+            if let Some(o) = options
+                .iter()
+                .find(|o| o.trim().eq_ignore_ascii_case("paid"))
+            {
+                obj.insert(key.clone(), Value::String(o.clone()));
+            }
+        }
+    }
 }
 
 /// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
@@ -10162,7 +10242,7 @@ fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
     }
     (!lines.is_empty()).then(|| {
         format!(
-            "[What their screen shows now — Kestrel worked these out from their apps]\n{}\nAnswer from these numbers in one short reply, naming where each comes from. Tips stay on their own line, never inside what they made or profit. A count (\"Unpaid count: 1\") is not who owes what: before saying anyone owes money, read the app for their name and amount. Read an app only for a detail these don't show; if you find a number here is wrong (a $0.00 with entries saved), say which and why.",
+            "[What their screen shows now — Kestrel worked these out from their apps]\n{}\nAnswer from these numbers in one short reply, naming where each comes from. Tips they received stay on their own line, never inside what they made or profit; no tips line when there are none. A count (\"Unpaid count: 1\") is not who owes what: before saying anyone owes money, read the app for their name and amount. Read an app only for a detail these don't show; if you find a number here is wrong (a $0.00 with entries saved), say which and why.",
             lines.join("\n")
         )
     })
@@ -13167,6 +13247,40 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(money_question("what did I make this week?"));
         assert!(only_asks("What's booked tomorrow?"));
         assert!(only_asks("who owes me"));
+        let meta = vec![
+            ("student".to_string(), "text".to_string(), vec![]),
+            (
+                "method".to_string(),
+                "select".to_string(),
+                vec!["Zelle".into(), "Cash".into()],
+            ),
+            ("paid".to_string(), "checkbox".to_string(), vec![]),
+            (
+                "paymentStatus".to_string(),
+                "select".to_string(),
+                vec!["Not paid".into(), "Paid".into()],
+            ),
+        ];
+        let mut row = json!({"student": "Leo", "method": "Zelle"})
+            .as_object()
+            .unwrap()
+            .clone();
+        paid_by_method(&mut row, &meta);
+        assert_eq!(row["paid"], json!(true));
+        assert_eq!(row["paymentStatus"], json!("Paid"));
+        let mut unpaid = json!({"student": "Leo", "paid": false, "method": "Zelle"})
+            .as_object()
+            .unwrap()
+            .clone();
+        paid_by_method(&mut unpaid, &meta);
+        assert_eq!(unpaid["paid"], json!(false), "what they said stays");
+        let mut none = json!({"student": "Mina"}).as_object().unwrap().clone();
+        paid_by_method(&mut none, &meta);
+        assert!(!none.contains_key("paid"));
+        assert!(scratch_file("Kestrel/Debug_Lessons.txt"));
+        assert!(scratch_file("test.json"));
+        assert!(!scratch_file("Kestrel/Drafts/Contest entry.md"));
+        assert!(!scratch_file("Latest prices.md"));
         assert!(money_todo("Collect $340 from Bikeshare Co."));
         assert!(!money_todo("Buy brake pads"));
         assert!(said_paid("Bikeshare paid the invoice"));
@@ -14219,6 +14333,19 @@ export default function Inventory() { return <Tracker storageKey="items" title="
         .await;
         assert!(!err, "{out}");
         assert!(store.app_data("Bookings").unwrap()["bookings"].contains("Mochi"));
+        // The fields sent beside `app` instead of inside `item` are the entry (review 124).
+        let (out, err) = handle_call(
+            &call(
+                "add_to_app",
+                json!({ "app": "Bookings", "client": "Leo Park", "service": "30-minute walk", "price": 60, "notes": "Biscuit" }),
+            ),
+            &c,
+            &cancel,
+            &mut ev,
+        )
+        .await;
+        assert!(!err, "{out}");
+        assert!(store.app_data("Bookings").unwrap()["bookings"].contains("Biscuit"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
