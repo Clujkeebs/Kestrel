@@ -3654,6 +3654,15 @@ fn without_instructions(t: &str) -> String {
     let lines: Vec<String> = out
         .split('\n')
         .filter_map(|line| {
+            // A tool call's raw input echoed as a line of the reply (review 121:
+            // `{"customer": "Elena Ruiz", "notes": "$5 discount given"}`).
+            let bare = line.trim().trim_matches('`');
+            if bare.starts_with('{')
+                && bare.ends_with('}')
+                && serde_json::from_str::<serde_json::Map<String, Value>>(bare).is_ok()
+            {
+                return None;
+            }
             let low = line.to_lowercase();
             let Some(at) = ["request →", "request ->"].iter().find_map(|k| low.find(k)) else {
                 return Some(line.to_string());
@@ -10513,6 +10522,8 @@ mod widget_claim_tests {
         assert!(!shown.contains("request →"), "{shown}");
         assert!(shown.starts_with("1. Look: cream background."), "{shown}");
         assert!(shown.contains("2. Orders app\nBuild it?"), "{shown}");
+        let json = super::without_instructions("Done.\n`{\"customer\": \"Elena Ruiz\", \"notes\": \"$5 off\"}`\nElena's order is now $67.");
+        assert_eq!(json, "Done.\nElena's order is now $67.");
         assert!(super::ends_asking_build(
             "Your setup is ready to build:\n1. Orders\n\n**Build it?**\n"
         ));

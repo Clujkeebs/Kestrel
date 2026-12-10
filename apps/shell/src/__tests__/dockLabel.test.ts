@@ -12,3 +12,9 @@ describe("shortLabel", () => {
     expect(shortLabel("Bakery Costs", all)).toBe("Costs");
   });
 });
+
+describe("shortLabel capitals", () => {
+  it("starts with a capital even when the app's words don't (review 121)", () => {
+    expect(shortLabel("Candle orders", ["Candle orders", "Candle costs"])).toBe("Orders");
+  });
+});
