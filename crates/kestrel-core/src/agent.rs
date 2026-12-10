@@ -7804,6 +7804,29 @@ pub(crate) fn paid_by_method(
         {
             continue;
         }
+        // "Paid" with nothing in Amount paid counted $0 taken in (review 131): a row paid by
+        // a method they named is paid in full unless an amount was given.
+        if ty == "money"
+            && (k == "amountpaid" || k == "paidamount" || k == "amount_paid" || k == "paid")
+        {
+            let price = meta
+                .iter()
+                .filter(|(pk, pt, _)| {
+                    let pk = pk.to_lowercase();
+                    pt == "money"
+                        && ["price", "total", "charge", "fee", "amount"]
+                            .iter()
+                            .any(|w| pk.contains(w))
+                        && !pk.contains("paid")
+                        && !pk.contains("deposit")
+                        && !pk.contains("tip")
+                })
+                .find_map(|(pk, _, _)| obj.get(pk).and_then(Value::as_f64));
+            if let Some(p) = price.filter(|p| *p > 0.0) {
+                obj.insert(key.clone(), Value::from(p));
+            }
+            continue;
+        }
         if ty == "checkbox" && (k == "paid" || k == "ispaid" || k == "paidinfull") {
             obj.insert(key.clone(), Value::Bool(true));
         } else if ty == "select"
@@ -13624,6 +13647,19 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
                 .clone();
         paid_by_method(&mut owed, &walk_meta);
         assert_eq!(owed["amountPaid"], json!(0));
+        // Review 131: paid by Cash App with no amount: paid in full.
+        let mut dre = json!({"client": "Dre", "price": 180, "method": "Cash App"})
+            .as_object()
+            .unwrap()
+            .clone();
+        paid_by_method(&mut dre, &walk_meta);
+        assert_eq!(dre["amountPaid"], json!(180.0));
+        let mut part = json!({"client": "Dre", "price": 180, "amountPaid": 100, "method": "Cash"})
+            .as_object()
+            .unwrap()
+            .clone();
+        paid_by_method(&mut part, &walk_meta);
+        assert_eq!(part["amountPaid"], json!(100), "what they said stays");
         assert_eq!(owed["price"], json!(40));
         assert!(scratch_file("Kestrel/Debug_Lessons.txt"));
         assert!(scratch_file("test.json"));
