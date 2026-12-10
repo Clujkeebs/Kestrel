@@ -339,6 +339,43 @@ pub fn undefined_name(source: &str) -> Option<String> {
     names.first().map(|n| n.to_string())
 }
 
+/// A Kestrel helper's name declared again and read inside its own declaration
+/// (`const weekRange = weekRange()`, review 136): it crashes with "Cannot access 'weekRange'
+/// before initialization" the moment the widget opens.
+#[allow(clippy::let_and_return)]
+pub fn shadows_sdk_name(source: &str) -> Option<String> {
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_semantic::SemanticBuilder;
+    use oxc_span::{GetSpan, SourceType};
+    let alloc = Allocator::default();
+    let ret = Parser::new(&alloc, source, SourceType::tsx()).parse();
+    if !ret.errors.is_empty() {
+        return None;
+    }
+    let sem = SemanticBuilder::new().build(&ret.program).semantic;
+    let scoping = sem.scoping();
+    let found = scoping.symbol_ids().find_map(|id| {
+        let name = scoping.symbol_name(id);
+        if !SDK_NAMES.contains(&name) || scoping.symbol_flags(id).is_import() {
+            return None;
+        }
+        let decl = sem.symbol_declaration(id).span();
+        scoping
+            .get_resolved_reference_ids(id)
+            .iter()
+            .any(|r| {
+                let at = sem
+                    .nodes()
+                    .get_node(scoping.get_reference(*r).node_id())
+                    .span();
+                at.start >= decl.start && at.end <= decl.end
+            })
+            .then(|| name.to_string())
+    });
+    found
+}
+
 /// Every `import … from "x"` / `export … from "x"` in the module: (specifier, is a bare
 /// side-effect import). `None` if the code doesn't parse.
 fn module_specifiers(source: &str) -> Option<Vec<(String, bool)>> {
@@ -512,6 +549,11 @@ pub fn validate_source(source: &str) -> Result<(), RealmError> {
         return Err(RealmError::Invalid(
             "toISOString() gives the date in UTC, which is already tomorrow in the evening. Use today() for today's date (\"YYYY-MM-DD\", the device's own day).".into(),
         ));
+    }
+    if let Some(name) = shadows_sdk_name(source) {
+        return Err(RealmError::Invalid(format!(
+            "`{name}` is a Kestrel helper, so declaring a variable with that name and calling `{name}()` in it crashes (\"Cannot access '{name}' before initialization\"). Call `{name}()` directly, or name the variable something else (e.g. `const range = {name}()`)."
+        )));
     }
     if let Some(name) = undefined_name(source) {
         return Err(RealmError::Invalid(format!(
@@ -788,6 +830,16 @@ mod tests {
         let ok = r#"type Row = Record<string, unknown>; export default function W() { const [n] = useState(0); const rows: Row[] = useAppData("Jobs", "jobs", []); return <WidgetCard><Stat label="Jobs" value={String(rows.length + n + Math.round(Date.now() / 1e12))} /></WidgetCard>; }"#;
         assert_eq!(super::undefined_name(ok), None);
         assert!(super::validate_source(bad).is_err());
+    }
+
+    #[test]
+    fn a_helper_name_declared_over_itself_is_caught() {
+        let bad = r#"export default function W() { const weekRange = weekRange(); return <WidgetTitle note={weekRange}>This week</WidgetTitle>; }"#;
+        assert_eq!(super::shadows_sdk_name(bad).as_deref(), Some("weekRange"));
+        let ok = r#"export default function W() { const range = weekRange(); const money = (n) => "$" + n; return <WidgetTitle note={range}>{money(2)}</WidgetTitle>; }"#;
+        assert_eq!(super::shadows_sdk_name(ok), None);
+        let imported = r#"import { weekRange } from "@kestrel/widget-sdk"; export default function W() { return <b>{weekRange()}</b>; }"#;
+        assert_eq!(super::shadows_sdk_name(imported), None);
     }
 
     #[test]

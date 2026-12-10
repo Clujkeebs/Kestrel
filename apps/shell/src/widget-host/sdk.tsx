@@ -103,7 +103,12 @@ export function receiveAppData(app: string, data: Record<string, string>) {
  * Read a value one of your apps saved (read-only), e.g.
  * `const cards = useAppData("CardInventory", "items", [])`. Stays live as the app changes.
  */
-export function useAppData<T>(app: string, key: string, fallback: T): T {
+const EMPTY: unknown[] = [];
+
+export function useAppData<T>(app: string, key: string, given?: T): T {
+  // Called with no fallback (review 136: "Cannot read properties of undefined (reading
+  // 'filter')"): a list is what widgets read, so an empty one instead of undefined.
+  const fallback = (given === undefined ? EMPTY : given) as T;
   if (!asked.has(app)) {
     asked.add(app);
     post({ type: "readApp", app });

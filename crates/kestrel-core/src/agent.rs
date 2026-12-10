@@ -894,6 +894,11 @@ fn pin_weekdays(input: &mut Value, ask: &str, today: chrono::NaiveDate) {
     if days.is_empty() {
         return;
     }
+    // "Wed: …" at the start: a log of what happened that day.
+    let past_log = lower
+        .trim_start()
+        .split_once(':')
+        .is_some_and(|(h, _)| weekday_word(h.trim()).is_some());
     let pick = |obj: &serde_json::Map<String, Value>| -> Option<u32> {
         if days.len() == 1 {
             return days.first().copied();
@@ -942,23 +947,33 @@ fn pin_weekdays(input: &mut Value, ask: &str, today: chrono::NaiveDate) {
             })
             .map(|(k, _)| k.clone())
             .collect();
-        let [key] = dated.as_slice() else { return };
-        if let Some(v) = obj.get_mut(key) {
-            let Some(d) = v
-                .as_str()
-                .and_then(|t| chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok())
-            else {
-                return;
-            };
-            if d.weekday().num_days_from_monday() == day {
-                return;
-            }
-            for target in [last, next] {
-                if (d - target).num_days().abs() == 1 {
-                    *v = json!(target.format("%Y-%m-%d").to_string());
-                    break;
-                }
-            }
+        // One day of its own, or the same day twice (a job and its same-day payment).
+        let values: std::collections::BTreeSet<String> = dated
+            .iter()
+            .filter_map(|k| {
+                obj.get(k)
+                    .and_then(Value::as_str)
+                    .map(|t| t.trim().to_string())
+            })
+            .collect();
+        let [only] = values.iter().collect::<Vec<_>>()[..] else {
+            return;
+        };
+        let Ok(d) = chrono::NaiveDate::parse_from_str(only, "%Y-%m-%d") else {
+            return;
+        };
+        let target = if d.weekday().num_days_from_monday() == day {
+            // "Wed: bought trimmer line" filed on next Wednesday (review 136): a day's log
+            // tells what happened, so it's the one just gone.
+            (past_log && d == next && next != last).then_some(last)
+        } else {
+            [last, next]
+                .into_iter()
+                .find(|t| (d - *t).num_days().abs() == 1)
+        };
+        let Some(target) = target else { return };
+        for k in &dated {
+            obj.insert(k.clone(), json!(target.format("%Y-%m-%d").to_string()));
         }
     };
     for key in [
@@ -5029,6 +5044,44 @@ fn asked_entries(ask: &str) -> usize {
         return sentences;
     }
     1
+}
+
+/// How many money amounts a log names ("Lees $45 … Hoffmans $45 … Gas $38" is 3); a tip and
+/// a correction ("actually $50", "not $45") aren't entries of their own. 0 for a question.
+fn listed_amounts(ask: &str) -> usize {
+    let lower = ask.to_lowercase();
+    if lower.contains('?')
+        || [
+            "actually",
+            "instead",
+            "not $",
+            "was $",
+            "correction",
+            "sorry",
+            "oops",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
+    {
+        return 0;
+    }
+    lower
+        .match_indices('$')
+        .filter(|(i, _)| {
+            let before: String = lower[..*i]
+                .chars()
+                .rev()
+                .take(14)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            !["tip", "extra", "each", "per ", "a month", "an hour"]
+                .iter()
+                .any(|w| before.contains(w))
+                && lower[i + 1..].starts_with(|c: char| c.is_ascii_digit())
+        })
+        .count()
 }
 
 fn compound(ask: &str) -> bool {
@@ -9392,6 +9445,19 @@ pub async fn run(
             } else {
                 Vec::new()
             };
+            // "Lees $45 Venmo and the Hoffmans $45" with one entry saved (review 136: the
+            // second job and a $38 gas receipt were dropped without a word).
+            let amounts = listed_amounts(&latest_ask);
+            if did_tools
+                && entries_sent >= 1
+                && amounts > entries_sent
+                && !called.iter().any(|c| c == "update_app_item")
+            {
+                plan_left.push(format!(
+                    "saving every entry they listed: their message has {amounts} amounts and only {entries_sent} entr{} went in (each job, sale or receipt is its own entry, a cost in the costs app)",
+                    if entries_sent == 1 { "y" } else { "ies" }
+                ));
+            }
             if !unsaved.is_empty() {
                 plan_left.push(format!(
                     "saving what they said about {} in their app (update_app_item / add_to_app; nothing was saved for {} this reply, so never report it as recorded)",
@@ -14938,6 +15004,29 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn every_amount_in_a_log_is_an_entry() {
+        assert_eq!(
+            listed_amounts(
+                "Mon: mowed for the Lees $45 Venmo and the Hoffmans $45 (check at month end)."
+            ),
+            2
+        );
+        assert_eq!(
+            listed_amounts("Tue: leaf cleanup for Mrs. Grant $120 Venmo. Gas $38 at Shell."),
+            2
+        );
+        assert_eq!(
+            listed_amounts("Mon: silk press for Keisha $85 card, she tipped $15."),
+            1
+        );
+        assert_eq!(
+            listed_amounts("The Lees actually paid $50, they tipped $5."),
+            0
+        );
+        assert_eq!(listed_amounts("How much did I make, over $100?"), 0);
+    }
+
+    #[test]
     fn a_named_weekday_pins_a_date_one_day_off() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(); // Thursday
         let mut one =
@@ -14974,6 +15063,22 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             json!({"item": {"client": "Ruiz", "shot_on": "2026-12-08", "paid_on": "2026-12-10"}});
         pin_weekdays(&mut two_dates, "Wed: Ruiz", today);
         assert_eq!(two_dates["item"]["shot_on"], "2026-12-08");
+        // Review 136: a job and its same-day payment move together; a "Wed:" log isn't next week.
+        let mut same =
+            json!({"item": {"client": "Lees", "date": "2026-12-08", "paid_on": "2026-12-08"}});
+        pin_weekdays(&mut same, "Mon: mowed for the Lees $45 Venmo", today);
+        assert_eq!(same["item"]["date"], "2026-12-07");
+        assert_eq!(same["item"]["paid_on"], "2026-12-07");
+        let mut ahead = json!({"item": {"what": "Trimmer line", "date": "2026-12-16"}});
+        pin_weekdays(
+            &mut ahead,
+            "Wed: rain, nothing done. Bought trimmer line $22.",
+            today,
+        );
+        assert_eq!(ahead["item"]["date"], "2026-12-09");
+        let mut booked = json!({"item": {"client": "Carla", "date": "2026-12-16"}});
+        pin_weekdays(&mut booked, "Booked Carla for Wed", today);
+        assert_eq!(booked["item"]["date"], "2026-12-16");
         let mut none = json!({"item": {"client": "Keisha", "date": "2026-12-08"}});
         pin_weekdays(&mut none, "Keisha's tip was $20", today);
         assert_eq!(none["item"]["date"], "2026-12-08");
