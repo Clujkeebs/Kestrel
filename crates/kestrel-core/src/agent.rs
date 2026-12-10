@@ -767,6 +767,15 @@ fn fit_entry(
                     .or_else(|| loose_date(t, today))
             };
             if let Some(d) = whole(&v) {
+                // "Mon" on work already done is the Monday just gone, never next week's
+                // (review 131: Monday's paid detail was saved as Dec 14 and left every total).
+                let d = match chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d") {
+                    Ok(day) if day > today && bare_weekday(&v) && row_is_done(obj) => (day
+                        - chrono::Duration::days(7))
+                    .format("%Y-%m-%d")
+                    .to_string(),
+                    _ => d,
+                };
                 obj.insert(k.clone(), json!(d));
                 continue;
             }
@@ -819,6 +828,44 @@ fn fit_entry(
         }
     }
     Ok(())
+}
+
+/// "Mon", "Monday" — a weekday on its own, with no "next" or "this".
+fn bare_weekday(v: &str) -> bool {
+    [
+        "mon",
+        "monday",
+        "tue",
+        "tues",
+        "tuesday",
+        "wed",
+        "wednesday",
+        "thu",
+        "thur",
+        "thurs",
+        "thursday",
+        "fri",
+        "friday",
+        "sat",
+        "saturday",
+        "sun",
+        "sunday",
+    ]
+    .contains(&v.trim().trim_end_matches('.').to_lowercase().as_str())
+}
+
+/// A row that says the work happened: Done/Completed/Paid, a paid tick, or money paid.
+fn row_is_done(obj: &serde_json::Map<String, Value>) -> bool {
+    obj.iter().any(|(k, v)| {
+        let k = k.to_lowercase();
+        match v {
+            Value::String(t) => ["done", "completed", "complete", "finished", "paid"]
+                .contains(&t.trim().to_lowercase().as_str()),
+            Value::Bool(true) => k.contains("paid") || k.contains("done"),
+            Value::Number(n) => k.contains("paid") && n.as_f64().is_some_and(|x| x > 0.0),
+            _ => false,
+        }
+    })
 }
 
 /// Near-miss argument names for the app tools: app_name/appName → app, entry/row/data →
@@ -13456,6 +13503,21 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert_eq!(obj["miles"], json!(12));
         assert_eq!(obj["fee"], json!(1060.5));
         assert_eq!(obj["student"], json!("12"), "text stays text");
+        // Review 131: "Mon" on a paid job logged on Thursday is the Monday just gone.
+        let dmeta = vec![
+            ("date".to_string(), "date".to_string(), Vec::new()),
+            ("status".to_string(), "text".to_string(), Vec::new()),
+        ];
+        let mut done = serde_json::Map::new();
+        done.insert("date".into(), json!("Mon"));
+        done.insert("status".into(), json!("Done"));
+        fit_entry(&mut done, &dmeta, today).unwrap();
+        assert_eq!(done["date"], json!("2026-12-07"));
+        let mut booked = serde_json::Map::new();
+        booked.insert("date".into(), json!("Monday"));
+        booked.insert("status".into(), json!("Booked"));
+        fit_entry(&mut booked, &dmeta, today).unwrap();
+        assert_eq!(booked["date"], json!("2026-12-14"));
         // Review 130: near-miss argument names.
         let v = app_aliases(&json!({"app_name": "Tutor Lessons", "entry": {"student": "Maya"}}));
         assert_eq!(v["app"], json!("Tutor Lessons"));
