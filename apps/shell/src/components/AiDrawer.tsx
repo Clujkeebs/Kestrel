@@ -148,7 +148,7 @@ function DraftCard({ path }: { path: string }) {
       <div className="flex items-center gap-2 border-b border-white/[0.05] px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{name}</span>
         <button
-          className="k-btn !h-6 !px-2 !text-[11px]"
+          className="k-btn !h-6 [@media(pointer:coarse)]:!h-11 !px-2 !text-[11px]"
           onClick={() => {
             void navigator.clipboard?.writeText(text).then(() => {
               setCopied(true);
@@ -158,7 +158,7 @@ function DraftCard({ path }: { path: string }) {
         >
           {copied ? <Check className="size-3" /> : <Copy className="size-3" />} {copied ? "Copied" : "Copy"}
         </button>
-        <button className="k-btn !h-6 !px-2 !text-[11px]" onClick={() => openWritten(path)}>
+        <button className="k-btn !h-6 [@media(pointer:coarse)]:!h-11 !px-2 !text-[11px]" onClick={() => openWritten(path)}>
           Open
         </button>
       </div>
@@ -338,7 +338,7 @@ function ToolStep({ t, noOpen = false }: { t: ToolEvent; noOpen?: boolean }) {
         <span className="min-w-0 flex-1 truncate text-ink/90">{plainStep(t.summary)}</span>
         {writtenFile(t) && !noOpen ? (
           <button
-            className="k-btn !h-6 shrink-0 !px-2 !text-[11px]"
+            className="k-btn !h-6 [@media(pointer:coarse)]:!h-11 shrink-0 !px-2 !text-[11px]"
             onClick={(e) => {
               e.preventDefault();
               openWritten(writtenFile(t)!);
@@ -409,7 +409,7 @@ function AutonomyPill({ realmSlug, value }: { realmSlug: string; value: Autonomy
         onClick={() => setOpen((o) => !o)}
         aria-label={`Safety: ${cur.label}`}
         title="Safety — how much Kestrel may do without asking"
-        className={`flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] whitespace-nowrap shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.08] ${
+        className={`flex h-[22px] [@media(pointer:coarse)]:h-11 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] whitespace-nowrap shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.08] ${
           value === "autopilot" ? "bg-accent/15 text-accent" : "bg-white/[0.05] text-mute"
         }`}
       >
@@ -463,7 +463,7 @@ function AssistantBubbleImpl({ m, quietMemory = false }: { m: ChatMessage; quiet
                 window.setTimeout(() => setCopied(false), 1200);
               });
             }}
-            className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink [@media(pointer:coarse)]:p-2 [@media(pointer:coarse)]:opacity-100"
+            className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:place-items-center [@media(pointer:coarse)]:opacity-100"
           >
             {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           </button>
@@ -763,7 +763,7 @@ export function AiDrawer() {
         <AutonomyPill realmSlug={realm.slug} value={realm.autonomy} />
         <span
           title={realm.name}
-          className="flex h-[22px] max-w-[110px] shrink-0 items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] whitespace-nowrap text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
+          className="flex h-[22px] [@media(pointer:coarse)]:h-11 max-w-[110px] shrink-0 items-center gap-1.5 rounded-full bg-white/[0.05] px-2 text-[11px] whitespace-nowrap text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]"
         >
           <span className="size-[5px] shrink-0 rounded-full bg-realm" />
           <span className="truncate">{realm.name}</span>

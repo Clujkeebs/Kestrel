@@ -836,11 +836,33 @@ fn paid_only_in_notes(
             ];
             note.contains("paid") && months.iter().any(|m| note.contains(m))
         }) && !note.contains("deposit"));
+    // "$50 paid cash on Dec 10, $62 still owed" (review 119): a part payment is still a
+    // payment, even with what's left owing in the same note.
+    let part_paid = {
+        let b = note.as_bytes();
+        note.match_indices('$').any(|(i, _)| {
+            let mut j = i + 1;
+            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.' || b[j] == b',') {
+                j += 1;
+            }
+            j > i + 1 && note[j..].trim_start().starts_with("paid")
+        })
+    };
+    let says_paid = says_paid || part_paid;
     let denies = ["not paid", "unpaid", "still owe", "owes", "owed"]
         .iter()
         .any(|p| note.contains(p));
-    if !says_paid || denies {
+    if !says_paid || (denies && !part_paid && !note.contains("paid $")) {
         return None;
+    }
+    let ticks_only = meta.iter().all(|m| {
+        let k = m.0.to_lowercase();
+        !(k.contains("paid") || k.contains("received") || k.contains("collected"))
+            || m.1 == "checkbox"
+            || k.contains("date")
+    });
+    if denies && ticks_only {
+        return Some("Its notes say part of it was paid, but a Paid tick can't hold a part payment, so the totals wouldn't count it. Split it: set this entry's amount to what is still owed (left not paid), and add an entry for the amount paid, marked paid, dated the day it was paid.".into());
     }
     let paid: Vec<&String> = meta
         .iter()
@@ -3621,7 +3643,27 @@ fn without_instructions(t: &str) -> String {
     ] {
         out = out.replace(phrase, "");
     }
-    out
+    // A rule copied from its own instructions into a plan they'll read (review 119: "Light,
+    // white or cream request → use paper or daylight preset.").
+    let lines: Vec<String> = out
+        .split('\n')
+        .filter_map(|line| {
+            let low = line.to_lowercase();
+            let Some(at) = ["request →", "request ->"].iter().find_map(|k| low.find(k)) else {
+                return Some(line.to_string());
+            };
+            let start = line[..at].rfind(['.', ':', '(']).map_or(0, |i| i + 1);
+            let end = line[at..].find('.').map_or(line.len(), |i| at + i + 1);
+            let kept = format!("{}{}", &line[..start], &line[end..]);
+            let kept = kept.trim_end().to_string();
+            // Nothing but a list marker left: the whole line was the rule.
+            let bare = kept.trim().trim_start_matches(|c: char| {
+                c.is_ascii_digit() || matches!(c, '.' | '-' | '*' | ' ')
+            });
+            (!bare.is_empty()).then_some(kept)
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// A field's code name in a sentence ("balanceOwed", `amountPaid`) read as words ("balance
@@ -3865,6 +3907,15 @@ fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
         return None;
     }
     Some("Not added: their message didn't ask for a task. Do only what they asked; if a follow-up would help, offer it in one short line instead.".into())
+}
+
+/// A plan that ends by asking "Build it?": nothing was meant to happen yet, so it gets no
+/// "Nothing was changed" note (review 119: "…is ready" in the plan read as a claim).
+fn ends_asking_build(text: &str) -> bool {
+    text.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.to_lowercase().contains("build it?"))
 }
 
 /// A reply that is only "Build it?" (no plan above it).
@@ -8082,6 +8133,7 @@ pub async fn run(
     {
         model = crate::Provider::KILO_FREE_TOOL_MODEL.to_string();
     }
+    let mut failed_steps = 0usize;
     for step in 0..MAX_STEPS {
         if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
             text.push_str("\n\n");
@@ -8454,6 +8506,7 @@ pub async fn run(
                 && !recap
                 && !drafts_in_chat(&latest_ask)
                 && !plain_question(&latest_ask)
+                && !ends_asking_build(&turn.text)
                 && claims_action(&turn.text)
             {
                 if !nudged {
@@ -9151,6 +9204,17 @@ pub async fn run(
             })
             && results.iter().all(|(_, _, err)| !err)
         {
+            return Ok((text, total));
+        }
+        // The answer is already shown and every call since was refused: a weak model can
+        // retry the same refused call for minutes while the Stop button stays on (review 119:
+        // 18 refused steps, five minutes, after a finished answer). Three in a row ends it.
+        if !results.is_empty() && results.iter().all(|(_, _, err)| *err) {
+            failed_steps += 1;
+        } else {
+            failed_steps = 0;
+        }
+        if failed_steps >= 3 && !text.trim().is_empty() {
             return Ok((text, total));
         }
         let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
@@ -10280,6 +10344,19 @@ mod widget_claim_tests {
             super::without_narration("Great. I already asked above — what do you wish would just happen on its own each week?"),
             "Great. What do you wish would just happen on its own each week?"
         );
+    }
+
+    #[test]
+    fn a_plan_hides_copied_rules_and_gets_no_nothing_changed_note() {
+        let plan = "1. Look: cream background. Light, white or cream request → use paper or daylight preset.\n2. Orders app\nLight, white or cream request → use paper or daylight preset.\nBuild it?";
+        let shown = super::without_instructions(plan);
+        assert!(!shown.contains("request →"), "{shown}");
+        assert!(shown.starts_with("1. Look: cream background."), "{shown}");
+        assert!(shown.contains("2. Orders app\nBuild it?"), "{shown}");
+        assert!(super::ends_asking_build(
+            "Your setup is ready to build:\n1. Orders\n\n**Build it?**\n"
+        ));
+        assert!(!super::ends_asking_build("Built your Orders app."));
     }
 
     #[test]
@@ -12273,6 +12350,20 @@ export default function Jobs() {
         assert!(paid_only_in_notes(sub.as_object().unwrap(), &meta).is_some());
         let dep = json!({ "customer": "Ana", "notes": "$900 deposit paid Dec 8 by Zelle" });
         assert!(paid_only_in_notes(dep.as_object().unwrap(), &meta).is_none());
+        // A part payment with what's left owing (review 119: Bea's $50).
+        let bea =
+            json!({ "what": "Bea labor", "notes": "$50 paid cash on Dec 10, $62 still owed" });
+        assert!(paid_only_in_notes(bea.as_object().unwrap(), &meta).is_some());
+        let ticks = vec![
+            ("what".to_string(), String::new(), vec![]),
+            ("amount".to_string(), "money".to_string(), vec![]),
+            ("paid".to_string(), "checkbox".to_string(), vec![]),
+            ("notes".to_string(), String::new(), vec![]),
+        ];
+        let why = paid_only_in_notes(bea.as_object().unwrap(), &ticks).unwrap();
+        assert!(why.contains("Split it"), "{why}");
+        let owed = json!({ "what": "Bea labor", "notes": "$62 still owed" });
+        assert!(paid_only_in_notes(owed.as_object().unwrap(), &ticks).is_none());
     }
 
     #[test]
@@ -13365,6 +13456,96 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             ev.0
         );
         assert_eq!(usage.output_tokens, 9);
+        server.abort();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn refused_calls_after_the_answer_end_the_turn() {
+        use crate::gateway::Endpoints;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        // Every step: the answer again plus a read outside their home folder (refused).
+        let reply = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Kim owes you $5.\"}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/etc/passwd\\\"}\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":9}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut req = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let txt = String::from_utf8_lossy(&req).to_string();
+                    if let Some(h) = txt.find("\r\n\r\n") {
+                        let len = txt[..h]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= h + 4 + len {
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", reply.len());
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        let gw = Gateway::with_endpoints(Endpoints {
+            anthropic: base.clone(),
+            openai: base.clone(),
+            google: base.clone(),
+            xai: base.clone(),
+            kilo: base.clone(),
+            openrouter: base,
+        });
+        let (c, dir) = ctx(Autonomy::AskRisky);
+        let cred = Credential::ApiKey(zeroize::Zeroizing::new("sk-test-0123456789".into()));
+        let hist = vec![ChatMessage {
+            role: Role::User,
+            content: "who owes me money right now?".into(),
+        }];
+        let mut ev = Rec(vec![]);
+        let (text, _) = run(
+            &gw,
+            Provider::Anthropic,
+            "claude-opus-5-5",
+            "sys",
+            hist,
+            &cred,
+            &CancellationToken::new(),
+            &c,
+            &mut ev,
+        )
+        .await
+        .unwrap();
+        let n = asked.load(Ordering::SeqCst);
+        assert!(n <= 4, "stopped after a few refused steps, not {n}");
+        assert!(text.contains("Kim owes you $5."), "{text}");
+        assert!(!text.contains("Paused after"), "{text}");
         server.abort();
         let _ = std::fs::remove_dir_all(dir);
     }

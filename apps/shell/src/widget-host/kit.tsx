@@ -294,7 +294,7 @@ export function Row({ children, className }: { children?: ReactNode; className?:
 export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
     <label className={cx("flex min-w-[140px] flex-1 flex-col gap-1", className)}>
-      <span className="text-[11px] text-mute">{label}</span>
+      <span className="text-[12px] text-mute">{label}</span>
       {children}
     </label>
   );
@@ -422,9 +422,9 @@ export function Stat({
           : "text-ink";
   return (
     <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
-      <div className="text-[11px] text-mute">{label}</div>
+      <div className="text-[12px] text-mute">{label}</div>
       <div className={cx("mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.01em]", color)}>{value}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-faint">{hint}</div>}
+      {hint && <div className="mt-0.5 text-[12px] text-faint">{hint}</div>}
     </div>
   );
 }
@@ -500,7 +500,7 @@ export function ItemRow({
     <div className="flex items-center justify-between gap-3 border-t border-line/60 py-1.5 first:border-t-0">
       <div className="min-w-0">
         <div className="truncate text-[12.5px] text-ink">{title}</div>
-        {detail != null && <div className="truncate text-[11px] text-faint">{detail}</div>}
+        {detail != null && <div className="truncate text-[12px] text-faint">{detail}</div>}
       </div>
       {value != null && <span className={cx("shrink-0 text-[12.5px] font-medium tabular-nums", color)}>{shown(value)}</span>}
     </div>
@@ -1660,7 +1660,7 @@ export function Tracker({
                     return h ? (
                       <div className="shrink-0 text-right tabular-nums">
                         <div className={`text-[15px] font-medium ${h.owed ? "text-accent" : "text-ink"}`}>{money(h.value)}</div>
-                        <div className="text-[11px] text-faint">{h.label}</div>
+                        <div className="text-[12px] text-faint">{h.label}</div>
                       </div>
                     ) : null;
                   })()}

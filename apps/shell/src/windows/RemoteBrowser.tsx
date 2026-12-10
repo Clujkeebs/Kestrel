@@ -64,6 +64,10 @@ export function RemoteBrowser({
   const queue = useRef<Promise<void>>(Promise.resolve());
   const onUrlRef = useRef(onUrl);
   onUrlRef.current = onUrl;
+  // A fresh picture on demand: after a swipe ends, the last pushed frame can be from mid-scroll,
+  // and a tap on it lands somewhere else (review 119).
+  const refreshRef = useRef<() => void>(() => {});
+  const settle = useRef(0);
 
   // Live frames: the server pushes one whenever the page changes. Falls back to snapshots.
   useEffect(() => {
@@ -100,6 +104,11 @@ export function RemoteBrowser({
       };
       void tick();
     };
+    refreshRef.current = () =>
+      void ghost
+        .remoteFrame(realmId)
+        .then((f) => alive && show(f))
+        .catch(() => {});
     // One picture straight away: a page that isn't changing sends no live frames.
     void ghost
       .remoteFrame(realmId)
@@ -151,6 +160,12 @@ export function RemoteBrowser({
     );
   };
 
+  // Once scrolling stops (inputs sent, the page's own smooth scroll done), take a new picture.
+  const settled = () => {
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => void queue.current.then(() => refreshRef.current()), 350);
+  };
+
   // Tap = click; drag = scroll (finger up moves the page down, like any touch screen).
   const drag = useRef<{ x: number; y: number; last: number; moved: boolean; pending: number; raf: number | null } | null>(null);
   const toPage = (cx: number, cy: number) => {
@@ -183,6 +198,7 @@ export function RemoteBrowser({
   const up = (e: RPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     drag.current = null;
+    if (d?.moved) settled();
     if (!d || d.moved) return;
     const p = toPage(e.clientX, e.clientY);
     if (!p) return;
@@ -289,7 +305,10 @@ export function RemoteBrowser({
         onPointerUp={up}
         onPointerCancel={() => (drag.current = null)}
         onWheel={(e) => {
-          if (Math.abs(e.deltaY) > 2) send({ kind: "scroll", dy: e.deltaY });
+          if (Math.abs(e.deltaY) > 2) {
+            send({ kind: "scroll", dy: e.deltaY });
+            settled();
+          }
         }}
         title="Tap to click, drag to scroll. Passwords go straight to the site."
         className={`relative grid min-h-0 flex-1 touch-none place-items-center overflow-hidden outline-none ${has ? "bg-[#fff]" : "bg-black/30"}`}

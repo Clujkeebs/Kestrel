@@ -893,7 +893,7 @@ export function VaultSettingsWindow({ props }: AppProps) {
               onClick={() => setSection(id)}
               aria-label={label}
               title={label}
-              className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] transition-colors max-sm:h-10 max-sm:justify-center max-sm:px-0 ${
+              className={`mb-px flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-[12.5px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:text-[14px] transition-colors max-sm:h-10 max-sm:justify-center max-sm:px-0 ${
                 section === id ? "bg-white/[0.08] text-ink" : "text-mute hover:bg-white/[0.035] hover:text-ink"
               }`}
             >

@@ -263,6 +263,14 @@
       background 120ms,
       transform 120ms;
   } /* Secondary row actions (Remove, Delete): present but quiet, so the main action leads. */
+  /* Touch screens: every button is at least finger height (Apple's 44 pt). */
+  @media (pointer: coarse) {
+    .k-btn {
+      height: 44px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+  }
   .k-btn-ghost {
     background: transparent !important;
     box-shadow: none !important;

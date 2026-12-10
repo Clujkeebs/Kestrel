@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { shortLabel } from "../lib/dockLabel";
 import { createPortal } from "react-dom";
 import { House, LayoutGrid } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
@@ -208,7 +209,7 @@ function Tile({
       {/* Phones show icons only, like a phone's own dock: names don't fit ten across. Long-press shows the name. */}
       <span
         className={`tracking-[0.01em] transition-colors ${
-          PHONE ? "hidden" : "mt-[3px] block max-w-[70px] truncate text-center text-[10.5px] leading-[13px]"
+          PHONE ? "hidden" : "mt-[3px] block max-w-[70px] truncate text-center text-[11.5px] leading-[14px]"
         } ${running ? "text-ink" : "text-mute"} cursor-default`}
         aria-hidden
         // The name is part of the tile: clicking it opens the app too.
@@ -402,7 +403,10 @@ export function Dock() {
         size={size}
         label={title}
         // Long names ("Card Inventory") show their first word under the icon; hover has it all.
-        shortLabel={title.length > 9 ? title.split(/\s+/)[0]! : title}
+        shortLabel={shortLabel(
+          title,
+          pinned.map((p) => p.title),
+        )}
         // Open counts minimized too, like every other app: the dot says it's still there.
         running={openNames.has(name)}
         anchorKey={key}

@@ -1,0 +1,14 @@
+import { describe, expect, it } from "vitest";
+import { shortLabel } from "../lib/dockLabel";
+
+describe("shortLabel", () => {
+  it("keeps short names and shortens long ones to their first word", () => {
+    expect(shortLabel("Orders", ["Orders"])).toBe("Orders");
+    expect(shortLabel("Card Inventory", ["Card Inventory", "Orders"])).toBe("Card");
+  });
+  it("tells apart apps that start with the same word (review 119)", () => {
+    const all = ["Bakery Orders", "Bakery Costs"];
+    expect(shortLabel("Bakery Orders", all)).toBe("Orders");
+    expect(shortLabel("Bakery Costs", all)).toBe("Costs");
+  });
+});

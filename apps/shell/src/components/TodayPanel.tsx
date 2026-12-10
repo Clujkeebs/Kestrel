@@ -173,7 +173,7 @@ function TaskRow({
       <button
         onClick={onDelete}
         aria-label={`Delete “${t.title}”`}
-        className="-my-2 -mr-1 grid size-6 shrink-0 place-items-center rounded-[6px] text-faint opacity-0 [@media(pointer:coarse)]:size-10 transition-opacity group-hover/task:opacity-100 hover:bg-white/[0.06] hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
+        className="-my-2 -mr-1 grid size-6 shrink-0 place-items-center rounded-[6px] text-faint opacity-0 [@media(pointer:coarse)]:size-11 transition-opacity group-hover/task:opacity-100 hover:bg-white/[0.06] hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
       >
         <X className="size-3.5" />
       </button>
@@ -440,7 +440,7 @@ export function TodayPanel() {
         >
           <Plus className="size-4 shrink-0 text-faint" />
           <input
-            className="min-w-0 flex-1 bg-transparent py-1 text-[14px] text-ink outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent py-1 text-[14px] text-ink outline-none placeholder:text-faint [@media(pointer:coarse)]:h-11"
             placeholder="Add a task"
             aria-label="New task"
             value={title}
@@ -448,7 +448,7 @@ export function TodayPanel() {
             onChange={(e) => setTitle(e.target.value)}
           />
           <label
-            className={`relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-[11.5px] transition-colors ${
+            className={`relative inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[7px] px-2 text-[11.5px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 transition-colors ${
               due ? "bg-accent/15 text-ink" : "text-faint hover:bg-white/[0.05] hover:text-mute"
             }`}
             title="Due date"
@@ -464,7 +464,11 @@ export function TodayPanel() {
               onChange={(e) => setDue(e.target.value)}
             />
           </label>
-          <button type="submit" className="k-btn k-btn-accent !h-7 !px-2.5 !text-[12px]" disabled={!title.trim()}>
+          <button
+            type="submit"
+            className="k-btn k-btn-accent !h-7 !px-2.5 !text-[12px] [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!px-4"
+            disabled={!title.trim()}
+          >
             Add
           </button>
         </form>
@@ -531,14 +535,18 @@ export function TodayPanel() {
         <div className="shrink-0 border-t border-line p-2.5">
           <div className="flex items-center gap-2 rounded-[12px] bg-white/[0.05] p-1.5 pl-3">
             <button
-              className="min-w-0 flex-1 truncate py-1.5 text-left text-[14px] text-faint"
+              className="min-w-0 flex-1 truncate py-1.5 text-left text-[14px] text-faint [@media(pointer:coarse)]:h-11"
               onClick={() => ask()}
               aria-label="Ask Kestrel"
             >
               Ask Kestrel anything…
             </button>
             <MicButton size={32} onText={() => {}} onDone={(t) => ask(t)} />
-            <button className="k-btn k-btn-accent !h-8 !w-8 !px-0" aria-label="Open chat" onClick={() => ask()}>
+            <button
+              className="k-btn k-btn-accent !h-8 !w-8 !px-0 [@media(pointer:coarse)]:!size-11"
+              aria-label="Open chat"
+              onClick={() => ask()}
+            >
               <ArrowUp className="size-4" />
             </button>
           </div>
