@@ -262,7 +262,12 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
           <button
             className="k-btn !h-7 !text-[11px]"
             onClick={() =>
-              useShell.getState().askDrawer(`Fix my ${spaced(widget.name)} widget (${widget.name}). It shows this error: "${error}"`, true)
+              useShell
+                .getState()
+                .askDrawer(
+                  `Fix my ${spaced(widget.name)} widget (${widget.name}). It shows this error: "${error}". Rebuild it with create_widget (same name) so it works; don't undo it.`,
+                  true,
+                )
             }
           >
             <Sparkles className="size-3" /> Ask Kestrel to fix

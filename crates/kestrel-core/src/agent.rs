@@ -7718,6 +7718,30 @@ pub(crate) fn only_asks(ask: &str) -> bool {
 }
 
 /// A to-do about money still to come in: "Collect $340 from Bikeshare Co.", "Chase Omar".
+/// Their message asks to go back to an earlier version.
+pub(crate) fn asked_undo(ask: &str) -> bool {
+    let a = ask
+        .to_lowercase()
+        .replace("don't undo", "")
+        .replace("do not undo", "")
+        .replace("don’t undo", "");
+    [
+        "undo",
+        "revert",
+        "go back",
+        "put it back",
+        "change it back",
+        "previous",
+        "how it was",
+        "the old one",
+        "the way it was",
+        "roll back",
+        "rollback",
+    ]
+    .iter()
+    .any(|w| a.contains(w))
+}
+
 pub(crate) fn money_todo(title: &str) -> bool {
     let t = title.to_lowercase();
     [
@@ -9587,6 +9611,19 @@ pub async fn run(
                     ));
                     continue;
                 }
+            }
+            // Undo only when they asked to go back (review 131: "Ask Kestrel to fix" on a
+            // broken widget undid its own rebuild, "since you asked to undo").
+            if matches!(call.name.as_str(), "undo_widget" | "undo_app")
+                && !latest_ask.is_empty()
+                && !asked_undo(&latest_ask)
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not undone: their message doesn't ask to go back. Fix it forward instead (create_widget or create_app with the same name).".to_string(),
+                    true,
+                ));
+                continue;
             }
             handled.push(call.id.clone());
             let started = crate::realms::now_ms();
@@ -13729,6 +13766,9 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(!scratch_file("Kestrel/Drafts/Contest entry.md"));
         assert!(!scratch_file("Latest prices.md"));
         assert!(money_todo("Collect $340 from Bikeshare Co."));
+        assert!(asked_undo("Undo that last change please"));
+        assert!(asked_undo("put it back how it was"));
+        assert!(!asked_undo("Fix my Profit Today widget. It shows this error: \"ms is not defined\". Rebuild it with create_widget (same name) so it works; don't undo it."));
         assert!(!money_todo("Buy brake pads"));
         assert!(said_paid("Bikeshare paid the invoice"));
         assert!(!said_paid("Book Dana a tune-up tomorrow at 10"));
