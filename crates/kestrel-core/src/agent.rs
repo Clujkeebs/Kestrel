@@ -732,6 +732,23 @@ fn fit_entry(
                     ))
                 }
             }
+        } else if ty == "number" || ty == "money" {
+            // "12" or "12 miles" saved as text: widgets adding them joined the text
+            // (review 130: miles read "01215812", not 49).
+            let t = v.replace([',', '$'], "");
+            let lead: String = t
+                .trim()
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+                .collect();
+            if let Ok(n) = lead.parse::<f64>() {
+                let n = if n.fract() == 0.0 && n.abs() < 1e15 {
+                    json!(n as i64)
+                } else {
+                    json!(n)
+                };
+                obj.insert(k.clone(), n);
+            }
         } else if ty == "checkbox" {
             match v.to_lowercase().as_str() {
                 "yes" | "true" | "y" | "done" | "paid" | "x" => {
@@ -802,6 +819,32 @@ fn fit_entry(
         }
     }
     Ok(())
+}
+
+/// Near-miss argument names for the app tools: app_name/appName → app, entry/row/data →
+/// item, entries/rows → items. A name already given correctly wins.
+pub(crate) fn app_aliases(input: &Value) -> Value {
+    let mut v = input.clone();
+    if let Some(o) = v.as_object_mut() {
+        for (from, to) in [
+            ("app_name", "app"),
+            ("appName", "app"),
+            ("app_title", "app"),
+            ("entry", "item"),
+            ("row", "item"),
+            ("record", "item"),
+            ("entries", "items"),
+            ("rows", "items"),
+            ("records", "items"),
+        ] {
+            if !o.contains_key(to) {
+                if let Some(x) = o.remove(from) {
+                    o.insert(to.to_string(), x);
+                }
+            }
+        }
+    }
+    v
 }
 
 /// The notes say it was paid ("paid the rest at pickup") while every paid field is blank: the
@@ -6105,7 +6148,18 @@ async fn execute(
     ctx: &AgentCtx,
     cancel: &CancellationToken,
 ) -> Result<String, String> {
-    let i = &call.input;
+    // "app_name" for app, "entry" for item (review 130: seventeen "Add to Tutor Lessons"
+    // calls failed on the argument names alone).
+    let fixed;
+    let i = if matches!(
+        call.name.as_str(),
+        "read_app" | "add_to_app" | "update_app_item" | "remove_app_item"
+    ) {
+        fixed = app_aliases(&call.input);
+        &fixed
+    } else {
+        &call.input
+    };
     if call.name.starts_with("mcp__") {
         let hub = ctx
             .mcp
@@ -13361,6 +13415,30 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             ["Materials & Costs"]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn numbers_sent_as_text_save_as_numbers() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let meta = vec![
+            ("miles".to_string(), "number".to_string(), Vec::new()),
+            ("fee".to_string(), "money".to_string(), Vec::new()),
+            ("student".to_string(), "text".to_string(), Vec::new()),
+        ];
+        let mut obj = serde_json::Map::new();
+        obj.insert("miles".into(), json!("12 miles"));
+        obj.insert("fee".into(), json!("$1,060.50"));
+        obj.insert("student".into(), json!("12"));
+        fit_entry(&mut obj, &meta, today).unwrap();
+        assert_eq!(obj["miles"], json!(12));
+        assert_eq!(obj["fee"], json!(1060.5));
+        assert_eq!(obj["student"], json!("12"), "text stays text");
+        // Review 130: near-miss argument names.
+        let v = app_aliases(&json!({"app_name": "Tutor Lessons", "entry": {"student": "Maya"}}));
+        assert_eq!(v["app"], json!("Tutor Lessons"));
+        assert_eq!(v["item"]["student"], json!("Maya"));
+        let kept = app_aliases(&json!({"app": "A", "app_name": "B"}));
+        assert_eq!(kept["app"], json!("A"));
     }
 
     #[test]
