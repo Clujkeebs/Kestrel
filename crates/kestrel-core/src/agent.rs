@@ -830,6 +830,132 @@ fn fit_entry(
     Ok(())
 }
 
+/// A routine that writes a payment into their books by itself (review 133: "Log chair rent
+/// Friday" saved $150 every week, beside a to-do to log the same rent).
+fn books_money(text: &str) -> bool {
+    let t = text.to_lowercase();
+    let words: Vec<&str> = t
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |l: &[&str]| words.iter().any(|w| l.contains(w));
+    has(&["log", "logs", "record", "records", "book", "books", "enter"])
+        && (t.contains('$')
+            || has(&[
+                "rent", "payment", "payments", "expense", "expenses", "cost", "costs", "fee",
+                "fees", "bill", "bills",
+            ]))
+        && !has(&[
+            "remind",
+            "reminder",
+            "reminders",
+            "summary",
+            "summarize",
+            "report",
+            "check",
+        ])
+}
+
+/// The weekday a word names (0 = Monday), for "Mon", "tues", "Wednesday".
+fn weekday_word(w: &str) -> Option<u32> {
+    match w {
+        "mon" | "monday" => Some(0),
+        "tue" | "tues" | "tuesday" => Some(1),
+        "wed" | "weds" | "wednesday" => Some(2),
+        "thu" | "thur" | "thurs" | "thursday" => Some(3),
+        "fri" | "friday" => Some(4),
+        "sat" | "saturday" => Some(5),
+        "sun" | "sunday" => Some(6),
+        _ => None,
+    }
+}
+
+/// Models still turn "Mon:" into the wrong date by one day (review 133: Monday's visit saved
+/// as Tuesday, Wednesday's no-show as Thursday). Each entry is matched to the weekday its part
+/// of their message names (the only one, or the one its name sits under), and a date exactly
+/// one day off that weekday's date (the last one or the next one) is moved onto it.
+fn pin_weekdays(input: &mut Value, ask: &str, today: chrono::NaiveDate) {
+    use chrono::{Datelike, Duration};
+    let lower = ask.to_lowercase();
+    // (weekday, text after it until the next weekday word)
+    let mut parts: Vec<(u32, String)> = Vec::new();
+    for w in lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        if let Some(d) = weekday_word(w) {
+            parts.push((d, String::new()));
+        } else if let Some(p) = parts.last_mut() {
+            p.1.push(' ');
+            p.1.push_str(w);
+        }
+    }
+    let days: std::collections::BTreeSet<u32> = parts.iter().map(|p| p.0).collect();
+    if days.is_empty() {
+        return;
+    }
+    let pick = |obj: &serde_json::Map<String, Value>| -> Option<u32> {
+        if days.len() == 1 {
+            return days.first().copied();
+        }
+        let names: Vec<String> = obj
+            .values()
+            .filter_map(|v| v.as_str())
+            .filter(|t| t.len() >= 2 && chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").is_err())
+            .map(|t| t.to_lowercase())
+            .collect();
+        // The first of its values that sits under exactly one weekday ("Keisha" under Mon).
+        names.iter().find_map(|n| {
+            let hits: std::collections::BTreeSet<u32> = parts
+                .iter()
+                .filter(|(_, text)| {
+                    n.split(|c: char| !c.is_alphanumeric())
+                        .filter(|w| !w.is_empty())
+                        .all(|w| text.split_whitespace().any(|t| t == w))
+                })
+                .map(|p| p.0)
+                .collect();
+            (hits.len() == 1).then(|| *hits.first().unwrap())
+        })
+    };
+    let fix = |obj: &mut serde_json::Map<String, Value>| {
+        let Some(day) = pick(obj) else { return };
+        let back = (today.weekday().num_days_from_monday() + 7 - day) % 7;
+        let last = today - Duration::days(back as i64);
+        let next = if back == 0 {
+            last
+        } else {
+            last + Duration::days(7)
+        };
+        for v in obj.values_mut() {
+            let Some(d) = v
+                .as_str()
+                .and_then(|t| chrono::NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok())
+            else {
+                continue;
+            };
+            if d.weekday().num_days_from_monday() == day {
+                continue;
+            }
+            for target in [last, next] {
+                if (d - target).num_days().abs() == 1 {
+                    *v = json!(target.format("%Y-%m-%d").to_string());
+                    break;
+                }
+            }
+        }
+    };
+    for key in [
+        "item", "items", "changes", "entry", "entries", "row", "rows", "record", "records",
+    ] {
+        match input.get_mut(key) {
+            Some(Value::Object(o)) => fix(o),
+            Some(Value::Array(a)) => a.iter_mut().filter_map(|v| v.as_object_mut()).for_each(fix),
+            _ => {}
+        }
+    }
+}
+
 /// "Mon", "Monday" — a weekday on its own, with no "next" or "this".
 fn bare_weekday(v: &str) -> bool {
     [
@@ -6911,6 +7037,9 @@ async fn execute(
             if let Some(why) = schedule_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule")) {
                 return Err(why);
             }
+            if books_money(&format!("{} {}", s(i, "name"), s(i, "target"))) {
+                return Err("Not scheduled: a routine that logs a payment saves it as paid whether or not it was, and their own entry would count it twice. Add a to-do on the day instead (add_task, e.g. \"Pay $150 chair rent\" due friday) and log it when they say it's paid.".into());
+            }
             let runner = match s(i, "runner") {
                 "" => "desktop",
                 r => r,
@@ -9625,6 +9754,16 @@ pub async fn run(
                 ));
                 continue;
             }
+            let mut pinned;
+            let call = if matches!(call.name.as_str(), "add_to_app" | "update_app_item")
+                && !latest_ask.is_empty()
+            {
+                pinned = call.clone();
+                pin_weekdays(&mut pinned.input, &latest_ask, ctx.today());
+                &pinned
+            } else {
+                call
+            };
             handled.push(call.id.clone());
             let started = crate::realms::now_ms();
             let tool_started = std::time::Instant::now();
@@ -14643,6 +14782,49 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             "unknown recipes are treated as risky"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_routine_never_books_money_itself() {
+        assert!(books_money(
+            "Log chair rent Friday Log the $150 chair rent in Costs"
+        ));
+        assert!(books_money("Record weekly payment of $40"));
+        assert!(!books_money(
+            "Rent reminder Remind me to pay the $150 chair rent"
+        ));
+        assert!(!books_money("Weekly summary Report what I made this week"));
+        assert!(!books_money("Morning brief Read my calendar"));
+    }
+
+    #[test]
+    fn a_named_weekday_pins_a_date_one_day_off() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(); // Thursday
+        let mut one =
+            json!({"app": "Appointments", "item": {"client": "Keisha", "date": "2026-12-08"}});
+        pin_weekdays(&mut one, "Mon: silk press for Keisha $85 card", today);
+        assert_eq!(one["item"]["date"], "2026-12-07");
+        let mut wed = json!({"items": [{"client": "Bree", "date": "2026-12-10"}]});
+        pin_weekdays(&mut wed, "Wed: Bree no-showed her 2pm silk press.", today);
+        assert_eq!(wed["items"][0]["date"], "2026-12-09");
+        // Two days in one message: each entry takes the day its name sits under.
+        let mut two = json!({"items": [
+            {"client": "Amara", "date": "2026-12-09"},
+            {"client": "Jo", "date": "2026-12-12"},
+        ]});
+        pin_weekdays(&mut two, "Tue: braids for Amara. Fri: trim for Jo", today);
+        assert_eq!(two["items"][0]["date"], "2026-12-08");
+        assert_eq!(two["items"][1]["date"], "2026-12-11");
+        // Right already, more than a day off, or no weekday named: left alone.
+        let mut ok = json!({"item": {"client": "Keisha", "date": "2026-12-07"}});
+        pin_weekdays(&mut ok, "Mon: Keisha", today);
+        assert_eq!(ok["item"]["date"], "2026-12-07");
+        let mut far = json!({"item": {"client": "Keisha", "date": "2026-11-20"}});
+        pin_weekdays(&mut far, "Mon: Keisha", today);
+        assert_eq!(far["item"]["date"], "2026-11-20");
+        let mut none = json!({"item": {"client": "Keisha", "date": "2026-12-08"}});
+        pin_weekdays(&mut none, "Keisha's tip was $20", today);
+        assert_eq!(none["item"]["date"], "2026-12-08");
     }
 
     #[test]

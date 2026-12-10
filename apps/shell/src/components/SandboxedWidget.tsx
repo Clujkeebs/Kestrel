@@ -293,12 +293,10 @@ export function SandboxedWidget({ widget }: { widget: GeneratedWidget }) {
   );
   if (!brokeIt && missesRows)
     return (
-      <div className="relative" style={{ width: Math.max(size.w, 240), height: Math.max(size.h, 64) }}>
+      // Under the widget, not over it: drawn on top it hid the widget's own title (review 133).
+      <div style={{ width: Math.max(size.w, 240) }}>
         {frameEl}
-        <div
-          role="status"
-          className="k-glass absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute"
-        >
+        <div role="status" className="k-glass mt-1 flex flex-wrap items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[11.5px] text-mute">
           Shows nothing, though {spaced(missesRows)} has entries.
           <button
             className="k-btn !h-7 !text-[11px]"
