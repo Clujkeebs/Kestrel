@@ -639,8 +639,12 @@
   }
 }
 @media (pointer: coarse) {
+  /* Fingers and tablets: a size that reads at arm's length. */
+  body {
+    font-size: 14px;
+  }
   .k-btn {
-    min-height: 40px;
+    min-height: 44px;
   }
   .k-input,
   input,

@@ -895,6 +895,48 @@ fn paid_only_in_notes(
     })
 }
 
+/// "$5 off" written only into a note (review 121): the price stays the same, so every total
+/// still counts the full amount. A discount lowers the price field it applies to.
+fn discount_only_in_notes(
+    changes: &serde_json::Map<String, Value>,
+    meta: &[(String, String, Vec<String>)],
+) -> Option<String> {
+    let note = ["notes", "note", "details", "comments"]
+        .iter()
+        .find_map(|k| changes.get(*k).and_then(Value::as_str))?
+        .to_lowercase();
+    let says_off = note.contains("discount")
+        || note.match_indices('$').any(|(i, _)| {
+            let rest = note[i + 1..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+            rest.len() < note.len() - i - 1 && rest.trim_start().starts_with("off")
+        });
+    if !says_off {
+        return None;
+    }
+    let money: Vec<&String> = meta
+        .iter()
+        .filter(|m| {
+            let k = m.0.to_lowercase();
+            m.1 != "checkbox"
+                && m.1 != "date"
+                && ["price", "total", "amount", "cost", "charge"]
+                    .iter()
+                    .any(|w| k.contains(w))
+                && !k.contains("paid")
+                && !k.contains("fee")
+        })
+        .map(|m| &m.0)
+        .collect();
+    if money.is_empty() || money.iter().any(|k| changes.contains_key(k.as_str())) {
+        return None;
+    }
+    Some(format!(
+        "The note gives a discount, but {} wasn't changed, so every total still counts the full price. Lower {} by the discount in the same call (keep the note if you like).",
+        money.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(" / "),
+        money[0]
+    ))
+}
+
 /// "Monday Dec 7", "Dec 7, 2026", "12/7" → YYYY-MM-DD (the year that keeps it near today).
 fn loose_date(raw: &str, today: chrono::NaiveDate) -> Option<String> {
     use chrono::Datelike;
@@ -2510,6 +2552,11 @@ fn app_data_tool_on(
                         if let Some(e) = paid_only_in_notes(obj, &app_field_meta(&app.source)) {
                             return Err(format!("Nothing was changed. {e}"));
                         }
+                        if let Some(e) =
+                            discount_only_in_notes(&changes, &app_field_meta(&app.source))
+                        {
+                            return Err(format!("Nothing was changed. {e}"));
+                        }
                     }
                     name = entry_name(obj);
                     // A person with several rows (lessons, visits) needs the date to know
@@ -3646,6 +3693,9 @@ fn without_instructions(t: &str) -> String {
         "Quote these exact figures: ",
         "Quote these exact figures:",
         "quote these exact numbers: ",
+        // A plan line tagged as untouched (review 121: "Look: obsidian (no change)").
+        " (no change)",
+        " (unchanged)",
     ] {
         out = out.replace(phrase, "");
     }
@@ -10524,6 +10574,10 @@ mod widget_claim_tests {
         assert!(shown.contains("2. Orders app\nBuild it?"), "{shown}");
         let json = super::without_instructions("Done.\n`{\"customer\": \"Elena Ruiz\", \"notes\": \"$5 off\"}`\nElena's order is now $67.");
         assert_eq!(json, "Done.\nElena's order is now $67.");
+        assert_eq!(
+            super::without_instructions("1. Look: obsidian (no change)\n2. Apps: Orders"),
+            "1. Look: obsidian\n2. Apps: Orders"
+        );
         assert!(super::ends_asking_build(
             "Your setup is ready to build:\n1. Orders\n\n**Build it?**\n"
         ));
@@ -12513,6 +12567,18 @@ export default function Jobs() {
             ("notes".to_string(), String::new(), vec![]),
         ];
         let tom = json!({ "customer": "Tom", "notes": "balance $18 paid at pickup" });
+        // "$5 off" only in a note leaves the price as it was (review 121).
+        let price_meta = vec![
+            ("customer".to_string(), "text".to_string(), vec![]),
+            ("price".to_string(), "number".to_string(), vec![]),
+            ("notes".to_string(), "text".to_string(), vec![]),
+        ];
+        let off = json!({"notes": "$5 off for the late ship"});
+        assert!(discount_only_in_notes(off.as_object().unwrap(), &price_meta).is_some());
+        let off_ok = json!({"notes": "$5 off", "price": 67});
+        assert!(discount_only_in_notes(off_ok.as_object().unwrap(), &price_meta).is_none());
+        let plain = json!({"notes": "paid $72 by card"});
+        assert!(discount_only_in_notes(plain.as_object().unwrap(), &price_meta).is_none());
         assert!(paid_only_in_notes(tom.as_object().unwrap(), &meta).is_some());
         let tom_ok =
             json!({ "customer": "Tom", "balancePaid": 18, "notes": "balance $18 paid at pickup" });
