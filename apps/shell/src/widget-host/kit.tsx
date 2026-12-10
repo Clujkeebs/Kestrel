@@ -4,7 +4,7 @@
  * Everything here works at any width (an iPad, a phone, a resized window).
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useAppStorage } from "./sdk";
+import { useAppStorage, useRealm } from "./sdk";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -424,15 +424,39 @@ export function Stat({
     <div className="min-w-[120px] flex-1 rounded-[12px] bg-white/[0.03] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
       <div className="text-[12px] text-mute">{label}</div>
       <div className={cx("mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.01em]", color)}>{value}</div>
-      {hint && <div className="mt-0.5 text-[12px] text-faint">{hint}</div>}
+      {words(hint) && <div className="mt-0.5 text-[12px] text-faint">{hint}</div>}
     </div>
   );
 }
 
+/** A hint worth showing: not empty, and not a colour code passed by mistake (review 122:
+ * "#FF5500" printed under every figure). */
+export function words(hint: ReactNode): boolean {
+  if (hint == null || hint === false || hint === "") return false;
+  return !(typeof hint === "string" && /^\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|var\(--[^)]*\))\s*$/i.test(hint));
+}
+
 const shown = (v: ReactNode): ReactNode => (typeof v === "number" ? money(v) : v);
+
+/** "Home's Money This Week" → "Money This Week": the space's name isn't part of a title
+ * (review 122). */
+export function notRealmOwned(title: string, realm: string | undefined): string {
+  const r = (realm ?? "").trim();
+  if (!r) return title;
+  const lower = title.toLowerCase();
+  for (const p of [`${r}'s `, `${r}’s `, `${r} - `, `${r}: `, `${r} · `]) {
+    if (lower.startsWith(p.toLowerCase()) && title.length > p.length) {
+      const rest = title.slice(p.length);
+      return rest.charAt(0).toUpperCase() + rest.slice(1);
+    }
+  }
+  return title;
+}
 
 /** A widget's one title, with an optional quiet note beside it ("Dec 7–13", "December"). */
 export function WidgetTitle({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  const realm = useRealm();
+  children = typeof children === "string" ? notRealmOwned(children, realm?.name) : children;
   return (
     <div className="mb-2 flex items-baseline justify-between gap-3">
       <div className="truncate text-[13px] font-semibold text-ink">{children}</div>
@@ -467,7 +491,7 @@ export function Figure({
     <div className="mb-2">
       <div className="k-label">{label}</div>
       <div className={cx("text-[26px] leading-[1.15] font-semibold tracking-[-0.01em] tabular-nums", color)}>{v}</div>
-      {hint != null && <div className="mt-0.5 text-[11.5px] text-faint">{hint}</div>}
+      {words(hint) && <div className="mt-0.5 text-[11.5px] text-faint">{hint}</div>}
     </div>
   );
 }

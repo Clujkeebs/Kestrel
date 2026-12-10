@@ -1794,6 +1794,41 @@ pub fn no_name_field(source: &str) -> Option<String> {
     })
 }
 
+/// Bookings with no date: "who's booked tomorrow" and this week's money can't be worked out,
+/// and a booked visit reads as owed (review 122: a stylist's Services app had no date at all).
+pub fn no_date_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    if fields.len() < 2 {
+        return None;
+    }
+    let booked = fields.iter().any(|f| {
+        let f = f.to_lowercase();
+        [
+            "booked",
+            "appointment",
+            "booking",
+            "no-show",
+            "no show",
+            "noshow",
+        ]
+        .iter()
+        .any(|w| f.contains(w))
+    });
+    let dated = fields.iter().any(|f| {
+        let ty = quoted_after(f, "type").unwrap_or_default();
+        let text = format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase();
+        ty == "date" || text.contains("date") || text.contains("day") || text.contains("when")
+    });
+    (booked && !dated).then(|| {
+        "Not saved: this list takes bookings but has no date, so \"who's booked tomorrow\" and this week's money can't be worked out. Add {key:\"date\", label:\"Date\", type:\"date\"} (and a plain {key:\"time\", label:\"Time\"} if they book by the hour) and keep every other field and total as it was.".to_string()
+    })
+}
+
 /// A list with a price and a deposit but nowhere to see what's still owed: a session with a $25
 /// deposit just says "Not paid", so it reads as the whole $60 owed (review 88).
 pub fn no_owed_field(source: &str) -> Option<String> {
@@ -3564,6 +3599,16 @@ export default function Packages() {
         let sale =
             r#"<Tracker fields={[{key:"item"},{key:"price",label:"Price",type:"money"}]} />"#;
         assert!(no_owed_field(sale).is_none());
+    }
+
+    #[test]
+    fn bookings_need_a_date() {
+        let bad = r#"<Tracker fields={[{key:"client"},{key:"service",type:"select",options:["Cut","Colour"]},{key:"status",type:"select",options:["Booked","Done","No-show"]},{key:"price",type:"money"}]} />"#;
+        assert!(no_date_field(bad).is_some());
+        let good = r#"<Tracker fields={[{key:"client"},{key:"date",label:"Date",type:"date"},{key:"status",type:"select",options:["Booked","Done"]},{key:"price",type:"money"}]} />"#;
+        assert!(no_date_field(good).is_none());
+        let stock = r#"<Tracker fields={[{key:"item"},{key:"qty",type:"number"},{key:"price",type:"money"}]} />"#;
+        assert!(no_date_field(stock).is_none());
     }
 
     #[test]

@@ -147,3 +147,33 @@ test("a drafted text shows as a card that opens Messages filled in — never sen
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("a reply that hit the step limit offers Keep going in the side chat, even after a reload", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    (db.messages.realm_ebay ||= []).push(
+      { id: 900, role: "user", content: "build it", at: Date.now() - 2000, status: "done" },
+      {
+        id: 901,
+        role: "assistant",
+        content: "Set the look and built Clients.\n\n_Paused after 30 tool steps. Say \"continue\" to keep going._",
+        at: Date.now() - 1000,
+        status: "done",
+        tools: [{ name: "set_appearance", summary: "Look", status: "done" }],
+      },
+    );
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  });
+  await page.reload();
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Control+Shift+j");
+  await page.waitForTimeout(450);
+  await drawer(page).getByTestId("chat-continue").click({ timeout: 4000 });
+  await page.waitForTimeout(300);
+  const sent = await page.evaluate(() => window.__fake.log.at(-1));
+  assert.match(sent.text, /Continue the plan/);
+  assert.equal(sent.agentId, "kestrel-setup");
+  assert.deepEqual(errors, []);
+  await context.close();
+});

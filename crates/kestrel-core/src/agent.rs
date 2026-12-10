@@ -6820,6 +6820,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
+                .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
                 .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
             {
                 return Err(why);
@@ -10078,7 +10079,7 @@ fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
     }
     (!lines.is_empty()).then(|| {
         format!(
-            "[What their screen shows now — Kestrel worked these out from their apps]\n{}\nAnswer from these numbers in one short reply, naming where each comes from. Read an app only for a detail these don't show; if you find a number here is wrong, say which and why.",
+            "[What their screen shows now — Kestrel worked these out from their apps]\n{}\nAnswer from these numbers in one short reply, naming where each comes from. Tips stay on their own line, never inside what they made or profit. A count (\"Unpaid count: 1\") is not who owes what: before saying anyone owes money, read the app for their name and amount. Read an app only for a detail these don't show; if you find a number here is wrong (a $0.00 with entries saved), say which and why.",
             lines.join("\n")
         )
     })

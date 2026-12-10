@@ -1,3 +1,4 @@
+import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { withoutDoneNote } from "../lib/plainText";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -578,6 +579,8 @@ export function AiDrawer() {
   }, [speakReplies, lastMsg?.id, lastMsg?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const approvals = useChat((s) => s.approvals);
   const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
+  const pausedLast =
+    messages.at(-1)?.role === "assistant" && /Paused after \d+ tool steps/.test(messages.at(-1)?.content ?? "") ? messages.at(-1) : null;
   const { aiProvider, aiModels, setAiModel, autoModel } = useSettings();
   // Auto needs the server (it reads which providers you've connected there).
   const autoOn = autoModel && inServer();
@@ -864,6 +867,46 @@ export function AiDrawer() {
         )}
       </div>
 
+      {/* A reply that hit the step limit, even after a reload (review 122: the setup's
+          "Keep going" was gone and "continue" made a one-off to-do instead). */}
+      {pausedLast && !streaming && approvals.length === 0 && (
+        <div className="shrink-0 px-3 pb-2">
+          <div
+            className="flex items-center gap-3 rounded-[12px] bg-white/[0.04] px-3 py-2.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
+            data-testid="chat-paused"
+          >
+            <span className="min-w-0 flex-1 text-[12.5px] text-mute">Kestrel stopped partway. Keep going to finish the rest.</span>
+            <button
+              className="k-btn k-btn-accent !h-9"
+              data-testid="chat-continue"
+              onClick={() => {
+                if (!model) return setPicker(true);
+                // After a reload the reply no longer names its agent: a setup build is the one
+                // that set the look or made specialists.
+                const setup =
+                  pausedLast.agent === "Setup guide" ||
+                  !!pausedLast.tools?.some((t) => t.name === "set_appearance" || t.name === "create_agent");
+                void useChat
+                  .getState()
+                  .send(
+                    realm.slug,
+                    "Continue the plan from your last reply: build the items not built yet, skipping anything already built.",
+                    {
+                      provider: aiProvider,
+                      model,
+                      realmId: realm.id,
+                      agentId: setup ? SETUP_AGENT_ID : useTeam.getState().activeId,
+                      agentName: setup ? "Setup guide" : useTeam.getState().agents.find((a) => a.id === useTeam.getState().activeId)?.name,
+                      auto: autoOn,
+                    },
+                  );
+              }}
+            >
+              Keep going
+            </button>
+          </div>
+        </div>
+      )}
       {/* Pending approvals — the only time Kestrel interrupts you. */}
       {approvals.length > 0 && (
         <div className="max-h-[50%] shrink-0 space-y-2 overflow-y-auto px-3 pb-2">
