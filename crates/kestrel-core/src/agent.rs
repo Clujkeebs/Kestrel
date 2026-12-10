@@ -9741,6 +9741,20 @@ pub async fn run(
                     continue;
                 }
             }
+            // Building makes empty apps (review 134: a "Lena job 1" sample row added during
+            // the build, then a card asking to delete it). Entries come from what they say later.
+            if call.name == "add_to_app"
+                && crate::context::is_go_ahead(&latest_ask)
+                && (called.iter().any(|c| c == "create_app")
+                    || turn.calls.iter().any(|c| c.name == "create_app"))
+            {
+                results.push((
+                    call.id.clone(),
+                    "Not added: the apps were just built and stay empty until they tell you about real visits or payments. Never add a sample or test entry; finish the setup.".to_string(),
+                    true,
+                ));
+                continue;
+            }
             // Undo only when they asked to go back (review 131: "Ask Kestrel to fix" on a
             // broken widget undid its own rebuild, "since you asked to undo").
             if matches!(call.name.as_str(), "undo_widget" | "undo_app")
@@ -10859,10 +10873,29 @@ fn unbacked_app_claims(
     let lower = text.to_lowercase();
     let mut out = Vec::new();
     for sentence in lower.split(['.', '\n', '!']) {
+        // A "not" after the claim is part of what was said ("Updated Lena's hours to 4 (not
+        // 3)", review 134), so it only counts before the first claim word.
+        let first_claim = [
+            "added",
+            "recorded",
+            "logged",
+            "marked",
+            "updated",
+            "moved",
+            "rescheduled",
+            "corrected",
+            "changed",
+            "booked",
+            "saved",
+        ]
+        .iter()
+        .filter_map(|v| sentence.find(v))
+        .min()
+        .unwrap_or(sentence.len());
+        let head_part = &sentence[..first_claim];
         if sentence.contains('?')
+            || ["not ", "n't", "no "].iter().any(|n| head_part.contains(n))
             || [
-                "not ",
-                "n't",
                 "want me",
                 "would you",
                 "shall i",
@@ -13592,6 +13625,16 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             &["orders".into()]
         )
         .is_empty());
+        // Review 134: a "not" after the claim doesn't make it a non-claim.
+        assert_eq!(
+            unbacked_app_claims(
+                "Updated Lena's hours at the Parks to 4 (not 3), so her pay there is now $80.",
+                &store,
+                &[]
+            ),
+            ["your app"]
+        );
+        assert!(unbacked_app_claims("I haven't added Rivera ($40) yet.", &store, &[]).is_empty());
         let names = vec!["Weekly fee summary".to_string()];
         assert_eq!(
             unbacked_routines("Mark overdue payments routine scheduled ✓", &names).len(),

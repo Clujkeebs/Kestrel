@@ -124,8 +124,20 @@ export function weekRange(): string {
 /** Money that came in on the days `keep` picks, from every deposit and payment field on the rows,
  *  each counted on its own day: a deposit on its deposit date, a payment on its paid date, else the
  *  row's date (review 104: "Taken in $66" left out a $75 deposit paid the same week). */
-export function moneyIn(rows: unknown, keep: (d: unknown) => boolean): number {
+export function moneyIn(rows: unknown, period?: unknown): number {
   if (!Array.isArray(rows)) return 0;
+  // moneyIn(rows, "week") or moneyIn(rows) instead of a day test crashed the widget as soon as it
+  // had a row (review 134: "t is not a function"): a period word picks its test, nothing counts all.
+  const keep: (d: unknown) => boolean =
+    typeof period === "function"
+      ? (period as (d: unknown) => boolean)
+      : typeof period === "string" && /week/i.test(period)
+        ? inThisWeek
+        : typeof period === "string" && /month/i.test(period)
+          ? inThisMonth
+          : typeof period === "string" && /today/i.test(period)
+            ? (d) => daysUntil(d) === 0
+            : () => true;
   const amount = (v: unknown) =>
     typeof v === "number" ? v : typeof v === "string" && /^\s*\$?[\d,.]+\s*$/.test(v) ? Number(v.replace(/[$,]/g, "")) : 0;
   let total = 0;
