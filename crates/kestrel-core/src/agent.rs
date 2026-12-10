@@ -4567,6 +4567,15 @@ fn asked_entries(ask: &str) -> usize {
     if parts >= 2 {
         return parts;
     }
+    // A week told as a paragraph, one sentence per order (review 119: four orders, two
+    // expenses and helper hours in one message; one order went in and it stopped).
+    let sentences = ask
+        .split(". ")
+        .filter(|p| p.contains('$') && p.trim().len() > 12)
+        .count();
+    if sentences >= 3 {
+        return sentences;
+    }
     1
 }
 
@@ -9208,13 +9217,14 @@ pub async fn run(
         }
         // The answer is already shown and every call since was refused: a weak model can
         // retry the same refused call for minutes while the Stop button stays on (review 119:
-        // 18 refused steps, five minutes, after a finished answer). Three in a row ends it.
+        // 18 refused steps, five minutes, after a finished answer). Three in a row ends it, but only for a question: work they
+        // asked for keeps going, so a week of orders isn't dropped after a few refusals.
         if !results.is_empty() && results.iter().all(|(_, _, err)| *err) {
             failed_steps += 1;
         } else {
             failed_steps = 0;
         }
-        if failed_steps >= 3 && !text.trim().is_empty() {
+        if failed_steps >= 3 && !text.trim().is_empty() && plain_question(&latest_ask) {
             return Ok((text, total));
         }
         let names: Vec<String> = turn.calls.iter().map(|c| c.name.clone()).collect();
@@ -12834,6 +12844,10 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         );
         assert_eq!(asked_entries("Add Maria, $120 bouquet, Dec 9"), 1);
         assert_eq!(asked_entries("Build me an orders app"), 1);
+        // A week told as a paragraph (review 119).
+        let week = "Here is my week so far (Mon Dec 7 - Sun Dec 13). Orders: Okafor wedding cake $400, deposit $200 paid Dec 1, pickup Sat Dec 12. Kim birthday cake $85, deposit $42.50 paid Dec 7, picked up Tue Dec 8 and paid the $42.50 balance in cash. Patel 2 dozen cupcakes at $36/dozen = $72, paid in full by Venmo Dec 9, picked up Dec 9. Novak anniversary cake $120, deposit $60 paid Dec 8, then cancelled Dec 9 - deposit is non-refundable so I kept it. Expenses: Costco ingredients $94 on Dec 7, cake boxes $18 on Dec 8. Bea worked 3 hours Tuesday and 4 hours Wednesday at $16/hour, not paid yet. Please log all of it.";
+        assert!(asked_entries(week) >= 4, "{}", asked_entries(week));
+        assert_eq!(asked_entries("Kim paid $40. Thanks!"), 1);
     }
 
     #[tokio::test]
