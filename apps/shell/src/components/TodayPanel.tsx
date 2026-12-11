@@ -489,10 +489,10 @@ export function TodayPanel() {
           <InlineWidgets place="top" listEmpty={loaded && tasks.length === 0} />
           {loaded && host && tasks.length === 0 && <BuiltForYou />}
           {loaded && host && tasks.length === 0 && (
-            <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:py-2">
-              <p className="text-ink">Your list is empty.</p>
-              {/* Phones: one line, so their widgets show without scrolling. */}
-              <p className="mt-1.5 max-sm:hidden">
+            // The header already says the list is empty (review 140 read it twice): only the hint.
+            // Phones skip it, so their widgets show without scrolling.
+            <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:hidden">
+              <p>
                 Add something above, or just tell Kestrel — “remind me to call the bank Friday” — and it lands here. Meeting notes and files
                 you share become tasks too.
               </p>

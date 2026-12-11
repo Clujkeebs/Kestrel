@@ -2567,6 +2567,51 @@ fn app_data_tool(
     app_data_tool_on(store, tool, i, chrono::Utc::now().date_naive())
 }
 
+/// An app name that means money spent: "Costs", "Supplies", "Expenses", "Receipts".
+fn cost_app_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["cost", "suppl", "expense", "receipt", "spend", "spent"]
+        .iter()
+        .any(|w| n.contains(w))
+}
+
+/// The plain Costs app saved when a cost has nowhere to go (review 140: "Bought $42 of
+/// supplies" with no costs app: eleven create_app tries were refused and the $42 was lost).
+const COSTS_APP_SOURCE: &str = r#"import { Tracker } from "@kestrel/widget-sdk";
+const FIELDS = [{"key": "what", "label": "What"}, {"key": "date", "label": "Date", "type": "date"}, {"key": "category", "label": "Category", "type": "select", "options": ["Supplies", "Gas", "Fees", "Equipment", "Other"]}, {"key": "amount", "label": "Amount", "type": "money"}, {"key": "notes", "label": "Notes", "type": "note"}];
+const TOTALS = [{"label": "Spent", "sum": "amount", "tone": "bad"}];
+export default function Costs() {
+  return <Tracker storageKey="costs" title="Costs" fields={FIELDS} totals={TOTALS} />;
+}
+"#;
+
+/// A cost sent to a costs app that doesn't exist yet: save the plain Costs app first, so the
+/// money is never lost to a run of refused app builds. `None` when there's nothing to make.
+fn make_costs_app(store: &crate::realms::RealmStore, name: &str) -> Option<(String, bool)> {
+    if !cost_app_name(name) || find_app(store, name).is_some() {
+        return None;
+    }
+    // Their own cost app under another name ("Bike Costs"): use it, don't add a second.
+    if let Some(app) = store
+        .apps()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|a| cost_app_name(&a.title) || cost_app_name(&a.name))
+    {
+        return Some((app.name, false));
+    }
+    store
+        .save_app(
+            "Costs",
+            "Costs",
+            "What you spend: supplies, gas, fees.",
+            COSTS_APP_SOURCE,
+            "agent: Costs",
+        )
+        .ok()
+        .map(|a| (a.name, true))
+}
+
 fn app_data_tool_on(
     store: &crate::realms::RealmStore,
     tool: &str,
@@ -4102,6 +4147,20 @@ fn is_narration(sentence: &str) -> bool {
         .replace('\u{2019}', "'");
     if t.starts_with("let me know") {
         return false;
+    }
+    // Review 140: "Now the Owed widget:" left over between two tool calls.
+    if [
+        "now the ",
+        "now for the ",
+        "next, the ",
+        "next the ",
+        "and now the ",
+    ]
+    .iter()
+    .any(|w| t.starts_with(w))
+        && t.find(':').is_some_and(|i| i < 40)
+    {
+        return true;
     }
     const START: [&str; 23] = [
         "but i need to ",
@@ -6625,6 +6684,9 @@ fn summary(c: &ToolCall) -> String {
         }
         "list_tasks" => "Look at your tasks".into(),
         "list_routines" => "Look at your routines".into(),
+        "list_app" | "list_apps" | "get_app" | "get_apps" | "view_app" | "read_apps" => {
+            "Look at your apps".into()
+        }
         "read_app" => match s(i, "app") {
             "" => "Look at your apps".into(),
             a => format!("Read {a}"),
@@ -7526,6 +7588,11 @@ async fn execute(
             if let Some(why) = schedule_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule")) {
                 return Err(why);
             }
+            if let Some(d) = fixed_date_in(s(i, "target")) {
+                return Err(format!(
+                    "Not scheduled: the instructions name a fixed date (\"{d}\"), so every later run would use that same day. Write it relative to the run (\"this week\", \"today\", \"this month\") and schedule it again."
+                ));
+            }
             if books_money(&format!("{} {}", s(i, "name"), s(i, "target"))) {
                 return Err("Not scheduled: a routine that logs a payment saves it as paid whether or not it was, and their own entry would count it twice. Add a to-do on the day instead (add_task, e.g. \"Pay $150 chair rent\" due friday) and log it when they say it's paid.".into());
             }
@@ -7659,6 +7726,19 @@ async fn execute(
             if ctx.unattended && call.name != "read_app" && looks_made_up(i) {
                 return Err("Their apps hold real data: don't add test, sample or example entries. Only add what their own files, email or messages say.".into());
             }
+            let made_costs = if call.name == "add_to_app" {
+                make_costs_app(&store, s(i, "app"))
+            } else {
+                None
+            };
+            let i = &match &made_costs {
+                Some((name, _)) => {
+                    let mut v = i.clone();
+                    v["app"] = json!(name);
+                    v
+                }
+                None => i.clone(),
+            };
             if call.name == "add_to_app" && looks_placeholder(i) {
                 return Err("Not added: their apps hold only real entries, never a temp or placeholder row. Nothing needs a row to exist first: an empty app already has its fields (read_app lists them) and widgets can be built on it. Save only what they told you.".into());
             }
@@ -7810,6 +7890,9 @@ async fn execute(
                 }
             }
             let mut out = app_data_tool_on(&store, &call.name, &checked, ctx.today())?;
+            if let Some((_, true)) = &made_costs {
+                out = format!("Made a Costs app for it (what, date, category, amount, with a Spent total); profit widgets read it from now on.\n{out}");
+            }
             // Done work that still owes, saved or changed now: a collect to-do on Today.
             if matches!(call.name.as_str(), "add_to_app" | "update_app_item") && !ctx.unattended {
                 if let Some((_, realm)) = &ctx.memory {
@@ -8201,6 +8284,15 @@ async fn execute(
                     out.join("\n")
                 })
             }
+        }
+        // Made-up names for reading their apps (review 140: "list app" tried thirteen times
+        // while the $42 of supplies went unsaved): the same as read_app.
+        "list_app" | "list_apps" | "get_app" | "get_apps" | "view_app" | "read_apps" => {
+            let (store, _) = ctx
+                .memory
+                .clone()
+                .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            app_data_tool_on(&store, "read_app", &app_aliases(i), ctx.today())
         }
         // Not a tool they're offered, but the one weaker models reach for to check what's
         // scheduled (review 137: "Tried a step that isn't available here (list routines)").
@@ -9843,7 +9935,7 @@ pub async fn run(
                 && !called.iter().any(|c| c == "update_app_item")
             {
                 plan_left.push(format!(
-                    "saving every entry they listed: their message has {amounts} amounts and only {entries_sent} entr{} went in (each job, sale or receipt is its own entry, a cost in the costs app)",
+                    "saving every entry they listed: their message has {amounts} amounts and only {entries_sent} entr{} went in (each job, sale or receipt is its own entry; a cost goes in with add_to_app app \"Costs\", which is made for them if they have no costs app)",
                     if entries_sent == 1 { "y" } else { "ies" }
                 ));
             }
@@ -11763,6 +11855,48 @@ fn draft_message(i: &Value) -> Result<String, String> {
 
 /// "Weekly payment reminders — every Monday" saved as `daily:09:00` runs seven times a week:
 /// the routine's own name or instructions name the days, so the schedule must too.
+/// A month and day written into a routine's instructions ("week of Mon Dec 7 – Sun Dec 13",
+/// review 140): right this week, wrong every week after.
+fn fixed_date_in(target: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let words: Vec<&str> = target
+        .split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')')
+        .filter(|w| !w.is_empty())
+        .collect();
+    for pair in words.windows(2) {
+        let m = pair[0].to_lowercase();
+        let m = m.trim_end_matches('.');
+        let day: String = pair[1].chars().take_while(char::is_ascii_digit).collect();
+        const FULL: [&str; 12] = [
+            "january",
+            "february",
+            "march",
+            "april",
+            "may",
+            "june",
+            "july",
+            "august",
+            "september",
+            "october",
+            "november",
+            "december",
+        ];
+        if (MONTHS.contains(&m) || FULL.contains(&m) || m == "sept")
+            && !day.is_empty()
+            && day.len() <= 2
+        {
+            return Some(format!("{} {}", pair[0], day));
+        }
+    }
+    // 2026-12-07
+    target
+        .split(|c: char| !(c.is_ascii_digit() || c == '-'))
+        .find(|w| chrono::NaiveDate::parse_from_str(w, "%Y-%m-%d").is_ok())
+        .map(str::to_string)
+}
+
 fn schedule_mismatch(name: &str, target: &str, schedule: &str) -> Option<String> {
     if !schedule.starts_with("daily:") {
         return None;
@@ -13659,6 +13793,9 @@ export default function Jobs() {
         let r = store.routines(Some("realm_ebay")).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].schedule, "daily:07:30");
+        // "list_app" reads their apps like read_app.
+        let (out, err) = handle_call(&call("list_app", json!({})), &c, &cancel, &mut ev).await;
+        assert!(!err, "{out}");
         // The made-up "list_routines" still answers with what's scheduled.
         let (out, err) = handle_call(&call("list_routines", json!({})), &c, &cancel, &mut ev).await;
         assert!(!err && out.contains("daily at 7:30 AM"), "{out}");
@@ -15506,6 +15643,22 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_routine_never_names_a_fixed_date() {
+        use super::fixed_date_in as f;
+        assert_eq!(
+            f("Add a task: collect payments for the week of Mon Dec 7 – Sun Dec 13").as_deref(),
+            Some("Dec 7")
+        );
+        assert_eq!(
+            f("Report on 2026-12-07 jobs").as_deref(),
+            Some("2026-12-07")
+        );
+        assert!(f("Every Monday, list who still owes me for this week").is_none());
+        assert!(f("Remind me on the 1st of each month to bill the Parkers").is_none());
+        assert!(f("Mark 3 overdue invoices").is_none());
+    }
+
+    #[test]
     fn a_promised_payday_is_seen() {
         use super::promised_payday as p;
         assert!(p(
@@ -15538,6 +15691,8 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
 
     #[test]
     fn its_own_thinking_never_reaches_the_reply() {
+        assert!(is_narration("Now the Owed widget:"));
+        assert!(!is_narration("Now the Parkers owe you $360."));
         let leaked = "Do the work with your tools; don't tell the operator to do it. The operator said Kai walked Biscuit. I should probably call the tool. But I need to produce the call. I'll do: add the walk. Added Biscuit's 60-min walk on Tue Dec 8 (Kai).";
         assert_eq!(
             super::without_narration(leaked).trim(),
@@ -15805,6 +15960,39 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(recounts_app_total(&store, good).is_none());
         let list = r#"const rows = useAppData("Shopping", "items", []); <ul>{rows.map(r => <li>{r.item}</li>)}</ul>"#;
         assert!(recounts_app_total(&store, list).is_none());
+    }
+
+    #[test]
+    fn a_cost_with_no_costs_app_makes_one() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        for check in [
+            crate::appcalc::total_on_missing_field,
+            crate::appcalc::uncomputable,
+            crate::appcalc::no_name_field,
+            crate::appcalc::no_date_field,
+            crate::appcalc::no_paid_field,
+            crate::appcalc::no_owed_field,
+            crate::appcalc::count_as_money,
+        ] {
+            assert_eq!(check(COSTS_APP_SOURCE), None);
+        }
+        assert_eq!(make_costs_app(&store, "Cleaning Jobs"), None);
+        let (name, made) = make_costs_app(&store, "Supplies").unwrap();
+        assert!(made);
+        assert_eq!(name, "Costs");
+        assert!(find_app(&store, "Costs").is_some());
+        let out = app_data_tool_on(
+            &store,
+            "add_to_app",
+            &json!({"app": "Costs", "item": {"what": "Supplies", "amount": 42, "date": "2026-12-09"}}),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+        );
+        assert!(out.is_ok(), "{out:?}");
+        // A second cost goes to the same app, never a second one.
+        assert_eq!(
+            make_costs_app(&store, "Expenses"),
+            Some(("Costs".into(), false))
+        );
     }
 
     #[test]

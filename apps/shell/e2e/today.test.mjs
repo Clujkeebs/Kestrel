@@ -23,7 +23,7 @@ const day = (n) => {
 test("Today: add tasks with and without dates, tick one off, delete one — it all survives a reload", async () => {
   const { page, context, errors } = await openPage(browser, { fakeTauri: true });
   const today = page.getByTestId("today");
-  await today.getByText("Your list is empty.").waitFor();
+  await today.getByText("Nothing on your to-do list.").waitFor();
 
   const add = async (title, due) => {
     await today.getByLabel("New task").fill(title);
