@@ -12052,16 +12052,32 @@ fn money_question(ask: &str) -> bool {
         .iter()
         .any(|w| a.contains(w));
     asks && [
-        "owe", "owed", "make", "made", "profit", "earn", "taken in", "take in", "spent", "spend",
-        "paid", "pay ", "money", "revenue", "sales", "income", "costs",
+        "owe",
+        "owed",
+        "make",
+        "made",
+        "profit",
+        "earn",
+        "taken in",
+        "take in",
+        "spent",
+        "spend",
+        "paid",
+        "pay ",
+        "money",
+        "revenue",
+        "sales",
+        "income",
+        "costs",
+        // "How many lessons does Ava have left?" (review 146): counted per person in code.
+        " left",
+        "how many",
+        "remaining",
     ]
     .iter()
     .any(|w| a.contains(w))
 }
 
-/// Who owes them, person by person, worked out from every app's rows here in code (reviews
-/// 142–144: chat added rows up itself and answered $215, $555 and "$0.00 — which doesn't
-/// match" when the rows said $970, $145 and $520).
 /// Every row's (app name and title, lowercased; entry name), for spotting repeated entries.
 fn named_rows(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -12089,6 +12105,72 @@ fn named_rows(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
     out
 }
 
+/// How many entries each person has in one app, split by its kind field ("Ava 3 (Package 3)"),
+/// for "how many lessons does Ava have left?" (review 146: "7 left", then "leaving 1", for 2).
+fn entries_per_person(title: &str, rows: &[&serde_json::Map<String, Value>]) -> Option<String> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let kind_key = rows.iter().find_map(|r| {
+        r.iter()
+            .find(|(k, v)| {
+                let k = k.to_lowercase();
+                v.is_string()
+                    && ["type", "kind", "package", "plan"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            })
+            .map(|(k, _)| k.clone())
+    });
+    // (who, entries, entries by kind)
+    type Person = (String, usize, Vec<(String, usize)>);
+    let mut people: Vec<Person> = Vec::new();
+    for r in rows {
+        let Some(who) = entry_name(r) else { continue };
+        let kind = kind_key
+            .as_ref()
+            .and_then(|k| r.get(k))
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .map(str::to_string);
+        let slot = match people.iter_mut().position(|(w, _, _)| *w == who) {
+            Some(i) => &mut people[i],
+            None => {
+                people.push((who, 0, Vec::new()));
+                people.last_mut()?
+            }
+        };
+        slot.1 += 1;
+        if let Some(kind) = kind {
+            match slot.2.iter_mut().find(|(k, _)| *k == kind) {
+                Some((_, n)) => *n += 1,
+                None => slot.2.push((kind, 1)),
+            }
+        }
+    }
+    if people.is_empty() || people.len() > 30 {
+        return None;
+    }
+    Some(format!(
+        "- Entries per person in {title} (counted from its rows; for \"how many left\" take these from what they started with): {}",
+        people
+            .iter()
+            .map(|(w, n, kinds)| if kinds.is_empty() {
+                format!("{w} {n}")
+            } else {
+                format!(
+                    "{w} {n} ({})",
+                    kinds.iter().map(|(k, c)| format!("{k} {c}")).collect::<Vec<_>>().join(", ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    ))
+}
+
+/// Who owes them, person by person, worked out from every app's rows here in code (reviews
+/// 142–144: chat added rows up itself and answered $215, $555 and "$0.00 — which doesn't
+/// match" when the rows said $970, $145 and $520).
 fn who_owes_now(store: &crate::realms::RealmStore) -> Option<String> {
     let mut owes: Vec<(String, f64, String)> = Vec::new();
     for a in store.apps().unwrap_or_default() {
@@ -12162,6 +12244,20 @@ fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
     }
     if let Some(owes) = who_owes_now(store) {
         lines.push(owes);
+    }
+    for a in store.apps().unwrap_or_default() {
+        for (k, v) in store.app_data(&a.name).unwrap_or_default() {
+            if k.starts_with("__") {
+                continue;
+            }
+            let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&v) else {
+                continue;
+            };
+            let rows: Vec<_> = rows.iter().filter_map(Value::as_object).collect();
+            if let Some(line) = entries_per_person(&a.title, &rows) {
+                lines.push(line);
+            }
+        }
     }
     (!lines.is_empty()).then(|| {
         format!(
@@ -15384,6 +15480,7 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     fn money_questions_get_what_the_screen_shows() {
         assert!(money_question("Who owes me money right now?"));
         assert!(money_question("what did I make this week?"));
+        assert!(money_question("How many lessons does Ava have left?"));
         assert!(only_asks("What's booked tomorrow?"));
         assert!(only_asks("who owes me"));
         let jobs = r#"<Tracker fields={[{key:"client"},{key:"date",type:"date"},{key:"service"},{key:"price",type:"money"},{key:"paid",type:"checkbox"}]} />"#;
@@ -16902,6 +16999,22 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
             &json!({"app": "Lessons", "item": {"student": "Zoe"}}),
             said
         ));
+    }
+
+    #[test]
+    fn entries_are_counted_per_person_for_how_many_left() {
+        let rows: Vec<Value> = vec![
+            json!({"student": "Ava", "type": "Package"}),
+            json!({"student": "Chloe", "type": "Single"}),
+            json!({"student": "Ava", "type": "Package"}),
+            json!({"student": "Ben", "type": "Package"}),
+        ];
+        let rows: Vec<_> = rows.iter().filter_map(Value::as_object).collect();
+        let line = entries_per_person("Lessons", &rows).unwrap();
+        assert!(
+            line.contains("Ava 2 (Package 2); Chloe 1 (Single 1); Ben 1 (Package 1)"),
+            "{line}"
+        );
     }
 
     #[test]
