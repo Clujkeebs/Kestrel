@@ -1730,7 +1730,17 @@ pub(crate) fn add_collect_tasks(
             let updated = input.get("id").is_some_and(|id| row.get("id") == Some(id));
             let just_added =
                 updated || (row_name.is_some() && added.iter().any(|a| entry_name(a) == row_name));
-            if !just_added || !work_day(&row).is_some_and(|d| d <= today) {
+            // An app with no work date at all (review 141: only "Date paid", so the Ortizes'
+            // unpaid groom made no to-do): a row saved now is work done by today.
+            let has_work_date = row.keys().any(|k| {
+                let k = k.to_lowercase();
+                (k.contains("date") || k.contains("pickup") || k.contains("deliver"))
+                    && !["paid", "deposit", "due", "sent", "created", "ordered"]
+                        .iter()
+                        .any(|w| k.contains(w))
+            });
+            let day = work_day(&row).or((!has_work_date).then_some(today));
+            if !just_added || !day.is_some_and(|d| d <= today) {
                 continue;
             }
             let Some(name) = row_name else {
@@ -5496,6 +5506,111 @@ fn listed_amounts(ask: &str) -> usize {
         .count()
 }
 
+/// Entries this reply saved that contradict what they said about payment (review 141: "Max +
+/// nail trim for Sam Reed, $100 Venmo" saved Unpaid, and "Theo worked 4 hours" saved as
+/// already paid). Each line names the entry and what to change.
+fn payment_contradicts(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
+    let lower = ask.to_lowercase().replace(',', "");
+    if lower.contains('?') {
+        return Vec::new();
+    }
+    const METHODS: [&str; 9] = [
+        "venmo",
+        "cash",
+        "zelle",
+        "card",
+        "check",
+        "cheque",
+        "paypal",
+        "cash app",
+        "apple pay",
+    ];
+    let said_paid = |amount: f64| {
+        let a = if amount.fract() == 0.0 {
+            format!("${amount:.0}")
+        } else {
+            format!("${amount:.2}")
+        };
+        lower.match_indices(&a).any(|(i, _)| {
+            let after = lower[i + a.len()..].trim_start_matches(['.', ' ']);
+            // "$100 Venmo", "$100 by Venmo", "$100 in cash", "paid $100"
+            let after = after
+                .trim_start_matches("by ")
+                .trim_start_matches("via ")
+                .trim_start_matches("in ")
+                .trim_start_matches("paid ")
+                .trim_start_matches("by ");
+            let before = &lower[..i];
+            !after.starts_with(|c: char| c.is_ascii_digit())
+                && (METHODS.iter().any(|m| after.starts_with(m))
+                    || before.trim_end().ends_with("paid")
+                    || after.starts_with("paid"))
+        })
+    };
+    let money = |v: &Value| -> Option<f64> {
+        v.as_f64().or_else(|| {
+            v.as_str()
+                .map(|t| t.trim().trim_start_matches('$').replace(',', ""))
+                .and_then(|t| t.parse::<f64>().ok())
+        })
+    };
+    let unpaid_word = |t: &str| {
+        matches!(
+            t.trim().to_lowercase().as_str(),
+            "unpaid"
+                | "not paid"
+                | "not paid yet"
+                | "later"
+                | "pay later"
+                | "owed"
+                | "owes"
+                | "due"
+        )
+    };
+    let mut out = Vec::new();
+    for (app, item) in saved {
+        let Some(o) = item.as_object() else { continue };
+        let name = entry_name(o).unwrap_or_else(|| app.clone());
+        let marked_unpaid = o.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            v.as_str().is_some_and(unpaid_word)
+                || (k.contains("paid")
+                    && !k.contains("on")
+                    && !k.contains("date")
+                    && (v.as_bool() == Some(false)))
+        });
+        let marked_paid = o.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            v.as_str()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("paid"))
+                || (k.contains("paid") && v.as_bool() == Some(true))
+        });
+        let amounts: Vec<f64> = o.values().filter_map(money).filter(|a| *a > 0.0).collect();
+        if marked_unpaid && amounts.iter().any(|a| said_paid(*a)) {
+            out.push(format!(
+                "{name} in {app} is saved as unpaid, but they said it was paid: mark it paid (with the method and amount they gave) using update_app_item"
+            ));
+        }
+        let pay_row = o.keys().any(|k| k.to_lowercase().contains("hour"))
+            || ["pay", "wage", "hours", "timesheet"]
+                .iter()
+                .any(|w| app.to_lowercase().contains(w));
+        if pay_row
+            && marked_paid
+            && ![
+                "paid", "pay him", "pay her", "pay them", "gave", "sent", "settled",
+            ]
+            .iter()
+            .any(|w| lower.contains(w))
+        {
+            out.push(format!(
+                "{name} in {app} is saved as already paid, but they never said they paid it: mark it unpaid using update_app_item (it's what they owe)"
+            ));
+        }
+    }
+    out
+}
+
 fn compound(ask: &str) -> bool {
     let t = ask.to_lowercase();
     [" and ", ", ", "; ", "\n", " also ", " then ", " plus "]
@@ -7593,6 +7708,9 @@ async fn execute(
                     "Not scheduled: the instructions name a fixed date (\"{d}\"), so every later run would use that same day. Write it relative to the run (\"this week\", \"today\", \"this month\") and schedule it again."
                 ));
             }
+            if only_refreshes(&format!("{} {}", s(i, "name"), s(i, "target"))) {
+                return Err("Not scheduled: widgets and app totals are live — they update the moment an entry is saved — so a routine that refreshes or recalculates them does nothing. Skip it; schedule a routine only for work it really does (a to-do, a draft, a summary they asked for).".into());
+            }
             if books_money(&format!("{} {}", s(i, "name"), s(i, "target"))) {
                 return Err("Not scheduled: a routine that logs a payment saves it as paid whether or not it was, and their own entry would count it twice. Add a to-do on the day instead (add_task, e.g. \"Pay $150 chair rent\" due friday) and log it when they say it's paid.".into());
             }
@@ -9404,6 +9522,8 @@ pub async fn run(
     let mut entries_sent = 0usize;
     // What every write this reply sent and got back (names in it count as saved).
     let mut written = String::new();
+    // (app, entry) for every add_to_app this reply: checked against what they said.
+    let mut saved_items: Vec<(String, Value)> = Vec::new();
     // Widgets first built in this reply.
     let mut built_now: Vec<String> = Vec::new();
     // Every write sent in this reply, and how often: the same failing update sent again and
@@ -9938,6 +10058,9 @@ pub async fn run(
                     "saving every entry they listed: their message has {amounts} amounts and only {entries_sent} entr{} went in (each job, sale or receipt is its own entry; a cost goes in with add_to_app app \"Costs\", which is made for them if they have no costs app)",
                     if entries_sent == 1 { "y" } else { "ies" }
                 ));
+            }
+            if did_tools && !called.iter().any(|c| c == "update_app_item") {
+                plan_left.extend(payment_contradicts(&latest_ask, &saved_items));
             }
             // "Tune-up for Lee $75, he'll pay Friday" saved with no to-do: nothing on Today ever
             // says to collect it (reviews 137, 138).
@@ -10503,6 +10626,21 @@ pub async fn run(
                 written.push('\n');
             }
             if !err && call.name == "add_to_app" {
+                let app = call
+                    .input
+                    .get("app")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                for item in call.input.get("item").into_iter().chain(
+                    call.input
+                        .get("items")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten(),
+                ) {
+                    saved_items.push((app.clone(), item.clone()));
+                }
                 entries_sent += call
                     .input
                     .get("items")
@@ -11857,6 +11995,37 @@ fn draft_message(i: &Value) -> Result<String, String> {
 /// the routine's own name or instructions name the days, so the schedule must too.
 /// A month and day written into a routine's instructions ("week of Mon Dec 7 – Sun Dec 13",
 /// review 140): right this week, wrong every week after.
+/// A routine whose only job is refreshing widgets or totals (review 141: "Grooming Profit
+/// Refresh" every Monday for widgets that update themselves).
+fn only_refreshes(text: &str) -> bool {
+    let t = text.to_lowercase();
+    let refresh = [
+        "refresh",
+        "recalculate",
+        "recompute",
+        "update the widget",
+        "update widgets",
+        "update the totals",
+    ]
+    .iter()
+    .any(|w| t.contains(w));
+    let does_work = [
+        "add_task",
+        "add a task",
+        "to-do",
+        "todo",
+        "draft",
+        "email",
+        "remind",
+        "summar",
+        "report",
+        "send",
+    ]
+    .iter()
+    .any(|w| t.contains(w));
+    refresh && !does_work
+}
+
 fn fixed_date_in(target: &str) -> Option<String> {
     const MONTHS: [&str; 12] = [
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -12237,7 +12406,8 @@ mod widget_claim_tests {
 
 /// A line that reports a to-do as added ("Added: … — due Fri", "I've added … to your list").
 fn claims_task_added(text: &str) -> bool {
-    text.lines().any(|l| {
+    // Each sentence on its own: "Saved Luna. Also added a task: …" (review 141).
+    text.lines().flat_map(|l| l.split(". ")).any(|l| {
         let l = l
             .trim()
             .trim_start_matches(['-', '*', '•', '✓', ' '])
@@ -12250,6 +12420,10 @@ fn claims_task_added(text: &str) -> bool {
             "done — added",
             "done, added",
             "ok, added",
+            "also added",
+            "also, added",
+            "i also added",
+            "and added",
         ]
         .iter()
         .any(|p| l.starts_with(p));
@@ -12970,6 +13144,9 @@ mod tests {
             "Added \"Cull and edit the Okafor wedding gallery\" — due Friday, Dec 4."
         ));
         assert!(claims_task_added("I've added it to your list for Friday."));
+        assert!(claims_task_added(
+            "Saved Luna for the Ortizes. Also added a task: \"Collect $55 from Ortizes\" due Friday."
+        ));
         assert!(!claims_task_added("Want me to add a task for Friday?"));
         assert!(!claims_task_added(
             "Here's what's due this week:\n- Deliver proofs (Fri)"
@@ -14102,6 +14279,28 @@ export default function Jobs() {
         assert!(why.contains("Split it"), "{why}");
         let owed = json!({ "what": "Bea labor", "notes": "$62 still owed" });
         assert!(paid_only_in_notes(owed.as_object().unwrap(), &ticks).is_none());
+    }
+
+    #[test]
+    fn unpaid_work_in_an_app_with_no_work_date_gets_a_collect_task() {
+        let dir =
+            std::env::temp_dir().join(format!("kestrel-collect-nd-{}", crate::realms::now_ms()));
+        let store = crate::realms::RealmStore::open(&dir.join("r.db")).unwrap();
+        let realm = store.list().unwrap()[0].id.clone();
+        store
+            .save_app(
+                "GroomingJobs",
+                "Grooming Jobs",
+                "",
+                r#"export default function A() { return <Tracker storageKey="jobs" fields={[{key:"client"},{key:"price",label:"Price",type:"money"},{key:"paid",label:"Amount paid",type:"money"},{key:"paidOn",label:"Date paid",type:"date"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.price - r.paid}]} />; }"#,
+                "",
+            )
+            .unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let input = json!({ "app": "Grooming Jobs", "item": { "client": "Ortizes", "price": 55, "paid": 0 } });
+        app_data_tool(&store, "add_to_app", &input).unwrap();
+        let note = add_collect_tasks(&store, &realm, &input, today).unwrap();
+        assert!(note.contains("Collect $55 from Ortizes"), "{note}");
     }
 
     #[test]
@@ -15643,6 +15842,17 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_routine_that_only_refreshes_is_skipped() {
+        assert!(only_refreshes(
+            "Grooming Profit Refresh Refresh the weekly profit widget from the Jobs app."
+        ));
+        assert!(!only_refreshes(
+            "Weekly profit Read the apps and add a task with this week's profit."
+        ));
+        assert!(!only_refreshes("Morning list Summarize what's due today."));
+    }
+
+    #[test]
     fn a_routine_never_names_a_fixed_date() {
         use super::fixed_date_in as f;
         assert_eq!(
@@ -15774,6 +15984,15 @@ export default function A() { return <Tracker storageKey="lessons" fields={FIELD
                 &[]
             ),
             "Lily's lesson is on Tue Dec 8 and Sam's on Monday, December 7."
+        );
+        // Review 141: "due Friday Dec 13" (a Sunday) with no day asked about.
+        assert_eq!(
+            super::fix_day_dates(
+                "Sam Reed $100 · due Friday Dec 13 (2 days away)",
+                today,
+                &[]
+            ),
+            "Sam Reed $100 · due Sunday Dec 13 (2 days away)"
         );
         assert_eq!(
             super::fix_day_dates("Next lesson: Wed Dec 8.", today, &[]),
@@ -15960,6 +16179,56 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(recounts_app_total(&store, good).is_none());
         let list = r#"const rows = useAppData("Shopping", "items", []); <ul>{rows.map(r => <li>{r.item}</li>)}</ul>"#;
         assert!(recounts_app_total(&store, list).is_none());
+    }
+
+    #[test]
+    fn a_payment_they_named_is_never_saved_unpaid() {
+        let ask =
+            "Wed Dec 9: Max (large) + nail trim for Sam Reed, $100 Venmo; Theo worked 3 hours.";
+        let saved = vec![
+            (
+                "Grooming Jobs".to_string(),
+                json!({"client": "Sam Reed", "price": 100, "method": "Venmo", "status": "Unpaid"}),
+            ),
+            (
+                "Theo's Pay".to_string(),
+                json!({"helper": "Theo", "hours": 3, "rate": 18, "paid": true}),
+            ),
+        ];
+        let out = payment_contradicts(ask, &saved);
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(
+            out[0].contains("Sam Reed") && out[0].contains("unpaid"),
+            "{out:?}"
+        );
+        assert!(
+            out[1].contains("Theo") && out[1].contains("never said"),
+            "{out:?}"
+        );
+        // What they said matches what was saved: nothing to fix.
+        let ok = vec![
+            (
+                "Grooming Jobs".to_string(),
+                json!({"client": "Ortizes", "price": 55, "status": "Unpaid"}),
+            ),
+            (
+                "Grooming Jobs".to_string(),
+                json!({"client": "Sam Reed", "price": 100, "status": "Paid"}),
+            ),
+        ];
+        assert!(payment_contradicts(
+            "Luna for the Ortizes $55, they'll pay Friday. Sam Reed $100 Venmo.",
+            &ok
+        )
+        .is_empty());
+        assert!(payment_contradicts(
+            "I paid Theo $54 cash.",
+            &[(
+                "Theo's Pay".to_string(),
+                json!({"helper":"Theo","hours":3,"paid":true})
+            )]
+        )
+        .is_empty());
     }
 
     #[test]

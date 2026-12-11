@@ -98,12 +98,13 @@ const MODULES: Record<string, unknown> = {
   "@kestrel/widget-sdk": sdk,
 };
 
-/** Every SDK helper is in scope even when a widget forgot to import it ("daysUntil is not defined"
- *  broke home-screen boxes); the widget's own code runs in an inner scope so it can still redeclare them. */
+/** Every SDK helper and React itself are in scope even when a widget forgot to import them
+ *  ("daysUntil is not defined" broke home-screen boxes; "React is not defined", review 141); the widget's own code runs in an inner scope so it can still redeclare them. */
 const PRELUDE = `const {${Object.keys(sdk)
   .filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default")
   .join(", ")}} = require("@kestrel/widget-sdk");
-const { useState, useEffect, useMemo, useRef, useCallback } = require("react");`;
+const React = require("react");
+const { useState, useEffect, useMemo, useRef, useCallback } = React;`;
 
 type Loaded = (require: (m: string) => unknown, exports: Record<string, unknown>, module: { exports: Record<string, unknown> }) => void;
 
