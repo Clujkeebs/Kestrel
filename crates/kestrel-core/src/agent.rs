@@ -3450,6 +3450,127 @@ fn profit_skips_costs(store: &crate::realms::RealmStore, source: &str) -> Option
     ))
 }
 
+/// Fixed monthly costs they told Kestrel about ("the scheduling app is $45/month"), as
+/// (amount, the sentence it came from). Money coming in ("they pay me $200 a month") isn't one.
+fn monthly_costs(texts: &[String]) -> Vec<(f64, String)> {
+    let mut out: Vec<(f64, String)> = Vec::new();
+    for t in texts {
+        for sentence in t.split(['.', '\n', ';', '!', '?']) {
+            let low = sentence.to_lowercase().replace('\u{2019}', "'");
+            let costly = [
+                "subscription",
+                "fee",
+                "insurance",
+                "rent",
+                "app ",
+                "app,",
+                "software",
+                "plan",
+                "i pay",
+                "costs me",
+                "cost me",
+                "license",
+                "phone",
+                "storage",
+                "lease",
+            ]
+            .iter()
+            .any(|w| low.contains(w));
+            let income = [
+                "pays me",
+                "pay me",
+                "charge",
+                " rate",
+                "earn",
+                "they pay",
+                "parents pay",
+                "client",
+                "retainer",
+                "bill them",
+                "invoice",
+            ]
+            .iter()
+            .any(|w| low.contains(w));
+            if !costly || income {
+                continue;
+            }
+            let b = low.as_bytes();
+            let mut i = 0;
+            while let Some(at) = low[i..].find('$').map(|k| k + i) {
+                let mut j = at + 1;
+                while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.' || b[j] == b',') {
+                    j += 1;
+                }
+                let num: String = low[at + 1..j].chars().filter(|c| *c != ',').collect();
+                let rest = low[j..].trim_start();
+                let monthly = [
+                    "/month",
+                    "/mo",
+                    "a month",
+                    "per month",
+                    "monthly",
+                    "each month",
+                    "every month",
+                ]
+                .iter()
+                .any(|w| rest.starts_with(w));
+                if let (true, Ok(n)) = (monthly, num.trim_end_matches('.').parse::<f64>()) {
+                    if n > 0.0 && !out.iter().any(|(m, _)| (*m - n).abs() < 0.005) {
+                        out.push((n, sentence.trim().to_string()));
+                    }
+                }
+                i = j.max(at + 1);
+            }
+        }
+    }
+    out
+}
+
+/// A weekly or monthly Profit that leaves out a fixed monthly cost they named (review 142: the
+/// $45/month scheduling app never came off "Profit this week").
+fn profit_skips_monthly_cost(source: &str, costs: &[(f64, String)]) -> Option<String> {
+    let low = source.to_lowercase();
+    if !low.contains("profit") {
+        return None;
+    }
+    let weekly = low.contains("week");
+    let fmt = |n: f64| {
+        let s = format!("{n:.2}");
+        s.trim_end_matches(".00").to_string()
+    };
+    let missed: Vec<&(f64, String)> = costs
+        .iter()
+        .filter(|(n, _)| {
+            let share = n * 12.0 / 52.0;
+            let marks = [
+                fmt(*n),
+                format!("{n:.2}"),
+                fmt(share),
+                format!("{share:.2}"),
+            ];
+            !marks.iter().any(|m| {
+                let at = |k: usize| {
+                    let before = low[..k].chars().last();
+                    let after = low[k + m.len()..].chars().next();
+                    !before.is_some_and(|c| c.is_ascii_digit())
+                        && !after.is_some_and(|c| c.is_ascii_digit())
+                };
+                low.match_indices(m.as_str()).any(|(k, _)| at(k))
+            })
+        })
+        .collect();
+    let (n, said) = missed.first()?;
+    let share = n * 12.0 / 52.0;
+    Some(format!(
+        "Not saved: they told you \"{said}\" — a cost every month, and this Profit never takes it off. {} Put it in the formula and show it on its own line, so Profit = money in − costs − that share.",
+        if weekly {
+            format!("A week's share is ${share:.2} (${} × 12 ÷ 52).", fmt(*n))
+        } else {
+            format!("Take the ${} off each month.", fmt(*n))
+        }
+    ))
+}
+
 /// A widget reading an app's rows by names the app doesn't have shows empty rows with no
 /// error (`w.couple` where the app saved `names`). Returns why, with the real field names.
 /// A widget showing "To buy" or "Owed" by counting an app's rows itself, when the app already
@@ -7683,6 +7804,25 @@ async fn execute(
                 }
                 if let Some(why) = profit_skips_costs(&store, &source) {
                     return Err(why);
+                }
+                if let Some(realm) = ctx.memory.as_ref().map(|m| m.1.clone()) {
+                    let mut said: Vec<String> = store
+                        .memories(&realm)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|m| m.content)
+                        .collect();
+                    said.extend(
+                        store
+                            .messages(&realm, 80)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|m| m.role == "user")
+                            .map(|m| m.content),
+                    );
+                    if let Some(why) = profit_skips_monthly_cost(&source, &monthly_costs(&said)) {
+                        return Err(why);
+                    }
                 }
                 store
                     .apply_widget(
@@ -16331,6 +16471,32 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
             make_costs_app(&store, "Expenses"),
             Some(("Costs".into(), false))
         );
+    }
+
+    #[test]
+    fn a_profit_widget_takes_off_the_monthly_costs_they_named() {
+        let said = vec![
+            "I'm Dev, a handyman. The scheduling app costs me $45/month. Clients pay me $65 an hour.".to_string(),
+            "My clients pay $200 a month on retainer.".to_string(),
+        ];
+        let costs = monthly_costs(&said);
+        assert_eq!(costs.len(), 1, "{costs:?}");
+        assert!((costs[0].0 - 45.0).abs() < 0.001);
+        let bad = r#"const p = moneyIn(rows, inThisWeek) - mats; <WidgetLabel>Profit this week</WidgetLabel>"#;
+        let why = profit_skips_monthly_cost(bad, &costs).unwrap();
+        assert!(why.contains("$10.38"), "{why}");
+        let good = r#"const app = 45 * 12 / 52; const p = moneyIn(rows, inThisWeek) - mats - app; <WidgetLabel>Profit this week</WidgetLabel>"#;
+        assert!(profit_skips_monthly_cost(good, &costs).is_none());
+        let share = r#"const p = inn - mats - 10.38; // Profit this week"#;
+        assert!(profit_skips_monthly_cost(share, &costs).is_none());
+        let month = r#"const p = moneyIn(rows, inThisMonth) - mats; <WidgetLabel>Profit this month</WidgetLabel>"#;
+        assert!(profit_skips_monthly_cost(month, &costs)
+            .unwrap()
+            .contains("$45 off each month"));
+        assert!(profit_skips_monthly_cost("<WidgetLabel>Taken in</WidgetLabel>", &costs).is_none());
+        // $450 in the source is not the $45.
+        let near = r#"const p = inn - 450; // Profit this week"#;
+        assert!(profit_skips_monthly_cost(near, &costs).is_some());
     }
 
     #[test]
