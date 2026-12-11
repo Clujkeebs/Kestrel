@@ -165,7 +165,7 @@ mod tests {
         let bytes = zip_all(&s, Some(&dir)).unwrap();
         let mut a = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..a.len())
-            .map(|i| a.by_index(i).unwrap().name().to_string())
+            .map(|i| a.by_index(i).unwrap().name().unwrap().to_string())
             .collect();
         assert!(
             names.contains(&"files/Context/About me.md".to_string()),

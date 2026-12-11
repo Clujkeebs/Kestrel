@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "kestrel-shell"
 description = "Kestrel OS desktop host (Tauri v2)"
 version.workspace = true

@@ -13,7 +13,7 @@ use base64::Engine;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -88,7 +88,7 @@ pub fn encrypt(
     let ua_pub = PublicKey::from_sec1_bytes(&ua_pub_bytes).map_err(|e| e.to_string())?;
     let as_pub_bytes = as_secret
         .public_key()
-        .to_encoded_point(false)
+        .to_sec1_point(false)
         .as_bytes()
         .to_vec();
     let shared = p256::ecdh::diffie_hellman(as_secret.to_nonzero_scalar(), ua_pub.as_affine());
@@ -167,7 +167,7 @@ impl Push {
 
     /// The public key browsers subscribe with (`applicationServerKey`), base64url.
     pub fn public_key(&self) -> String {
-        B64.encode(self.key.verifying_key().to_encoded_point(false).as_bytes())
+        B64.encode(self.key.verifying_key().to_sec1_point(false).as_bytes())
     }
 
     fn file(&self, account: &str) -> PathBuf {
@@ -286,7 +286,7 @@ mod tests {
         let ct = &body[21 + idlen..];
         let ua_pub = ua_secret
             .public_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec();
         let shared = p256::ecdh::diffie_hellman(
@@ -320,7 +320,7 @@ mod tests {
         let sub = Subscription {
             endpoint: "https://web.push.apple.com/QGuQyavXutnMH1".into(),
             keys: SubKeys {
-                p256dh: B64.encode(ua.public_key().to_encoded_point(false).as_bytes()),
+                p256dh: B64.encode(ua.public_key().to_sec1_point(false).as_bytes()),
                 auth: B64.encode(auth),
             },
         };

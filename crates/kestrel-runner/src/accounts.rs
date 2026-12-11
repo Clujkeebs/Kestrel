@@ -69,6 +69,9 @@ fn master_identity(dir: &Path) -> Result<age::x25519::Identity, String> {
             .parse::<age::x25519::Identity>()
             .map_err(|e| format!("bad master.key: {e}"));
     }
+    // x25519 on purpose: every server's existing master.key is one, and it must keep parsing.
+    // Moving to age's post-quantum identities needs a re-encrypting key migration first.
+    #[allow(deprecated)]
     let id = age::x25519::Identity::generate();
     crate::write_private(&path, id.to_string().expose_secret())
         .map_err(|e| format!("can't write {}: {e}", path.display()))?;

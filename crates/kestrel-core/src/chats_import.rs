@@ -48,7 +48,13 @@ fn files_in(bytes: &[u8]) -> Result<Vec<(String, Value)>, RealmError> {
         let mut out = Vec::new();
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|_| bad("That zip is damaged."))?;
-            let name = f.name().rsplit('/').next().unwrap_or_default().to_string();
+            let name = f
+                .name()
+                .map_err(|_| bad("That zip is damaged."))?
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string();
             if !matches!(
                 name.as_str(),
                 "conversations.json" | "projects.json" | "memories.json"

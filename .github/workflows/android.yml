@@ -30,7 +30,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          # Robolectric runs SDK 35+ only on Java 21; the app still compiles to Java 17 bytecode.
+          java-version: "21"
 
       - uses: android-actions/setup-android@v3
         with:
