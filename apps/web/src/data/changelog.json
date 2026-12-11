@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "new",
+    "area": "Website",
+    "text": "Full product website with its own server on Railway"
+   },
+   {
+    "kind": "new",
     "area": "Kestrel",
     "text": "Count each lesson once, keep widgets when fixing them, read the app's real key"
    },

@@ -109,7 +109,7 @@ const MAX_EVENT_BYTES: usize = 8 * 1024;
 pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     let bad = || {
         RealmError::Invalid(
-            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\", \"biweekly:fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
+            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\" (once a week: \"days:sun:18:00\"), \"biweekly:fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
         )
     };
     match s.trim() {
@@ -128,9 +128,16 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
         }
         return Ok(Schedule::Every(m));
     }
+    // "weekly:sun:18:00" is what people (and models) write for once a week (review 149: it
+    // was refused and the Sunday reminder ended up every other Friday). Same as "days:".
     let (t, every_other) = match s.trim().strip_prefix("biweekly:") {
         Some(t) => (Some(t), true),
-        None => (s.trim().strip_prefix("days:"), false),
+        None => (
+            s.trim()
+                .strip_prefix("days:")
+                .or_else(|| s.trim().strip_prefix("weekly:")),
+            false,
+        ),
     };
     if let Some(t) = t {
         let (days, time) = t.split_once(':').ok_or_else(bad)?;
@@ -345,6 +352,9 @@ impl RealmStore {
     pub fn save_routine(&self, d: &RoutineDraft) -> Result<Routine, RealmError> {
         let zone = self.zone();
         let mut fixed = d.clone();
+        if let Some(rest) = d.schedule.trim().strip_prefix("weekly:") {
+            fixed.schedule = format!("days:{rest}");
+        }
         fixed.name = crate::realms::plain_text(&d.name);
         fixed.target = crate::realms::plain_text(&d.target);
         let d = &fixed;
@@ -1463,6 +1473,10 @@ mod tests {
             "weekdays at 8:00 AM"
         );
         assert!(parse_schedule("days:funday:09:00").is_err());
+        assert_eq!(
+            parse_schedule("weekly:sun:18:00").unwrap(),
+            parse_schedule("days:sun:18:00").unwrap()
+        );
         assert_eq!(
             parse_schedule("biweekly:fri:17:00").unwrap(),
             Schedule::Biweekly(1 << 4, 17, 0)

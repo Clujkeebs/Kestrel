@@ -6074,6 +6074,43 @@ fn unasked_widget_removal(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> 
     ))
 }
 
+/// A new routine at the very time one of theirs already runs (review 149: "Sunday reminder"
+/// and "Studio reminder", both Sundays 6:00 PM, so Mara got two). Change that one instead,
+/// unless they asked for another.
+fn second_routine_same_time(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "schedule_routine" || ctx.unattended {
+        return None;
+    }
+    let (store, realm) = ctx.memory.as_ref()?;
+    let when = crate::routines::parse_schedule(s(&call.input, "schedule")).ok()?;
+    let low = latest_ask.to_lowercase();
+    if [
+        "another", "second", "separate", "also", "two ", "both", "extra",
+    ]
+    .iter()
+    .any(|w| low.contains(w))
+    {
+        return None;
+    }
+    let name = s(&call.input, "name");
+    let routines = store.routines(Some(realm)).unwrap_or_default();
+    if routines
+        .iter()
+        .any(|r| crate::tasks::same_task(&r.name, name))
+    {
+        return None;
+    }
+    let twin = routines
+        .iter()
+        .find(|r| crate::routines::parse_schedule(&r.schedule).ok() == Some(when))?;
+    Some(format!(
+        "Not scheduled: their routine \"{}\" already runs then ({}). Change that one — call schedule_routine with name \"{}\" and the new instructions — so they get one reminder, not two.",
+        twin.name,
+        crate::routines::describe_schedule(&twin.schedule),
+        twin.name
+    ))
+}
+
 /// A row changed for someone their message never mentions, while it names other people in
 /// that app (review 148: "Tue: Ben renewed" also moved Ava's sessions used from 7 to 8), or a
 /// count raised a second time in one reply (Thursday's one lesson for Ava went 8, then 9).
@@ -6128,6 +6165,111 @@ fn update_unasked(
         "Not saved: their message is about {first}{} and doesn't mention {name}. {name}'s row already has the earlier messages in it — leave it as it is.",
         if named.len() > 1 { " and others" } else { "" }
     ))
+}
+
+/// A price or a date changed although their message gives no new one (review 149: Hugo's
+/// one $50 lesson had its price set to $450, so he "owed" $400; row dates were moved to Dec 1
+/// so the weekly total came out lower). The new value must be in what they said.
+fn unasked_value_change(
+    ask: &str,
+    name: &str,
+    changes: &serde_json::Map<String, Value>,
+    stored: &serde_json::Map<String, Value>,
+    today: Option<chrono::NaiveDate>,
+) -> Option<String> {
+    use chrono::Datelike;
+    let low = ask.to_lowercase();
+    let num = |v: &Value| match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(t) => t
+            .trim()
+            .trim_start_matches('$')
+            .replace(',', "")
+            .parse()
+            .ok(),
+        _ => None,
+    };
+    let said_numbers: Vec<f64> = low
+        .replace(',', "")
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(|w| w.trim_matches('.').parse::<f64>().ok())
+        .collect();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).collect();
+    let who = if name.trim().is_empty() {
+        "this row".to_string()
+    } else {
+        format!("{name}'s")
+    };
+    for (k, v) in changes {
+        let key = k.to_lowercase();
+        let old = stored.get(k);
+        let price = ["price", "rate", "fee", "cost"]
+            .iter()
+            .any(|w| key.contains(w));
+        if price {
+            let (Some(new), Some(was)) = (num(v), old.and_then(num)) else {
+                continue;
+            };
+            if was != 0.0
+                && (new - was).abs() > 0.001
+                && !said_numbers.iter().any(|n| (n - new).abs() < 0.001)
+            {
+                return Some(format!(
+                    "Not saved: their message gives no new {k} for {}, so it stays {was}. Never change a price to make an amount owed come out — record what happened (a lesson, a payment) instead.",
+                    name.trim()
+                ));
+            }
+            continue;
+        }
+        let dated = key.contains("date")
+            || key.ends_with("_on")
+            || k.ends_with("On")
+            || key == "day"
+            || key == "when";
+        if !dated {
+            continue;
+        }
+        let Some(was) = old.and_then(Value::as_str).filter(|t| !t.trim().is_empty()) else {
+            continue;
+        };
+        let Some(new_s) = v.as_str() else { continue };
+        if new_s.trim() == was.trim() {
+            continue;
+        }
+        let Ok(d) = chrono::NaiveDate::parse_from_str(new_s.get(..10).unwrap_or(new_s), "%Y-%m-%d")
+        else {
+            continue;
+        };
+        const MONTHS: [&str; 12] = [
+            "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+        ];
+        const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+        let month = MONTHS[d.month0() as usize];
+        let weekday = DAYS[d.weekday().num_days_from_monday() as usize];
+        let day_n = d.day().to_string();
+        let has_day_number = words.iter().any(|w| {
+            w.trim_end_matches(|c: char| c.is_alphabetic()) == day_n
+                && w.chars().next().is_some_and(|c| c.is_ascii_digit())
+        });
+        let said = low.contains(&d.format("%Y-%m-%d").to_string())
+            || low.contains(&format!("{}/{}", d.month(), d.day()))
+            || (has_day_number && words.iter().any(|w| w.starts_with(month)))
+            || words.iter().any(|w| {
+                w.starts_with(weekday)
+                    && (w.len() == 3
+                        || w.ends_with("day")
+                        || ["tues", "weds", "thur", "thurs"].contains(w))
+            })
+            || (today == Some(d) && (low.contains("today") || low.contains("tonight")))
+            || (today.and_then(|t| t.pred_opt()) == Some(d) && low.contains("yesterday"))
+            || (today.and_then(|t| t.succ_opt()) == Some(d) && low.contains("tomorrow"));
+        if !said {
+            return Some(format!(
+                "Not saved: their message doesn't give {who} {k} as {new_s}, so it stays {was}. A date is when it happened, as they said it — never move one to change a total."
+            ));
+        }
+    }
+    None
 }
 
 /// "2 dozen at $3.50 each" saved as $7 (review 143: the cupcake order went in at 2 × $3.50
@@ -10178,6 +10320,7 @@ pub async fn run(
     let mut task_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
+    let mut value_checked = false;
     let mut sum_checked = false;
     let mut quote_checked = false;
     // A widget whose total disagrees with its app after this reply changed the app's data
@@ -10400,6 +10543,29 @@ pub async fn run(
                 );
                 // Said once per reply (review 117: the same line four times).
                 if !ctx.unattended && !text.contains("_Not saved: nothing was written") {
+                    events.text(&note);
+                    text.push_str(&note);
+                }
+            }
+            // "Updated Ella — lessons used 1" while her row still says 0 (review 149: three
+            // people were reported updated and weren't). Checked against the saved rows.
+            let wrong_values = ctx
+                .memory
+                .as_ref()
+                .filter(|_| !only_asks(&latest_ask))
+                .map(|(store, _)| unsaved_values(&turn.text, store))
+                .unwrap_or_default();
+            if !wrong_values.is_empty() {
+                if !value_checked && step + 1 < MAX_STEPS {
+                    value_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] Your reply says {} — the saved data doesn't. Save it now with update_app_item (read_app first for the row id and field keys) if their message asked for it, otherwise say plainly what is saved.", wrong_values.join("; ")),
+                    ));
+                    continue;
+                }
+                let note = format!("\n\n_Check: {}._", wrong_values.join("; "));
+                if !ctx.unattended && !text.contains(&note) {
                     events.text(&note);
                     text.push_str(&note);
                 }
@@ -10854,7 +11020,9 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) = unasked_widget_removal(call, &latest_ask, ctx) {
+            if let Some(why) = unasked_widget_removal(call, &latest_ask, ctx)
+                .or_else(|| second_routine_same_time(call, &latest_ask, ctx))
+            {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -10931,6 +11099,15 @@ pub async fn run(
                         let name = entry_name(&row).unwrap_or_default();
                         if let Some(why) =
                             update_unasked(&latest_ask, &name, changes, &row, &others, &earlier)
+                                .or_else(|| {
+                                    unasked_value_change(
+                                        &latest_ask,
+                                        &name,
+                                        changes,
+                                        &row,
+                                        ctx.today,
+                                    )
+                                })
                         {
                             results.push((call.id.clone(), why, true));
                             continue;
@@ -12587,6 +12764,144 @@ fn name_the_app(calls: &mut [ToolCall], store: &crate::realms::RealmStore) {
             obj.insert("app".into(), Value::String(name));
         }
     }
+}
+
+/// Lines that say a row was changed to a number ("Updated Ella — lessons used 1") while the
+/// saved row holds another. Returns "Ella's lessons used is 0, not 1" for each.
+fn unsaved_values(text: &str, store: &crate::realms::RealmStore) -> Vec<String> {
+    let mut rows: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
+    for app in store.apps().unwrap_or_default() {
+        for (k, v) in store.app_data(&app.name).unwrap_or_default() {
+            if k.starts_with("__") {
+                continue;
+            }
+            if let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&v) {
+                for r in list {
+                    if let Some(o) = r.as_object() {
+                        if let Some(n) = entry_name(o) {
+                            rows.push((n, o.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    unsaved_values_in(text, &rows)
+}
+
+fn unsaved_values_in(text: &str, rows: &[(String, serde_json::Map<String, Value>)]) -> Vec<String> {
+    let phrase = |k: &str| -> String {
+        let mut out = String::new();
+        let mut prev_lower = false;
+        for c in k.chars() {
+            if c == '_' || c == '-' || c == ' ' {
+                out.push(' ');
+                prev_lower = false;
+            } else if c.is_uppercase() && prev_lower {
+                out.push(' ');
+                out.extend(c.to_lowercase());
+                prev_lower = false;
+            } else {
+                out.extend(c.to_lowercase());
+                prev_lower = c.is_lowercase() || c.is_ascii_digit();
+            }
+        }
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let num = |v: &Value| match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(t) => t
+            .trim()
+            .trim_start_matches('$')
+            .replace(',', "")
+            .parse()
+            .ok(),
+        _ => None,
+    };
+    let fmt = |n: f64| {
+        if n.fract() == 0.0 {
+            format!("{}", n as i64)
+        } else {
+            format!("{n}")
+        }
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let low = line.to_lowercase();
+        let claim = [
+            "updated", "marked", "recorded", "logged", "set ", "changed", "now ",
+        ]
+        .iter()
+        .any(|v| low.contains(v));
+        if !claim
+            || low.contains('?')
+            || ["not ", "n't", "would ", "will "]
+                .iter()
+                .any(|n| low.contains(n))
+        {
+            continue;
+        }
+        let words: Vec<&str> = low
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let named: Vec<&(String, serde_json::Map<String, Value>)> = rows
+            .iter()
+            .filter(|(n, _)| {
+                let first = n.split_whitespace().next().unwrap_or("").to_lowercase();
+                first.chars().count() >= 3 && words.contains(&first.as_str())
+            })
+            .collect();
+        let Some((name, _)) = named.first() else {
+            continue;
+        };
+        let same: Vec<_> = named.iter().filter(|(n, _)| n == name).collect();
+        let Some((_, first_row)) = same.first() else {
+            continue;
+        };
+        for (k, v) in first_row.iter() {
+            if num(v).is_none() {
+                continue;
+            }
+            let p = phrase(k);
+            // "paid $450" is this payment, not the row's running figure.
+            if p.len() < 4 || ["paid", "amount"].iter().any(|w| p.contains(w)) {
+                continue;
+            }
+            let Some(at) = low.find(&p) else { continue };
+            let rest = &low[at + p.len()..];
+            let rest = rest.split([',', ';', '(', '|']).next().unwrap_or("");
+            // "lessons used 7 → 8" / "to 8": the last number is the new value.
+            let claimed = rest
+                .split_whitespace()
+                .take(5)
+                .take_while(|w| {
+                    !["of", "out", "left", "remaining", "and", "for", "—", "-"].contains(w)
+                })
+                .map(|w| w.trim_matches(|c: char| !(c.is_ascii_digit() || c == '.' || c == '$')))
+                .filter_map(|w| {
+                    w.trim_start_matches('$')
+                        .replace(',', "")
+                        .parse::<f64>()
+                        .ok()
+                })
+                .last();
+            let Some(claimed) = claimed else { continue };
+            // Any row of that name holding the claimed value backs the line.
+            let held: Vec<f64> = same
+                .iter()
+                .filter_map(|(_, r)| r.get(k).and_then(num))
+                .collect();
+            if held.is_empty() || held.iter().any(|h| (h - claimed).abs() < 0.001) {
+                continue;
+            }
+            let msg = format!("{name}'s {p} is {}, not {}", fmt(held[0]), fmt(claimed));
+            if !out.contains(&msg) {
+                out.push(msg);
+            }
+        }
+    }
+    out
 }
 
 fn unbacked_app_claims(
@@ -17358,6 +17673,101 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         );
         // "Yes, fix it" names nobody: allowed.
         assert!(update_unasked("yes, fix it", "Ava", &ch, &row, &others, &[]).is_none());
+    }
+
+    #[test]
+    fn a_price_or_date_changes_only_when_they_give_one() {
+        let row = json!({"student": "Hugo", "price": 50, "date": "2026-12-09"})
+            .as_object()
+            .unwrap()
+            .clone();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11);
+        let ask = "Wed Dec 9: Hugo had a single lesson, paid $50 cash.";
+        // Review 149: Hugo's price went to $450, so he "owed" $400.
+        let ch = json!({"price": 450}).as_object().unwrap().clone();
+        assert!(unasked_value_change(ask, "Hugo", &ch, &row, today).is_some());
+        let ch = json!({"price": 450}).as_object().unwrap().clone();
+        assert!(
+            unasked_value_change("Hugo's rate is now $450 a pack", "Hugo", &ch, &row, today)
+                .is_none()
+        );
+        // His Dec 9 lesson moved to Dec 1 to bring the week's total down.
+        let ch = json!({"date": "2026-12-01"}).as_object().unwrap().clone();
+        let why = unasked_value_change(ask, "Hugo", &ch, &row, today).unwrap();
+        assert!(why.contains("2026-12-09"), "{why}");
+        let ch = json!({"date": "2026-12-10"}).as_object().unwrap().clone();
+        assert!(
+            unasked_value_change("Thursday: Hugo came back", "Hugo", &ch, &row, today).is_none()
+        );
+        assert!(
+            unasked_value_change("Hugo's lesson was yesterday", "Hugo", &ch, &row, today).is_none()
+        );
+        assert!(unasked_value_change("move Hugo to Dec 10", "Hugo", &ch, &row, today).is_none());
+    }
+
+    #[test]
+    fn a_claimed_value_must_be_saved() {
+        let rows: Vec<(String, serde_json::Map<String, Value>)> = vec![
+            (
+                "Ella".into(),
+                json!({"student": "Ella", "lessonsUsed": 0, "paid": 50})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            (
+                "Ava".into(),
+                json!({"student": "Ava", "lessonsUsed": 8})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        ];
+        let said = "Updated Ella — lessons used 1.";
+        assert_eq!(
+            unsaved_values_in(said, &rows),
+            ["Ella's lessons used is 0, not 1"]
+        );
+        assert!(unsaved_values_in("Updated Ava: lessons used 7 → 8", &rows).is_empty());
+        assert!(unsaved_values_in("Updated Ava — lessons used 8 of 10, 2 left", &rows).is_empty());
+        assert!(unsaved_values_in("Recorded Ella paid $450", &rows).is_empty());
+        assert!(unsaved_values_in("Should I set Ella's lessons used to 1?", &rows).is_empty());
+    }
+
+    #[test]
+    fn one_reminder_per_time_slot() {
+        let (c, _) = ctx(Autonomy::AskRisky);
+        let (store, realm) = c.memory.clone().unwrap();
+        store
+            .save_routine(&crate::routines::RoutineDraft {
+                id: None,
+                realm_id: realm.clone(),
+                name: "Sunday reminder".into(),
+                kind: "prompt".into(),
+                target: "List next week's lessons".into(),
+                inputs: Default::default(),
+                schedule: "weekly:sun:18:00".into(),
+                runner: "desktop".into(),
+                enabled: true,
+                provider: "anthropic".into(),
+                model: "m".into(),
+            })
+            .unwrap();
+        assert!(store.routines(Some(&realm)).unwrap()[0]
+            .schedule
+            .starts_with("days:"));
+        let twin = call(
+            "schedule_routine",
+            json!({"name": "Studio reminder", "kind": "prompt", "target": "Remind me of the week", "schedule": "days:sun:18:00"}),
+        );
+        let why = second_routine_same_time(&twin, "remind me sunday at 6pm", &c).unwrap();
+        assert!(why.contains("Sunday reminder"), "{why}");
+        assert!(second_routine_same_time(&twin, "add another reminder sunday 6pm", &c).is_none());
+        let same = call(
+            "schedule_routine",
+            json!({"name": "Sunday reminder", "kind": "prompt", "target": "x", "schedule": "days:sun:18:00"}),
+        );
+        assert!(second_routine_same_time(&same, "change it", &c).is_none());
     }
 
     #[test]
