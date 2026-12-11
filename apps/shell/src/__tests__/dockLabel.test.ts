@@ -18,3 +18,10 @@ describe("shortLabel capitals", () => {
     expect(shortLabel("Candle orders", ["Candle orders", "Candle costs"])).toBe("Orders");
   });
 });
+
+describe("shortLabel filler words", () => {
+  it("skips words that say nothing on their own (review 139)", () => {
+    expect(shortLabel("What I Owe Kai", ["What I Owe Kai", "Dog Walks"])).toBe("Owe Kai");
+    expect(shortLabel("My Client Payments", ["My Client Payments"])).toBe("Client");
+  });
+});

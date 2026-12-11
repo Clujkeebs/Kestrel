@@ -4064,7 +4064,14 @@ fn is_narration(sentence: &str) -> bool {
     if t.starts_with("let me know") {
         return false;
     }
-    const START: [&str; 16] = [
+    const START: [&str; 23] = [
+        "but i need to ",
+        "so i need to ",
+        "hmm",
+        "wait,",
+        "i should ",
+        "maybe i should",
+        "okay, so ",
         "let me ",
         "first let me ",
         "first, let me ",
@@ -4135,6 +4142,25 @@ fn is_narration(sentence: &str) -> bool {
         "widget had an error",
         "needs '",
         "instead of '",
+        // Review 139: a whole reply of its own thinking, quoting its instructions ("Do the work
+        // with your tools; don't tell the operator…", "I should probably call the tool. But I
+        // need to produce the call. I'll do:").
+        "the operator",
+        "operator said",
+        "operator wants",
+        "the user said",
+        "the user wants",
+        "the user asked",
+        "the user is ",
+        "the user's ",
+        "system prompt",
+        "my instructions",
+        "kestrel system",
+        "i should probably",
+        "produce the call",
+        "call the tool",
+        "i'll do:",
+        "with your tools",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -15307,6 +15333,18 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             0
         );
         assert_eq!(listed_amounts("How much did I make, over $100?"), 0);
+    }
+
+    #[test]
+    fn its_own_thinking_never_reaches_the_reply() {
+        let leaked = "Do the work with your tools; don't tell the operator to do it. The operator said Kai walked Biscuit. I should probably call the tool. But I need to produce the call. I'll do: add the walk. Added Biscuit's 60-min walk on Tue Dec 8 (Kai).";
+        assert_eq!(
+            super::without_narration(leaked).trim(),
+            "Added Biscuit's 60-min walk on Tue Dec 8 (Kai)."
+        );
+        // Plain answers stay.
+        let fine = "Hana paid $105 for the week, so she owes nothing. Tess owes $20.";
+        assert_eq!(super::without_narration(fine), fine);
     }
 
     #[test]
