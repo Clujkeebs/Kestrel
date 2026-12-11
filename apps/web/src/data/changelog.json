@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Costs add to the fixed share, setup notes don't block later costs (review 152)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Money in and out that match the app (review 151)"
    },
    {

@@ -10456,6 +10456,7 @@ pub async fn run(
     let reply_started = crate::realms::now_ms();
     let mut rebuild_checked = false;
     let mut routine_checked = false;
+    let mut blank_retried = false;
     let mut blocked_checked = false;
     // Widget changes this turn: whether one saved, and why the last refused one was refused.
     let mut widget_saved = false;
@@ -10479,7 +10480,14 @@ pub async fn run(
         model = crate::Provider::KILO_FREE_TOOL_MODEL.to_string();
     }
     let mut failed_steps = 0usize;
-    for step in 0..MAX_STEPS {
+    // A build of the plan they approved (apps, widgets, routines, samples) runs to the end:
+    // 30 steps paused review 153's setup halfway, and the routine was never made.
+    let max_steps = if approved_plan.is_empty() {
+        MAX_STEPS
+    } else {
+        MAX_STEPS * 2
+    };
+    for step in 0..max_steps {
         if step > 0 && !text.is_empty() && !text.ends_with("\n\n") {
             text.push_str("\n\n");
             events.text("\n\n");
@@ -10551,7 +10559,7 @@ pub async fn run(
         // "Build it?" and nothing else: they'd be asked to approve a plan they never saw. Held
         // back, and the plan is asked for first (once).
         let hold_bare = !build_checked
-            && step + 1 < MAX_STEPS
+            && step + 1 < max_steps
             && matches!(&turn, Ok(t) if t.0.calls.is_empty() && bare_build_question(&t.0.text));
         if !rest.is_empty() && !hold_bare {
             events.text(&rest);
@@ -10621,6 +10629,22 @@ pub async fn run(
         ));
         messages.push(turn.assistant);
         if turn.calls.is_empty() {
+            // Nothing at all came back (review 153: "Bought shampoo at PetSmart" got a blank
+            // reply and nothing saved). Asked once more before they see an empty bubble.
+            if turn.text.trim().is_empty()
+                && text.trim().is_empty()
+                && !blank_retried
+                && step + 1 < max_steps
+            {
+                blank_retried = true;
+                // An empty assistant message is refused by some providers: drop it.
+                messages.pop();
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] Your reply was empty. Answer their last message now: save what they told you with the tools, then report it in a line or two.",
+                ));
+                continue;
+            }
             // "Owed: $210 — Cleo $110, Ben $50, Dan $50, Eve $80" (review 86): a total that
             // isn't what its own list adds up to. Sent back once to fix the sum.
             if !sum_checked {
@@ -10655,7 +10679,7 @@ pub async fn run(
                 .map(|(store, _)| unbacked_app_claims(&text, store, &wrote_apps))
                 .unwrap_or_default();
             if !unbacked.is_empty() {
-                if !claim_checked && step + 1 < MAX_STEPS {
+                if !claim_checked && step + 1 < max_steps {
                     claim_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10682,7 +10706,7 @@ pub async fn run(
                 .map(|(store, _)| unsaved_values(&turn.text, store))
                 .unwrap_or_default();
             if !wrong_values.is_empty() {
-                if !value_checked && step + 1 < MAX_STEPS {
+                if !value_checked && step + 1 < max_steps {
                     value_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10715,8 +10739,10 @@ pub async fn run(
                     unbacked_routines(&turn.text, &names)
                 })
                 .unwrap_or_default();
-            if !no_routine.is_empty() {
-                if !routine_checked && step + 1 < MAX_STEPS {
+            // A plan asking "Build it?" lists routines to make, not ones it made (review 153:
+            // the plan showed twice, each copy ending "Not set up").
+            if !no_routine.is_empty() && !ends_asking_build(&turn.text) {
+                if !routine_checked && step + 1 < max_steps {
                     routine_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10735,7 +10761,7 @@ pub async fn run(
                     .iter()
                     .any(|c| c == "create_widget" || c == "create_app")
             {
-                if !rebuild_checked && step + 1 < MAX_STEPS {
+                if !rebuild_checked && step + 1 < max_steps {
                     rebuild_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10764,7 +10790,7 @@ pub async fn run(
                     )
                 })
                 && !blocked_checked
-                && step + 1 < MAX_STEPS
+                && step + 1 < max_steps
             {
                 blocked_checked = true;
                 messages.push(text_message(
@@ -10774,7 +10800,7 @@ pub async fn run(
                 continue;
             }
             let sums = bad_sums(&turn.text);
-            if !sums.is_empty() && !sums_checked && step + 1 < MAX_STEPS {
+            if !sums.is_empty() && !sums_checked && step + 1 < max_steps {
                 sums_checked = true;
                 messages.push(text_message(
                     "user",
@@ -10795,7 +10821,7 @@ pub async fn run(
                     .map(|(l, said, real)| format!("{l} shows {real}, not {said}"))
                     .collect::<Vec<_>>()
                     .join("; ");
-                if !quote_checked && step + 1 < MAX_STEPS {
+                if !quote_checked && step + 1 < max_steps {
                     quote_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10812,7 +10838,7 @@ pub async fn run(
             // "The Sessions app didn't save" after a later step saved it (review 97): the
             // reply's last word must be what's there now.
             let stale = stale_failures(&turn.text, &wrote_apps);
-            if !stale.is_empty() && !stale_checked && step + 1 < MAX_STEPS {
+            if !stale.is_empty() && !stale_checked && step + 1 < max_steps {
                 stale_checked = true;
                 messages.push(text_message(
                     "user",
@@ -10822,7 +10848,7 @@ pub async fn run(
             }
             // A widget built or changed in this reply that still draws nothing (review 95: both
             // home widgets blank after setup): sent back once to fix it before the reply ends.
-            if !blank_checked && !ctx.unattended && step + 1 < MAX_STEPS {
+            if !blank_checked && !ctx.unattended && step + 1 < max_steps {
                 if let Some((store, _)) = &ctx.memory {
                     let blank: Vec<String> = widgets_touched
                         .iter()
@@ -10843,7 +10869,7 @@ pub async fn run(
                     }
                 }
             }
-            if !widgets_checked && !ctx.unattended && step + 1 < MAX_STEPS && !wrote_apps.is_empty()
+            if !widgets_checked && !ctx.unattended && step + 1 < max_steps && !wrote_apps.is_empty()
             {
                 widgets_checked = true;
                 if let Some((store, _)) = ctx
@@ -10869,7 +10895,7 @@ pub async fn run(
                 && !called.iter().any(|c| c == "add_task")
                 && all_specs.iter().any(|t| t.name == "add_task")
             {
-                if !task_checked && step + 1 < MAX_STEPS {
+                if !task_checked && step + 1 < max_steps {
                     task_checked = true;
                     messages.push(text_message(
                         "user",
@@ -10886,7 +10912,7 @@ pub async fn run(
             if !did_tools
                 && !nudged
                 && !specs.is_empty()
-                && step + 1 < MAX_STEPS
+                && step + 1 < max_steps
                 && stops_midway(&turn.text)
                 && turn.text.trim().len() < 400
             {
@@ -10952,7 +10978,7 @@ pub async fn run(
             // They answered "Build it?" with a change and got the same plan back, word for
             // word (review 116: "also show me which dogs I haven't walked this week").
             if !revise_checked
-                && step + 1 < MAX_STEPS
+                && step + 1 < max_steps
                 && !crate::context::is_go_ahead(&latest_ask)
                 && !latest_ask.to_lowercase().contains("build it")
                 && same_plan(&asked_plan, &turn.text)
@@ -11034,7 +11060,7 @@ pub async fn run(
             // it back once to fix the call; if it still claims it, tell them the truth.
             if !widget_saved && claims_widget_changed(&turn.text) {
                 if let Some(why) = &widget_refused {
-                    if !widget_checked && step + 1 < MAX_STEPS {
+                    if !widget_checked && step + 1 < max_steps {
                         widget_checked = true;
                         messages.push(text_message(
                             "user",
@@ -11048,7 +11074,7 @@ pub async fn run(
                 }
             }
             let stalled = kept_going > 0 && called.len() == calls_at_sendback;
-            if unfinished && !stalled && kept_going < 3 && step + 1 < MAX_STEPS {
+            if unfinished && !stalled && kept_going < 3 && step + 1 < max_steps {
                 kept_going += 1;
                 calls_at_sendback = called.len();
                 let mut missing: Vec<String> = crate::context::missing_work(&latest_ask, &called)
@@ -11833,7 +11859,7 @@ pub async fn run(
         messages.extend(tool_results(p, &results, &names));
     }
     let note =
-        format!("\n\n_Paused after {MAX_STEPS} tool steps. Say \"continue\" to keep going._");
+        format!("\n\n_Paused after {max_steps} tool steps. Say \"continue\" to keep going._");
     events.text(&note);
     text.push_str(&note);
     Ok((text, total))
