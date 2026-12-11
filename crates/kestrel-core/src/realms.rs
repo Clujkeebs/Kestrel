@@ -778,6 +778,25 @@ impl RealmStore {
     }
 
     /// The newest `limit` messages of one realm, oldest first.
+    /// A chat whose last reply stopped at the step limit ("Paused after 30 tool steps"): a
+    /// setup that built a few apps and then paused isn't finished (review 143: after a reload
+    /// the setup guide and its "Keep going" were gone).
+    pub fn build_paused(&self) -> Result<bool, RealmError> {
+        for realm in self.list()? {
+            if let Some(last) = self
+                .messages(&realm.id, 1)?
+                .into_iter()
+                .last()
+                .filter(|m| m.role == "assistant")
+            {
+                if last.content.contains("Paused after") && last.content.contains("tool steps") {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn messages(&self, realm_id: &str, limit: u32) -> Result<Vec<StoredMessage>, RealmError> {
         let db = self.db();
         let mut st = db.prepare(
@@ -1027,6 +1046,36 @@ mod tests {
             "{}",
             h[1].content
         );
+    }
+
+    #[test]
+    fn a_build_that_stopped_partway_is_not_finished() {
+        let s = RealmStore::in_memory().unwrap();
+        let realm = s.list().unwrap()[0].id.clone();
+        let reply = |s: &RealmStore, t: &str| {
+            s.append_reply(
+                &realm,
+                Reply {
+                    content: t,
+                    provider: "kilo",
+                    model: "m",
+                    status: "done",
+                    error: None,
+                    usage: None,
+                },
+            )
+            .unwrap();
+        };
+        assert!(!s.build_paused().unwrap());
+        s.append_user(&realm, "build my setup").unwrap();
+        reply(
+            &s,
+            "Built Orders.\n\n_Paused after 30 tool steps. Say \"continue\" to keep going._",
+        );
+        assert!(s.build_paused().unwrap());
+        s.append_user(&realm, "continue").unwrap();
+        reply(&s, "Built the rest.");
+        assert!(!s.build_paused().unwrap());
     }
 
     #[test]

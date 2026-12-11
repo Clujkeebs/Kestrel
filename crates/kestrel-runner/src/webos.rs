@@ -1406,7 +1406,8 @@ impl UserOs {
                 let done = match r.setting("onboarding.done")?.as_deref() {
                     Some("1") => true,
                     Some("0") => false,
-                    _ => !r.routines(None)?.is_empty() || !r.apps()?.is_empty(),
+                    // A build that stopped partway isn't set up yet: the guide offers "Keep going".
+                    _ => (!r.routines(None)?.is_empty() || !r.apps()?.is_empty()) && !r.build_paused()?,
                 };
                 Ok(json!({ "done": done }))
             }),
