@@ -120,8 +120,10 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     if let Some(m) = s.strip_prefix("every:") {
         let m: i64 = m.trim().parse().map_err(|_| bad())?;
         if !(MIN_EVERY_MINUTES..=60 * 24 * 7).contains(&m) {
+            // "every:7" was meant as weekly (review 145): nothing was scheduled, and the reply
+            // said it was. Say what the number means and what to send instead.
             return Err(RealmError::Invalid(format!(
-                "Routines run at most every {MIN_EVERY_MINUTES} minutes."
+                "Not scheduled: every:{m} means every {m} minutes, and routines run at most every {MIN_EVERY_MINUTES} minutes. For once a week use \"days:fri:17:00\" (that weekday and time), for every day \"daily:09:00\", for every other week \"biweekly:fri:17:00\". Call schedule_routine again with one of those; until then nothing is scheduled, so don't say it is."
             )));
         }
         return Ok(Schedule::Every(m));

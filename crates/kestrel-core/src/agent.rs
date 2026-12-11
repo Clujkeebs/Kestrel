@@ -10073,11 +10073,12 @@ pub async fn run(
                     text.push_str(&note);
                 }
             }
-            // "Overdue payments routine scheduled ✓" with no such routine (review 127).
+            // "Overdue payments routine scheduled ✓" with no such routine (review 127), also
+            // after a schedule_routine call that failed (review 145: "every:7" was refused and
+            // the reply still listed "Weekly Sam pay").
             let no_routine = ctx
                 .memory
                 .as_ref()
-                .filter(|_| !called.iter().any(|c| c == "schedule_routine"))
                 .map(|(store, _)| {
                     let names: Vec<String> = store
                         .routines(None)
@@ -10093,7 +10094,7 @@ pub async fn run(
                     routine_checked = true;
                     messages.push(text_message(
                         "user",
-                        &format!("[Kestrel system] Your reply says a routine was set up (\"{}\") but no routine like that exists and schedule_routine wasn't called. Set it up now with schedule_routine if they asked for it, or say plainly it isn't set up.", no_routine[0]),
+                        &format!("[Kestrel system] Your reply says a routine was set up (\"{}\") but no routine like that exists (a schedule_routine call that was refused made nothing). Set it up now with schedule_routine if they asked for it, or say plainly it isn't set up.", no_routine[0]),
                     ));
                     continue;
                 }
