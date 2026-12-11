@@ -789,7 +789,10 @@ impl RealmStore {
                 .last()
                 .filter(|m| m.role == "assistant")
             {
-                if last.content.contains("Paused after") && last.content.contains("tool steps") {
+                // Cut off by a busy model mid-build is just as unfinished (review 145).
+                if (last.content.contains("Paused after") && last.content.contains("tool steps"))
+                    || last.content.contains("reply was cut off")
+                {
                     return Ok(true);
                 }
             }
@@ -1076,6 +1079,9 @@ mod tests {
         s.append_user(&realm, "continue").unwrap();
         reply(&s, "Built the rest.");
         assert!(!s.build_paused().unwrap());
+        s.append_user(&realm, "build the routines").unwrap();
+        reply(&s, "Built Walks.\n\n_The model's reply was cut off (busy). Only the steps listed above happened: anything else this reply mentions was not saved, so send that part again._");
+        assert!(s.build_paused().unwrap());
     }
 
     #[test]

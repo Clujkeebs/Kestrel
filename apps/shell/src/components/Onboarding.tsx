@@ -106,7 +106,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   // The build hit the step limit partway (review 113: "Paused after 30 tool steps", then
   // "Your setup is ready" with no widgets built): offer to keep going, not "ready".
-  const paused = last?.role === "assistant" && /Paused after \d+ tool steps/.test(last.content ?? "");
+  // A busy model cutting the build off is just as unfinished (review 145: "reply was cut off",
+  // then "Your setup is ready" with 1 of 6 steps built).
+  const paused = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

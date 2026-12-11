@@ -580,7 +580,9 @@ export function AiDrawer() {
   const approvals = useChat((s) => s.approvals);
   const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
   const pausedLast =
-    messages.at(-1)?.role === "assistant" && /Paused after \d+ tool steps/.test(messages.at(-1)?.content ?? "") ? messages.at(-1) : null;
+    messages.at(-1)?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(messages.at(-1)?.content ?? "")
+      ? messages.at(-1)
+      : null;
   const { aiProvider, aiModels, setAiModel, autoModel } = useSettings();
   // Auto needs the server (it reads which providers you've connected there).
   const autoOn = autoModel && inServer();

@@ -1691,6 +1691,32 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
                 "Not saved: the \"{label}\" total has a compute, but totals only add up a field (sum) or count rows, so it would show the plain sum instead. Put the formula on a field — {{key:\"…\", label:\"{label}\", type:\"money\", compute:(r)=>…}} in fields — and have the total sum that field."
             ));
         }
+        // "Owed" adding up what was paid on unpaid rows is always $0.00 (review 145:
+        // {label:"Owed this week", sum:"amountPaid", where:{paid:false}}).
+        let l = label.to_lowercase();
+        if [
+            "owed",
+            "owing",
+            "unpaid",
+            "outstanding",
+            "balance",
+            "due",
+            "to collect",
+        ]
+        .iter()
+        .any(|w| l.contains(w))
+            && !owed_by_owner(&l)
+        {
+            if let Some(k) = quoted_after(&d, "sum").filter(|k| {
+                let kl = k.to_lowercase();
+                (kl.contains("paid") || kl.contains("deposit") || kl.contains("received"))
+                    && !kl.contains("unpaid")
+            }) {
+                return Some(format!(
+                    "Not saved: the \"{label}\" total adds up \"{k}\" — what was already paid — so on unpaid rows it's always $0.00. Add a field for what's still owed, {{key:\"owed\", label:\"Owed\", type:\"money\", compute:(r)=>r.paid ? 0 : Math.max(0, (r.price || 0) - (r.{k} || 0))}} (use the app's own price field), and have \"{label}\" sum \"owed\"."
+                ));
+            }
+        }
         // Adding up a field the app doesn't have shows $0.00 forever (review 144: "Owed" summed
         // "balance", and no field was called that).
         if let Some(k) = quoted_after(&d, "sum").filter(|k| !keys.contains(k)) {
@@ -3646,6 +3672,10 @@ export default function Packages() {
         assert!(total_on_missing_field(bad).unwrap().contains("status"));
         let good = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{ label: "Paid", count: true, where: { paid: true } }]} />"#;
         assert!(total_on_missing_field(good).is_none());
+        let paid_as_owed = r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"},{key:"amountPaid",label:"Amount paid",type:"money"}]} totals={[{label:"Owed this week",sum:"amountPaid",where:{paid:false}},{label:"Taken in",sum:"amountPaid"}]} />; }"#;
+        assert!(total_on_missing_field(paid_as_owed)
+            .unwrap()
+            .contains("Owed this week"));
     }
 
     #[test]
