@@ -5818,6 +5818,79 @@ fn payment_contradicts(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
     out
 }
 
+/// Several entries saved from one message, and one is saved as paid though the sentence about
+/// paying names someone else (review 145: "Sam walked Max (Chen) and Pepper (Kim family). The
+/// Chens paid $25 Venmo today." saved Pepper as paid by Venmo).
+fn paid_by_someone_else(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
+    if saved.len() < 2 {
+        return Vec::new();
+    }
+    let low = ask.to_lowercase();
+    let pay_sentences: Vec<&str> = low
+        .split(['.', '!', ';', '\n'])
+        .filter(|s| {
+            ["paid", "pays ", "payed", "settled"]
+                .iter()
+                .any(|w| s.contains(w))
+                && !s.contains("not paid")
+                && !s.contains("unpaid")
+                && !s.contains("haven't paid")
+                && !s.contains("has not")
+                && !s.contains("hasn't")
+                && !s.contains("neither")
+        })
+        .collect();
+    if pay_sentences.is_empty() {
+        return Vec::new();
+    }
+    const SKIP: [&str; 16] = [
+        "venmo", "cash", "card", "zelle", "check", "paypal", "paid", "unpaid", "done", "yes", "no",
+        "the", "and", "family", "min", "walk",
+    ];
+    let mut out = Vec::new();
+    for (app, item) in saved {
+        let Some(o) = item.as_object() else { continue };
+        let paid = o.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            (k.contains("paid") && !k.contains("date") && v.as_bool() == Some(true))
+                || (k.contains("paid")
+                    && !k.contains("date")
+                    && v.as_f64().is_some_and(|n| n > 0.0))
+        });
+        if !paid {
+            continue;
+        }
+        let words: Vec<String> = o
+            .iter()
+            .filter(|(k, _)| {
+                let k = k.to_lowercase();
+                !k.contains("method") && !k.contains("status") && !k.contains("by")
+            })
+            .filter_map(|(_, v)| v.as_str())
+            .flat_map(|t| {
+                t.split(|c: char| !c.is_alphabetic())
+                    .map(|w| w.to_lowercase())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|w| w.len() >= 3 && !SKIP.contains(&w.as_str()))
+            .collect();
+        if words.is_empty() {
+            continue;
+        }
+        if !pay_sentences
+            .iter()
+            .any(|s| words.iter().any(|w| s.contains(w.as_str())))
+        {
+            let name = entry_name(o).unwrap_or_else(|| app.clone());
+            out.push(format!(
+                "{name} in {app} is saved as paid, but they only said \"{}\" — that payment isn't {name}'s: mark {name} unpaid using update_app_item and put the payment on the entry it belongs to",
+                pay_sentences[0].trim()
+            ));
+        }
+    }
+    out
+}
+
 /// "2 dozen at $3.50 each" saved as $7 (review 143: the cupcake order went in at 2 × $3.50
 /// instead of 24 × $3.50 = $84, and every total after it was short).
 fn quantity_total_wrong(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
@@ -10368,6 +10441,7 @@ pub async fn run(
             if did_tools && !called.iter().any(|c| c == "update_app_item") {
                 plan_left.extend(payment_contradicts(&latest_ask, &saved_items));
                 plan_left.extend(quantity_total_wrong(&latest_ask, &saved_items));
+                plan_left.extend(paid_by_someone_else(&latest_ask, &saved_items));
             }
             // "Tune-up for Lee $75, he'll pay Friday" saved with no to-do: nothing on Today ever
             // says to collect it (reviews 137, 138).
@@ -16688,6 +16762,39 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(!claims_action(
             "Added costs make profit lower than it looks."
         ));
+    }
+
+    #[test]
+    fn a_payment_goes_on_the_family_that_paid() {
+        let ask = "Tue Dec 8: Sam walked Max (Chen) 30 min and Pepper (Kim family) 30 min. The Chens paid $25 Venmo today.";
+        let saved = vec![
+            (
+                "Walks".to_string(),
+                json!({"client": "Max (Chen)", "walkedBy": "Sam", "price": 25, "paid": true, "amountPaid": 25, "paymentMethod": "Venmo"}),
+            ),
+            (
+                "Walks".to_string(),
+                json!({"client": "Pepper (Kim family)", "walkedBy": "Sam", "price": 25, "paid": true, "amountPaid": 25, "paymentMethod": "Venmo"}),
+            ),
+        ];
+        let out = paid_by_someone_else(ask, &saved);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].contains("Pepper"), "{out:?}");
+        // Saved right: nothing to say.
+        let right = vec![
+            saved[0].clone(),
+            (
+                "Walks".to_string(),
+                json!({"client": "Pepper (Kim family)", "price": 25, "paid": false}),
+            ),
+        ];
+        assert!(paid_by_someone_else(ask, &right).is_empty());
+        // "Neither has paid" is not a payment.
+        assert!(paid_by_someone_else(
+            "Walked Biscuit (Kim) and Luna (Ortiz). Neither has paid yet.",
+            &saved
+        )
+        .is_empty());
     }
 
     #[test]
