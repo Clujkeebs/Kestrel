@@ -11894,6 +11894,45 @@ fn money_question(ask: &str) -> bool {
     .any(|w| a.contains(w))
 }
 
+/// Who owes them, person by person, worked out from every app's rows here in code (reviews
+/// 142–144: chat added rows up itself and answered $215, $555 and "$0.00 — which doesn't
+/// match" when the rows said $970, $145 and $520).
+fn who_owes_now(store: &crate::realms::RealmStore) -> Option<String> {
+    let mut owes: Vec<(String, f64, String)> = Vec::new();
+    for a in store.apps().unwrap_or_default() {
+        let Ok(data) = store.app_data(&a.name) else {
+            continue;
+        };
+        for (k, v) in &data {
+            if k.starts_with("__") {
+                continue;
+            }
+            for (row, n) in crate::appcalc::owed_rows(&a.source, v) {
+                let who = entry_name(&row).unwrap_or_else(|| "(no name)".into());
+                match owes
+                    .iter_mut()
+                    .find(|(w, _, app)| *w == who && *app == a.title)
+                {
+                    Some((_, sum, _)) => *sum += n,
+                    None => owes.push((who, n, a.title.clone())),
+                }
+            }
+        }
+    }
+    if owes.is_empty() {
+        return None;
+    }
+    let total: f64 = owes.iter().map(|(_, n, _)| n).sum();
+    Some(format!(
+        "- Who owes them now (worked out from each app's rows; use these, don't add rows up yourself): {} — total {}",
+        owes.iter()
+            .map(|(w, n, app)| format!("{w} {} ({app})", crate::appcalc::money_short(*n)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        crate::appcalc::money_short(total)
+    ))
+}
+
 /// What their screen shows now: each Home widget's words and each app's totals, by app.
 /// Nothing when no app or widget has reported yet (a device draws them).
 fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
@@ -11928,6 +11967,9 @@ fn screen_snapshot(store: &crate::realms::RealmStore) -> Option<String> {
         if !parts.is_empty() {
             lines.push(format!("- {} app totals: {}", a.title, parts.join(" · ")));
         }
+    }
+    if let Some(owes) = who_owes_now(store) {
+        lines.push(owes);
     }
     (!lines.is_empty()).then(|| {
         format!(
@@ -16609,6 +16651,31 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert_eq!(
             make_costs_app(&store, "Expenses"),
             Some(("Costs".into(), false))
+        );
+    }
+
+    #[test]
+    fn who_owes_is_worked_out_in_code_for_money_questions() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk"; export default function Jobs() { return <Tracker storageKey="jobs" title="Cleaning Jobs" fields={[{key:"client",label:"Client",required:true},{key:"price",label:"Price",type:"money"},{key:"date",label:"Date",type:"date"},{key:"paid",label:"Paid",type:"checkbox"},{key:"method",label:"Method",type:"select",options:["Zelle","Card","Check"]}]} totals={[{label:"Taken In",sum:"price",where:{paid:true}}]} />; }"#;
+        store
+            .save_app("CleaningJobs", "Cleaning Jobs", "", src, "")
+            .unwrap();
+        store
+            .set_app_data(
+                "CleaningJobs",
+                "jobs",
+                Some(r#"[{"client":"Brooks","price":260,"date":"2026-12-09","paid":false},{"client":"Dr. Patel","price":260,"date":"2026-12-08","paid":false,"method":"Check"},{"client":"Garcias","price":140,"date":"2026-12-07","paid":true}]"#),
+            )
+            .unwrap();
+        let line = who_owes_now(&store).unwrap();
+        assert!(
+            line.contains("Brooks $260") && line.contains("Dr. Patel $260"),
+            "{line}"
+        );
+        assert!(
+            line.contains("total $520") && !line.contains("Garcias"),
+            "{line}"
         );
     }
 
