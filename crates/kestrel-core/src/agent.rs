@@ -2580,9 +2580,11 @@ fn app_data_tool(
 /// An app name that means money spent: "Costs", "Supplies", "Expenses", "Receipts".
 fn cost_app_name(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["cost", "suppl", "expense", "receipt", "spend", "spent"]
-        .iter()
-        .any(|w| n.contains(w))
+    [
+        "cost", "suppl", "expense", "receipt", "spend", "spent", "material", "parts",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
 }
 
 /// The plain Costs app saved when a cost has nowhere to go (review 140: "Bought $42 of
@@ -3110,26 +3112,50 @@ fn app_data_tool_on(
                     return Err("Say what to change: `changes` is an object like {\"type\": \"Deep\"} with the entry's field keys (read_app shows them).".into());
                 };
                 let meta = app_field_meta(&app.source);
-                if !meta.is_empty() {
-                    let fields: Vec<String> = meta.iter().map(|m| m.0.clone()).collect();
+                // Fields from the source, or (review 142: a source Kestrel couldn't read, and
+                // "Client Jobs, values {…}" was written into the row) the keys its rows have.
+                let fields: Vec<String> = if meta.is_empty() {
+                    let mut keys: Vec<String> = list
+                        .iter()
+                        .filter_map(Value::as_object)
+                        .flat_map(|o| o.keys().cloned())
+                        .filter(|k| k != "id")
+                        .collect();
+                    keys.sort();
+                    keys.dedup();
+                    keys
+                } else {
+                    meta.iter().map(|m| m.0.clone()).collect()
+                };
+                if !fields.is_empty() {
                     unwrap_entry(&mut changes, &fields);
-                    // "name": "Lessons" is the app, not a change (review 137).
-                    changes.retain(|k, v| {
-                        fields.contains(k)
-                            || !v.as_str().is_some_and(|t| {
-                                t.eq_ignore_ascii_case(&app.title)
-                                    || t.eq_ignore_ascii_case(&app.name)
-                            })
+                    // "name": "Lessons" is the app, not a change (review 137), and so is
+                    // "client": "Jobs" (review 142: the Kims' row was renamed "Jobs").
+                    changes.retain(|_, v| {
+                        !v.as_str().is_some_and(|t| {
+                            t.eq_ignore_ascii_case(&app.title) || t.eq_ignore_ascii_case(&app.name)
+                        })
                     });
                 }
                 fit_entry(&mut changes, &meta, today)?;
-                if !meta.is_empty() && !changes.keys().any(|k| meta.iter().any(|m| &m.0 == k)) {
+                // Only the row's own keys go in when the source couldn't be read: a made-up
+                // key ("labor cost") would sit in the row where nothing ever reads it.
+                let mut skipped: Vec<String> = Vec::new();
+                if meta.is_empty() && changes.keys().any(|k| fields.contains(k)) {
+                    skipped = changes
+                        .keys()
+                        .filter(|k| !fields.contains(k))
+                        .cloned()
+                        .collect();
+                    changes.retain(|k, _| fields.contains(k));
+                }
+                if !fields.is_empty() && !changes.keys().any(|k| fields.contains(k)) {
                     return Err(format!(
                         "Nothing was changed: {} has no field {}. Its fields are: {}. Send `changes` with these keys, like {{\"{}\": …}}.",
                         app.title,
                         changes.keys().cloned().collect::<Vec<_>>().join(", "),
-                        meta.iter().map(|m| m.0.as_str()).collect::<Vec<_>>().join(", "),
-                        meta[0].0
+                        fields.join(", "),
+                        fields[0]
                     ));
                 }
                 let at = row_at(&list, id).ok_or_else(|| missing_entry(&list, id, &app.title))?;
@@ -3234,7 +3260,7 @@ fn app_data_tool_on(
                     }
                 }
                 // Says what changed ("Mew ex in Card Inventory: status Sold, price 55").
-                match name {
+                (match name {
                     Some(n) if !said.is_empty() => {
                         let said = said.join(", ");
                         let mut c = said.chars();
@@ -3245,6 +3271,15 @@ fn app_data_tool_on(
                         format!("Updated {n} in {}: {said}.", app.title)
                     }
                     _ => format!("Updated the entry in {}.", app.title),
+                }) + &if skipped.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " Not saved ({} has no such field): {}. Its fields are: {}.",
+                        app.title,
+                        skipped.join(", "),
+                        fields.join(", ")
+                    )
                 }
             };
             let text = serde_json::to_string(&list).map_err(|e| e.to_string())?;
@@ -3392,9 +3427,11 @@ fn profit_skips_costs(store: &crate::realms::RealmStore, source: &str) -> Option
         .iter()
         .filter(|a| {
             let t = format!("{} {}", a.title, a.name).to_lowercase();
-            ["cost", "expense", "supplies", "spend", "receipt", "pay"]
-                .iter()
-                .any(|w| t.contains(w))
+            [
+                "cost", "expense", "supplies", "spend", "receipt", "pay", "material", "parts",
+            ]
+            .iter()
+            .any(|w| t.contains(w))
                 && !t.contains("payment")
         })
         .collect();
@@ -16179,6 +16216,38 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(recounts_app_total(&store, good).is_none());
         let list = r#"const rows = useAppData("Shopping", "items", []); <ul>{rows.map(r => <li>{r.item}</li>)}</ul>"#;
         assert!(recounts_app_total(&store, list).is_none());
+    }
+
+    #[test]
+    fn a_correction_to_an_app_kestrel_cant_read_keeps_the_row_whole() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        // Fields built at run time: Kestrel can't list them from the source.
+        let src = r#"const F = ["client", "hours", "labor"].map((k) => ({ key: k, label: k })); export default function A() { return <Tracker storageKey="jobs" fields={F} />; }"#;
+        store.save_app("Jobs", "Jobs", "", src, "j").unwrap();
+        store
+            .set_app_data(
+                "Jobs",
+                "jobs",
+                Some(r#"[{"id":"k1","client":"Kims","hours":2,"labor":130}]"#),
+            )
+            .unwrap();
+        let out = app_data_tool(
+            &store,
+            "update_app_item",
+            &json!({"app": "Jobs", "id": "k1", "changes": {"client": "Jobs", "values": {"hours": 2.5, "labor cost": 162.5}}}),
+        )
+        .unwrap();
+        let row: Value = serde_json::from_str(&store.app_data("Jobs").unwrap()["jobs"]).unwrap();
+        assert_eq!(row[0]["client"], "Kims", "{out}");
+        assert_eq!(row[0]["hours"], 2.5, "{out}");
+        assert!(
+            row[0].get("labor cost").is_none() && row[0].get("values").is_none(),
+            "{row}"
+        );
+        assert!(
+            out.contains("Not saved") && out.contains("labor cost"),
+            "{out}"
+        );
     }
 
     #[test]

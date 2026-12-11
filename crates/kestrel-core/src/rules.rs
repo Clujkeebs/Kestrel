@@ -345,7 +345,9 @@ impl Rule {
         Ok(())
     }
 
-    /// A deterministic, plain-language reading of the card.
+    /// A deterministic, plain-language reading of the card ("For payments: only if the amount
+    /// is at most $500 and the place is one of Coinbase, Kraken"), never field keys (review 142:
+    /// "amount_usd is at most 500 and venue is one of" was shown to a handyman).
     pub fn reads(&self) -> String {
         let scope = match &self.realm {
             Some(r) => format!(" in the space {r}"),
@@ -358,13 +360,16 @@ impl Rule {
         };
         let cond = |c: &Cond| {
             let field = if let Some(f) = c.field.strip_prefix("sum_24h:") {
-                format!("the last 24 hours' total of {f} (including this one)")
+                format!(
+                    "the last 24 hours' total of {} (including this one)",
+                    field_words(f).trim_start_matches("the ")
+                )
             } else if c.field == "count_24h" {
                 "the number of these in 24 hours (including this one)".into()
             } else if c.field == "count_1h" {
                 "the number of these in an hour (including this one)".into()
             } else {
-                c.field.clone()
+                field_words(&c.field)
             };
             let op = match c.op.as_str() {
                 "eq" => "is",
@@ -378,7 +383,7 @@ impl Rule {
                 "contains" => "contains",
                 _ => "starts with",
             };
-            format!("{field} {op} {}", c.value)
+            format!("{field} {op} {}", value_words(&c.field, &c.value))
         };
         let mut out = format!(
             "For {}{scope}: ",
@@ -831,6 +836,42 @@ pub fn exists(store: &RealmStore, id: &str) -> bool {
         .is_some()
 }
 
+/// A fact field in words: `amount_usd` → "the amount", `venue` → "the place".
+fn field_words(field: &str) -> String {
+    match field {
+        "amount_usd" => "the amount".into(),
+        "venue" => "the place".into(),
+        "domain" => "the website".into(),
+        "command" => "the command".into(),
+        "path" => "the file".into(),
+        "recipient" => "who it goes to".into(),
+        "leverage" => "the leverage".into(),
+        other => format!("the {}", other.replace(['_', '-'], " ")),
+    }
+}
+
+/// A rule's value in words: dollars for amounts, lists without brackets or quotes.
+fn value_words(field: &str, v: &Value) -> String {
+    let money = field.ends_with("amount_usd");
+    match v {
+        Value::Number(n) if money => {
+            let f = n.as_f64().unwrap_or_default();
+            if f.fract() == 0.0 {
+                format!("${f:.0}")
+            } else {
+                format!("${f:.2}")
+            }
+        }
+        Value::String(t) => t.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| value_words(field, i))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -920,6 +961,11 @@ mod tests {
             "other actions untouched"
         );
         assert!(r.reads().contains("otherwise block it"), "{}", r.reads());
+        assert!(
+            !r.reads().contains('_') && !r.reads().contains('['),
+            "{}",
+            r.reads()
+        );
     }
 
     #[test]
