@@ -1630,6 +1630,21 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
         .collect();
     for d in objects_after(source, "totals") {
         let label = quoted_after(&d, "label").unwrap_or_default();
+        // A total works one field out: `compute` on a total is ignored, so "Jo Pay" showed the
+        // hours ("8") instead of $160 (review 144).
+        if d.contains("compute") {
+            return Some(format!(
+                "Not saved: the \"{label}\" total has a compute, but totals only add up a field (sum) or count rows, so it would show the plain sum instead. Put the formula on a field — {{key:\"…\", label:\"{label}\", type:\"money\", compute:(r)=>…}} in fields — and have the total sum that field."
+            ));
+        }
+        // Adding up a field the app doesn't have shows $0.00 forever (review 144: "Owed" summed
+        // "balance", and no field was called that).
+        if let Some(k) = quoted_after(&d, "sum").filter(|k| !keys.contains(k)) {
+            return Some(format!(
+                "Not saved: the \"{label}\" total adds up \"{k}\", but the app has no such field, so it would always show 0. Its fields are: {}. Sum one of those, or add the field (for what's owed: {{key:\"{k}\", label:\"{label}\", type:\"money\", compute:(r)=>…}} — 0 once paid).",
+                keys.join(", ")
+            ));
+        }
         for (k, v) in where_pairs(&d) {
             if !keys.contains(&k) {
                 return Some(format!(
@@ -3774,6 +3789,20 @@ export default function Packages() {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_total_adds_up_a_real_field_and_never_computes() {
+        let bad = r#"export default function Jobs() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"joHours",label:"Jo Hours",type:"number"},{key:"paid",label:"Paid",type:"checkbox"}]} totals={[{label:"Owed",sum:"balance",tone:"accent"},{label:"Taken In",sum:"price",where:{paid:true}}]} />; }"#;
+        let why = total_on_missing_field(bad).unwrap();
+        assert!(
+            why.contains("\"balance\"") && why.contains("client, price, joHours, paid"),
+            "{why}"
+        );
+        let compute = r#"export default function Jobs() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"joHours",label:"Jo Hours",type:"number"}]} totals={[{label:"Jo Pay",sum:"joHours",compute:(r)=>r.joHours*20}]} />; }"#;
+        assert!(total_on_missing_field(compute).unwrap().contains("Jo Pay"));
+        let good = r#"export default function Jobs() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"joHours",label:"Jo Hours",type:"number"},{key:"joPay",label:"Jo Pay",type:"money",compute:(r)=>r.joHours*20}]} totals={[{label:"Jo Pay",sum:"joPay"},{label:"Jobs",count:true}]} />; }"#;
+        assert!(total_on_missing_field(good).is_none());
     }
 
     #[test]

@@ -3545,6 +3545,21 @@ fn profit_skips_monthly_cost(source: &str, costs: &[(f64, String)]) -> Option<St
         return None;
     }
     let weekly = low.contains("week");
+    // A month divided by 52 is a year's cost spread over the weeks: $159/month came out as
+    // $3.06 a week instead of $36.69 (review 144).
+    let squeezed: String = low.chars().filter(|c| !c.is_whitespace()).collect();
+    if !costs.is_empty()
+        && squeezed.contains("/52")
+        && !["*12", "12/", "*(12", "/4.33", "*0.23"]
+            .iter()
+            .any(|w| squeezed.contains(w))
+    {
+        let total: f64 = costs.iter().map(|(n, _)| n).sum();
+        return Some(format!(
+            "Not saved: this divides a monthly cost by 52, which spreads it as if it were yearly. A week's share of ${total:.2} a month is ${:.2} (× 12 ÷ 52). Fix the formula to (monthly × 12 / 52).",
+            total * 12.0 / 52.0
+        ));
+    }
     let fmt = |n: f64| {
         let s = format!("{n:.2}");
         s.trim_end_matches(".00").to_string()
@@ -13012,6 +13027,16 @@ fn claims_action(text: &str) -> bool {
     .iter()
     .any(|k| t.contains(k))
         || promises_action(&t)
+        // "Added Dr. Patel ($260) … to Cleaning Jobs." with no tool called (review 144: the
+        // Tuesday job and the $34 of supplies were never saved).
+        || t.split('\n')
+            .map(|l| l.trim_start_matches(['-', '*', ' ', '•']))
+            .any(|l| {
+                ["added ", "logged ", "recorded ", "updated ", "marked ", "saved "]
+                    .iter()
+                    .any(|w| l.starts_with(w))
+                    && (l.contains(" to ") || l.contains(" in ") || l.contains(" as "))
+            })
 }
 
 /// The reply's last paragraph says what it will do next ("Now let me build the app.") — the
@@ -16588,6 +16613,16 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
     }
 
     #[test]
+    fn a_bare_added_line_is_a_claim() {
+        assert!(claims_action("Added Dr. Patel ($260 deep clean, unpaid, paying by check Friday) and $34 supplies to Cleaning Jobs."));
+        assert!(claims_action("Logged the Garcias clean in Jobs."));
+        assert!(!claims_action("Dr. Patel owes $260 and Brooks owes $260."));
+        assert!(!claims_action(
+            "Added costs make profit lower than it looks."
+        ));
+    }
+
+    #[test]
     fn a_dozen_priced_each_is_saved_as_the_whole_order() {
         let ask = "Tue Dec 8: cupcake order for Priya Shah, 2 dozen at $3.50 each, paid in full by cash at pickup today.";
         let bad = vec![(
@@ -16667,6 +16702,11 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
             .unwrap()
             .contains("$45 off each month"));
         assert!(profit_skips_monthly_cost("<WidgetLabel>Taken in</WidgetLabel>", &costs).is_none());
+        // A monthly cost divided by 52 is a yearly spread (review 144: $159 → $3.06 a week).
+        let yearly = r#"const fees = (45) / 52; const p = inn - fees; // Profit this week"#;
+        assert!(profit_skips_monthly_cost(yearly, &costs)
+            .unwrap()
+            .contains("$10.38"));
         // $450 in the source is not the $45.
         let near = r#"const p = inn - 450; // Profit this week"#;
         assert!(profit_skips_monthly_cost(near, &costs).is_some());
