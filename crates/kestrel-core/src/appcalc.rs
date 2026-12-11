@@ -1137,6 +1137,28 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
             ));
         }
     }
+    // Only a price and a Paid tick (review 146: "What did I earn this week?" got $0 when Ben
+    // paid $450 and two singles were paid): money in is each ticked row's price, on its date.
+    if got.is_empty() {
+        if let (Some(pk), Some((dk, _))) = (ticked_price_key(&fields), dates.first()) {
+            let sum_in = |keep: &dyn Fn(chrono::NaiveDate) -> bool| -> f64 {
+                rows.iter()
+                    .filter(|r| marked_paid(r) && day(r, dk).is_some_and(keep))
+                    .filter_map(|r| number(r.get(&pk)))
+                    .sum()
+            };
+            let week = sum_in(&|d| d >= monday && d <= sunday);
+            let month = sum_in(&|d| d.year() == today.year() && d.month() == today.month());
+            if week != 0.0 || month != 0.0 {
+                lines.push(format!(
+                    "money in (the price of each row ticked paid): this week {} · this month ({}) {}",
+                    money(week),
+                    today.format("%B"),
+                    money(month)
+                ));
+            }
+        }
+    }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
@@ -1250,6 +1272,24 @@ fn price_unless_ticked(
     fields: &[String],
     rows: Vec<Value>,
 ) -> Vec<(serde_json::Map<String, Value>, f64)> {
+    let Some(pk) = ticked_price_key(fields) else {
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter_map(|r| match r {
+            Value::Object(o) => Some(o),
+            _ => None,
+        })
+        .filter(|o| !not_done_work(o) && !marked_paid(o))
+        .filter_map(|o| {
+            let n = number(o.get(&pk))?;
+            (n > 0.005).then_some((o, n))
+        })
+        .collect()
+}
+
+/// The price key of an app that keeps only a price and a Paid tick (no paid amount field).
+fn ticked_price_key(fields: &[String]) -> Option<String> {
     let text = |f: &String| {
         format!(
             "{} {}",
@@ -1278,22 +1318,9 @@ fn price_unless_ticked(
             && (f.contains("money") || f.contains("number"))
     });
     let (true, Some(price), false) = (tick, price, part) else {
-        return Vec::new();
+        return None;
     };
-    let Some(pk) = quoted_after(price, "key") else {
-        return Vec::new();
-    };
-    rows.into_iter()
-        .filter_map(|r| match r {
-            Value::Object(o) => Some(o),
-            _ => None,
-        })
-        .filter(|o| !not_done_work(o) && !marked_paid(o))
-        .filter_map(|o| {
-            let n = number(o.get(&pk))?;
-            (n > 0.005).then_some((o, n))
-        })
-        .collect()
+    quoted_after(price, "key")
 }
 
 pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Value>, f64)> {
@@ -3885,6 +3912,18 @@ export default function Packages() {
         // An owner-paid list (supplies) or one with part payments isn't read this way.
         let part = src.replace(r#"{key:"paid",label:"Paid",type:"checkbox"}"#, r#"{key:"paid",label:"Paid",type:"checkbox"},{key:"amountPaid",label:"Amount paid",type:"money"}"#);
         assert!(owed_rows(&part, rows).is_empty());
+    }
+
+    #[test]
+    fn ticked_prices_are_money_in() {
+        let src = r#"export default function Lessons() { return <Tracker storageKey="lessons" fields={[{key:"student",label:"Student"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"}]} />; }"#;
+        let rows = r#"[{"student":"Ben","date":"2026-12-08","price":450,"paid":true},{"student":"Hugo","date":"2026-12-09","price":50,"paid":true},{"student":"Chloe","date":"2026-12-07","price":50,"paid":false},{"student":"Isla","date":"2026-12-10","price":50,"paid":true},{"student":"Gil","date":"2026-11-30","price":50,"paid":true}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let out = period_sums(src, rows, today).unwrap();
+        assert!(
+            out.contains("money in (the price of each row ticked paid): this week $550.00"),
+            "{out}"
+        );
     }
 
     #[test]

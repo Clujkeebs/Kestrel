@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routineGist } from "../windows/RoutinesWindow";
+import { describeSchedule, routineGist } from "../windows/RoutinesWindow";
 
 describe("routineGist", () => {
   it("reads as what the routine does, not the agent's instructions", () => {
@@ -24,5 +24,13 @@ describe("openOption", () => {
     expect(openOption(["Paid", "Unpaid", "Partial"])).toBe("Unpaid");
     expect(openOption(["In stock", "Sold"])).toBe("In stock");
     expect(openOption(["Done"])).toBe("Done");
+  });
+});
+
+describe("describeSchedule", () => {
+  it("reads day names however they were written", () => {
+    expect(describeSchedule("days:Sun:18:00")).toBe("Sun at 6:00 PM");
+    expect(describeSchedule("days:sunday:18:00")).toBe("Sun at 6:00 PM");
+    expect(describeSchedule("monthly:1:09:00")).toBe("monthly on the 1st at 9:00 AM");
   });
 });

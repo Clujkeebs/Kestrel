@@ -22,7 +22,15 @@ function clock(h: string, m: string): string {
   return `${n % 12 === 0 ? 12 : n % 12}:${m} ${n < 12 ? "AM" : "PM"}`;
 }
 
-export function describeSchedule(s: string): string {
+export function describeSchedule(raw: string): string {
+  // The server accepts "days:Sun:18:00" and "days:sunday:18:00" (review 146 saw it raw).
+  const s = raw
+    .trim()
+    .toLowerCase()
+    .replace(
+      /^(days|biweekly):([a-z,]+)/,
+      (_m, kind: string, list: string) => `${kind}:${list.replace(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*/g, "$1")}`,
+    );
   const every = /^every:(\d+)$/.exec(s);
   if (every) {
     const m = Number(every[1]);
@@ -57,7 +65,7 @@ export function describeSchedule(s: string): string {
   }
   if (s === "on:email") return "when a matching email arrives";
   if (s === "on:webhook") return "when its web address is called";
-  return s;
+  return raw;
 }
 
 /** A webhook routine's address (served by the Kestrel server this page came from). */

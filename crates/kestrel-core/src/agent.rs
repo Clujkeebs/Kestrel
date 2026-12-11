@@ -5891,6 +5891,39 @@ fn paid_by_someone_else(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
     out
 }
 
+/// "Tue: Ben renewed his pack" saved with Monday's Ava and Chloe added again (review 146:
+/// a repeated row made Chloe owe $50 more and Ava's pack run short). A row for someone the
+/// message never names, who already has a row in that app, is a copy of an earlier entry.
+fn resaved_unasked(ask: &str, saved: &[(String, Value)], rows: &[(String, String)]) -> Vec<String> {
+    let low = ask.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for (app, item) in saved {
+        let Some(name) = item.as_object().and_then(entry_name) else {
+            continue;
+        };
+        let words: Vec<String> = name
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| w.chars().count() >= 3)
+            .map(str::to_lowercase)
+            .collect();
+        if words.is_empty() || words.iter().any(|w| low.contains(w.as_str())) {
+            continue;
+        }
+        let app_low = app.to_lowercase();
+        let same = rows
+            .iter()
+            .filter(|(a, n)| *a == app_low && n.eq_ignore_ascii_case(&name))
+            .count();
+        let line = format!(
+            "{name} was added to {app} again, but their message doesn't mention {name} — that is a copy of an earlier entry: remove the new one with remove_app_item so it isn't counted twice"
+        );
+        if same >= 2 && !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
+}
+
 /// "2 dozen at $3.50 each" saved as $7 (review 143: the cupcake order went in at 2 × $3.50
 /// instead of 24 × $3.50 = $84, and every total after it was short).
 fn quantity_total_wrong(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
@@ -10442,6 +10475,13 @@ pub async fn run(
                 plan_left.extend(payment_contradicts(&latest_ask, &saved_items));
                 plan_left.extend(quantity_total_wrong(&latest_ask, &saved_items));
                 plan_left.extend(paid_by_someone_else(&latest_ask, &saved_items));
+                if let Some((store, _)) = ctx.memory.as_ref() {
+                    plan_left.extend(resaved_unasked(
+                        &latest_ask,
+                        &saved_items,
+                        &named_rows(store),
+                    ));
+                }
             }
             // "Tune-up for Lee $75, he'll pay Friday" saved with no to-do: nothing on Today ever
             // says to collect it (reviews 137, 138).
@@ -11972,6 +12012,33 @@ fn money_question(ask: &str) -> bool {
 /// Who owes them, person by person, worked out from every app's rows here in code (reviews
 /// 142–144: chat added rows up itself and answered $215, $555 and "$0.00 — which doesn't
 /// match" when the rows said $970, $145 and $520).
+/// Every row's (app name and title, lowercased; entry name), for spotting repeated entries.
+fn named_rows(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for a in store.apps().unwrap_or_default() {
+        let Ok(data) = store.app_data(&a.name) else {
+            continue;
+        };
+        for (k, v) in &data {
+            if k.starts_with("__") {
+                continue;
+            }
+            let Ok(Value::Array(list)) = serde_json::from_str::<Value>(v) else {
+                continue;
+            };
+            for row in &list {
+                if let Some(n) = row.as_object().and_then(entry_name) {
+                    out.push((a.name.to_lowercase(), n.clone()));
+                    if a.title.to_lowercase() != a.name.to_lowercase() {
+                        out.push((a.title.to_lowercase(), n));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn who_owes_now(store: &crate::realms::RealmStore) -> Option<String> {
     let mut owes: Vec<(String, f64, String)> = Vec::new();
     for a in store.apps().unwrap_or_default() {
@@ -16762,6 +16829,41 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(!claims_action(
             "Added costs make profit lower than it looks."
         ));
+    }
+
+    #[test]
+    fn a_row_for_someone_they_never_named_is_a_copy() {
+        let ask = "Tue Dec 8: Ben renewed his pack and paid $450, and had his first lesson.";
+        let saved = vec![
+            (
+                "Lessons".to_string(),
+                json!({"student": "Ben", "price": 450, "paid": true}),
+            ),
+            (
+                "Lessons".to_string(),
+                json!({"student": "Ava", "price": 45, "paid": true}),
+            ),
+            (
+                "Lessons".to_string(),
+                json!({"student": "Chloe", "price": 50, "paid": false}),
+            ),
+        ];
+        let rows: Vec<(String, String)> = ["Ava", "Chloe", "Ava", "Chloe", "Ben"]
+            .iter()
+            .map(|n| ("lessons".to_string(), n.to_string()))
+            .collect();
+        let out = resaved_unasked(ask, &saved, &rows);
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(
+            out[0].contains("Ava") && out[1].contains("Chloe"),
+            "{out:?}"
+        );
+        // A first entry for someone new (setup's starting rows) is not a copy.
+        let first: Vec<(String, String)> = ["Ava", "Chloe", "Ben"]
+            .iter()
+            .map(|n| ("lessons".to_string(), n.to_string()))
+            .collect();
+        assert!(resaved_unasked(ask, &saved, &first).is_empty());
     }
 
     #[test]
