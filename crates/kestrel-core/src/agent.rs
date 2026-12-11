@@ -1502,6 +1502,11 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
         "company",
         "office",
         "buyer",
+        "person",
+        "who",
+        "contact",
+        "orderedby",
+        "for",
         "card",
         "title",
         "item",
@@ -1522,7 +1527,13 @@ fn entry_name(obj: &serde_json::Map<String, Value>) -> Option<String> {
     .find_map(|k| {
         obj.iter()
             .find(|(f, _)| {
-                f.eq_ignore_ascii_case(k) || f.to_lowercase().ends_with(&format!("{k}name"))
+                // "customer_name", "Customer Name", "client-name" all name the person.
+                let f: String = f
+                    .to_lowercase()
+                    .chars()
+                    .filter(|c| !matches!(c, '_' | ' ' | '-'))
+                    .collect();
+                f == *k || f.ends_with(&format!("{k}name"))
             })
             .and_then(|(_, v)| v.as_str())
             .filter(|v| !v.trim().is_empty())
@@ -5748,6 +5759,29 @@ fn payment_contradicts(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
             out.push(format!(
                 "{name} in {app} is saved as unpaid, but they said it was paid: mark it paid (with the method and amount they gave) using update_app_item"
             ));
+        } else if !marked_paid {
+            // A sale saved with its price but nothing paid reads as owed (review 143: "$260
+            // card, $150 cash" market sales became "Collect $260 from Farmers Market").
+            let paidish = |k: &str| {
+                let k = k.to_lowercase();
+                ["paid", "deposit", "received", "collected", "taken"]
+                    .iter()
+                    .any(|w| k.contains(w))
+                    && !k.contains("date")
+                    && !k.contains("on")
+            };
+            let held_as_paid = |a: f64| {
+                o.iter()
+                    .any(|(k, v)| paidish(k) && money(v).is_some_and(|m| (m - a).abs() < 0.005))
+            };
+            if let Some(a) = amounts
+                .iter()
+                .find(|a| said_paid(**a) && !held_as_paid(**a))
+            {
+                out.push(format!(
+                    "{name} in {app} has the ${a} they said was paid, but nothing records it as paid, so it reads as owed: mark it paid (the amount paid and the method) using update_app_item"
+                ));
+            }
         }
         let pay_row = o.keys().any(|k| k.to_lowercase().contains("hour"))
             || ["pay", "wage", "hours", "timesheet"]
@@ -5764,6 +5798,85 @@ fn payment_contradicts(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
             out.push(format!(
                 "{name} in {app} is saved as already paid, but they never said they paid it: mark it unpaid using update_app_item (it's what they owe)"
             ));
+        }
+    }
+    out
+}
+
+/// "2 dozen at $3.50 each" saved as $7 (review 143: the cupcake order went in at 2 × $3.50
+/// instead of 24 × $3.50 = $84, and every total after it was short).
+fn quantity_total_wrong(ask: &str, saved: &[(String, Value)]) -> Vec<String> {
+    let low = ask.to_lowercase().replace(',', "");
+    let words: Vec<&str> = low.split_whitespace().collect();
+    let num = |w: &str| -> Option<f64> {
+        match w {
+            "a" | "one" => Some(1.0),
+            "two" => Some(2.0),
+            "three" => Some(3.0),
+            "four" => Some(4.0),
+            "five" => Some(5.0),
+            "six" => Some(6.0),
+            "half" => Some(0.5),
+            _ => w.parse().ok(),
+        }
+    };
+    let mut out = Vec::new();
+    for i in 0..words.len() {
+        if !words[i].starts_with("dozen") {
+            continue;
+        }
+        let Some(n) = i.checked_sub(1).and_then(|j| num(words[j])) else {
+            continue;
+        };
+        // "at $3.50 each" / "$3.50 each" / "$3.50 apiece" within the next few words.
+        let Some((k, unit)) = words
+            .iter()
+            .enumerate()
+            .skip(i + 1)
+            .take(4)
+            .find_map(|(k, w)| {
+                Some((
+                    k,
+                    w.strip_prefix('$')?
+                        .trim_end_matches(['.', ')'])
+                        .parse::<f64>()
+                        .ok()?,
+                ))
+            })
+        else {
+            continue;
+        };
+        let per_item = words.get(k + 1).is_some_and(|w| {
+            w.starts_with("each") || w.starts_with("apiece") || w.starts_with("a piece")
+        });
+        if !per_item {
+            continue;
+        }
+        let right = n * 12.0 * unit;
+        let wrong = [n * unit, unit];
+        for (app, item) in saved {
+            let Some(o) = item.as_object() else { continue };
+            let vals: Vec<f64> = o
+                .values()
+                .filter_map(|v| {
+                    v.as_f64().or_else(|| {
+                        v.as_str()?
+                            .trim()
+                            .trim_start_matches('$')
+                            .replace(',', "")
+                            .parse()
+                            .ok()
+                    })
+                })
+                .collect();
+            let has = |x: f64| vals.iter().any(|v| (v - x).abs() < 0.005);
+            if !has(right) && wrong.iter().any(|w| has(*w)) && !has(n * 12.0) {
+                let name = entry_name(o).unwrap_or_else(|| app.clone());
+                out.push(format!(
+                    "{name} in {app}: {n} dozen at ${unit:.2} each is {} items, ${right:.2} in all — fix the price with update_app_item",
+                    n * 12.0
+                ));
+            }
         }
     }
     out
@@ -10238,6 +10351,7 @@ pub async fn run(
             }
             if did_tools && !called.iter().any(|c| c == "update_app_item") {
                 plan_left.extend(payment_contradicts(&latest_ask, &saved_items));
+                plan_left.extend(quantity_total_wrong(&latest_ask, &saved_items));
             }
             // "Tune-up for Lee $75, he'll pay Friday" saved with no to-do: nothing on Today ever
             // says to collect it (reviews 137, 138).
@@ -16470,6 +16584,65 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert_eq!(
             make_costs_app(&store, "Expenses"),
             Some(("Costs".into(), false))
+        );
+    }
+
+    #[test]
+    fn a_dozen_priced_each_is_saved_as_the_whole_order() {
+        let ask = "Tue Dec 8: cupcake order for Priya Shah, 2 dozen at $3.50 each, paid in full by cash at pickup today.";
+        let bad = vec![(
+            "Orders".to_string(),
+            json!({"customer_name": "Priya Shah", "price": 7}),
+        )];
+        let out = quantity_total_wrong(ask, &bad);
+        assert!(
+            out[0].contains("$84.00") && out[0].contains("Priya Shah"),
+            "{out:?}"
+        );
+        let good = vec![(
+            "Orders".to_string(),
+            json!({"customer": "Priya Shah", "price": 84}),
+        )];
+        assert!(quantity_total_wrong(ask, &good).is_empty());
+        // "$36 a dozen" is already per dozen: nothing to check.
+        let per_dozen = vec![(
+            "Orders".to_string(),
+            json!({"customer": "Kim", "price": 72}),
+        )];
+        assert!(quantity_total_wrong("2 dozen at $36 a dozen", &per_dozen).is_empty());
+    }
+
+    #[test]
+    fn a_sale_they_said_was_paid_is_not_left_reading_as_owed() {
+        let ask =
+            "Saturday market: sold $410 total, $260 card and $150 cash. Tomás worked 6 hours.";
+        let saved = vec![
+            (
+                "Orders".to_string(),
+                json!({"customer": "Farmers Market - Card", "price": 260, "method": "card", "status": "Done"}),
+            ),
+            (
+                "Orders".to_string(),
+                json!({"customer": "Farmers Market - Cash", "price": 150, "amount_paid": 150}),
+            ),
+        ];
+        let out = payment_contradicts(ask, &saved);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].contains("Farmers Market - Card") && out[0].contains("$260"),
+            "{out:?}"
+        );
+        // A deposit held in its own field is already recorded.
+        let dep = vec![(
+            "Orders".to_string(),
+            json!({"customer": "Hannah Lee", "price": 180, "deposit": 90}),
+        )];
+        assert!(payment_contradicts("She paid a $90 deposit by Venmo.", &dep).is_empty());
+        // The person, not the item, names the entry.
+        let o = json!({"item": "Birthday cake", "customer_name": "Hannah Lee"});
+        assert_eq!(
+            entry_name(o.as_object().unwrap()).as_deref(),
+            Some("Hannah Lee")
         );
     }
 
