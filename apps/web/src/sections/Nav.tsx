@@ -6,9 +6,10 @@ import type { PageName } from "../site";
 
 const LINKS: { href: string; label: string; page: PageName }[] = [
   { href: "/features/", label: "What it does", page: "features" },
+  { href: "/use-cases/", label: "Use cases", page: "use-cases" },
   { href: "/agents/", label: "Agents", page: "agents" },
   { href: "/pricing/", label: "Pricing", page: "pricing" },
-  { href: "/about/", label: "About", page: "about" },
+  { href: "/guide/", label: "Guide", page: "guide" },
 ];
 
 export function Nav({ current = "home" }: { current?: PageName }) {

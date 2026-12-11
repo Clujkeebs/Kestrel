@@ -3,7 +3,19 @@ import { useReveal } from "./components/ui";
 import { Footer } from "./sections/Footer";
 import { Nav } from "./sections/Nav";
 
-export type PageName = "home" | "features" | "agents" | "pricing" | "about";
+export type PageName =
+  | "home"
+  | "features"
+  | "agents"
+  | "pricing"
+  | "about"
+  | "use-cases"
+  | "download"
+  | "guide"
+  | "changelog"
+  | "security"
+  | "status"
+  | "contact";
 
 /** The frame every page shares: skip link, menu, footer and grain. */
 export function Site({ page, children }: { page: PageName; children: ReactNode }) {

@@ -14,6 +14,13 @@ const pages = [
   ["agents/index.html", "agents"],
   ["pricing/index.html", "pricing"],
   ["about/index.html", "about"],
+  ["use-cases/index.html", "use-cases"],
+  ["download/index.html", "download"],
+  ["guide/index.html", "guide"],
+  ["changelog/index.html", "changelog"],
+  ["security/index.html", "security"],
+  ["status/index.html", "status"],
+  ["contact/index.html", "contact"],
   ["404.html", "404"],
   ["terms.html", "terms"],
   ["privacy.html", "privacy"],
@@ -23,7 +30,9 @@ for (const [file, page] of pages) {
   const html = await readFile(path, "utf8");
   const marker = '<div id="root"></div>';
   if (!html.includes(marker)) throw new Error(`prerender: no empty #root in ${file}`);
-  await writeFile(path, html.replace(marker, `<div id="root">${render(page)}</div>`));
+  // A function, not a string: "$'" or "$&" in the page text must not be read as a pattern.
+  const body = `<div id="root">${render(page)}</div>`;
+  await writeFile(path, html.replace(marker, () => body));
   console.log(`prerendered dist/${file}`);
 }
 // /privacy and /terms (no .html) work too: the same page as privacy/index.html.

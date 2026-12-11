@@ -21,7 +21,7 @@ const previewCsp: Plugin = {
   },
 };
 
-// Pure static site: HTML entries (home, features, agents, pricing, about, 404, terms, privacy), no server, no runtime network calls.
+// Prerendered HTML entries for every page; server.mjs serves them and the small /api.
 export default defineConfig({
   plugins: [react(), tailwindcss(), previewCsp],
   server: { port: 1430, strictPort: true },
@@ -37,6 +37,13 @@ export default defineConfig({
         agents: "agents/index.html",
         pricing: "pricing/index.html",
         about: "about/index.html",
+        "use-cases": "use-cases/index.html",
+        "download": "download/index.html",
+        "guide": "guide/index.html",
+        "changelog": "changelog/index.html",
+        "security": "security/index.html",
+        "status": "status/index.html",
+        "contact": "contact/index.html",
         notFound: "404.html",
         terms: "terms.html",
         privacy: "privacy.html",

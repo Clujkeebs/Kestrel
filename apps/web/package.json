@@ -3,11 +3,12 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "kestrel.sh, the public homepage for Kestrel OS. Pure static output in dist/.",
+  "description": "kestrel.sh, the public homepage for Kestrel OS. Prerendered pages in dist/, served with a small API by server.mjs.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build && vite build --ssr src/entry-server.tsx --outDir .ssr --emptyOutDir && node scripts/prerender.mjs",
-    "preview": "vite preview"
+    "build": "node scripts/changelog.mjs && tsc --noEmit -p . && vite build && vite build --ssr src/entry-server.tsx --outDir .ssr --emptyOutDir && node scripts/prerender.mjs && node --test server.test.mjs",
+    "preview": "vite preview",
+    "start": "node server.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.82.0",

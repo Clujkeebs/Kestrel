@@ -1,0 +1,2112 @@
+[
+ {
+  "date": "2026-12-11",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Count each lesson once, keep widgets when fixing them, read the app's real key"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Evening routines, live money widgets, only numbers they said"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "\"how many left\" gets each person's entries counted in code"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One field names who a row is for"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup saves the starting state they told it"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Repeated entries are caught, ticked prices count as money in"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A payment goes on the entry whose people paid"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A refused routine is never reported as scheduled"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Owed totals never sum what was paid; a cut-off build offers Keep going"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Money questions get who owes, person by person, worked out in code"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A price and a Paid tick are enough to know who owes"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "App totals sum real fields; monthly fees aren't yearly; bare 'Added X' is a claim"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A setup that paused partway stays open after a reload"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Catch dozen pricing, paid sales left owed, to-dos named after the item"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Profit widgets take off the monthly costs they named"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Phone dock shows app names in a steady order; rule hint fits"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Corrections keep the row whole, materials count as costs, rule cards in words"
+   },
+   {
+    "kind": "fix",
+    "area": "Builds",
+    "text": "CI green again — Rust 1.100 lint, patched dependencies, Android tests on Java 21"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Payments saved as they were said, collect to-dos without a job date, widgets always have React"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A cost always has somewhere to go, made-up app reads work, routines stay relative"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One copy per retried message, week widgets checked against the apps, profit reads costs"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Its own thinking stays out of replies, helpers paid per walk get a Done by field"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A day's log lands on that day, profit totals that can't fill are refused"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-10",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Corrections reach the right field, every entry names who, weekdays match dates"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Every amount in a log gets an entry, dates move as one, helper names can't be shadowed"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Weekday pin only on an entry's one date, day logs must be saved, paid date needs its amount"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Claims with a trailing 'not' are checked, no sample rows at build, moneyIn takes a period word"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Pin weekday dates, no routine books money, widget note under the widget"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Code that reads a name nothing defines is refused; app totals are always text"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Undo a widget or app only when they ask to go back"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "A bare weekday on work already done is the day just gone"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A row paid by a named method is paid in full; helper totals use their own name"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Numbers sent as text save as numbers, near-miss app arguments accepted"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "A deposit sent as the amount paid too is taken off once"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "UseList reads as [items, set], made-up steps never ask, unpaid means nothing paid"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Apps can say unpaid, no trial apps, claimed routines and saves caught"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Taking down an empty app it just built doesn't ask, money totals show dollars"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "This week's dates spelled out, no duplicate apps, money totals add money, plain item names"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Entries sent beside app are saved, a payment method marks a row paid, no debug files in Files, no empty tips line"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Money to-dos stay until they say it was paid, no 'Not saved' on plain questions, call-out fees are income, setup estimates aren't costs"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Booking apps need a date, side-chat Keep going after reload, no colour codes or space names in widgets, tips kept out of profit"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Taking down a widget it just built doesn't wait for approval"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Discounts must lower the price, no '(no change)' plan lines, finger-size toggles and mic, 14px text on touch"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "No raw JSON in replies, capitalised dock labels, fees and refunds in money totals"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Geist as Kestrel's typeface; money answers start from what the screen shows"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "No invented hours, discounts aren't debts, touch-size app controls"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A week logged as a paragraph is saved in full"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Stop refused-call loops, part payments, touch sizes, dock names"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Updates find their entry without an id, app choices of any type, no leaked instructions"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-09",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Save to every app a message names, lenient corrections, arithmetic check fix"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Browser live view for every account, period totals, save every named entry, revised plans, choice prices"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Browser requests run once, scroll fallback, fees from the sale per platform, plain field names"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Sales count as money in, revised plan before build, fee follows a corrected sale"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Setup paused shows Keep going, guide can't write files, plain plans, touch chips"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Browser opens on request, identical items all saved, sales mark Sold, reseller setup"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Unnamed app steps, whole-reply save check, money in never profit, shared free key, shop setup"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Free tier calls tools on the lightning model first"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Catch unsaved claims, finished to-dos tick off, clearer app rows"
+   },
+   {
+    "kind": "new",
+    "area": "My Apps",
+    "text": "Single-quoted apps keep their fields; no placeholder rows; form fills prices and ticks Paid"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Honest money to-dos, no duplicate saves, undo on row edits"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A no-show is one entry, setup adds No-show status and period-true money widgets"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Server reads block formulas, pack grooms owe nothing, dog-named to-dos"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Honest Owed totals, form to-dos, no invented prices, Undo after Remove"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "No invented entries, month-end collect days, part-paid ticks, to-dos follow removals, list_widgets"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Widgets with real hierarchy — title, one big figure, aligned rows"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Build the Railway server from GitHub"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "No package session before the visit, deposits in money in, a to-do per visit"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-08",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Price-total check only where rows can be unpaid"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "An entry saved with an app's own form gets its Today to-do"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Price totals aren't owed or taken in, last month's deposit isn't this month's money"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "No done before its day, paid pay stays paid, widgets count money when it came in"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Invoiced tick with deposits, part payments, payment dates"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "What the owner paid for stock is a cost, not a customer payment"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Month-end billing, saves that dropped a payment, one collect to-do per person"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "An amount paid that holds the deposit is counted once, supplies tick when their cost is logged, order playbook"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Balances owed once the job is done (deposit or not), worked-out balances not read as lists, failed steps kept off Needs you"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Later bookings store nothing owed yet, stale 'didn't save' sent back, repeated save lines said once, app data reads by name, pack profit playbook"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Rows go to the list the app reads, 'total owed right now' checked, tips kept apart, bookings saved as entries, build chatter dropped"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Repeated failing writes stopped, blank widgets sent back, shared-label and bracket checks, nothing-owed badge, counts not money"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Payments only in notes are refused on updates, unbacked \"Updated … $\" claims are caught, no file paths in steps"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Setup plans receipts and monthly miles for trades; steadier Dock menu e2e"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "A cash payment told with \"Mrs.\" is saved, claims about notes must be backed, past weekdays stay past"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Collect to-dos follow only that person's balance, no to-dos for expenses, add form starts at today"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "A collect to-do can't be ticked off while they still owe; cut more machinery talk"
+   },
+   {
+    "kind": "new",
+    "area": "My Apps",
+    "text": "Chat sees what's owed now apart from what's due later"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Payments they describe are saved, collect to-dos appear, no false checks"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A new doc's first keystroke is never lost"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Plain hyphens in app text; agents ask how a payment was made; money widgets show their parts"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Ask about their work before the look; an unchosen picker reads as unchosen"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "No false total check, finished unpaid work gets a collect to-do, jobs named"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Money lives on session/job rows, not hand-typed totals on a people list"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Pickers fit their longest choice; Paid buttons line up; booked tasks say what they are"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Widgets recover once entries arrive; a price + deposit list must show Owed"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "A question followed by a bracketed aside waits for their answer"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Deposits count on their own date; added cost rows are named; no 'I can see your fields' lines"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "Booked unpaid jobs owe their price even when the formula says $0; a dash-only widget is flagged"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-07",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "A total that isn't what its own list adds up to gets a one-line correction"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "A blank widget whose app has entries says so and offers the fix"
+   },
+   {
+    "kind": "fix",
+    "area": "My Apps",
+    "text": "A blank Owed on a booked job is filled in as price less paid (app and Rust)"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "Money in never counts a worked-out Taken in on top of what it adds up"
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "One money-in figure that matches the app; setup plans have no optional lines"
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "Replies confirm what was saved, booked unpaid jobs owe their price"
+   },
+   {
+    "kind": "new",
+    "area": "My Apps",
+    "text": "An app whose rows have no name field isn't saved until it has one"
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "Values with no app field go to notes instead of being dropped"
+   },
+   {
+    "kind": "new",
+    "area": "My Apps",
+    "text": "A blank \"Taken in\" no longer blanks a row's Owed; tasks name the job from notes"
+   },
+   {
+    "kind": "new",
+    "area": "My Apps",
+    "text": "A bare \"Paid\" total counts deposits; a worked-out field never goes blank on a blank operand"
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "Deposits on future bookings count as money in, blank widgets are reported"
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "A date with no day goes to notes; a widget built this reply isn't \"changed\""
+   },
+   {
+    "kind": "new",
+    "area": "Agents",
+    "text": "Whole batches saved, honest widget and app claims, profit up to today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A widget's profit can't exceed the work done and money in for its period"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Orders owe their balance before pickup, money in counts deposits, 'that widget' means the one just built"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Asking for something in an app changes the app, not a new widget"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Booked work this week goes on Today by itself, a widget change edits it in place, and undo/restore promises must act"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One-off details go in the entry's Notes, and deposits get a paid-on date"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The same entry saved twice is skipped, and booked work this week is pointed out for Today tasks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Undo puts back a widget's whole last change, no double-counted deposits, profit only for work done, period widgets checked against Kestrel's sums"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Read_app gives this week's and this month's sums by each date, so agents quote period money instead of adding it up"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Runs on their own don't duplicate a widget, and 'add your data' cards clear once data arrives"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A future booking owes only once a deposit is paid, part payments dated, no made-up fields, 'I'll check' isn't an ending"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Log each agent step's model and tool time, to find slow replies"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A booked visit that hasn't happened shows no balance yet, in rows and totals"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Written-out money sums are checked in replies and files"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A this-week widget without its dates is sent back to add them"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Period totals aren't misquotes, booked work this week goes on Today, greetings get a name, undo reports the widget"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A widget that shows a different total from its app is sent back to be fixed"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widget undo, tasks for different people stay separate, payments dated, no claimed limits"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A profit formula that waits for payment or status is refused"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Upcoming lists use the next 7 days and leave out inquiries and finished orders"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Tasks saved on the day they name, no invented blocks, deposits received match, a disputed total changes nothing"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A cancelled job shows what was kept less what was spent; inquiries owe nothing; booked work this week goes on Today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A crashed widget is reported to the agent, renames go through, no profit on quotes"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup builds an Amount paid field when anyone pays in part; weekly totals say their dates"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Payments stay as recorded, renames keep keys, undo sticks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents see what a widget really shows after they change it"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Money tiles over more than one month say \"All time\""
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A rebuild never hides saved rows; agents can undo an app change"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Part payments count as money in, misquoted totals caught"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Every built app gets a glyph, never bare letters"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A rebuilt app reports its totals before and after"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widgets read totals the app really has; no helpers, no labor cost"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "An app read says where its records start"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A list of entries is saved, never traded for a rebuild"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A part payment is never shown as paid in full"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-06",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Field code names read as words; iPad widgets above the list"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Totals are never fixed with made-up payments"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A task quoting an app's total follows it"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widgets stay in sight beside the iPad chat; 'I'll load the tools' never shows"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A no-show owes its fee — app, widgets and chat agree"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Texts and emails as drafts you send yourself"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Calendars — add Google, iPhone or Outlook calendars by their private iCal link (kept in the vault, read-only, public https only, checked on every redirect); today's events on Today; agents read the schedule with calendar_events (untrusted data); repeats, moved and cancelled dates, all-day events and time zones handled in Rust"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "What Kestrel did on its own keeps only what was checked (a built widget, not the model's account of what it lists); 'plan my week' covers money to collect, unbooked prepaid sessions and what to prepare"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "The chat beside the desktop makes room — the Dock sizes its tiles to what's left (an iPad with the chat open cut off Home and All apps) and widgets size to the space left, stepping aside while the chat is open if there's no room, instead of showing cut off under it"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Setup guide builds on 'Build it' without asking a name first; 'Your setup is ready' needs something besides the look and waits while the guide is still asking"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A late-cancel or no-show fee counts in Owed even when the lesson's date is ahead; a routine that says weekly or names days can't be saved as daily; reminders only chase what's owed now; past-tense corrections change the past row; widget names read as words on Today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A Needs you item you've handled leaves Today (Do it hands it to the chat and clears it; Done clears one you did yourself) — new initiative_resolve command"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Browser pages stay sharp (a page laid out at another width is resized to the window at the screen's own sharpness), the 'hasn't answered' line goes when the page arrives (redirects count); route plans ask for addresses instead of listing bookings"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A booking said to be moved or corrected with no write behind it is sent back and redone; Owed waits for visits that happened even when it's a worked-out balance; no-show fees, package visits, bottom-line-first money answers, no ids or [Your name] in replies; phone dock keeps the apps you open"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The agent no longer runs one request behind; formulas Kestrel can't work out are refused so apps, widgets and agents show one number; a jobs benchmark (refund, payment, rebuild, totals) goes from 2/6 to 6/6 on the free model"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Included Claude use for accounts without a key — the server's trial key is lent per account up to a monthly token allowance and a server-wide cap, never shown or stored in the account, Sonnet and Haiku only; past either limit the account is back on the free model and told once. Off until KESTREL_TRIAL_ANTHROPIC_KEY is set"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A balance formula that can owe more than the price is refused; quotes, lost leads and no-shows stay out of money totals; the agent checks the app's shown totals before saying it checks out and changes only the rows named; typing again while the Browser's first page opens no longer errors"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "An app total that narrows on a field the app doesn't have is refused (\"Paid 0\" forever), with the app's real fields"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A \"this week\" widget can't show an all-time total; \\u escapes become real characters in widgets and apps; no-shows, bundles, owed-now and most-behind follow plain money rules; an agent that says what it'll check and stops is sent back to do it; Browser takes addresses typed while a page loads and says when a site isn't answering"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "On a weekend, a widget's \"this week\" also covers the coming Monday to Sunday (a Sunday \"sessions this week\" box was empty though Monday was full)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Steps Kestrel turned down on purpose no longer show in the chat or setup log (a refused to-do read as if it had been added)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A refused widget change is never reported as done; refunds, package sessions and pay-per-session owed follow plain money rules; Browser addresses no longer wait for slow pages; queued messages can stop the reply and send now"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Sharp Browser pages on iPad (viewer's pixel density, higher-quality frames)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Cancelled bookings leave totals; paid-up rows are never Late; retainers only count when received; cancellations change no money; reminders chase the most overdue; gear apps get a camera icon"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A widget can't recount a total its app already shows; it reads the app's own number"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The Browser says when a site's bot check is up (with Open on this device); paste-it workaround for services that can't connect; visible dark swatches, shorter look placeholder"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Balances after a deposit count as owed before pickup; rebuilding an app keeps the one app; widget changes change the widget; agents open pages when search can't read them; address bar keeps the first keystroke; widget column scrolls above the Dock"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A browser for every account on a shared server, public internet only"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Home widgets line up in an even grid; a widget left blank by a change says so right away"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Weekday labels never saved into app dates; Square/Dropbox route through Zapier from chat; honest browser note + open-on-device for shared accounts; broken-widget note stays in its box; dates named, first names, share math"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Time zone shown in Account; bigger chat buttons on touch screens"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "App totals in chat match the app (owed = lessons that happened, in the account's day); Dropbox via Zapier"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Dropbox sign-in, calmer app layout"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Blocked sites said plainly, browser proxy, chat reads the data it answers from"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-04",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A business description still gets its plan first, even when it mentions a reminder"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Small widget edits stay small, true weekdays, owed means visits that happened"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A direct ask for one widget or app is built without waiting for a plan"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Paid tick and date stay in step, plan before first build, plainer widget history and reports"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "This week means the whole week, honest empty widgets, no unasked tasks"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Answers both parts, paid date follows the tick, clean routine reports"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Routines keep the days asked for, no narrated steps, phone dock with All apps"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "Only the newest run on Today asks for you"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widgets read real fields, queued chat waits after reload, clearer Today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Honest setup summaries, Run now keeps the schedule, sturdier widgets"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Every-other-week routines, routines date by the real day, fix own bills, widget date check, phone dock fits"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Busy free models retried quietly before any \"get a key\" message, no tool-jargon footer or second answer on plain questions, \"&amp;\" labels read as \"&\", no \"- nothing\" Needs-you items, logs list newest first, new windows never land on an open one, store names and word dates right in Spotlight, grocery mark, exact dates and plain reports from agents, weekly payers tracked with a Paid-through date"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Stored balances match the app (conditions, checkboxes, Math in worked-out fields), widgets never blank (main list fallback, named empty state), no total rows written into apps, questions never edit records, bookings save before a final price, plain tick-box labels, totals stay in view, upcoming paid bookings keep date order, no tool talk in replies"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One set of totals everywhere (apps, widgets and agents read the app's own totals), paid or quoted rows owe nothing, blank deposits count as none, unattended runs never edit records, tick tasks or build apps, questions don't change records, no stalls after 'let me check', routine reports open in full"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Routines and runs on their own never change payments, chat sees what ran without them, clear next-run dates, plain field names, stale-proof task titles, chat follows your own message, flower and subscription marks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "App saves merge row by row (no lost payments), widgets refresh on in-app edits, real Late totals, monthly routines, look-change guard counts only successes, setup not ready while asking, drafts with spaces open, phone widgets fill the column, invoice numbers in confirmations"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "App forms require the numbers totals need, one-tap paid toggle, automatic Unpaid total, named payment confirmations, routines listed for background runs, plain routine cards, line-kept chat lists, Spotlight names people"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Distinct marks for tutoring, cleaning, supplies and sessions apps; empty widgets say so"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One look change per reply, no guessed app entries, setup-chore filter, accent borders, clickable Dock names"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Their deadlines go on the list, Spotlight uses the app's field names, readable dates in app updates, phone Dock icons only, minimized built apps keep their dot"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Build report written once (send-back stops when nothing new is called), this week includes app dates, labeled row dropdowns, built-app marks on window titles, phone layout fixes"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A reply that asks them something waits for the answer, Today refreshes after a moved task, Spotlight shows status and labels, setup chores kept off the list"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widgets refresh when app data changes, dropdown values checked against the app's choices, Spotlight matches field names, meta notes hidden, Dock labels match"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Worked-out app fields stay true in storage, Spotlight finds rows in any app layout, setup reports every widget once, Dock order matches on every screen"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Computed app fields can't be overwritten, Spotlight finds numbers without commas, tracker sorts by booked date, phone dock and widget fixes"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Spotlight opens an app on its row, years on next-year dates, money labels without repeated units"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Move_task for rescheduling, asked-for tasks enforced, paid totals, setup look carry-over, no routine memories, money separators"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Honesty fixes — 'darker' changes the look, clean routine reports, no-op looks say so"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "List routines really change nothing, honest no-op looks, plain routine names"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "New accounts start with Documents, Downloads and Kestrel/Drafts"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "List routines change nothing, routine titles, moved chases, editable rows"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Look and routine asks never rebuild widgets, one chase via quick adds, setup keeps its notes to itself"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Date helpers for widgets and apps (daysUntil, dueWithin)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Look requests change the look, one chase per person, honest drafts, light frames"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "App data stays in its fields; totals agree; your apps stay on Today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Memories must come from them, no unasked rebuilds or look changes"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Settings About box follows light looks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A silent free model hands over after 75s; live check waits for a steady idle"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Light looks (paper, daylight), phone dock puts your apps first"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Review29 fixes — drafts change only when asked, one chase per person, plain field names, honest look limits"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Sign-in links new visitors to the homepage"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Built-app icons wear the chosen accent"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Review28 fixes — one chase per person, honest draft updates, Spotlight finds app records, phone tap targets, clearer labels"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Review27 fixes — setup waits for answers, no chat-state memories, records go into apps, neutral examples, phone Today, Spotlight finds new drafts"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A task is only reported added when it was, clean quick-task titles, lists come from stored tasks"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One chip per repeated step, new windows above the dock, space dot follows the theme"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Phone Files, checklist bullets, widget Undo asks, app icons, fresh visits open on Home"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Runs on their own never rewrite a draft, honest Done lists, setup without tool talk"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Drafts in chat, built apps stay in the Dock, editable tasks with Undo"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "One task and one draft per subject, chat facts in initiative runs, honest email badge"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Review fixes: plain chat answers, dock menu, Today on phones"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Review fixes: setup summary, setup chat, per-device layout, Spotlight"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Review fixes: Docs on phones, type where you click, no dead-end Browser"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Docs write mode shows headings, bold and lists as you type"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Docs open formatted; boot layer leaves; no Pin on phones"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Browser fills its window with one address bar; phone fixes"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Undo after Move to Trash; fuller desktop menu"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "Dock tile returns to normal size when its menu opens"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Corner quarter-snaps, dock tile menu, Mission Control beside a pinned chat"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "'Build it' after the guide's own question always builds"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "(desktop) — switch windows from the keyboard, title-bar menu, shortcuts sheet"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Phone screenshots on phones, memory setup under Advanced, agent name stays readable"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "(site on a phone) — say who it's for, honest pricing, tighter sections, solid header"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "New screenshots in the native look, system font on the site, tables in chat replies"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Ticking 'Ship X' offers to mark X Shipped where it's kept; phone apps list first; short dock names"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "(a seller's morning on a phone) — ticks that feel right, routines off the chat"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Activity by day with a filter, developer tools under Advanced, New space button"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "(Settings on iPad) — real switches, plainer words, a shorter Account"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Undo after deleting a doc, iPad apps show only Close, Files keeps its place highlighted"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "(Files + Docs on iPad) — writing that looks like writing, safer deletes, touch-size rows"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Date-named fields get real dates ('Monday Dec 7' → 2026-12-07) even when the app didn't type them"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "(side chat on iPad) — data fits the app, replies name what changed"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Quiet secondary row actions; widgets keep the accent for one small thing"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "(native quality) — readable sizes, real contrast, bigger windows, quiet orange"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Built-in apps never show twice in the dock, 'Not now' on unfinished sign-ins, sellers get one Inventory app"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "'Build it' isn't done until everything the approved plan lists is built"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Native labels, a chat header that fits, the open chat moves the dock and widgets aside"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Widgets read like cards — system font, real width, a grid beside Today"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Solid surfaces and the device's own font — 14 → 57 fps on a slowed iPad"
+   }
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "(a seller's day 2) — sales are saved, claims are checked, profit is right"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup says each connector is optional and what it unlocks"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Setup builds when told to, empty Home shows your apps, sign-in logo aligned"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "(first 10 minutes on a phone) — widgets start, lead the list, labeled dock"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Deletes and sends always ask, approval names the entry, no triple summary"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Steps show while being written, one question asked once, remove one entry with an OK"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "The setup guide and agents point Claude users to 'Use your Claude'"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Apps never open blank, routines say what they need, Home moves"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "'Use your Claude' in AI models; the agent chat moves while it works"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Importing a setup file again updates it instead of making copies"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Plain dates and no internal ids in replies; routine reports give results, not steps"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "IPad windows stay fully on screen and above the dock; corners resize by touch"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "A real multi-page site: Home, What it does, Agents, Pricing, About"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "Replies show the specialist's name; agents don't offer what they can't do"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "Real screenshots, agent team and who-it's-for sections, plain-words roadmap"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup files carry routines (imported paused)"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Reading app data no longer crashes the server; sign-ins survive restarts"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Upload in Files — bring files from an iPad or phone into the folder you're in"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Exact date ages for agents, Open draft on tasks, custom accent shown"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "(phone, new customer) — no duplicate memories, right day for routines, tasks first on Home"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Setup guide never ticks off real tasks or rebuilds on a second yes"
+   }
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Open tasks in every chat's prompt — \"what should I focus on?\" answers in ~3-4 s instead of ~9 s"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup guide reads Context from its prompt — first reply in ~6 s instead of 15-21 s"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "On its own reports only real work — no \"checked for app data\" or empty searches under Done, no \"no changes needed\" under Needs you"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Invite someone (share sheet or copy) in Settings → Account; first-20-customers outreach kit in docs/GROWTH.md"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Phone leftovers — Build it button, labeled Settings menu on phones, a working status before the first words, days typed in tasks"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Eighth review (first try on a phone) — no unasked rebuilds, Stop always reachable, solid panels, touch-size targets"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "\"background tab\" and \"web routine\" instead of Ghost-Tab everywhere in the shell"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "The desktop chat saves each reply's steps too, like the server"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Plain names where customers look — Stop everything, AI models, Safety, Web Recorder; one tap opens folders on iPad"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Seventh review (returning customer) — replies remember what they did, nothing typed is lost, setup is per account"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Plain words where people first meet Kestrel — Home Screen description, link previews, installer"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "\"Kestrel is updating\" banner while the server is away, Reload when it's back; backups on the owner's list"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "\"Kestrel is updating\" banner while the server is away, Reload when it's back; backups on the owner's list"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Recovery codes — a forgotten password without email"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Drafts go straight to Mail (Copy, Email it), Files preview on phones, the late-payment loop in setup"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Sixth review (first customer) — it remembers the interview, prices match, plainer words everywhere"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Terms and privacy pages, send feedback to the owner, first-customer checklist"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Each app loads on first open, fetched in the background after start — first download 276 KB → 129 KB gzipped"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Auto for routines, what Auto can use in AI models; delete an app by asking; replies catch up if the live stream drops"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Auto — the right model for each step, from the ones you've connected"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Fifth review — no invented product facts, no double routines, free models never count against a budget"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Connectors read without asking, write only with a yes; the setup guide knows your shop from real orders"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Download all my data, a written data promise, and a warning at 80% of a space's budget"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Approval inbox on Today — what's waiting on your OK, answered there, and kept across reloads"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "On its own drafts replies to email that needs you (never sends); the setup guide suggests connecting email"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents can search your email inbox (read-only, over the app-password connection)"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "On its own doesn't list a step under Needs you that it already put on your task list"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Activity folds failures that worked on retry; widgets start at their last size so Today doesn't jump"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "On its own uses what it knows about you, does the work instead of padding your list, and Now runs at night"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Cost before a run — routines show this month's real per-step price and the 30-step ceiling; honest Google copy"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Fourth review — no test rows, connect stops at the sign-in, real sign-in buttons"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup guide connects sellers through Zapier and says which actions to switch on"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Usage meter — this month's use and cost per model, never a guess"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "The whole dock fits on a phone (icons only, smaller tiles)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Connector health on Today, allow-all approvals, drafts edited in place, plainer words"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Sign in with OpenRouter — Claude, GPT, Gemini and more with one account"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Connectors for every account — remote MCP, one-tap sign-in, catalog; trust fixes from review"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Files Kestrel made open straight from Today"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Today explains when On its own starts"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Instant to-dos from the phone and Telegram too"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Schedules follow each person's time zone"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Today shows what your routines did"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Plain to-dos are instant — added in Rust without a model call"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Bring real data into apps — CSV imports and many entries at once"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "On-its-own waits for real context and stays out of the chat; touch-size window controls"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Outside review — reattach replies, no stacked widgets, clear setup ending"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents search the web without a browser"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents see what's already set up; homepage leads with working on its own"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Big Claude exports come in pieces; owner-only tiles hidden from others"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widgets show live app data; 'Do it' on what needs you; engine finishes paused chats"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Open apps follow agent changes, widgets never cover Today, smoother streaming"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel works on its own; agents finish the job"
+   }
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Bring Claude history in, weekday routines, welcome kit sets up agents and routines"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents read and change app data, computed fields, reviewer fixes"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel as a Claude connector — MCP at /v1/mcp/<token>; Claude can read your tasks, memory, chats and files and add tasks, build apps and set routines"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Settings grouped (You / Kestrel / More) with plain names — AI models, Widget history, Export & import"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Plain words everywhere (spaces, not realms), Routines starting points, an iPad-first welcome guide"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "An app kit for built apps — Tracker + layout/controls/display blocks; the free model now builds a working, polished app in ~3 s"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "IPad and phone layout — apps open full screen, Home brings back Today; fixes from a first-day walkthrough"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Routines that start when something happens — an email arrives (read-only IMAP) or a private web address is called"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Kestrel's short confirmation only ends a turn once the request is covered, and never for the setup guide or specialists"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Live Browser, smooth on iPad, Google sign-in, honest command risk, beta account wipe"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Context Engine v2 — dates in code, multi-part check, cut-off recovery; 24/24 on two free models at ~3.1k prompt tokens per task (was 11.9k)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Context Engine — tool routing, history digest, self-reporting actions, short prompt; an agent benchmark to prove it"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "No $0.00 saved chip in the menu bar until there is a real saving"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Free-tier agent turns always start on a model that calls tools; promises with no action (\"Adding both now.\") are caught and retried"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A home screen that runs your day — Today list with real tasks the agent can add and tick off; labeled dock; plain names; favicons"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A busy or failing free model no longer breaks the chat — retries and hands over to the next free Kilo model; failures are logged"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "Homepage lists the setup guide, voice, Meetings, passwords & cards"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Check built widgets and apps with a real parser — syntax errors and double declarations go back to the agent with the line"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Meetings — a notetaker on your device: live transcript, saved to ~/Meetings, turned into notes and tasks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Talk to Kestrel — mic in the chat and the setup guide, replies read aloud"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "When Kilo's shared free allowance runs out, say how to get your own key"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "The homepage is live and every button works"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Three new starter setups — Student, Creator, Freelancer OS"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Setup gallery — share your setup, add someone else's in one tap"
+   }
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agents make separate spaces; no fake connected apps"
+   },
+   {
+    "kind": "new",
+    "area": "Cloud",
+    "text": "Prepared files can target the server owner; startup says what happened"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A profile ready for you at first sign-in"
+   },
+   {
+    "kind": "fix",
+    "area": "Cloud",
+    "text": "Real-world fixes found by testing the live server"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Text your Kestrel from Telegram"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel Cloud plans — Stripe Checkout, portal, verified webhooks"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel Cloud ⇄ desktop — one account everywhere"
+   },
+   {
+    "kind": "fix",
+    "area": "Cloud",
+    "text": "Owner's Terminal gets ~/files, linked to their Files"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Onboarding by conversation + passwords & cards"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Clippy — wallet sort, browser fill scripts above the tests"
+   },
+   {
+    "kind": "fix",
+    "area": "Cloud",
+    "text": "Terminal and Browser work on a Kestrel server"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Cost preview — paid actions show their price and always ask first"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Push notifications on your phone and iPad (web push, end-to-end encrypted)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Reseller OS starter + seeds carry teams and rule cards"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Agent teams — specialists with a role, their own tools, and a picker in chat"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Rule cards — your limits in your words, enforced in Rust"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Change it by asking — appearance as data, pinned chat, Make this better; Docs follow the account; installable"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Remote browser — Ghost-Tabs from an iPad, on the server"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The whole Kestrel OS in any browser, served by kestrel-runner"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel typefaces on the web, email sign-up, any-character passwords"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "New accounts chat on Kilo's free models with no key"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Railway boot loader, so Kestrel deploys with no GitHub link or registry"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Accounts with username/password, bring-your-own key, Kilo free models"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel in any browser, with a web client and a cloud-ready container"
+   },
+   {
+    "kind": "new",
+    "area": "Android",
+    "text": "Phone → your Metal, so the launcher talks to your agents"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "Homepage reflects what actually ships"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "First-run Setup Assistant to connect a model, set the dial, try a task"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Offline fallback to local models; boot into Safe Mode after failed starts"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Monthly token budgets per realm, the brake on runaway agents"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Hash-chained audit log and a secret guard for agent tools"
+   }
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Spotlight searches your files, this realm's chats and memory"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Prompt-injection firewall with turn taint tracking"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "MCP host, so agents can use any MCP server's tools"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "OS shortcuts work inside sandboxed apps; real-app polish"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Routines and Metal (kestrel-runner) for 24/7 unattended work"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Verified software updates from GitHub Releases"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "My Apps, prompted mini-apps in sandboxed windows"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Semantic memory, opt-in embeddings fused with FTS5 recall"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "End-to-end encrypted sync through any synced folder"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Widget history with diffs and undo-any-change"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": ".seed export and import with secret and PII scrubbing"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Ghost-Tab record mode and sign-in windows"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Ghost-Tabs — background browser tabs, recipes, live Peek"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Live Mutation Engine — agent-built widgets in a real sandbox, 1-click revert"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Long-term realm memory with full-text recall"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Free local agents — Ollama tool calling with plain-chat fallback"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel can act — tools, autonomy dial, approvals, risk engine"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Files app — browse, preview, open, rename, new folder, Trash"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Context Realms in SQLite with realm-scoped history"
+   },
+   {
+    "kind": "new",
+    "area": "Desktop",
+    "text": "Real terminal — the user's shell on a PTY via xterm.js"
+   },
+   {
+    "kind": "new",
+    "area": "Android",
+    "text": "Kestrel launcher + Car Mode (Tier 1)"
+   },
+   {
+    "kind": "new",
+    "area": "Website",
+    "text": "88 KB JPEG social card (was 815 KB PNG), Sprint 1 status"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel.sh homepage, verified installers, CI + release pipeline, 150-idea roadmap"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Rust key vault, multi-model streaming gateway, crash isolation and test suite"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Real obsidian desktop OS shell and window manager"
+   }
+  ]
+ }
+]
