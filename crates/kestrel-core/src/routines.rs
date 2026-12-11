@@ -299,7 +299,16 @@ pub fn describe_schedule(s: &str) -> String {
                 3 | 23 => "rd",
                 _ => "th",
             };
-            format!("monthly on the {d}{nth} at {}", clock(h, m))
+            // Day 29–31 runs on the last day of a shorter month: say so (review 138 read
+            // "monthly on the 31st" as skipping November).
+            if d >= 29 {
+                format!(
+                    "monthly on the {d}{nth} (the last day in shorter months) at {}",
+                    clock(h, m)
+                )
+            } else {
+                format!("monthly on the {d}{nth} at {}", clock(h, m))
+            }
         }
         Ok(Schedule::OnEmail) => "when a matching email arrives".to_string(),
         Ok(Schedule::OnWebhook) => "when its web address is called".to_string(),
@@ -1476,6 +1485,10 @@ mod tests {
         assert_eq!(
             describe_schedule("monthly:1:09:00"),
             "monthly on the 1st at 9:00 AM"
+        );
+        assert_eq!(
+            describe_schedule("monthly:31:17:00"),
+            "monthly on the 31st (the last day in shorter months) at 5:00 PM"
         );
         let first = next_after_in(Schedule::Monthly(1, 9, 0), now, crate::clock::Zone::Machine);
         assert!(first > now && first - now <= 32 * 86_400_000);

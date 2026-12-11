@@ -1642,6 +1642,30 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
     None
 }
 
+/// A Profit total that adds up a field nobody fills in: a plain "profit" field with no
+/// `compute` stays empty, so the total reads $0.00 forever (review 138).
+pub fn profit_total_never_filled(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    for d in objects_after(source, "totals") {
+        let label = quoted_after(&d, "label").unwrap_or_default();
+        let Some(sum) = quoted_after(&d, "sum") else {
+            continue;
+        };
+        if !is_profit_key(&sum.to_lowercase()) && !is_profit_key(&label.to_lowercase()) {
+            continue;
+        }
+        let field = fields
+            .iter()
+            .find(|f| quoted_after(f, "key").as_deref() == Some(sum.as_str()));
+        if field.is_some_and(|f| !f.contains("compute")) {
+            return Some(format!(
+                "Not saved: the \"{label}\" total adds up \"{sum}\", a field nobody fills in, so it would always show $0.00. Give that field a compute that works it out from the row (e.g. compute: (r) => r.price - r.parts), or total the price and costs instead."
+            ));
+        }
+    }
+    None
+}
+
 /// A total that adds up a tick box ("Pack paid" summing `packPaid`): it shows 1 in one place
 /// and $0.00 in another, never the money (review 109: "Pack paid $0.00" with $200 paid).
 pub fn sums_a_tick_box(source: &str) -> Option<String> {
@@ -3535,6 +3559,16 @@ export default function Packages() {
             "Math.max(0, r.price - r.paid)",
         );
         assert!(balance_formula_problem(&paid_total).is_none());
+    }
+
+    #[test]
+    fn a_profit_total_of_an_empty_field_is_caught() {
+        let bad = r#"<Tracker fields={[{key:"customer"},{key:"price",type:"money"},{key:"profit",label:"Profit",type:"money"}]} totals={[{ label: "Profit", sum: "profit" }]} />"#;
+        assert!(profit_total_never_filled(bad).unwrap().contains("$0.00"));
+        let good = r#"<Tracker fields={[{key:"customer"},{key:"price",type:"money"},{key:"parts",type:"money"},{key:"profit",label:"Profit",type:"money",compute:(r) => r.price - r.parts}]} totals={[{ label: "Profit", sum: "profit" }]} />"#;
+        assert!(profit_total_never_filled(good).is_none());
+        let price = r#"<Tracker fields={[{key:"customer"},{key:"price",type:"money"}]} totals={[{ label: "Taken in", sum: "price" }]} />"#;
+        assert!(profit_total_never_filled(price).is_none());
     }
 
     #[test]

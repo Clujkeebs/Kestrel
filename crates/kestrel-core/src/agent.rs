@@ -707,14 +707,28 @@ fn unwrap_entry(obj: &mut serde_json::Map<String, Value>, fields: &[String]) {
     }
 }
 
-/// The field a row is known by (its first plain text field, not the notes): an entry with
-/// nothing there shows as "—" (review 137: a blank lesson and five lessons with no pupil).
-fn main_field(meta: &[(String, String, Vec<String>)]) -> Option<&String> {
+/// An app's plain text fields, not the notes: what names a row.
+fn text_fields(meta: &[(String, String, Vec<String>)]) -> Vec<String> {
     meta.iter()
-        .find(|(k, ty, opts)| {
+        .filter(|(k, ty, opts)| {
             (ty.is_empty() || ty == "text") && opts.is_empty() && !k.to_lowercase().contains("note")
         })
-        .map(|m| &m.0)
+        .map(|m| m.0.clone())
+        .collect()
+}
+
+/// The field a row is known by (its person field, else its first plain text field): an entry
+/// with no text at all shows as "—" (review 137: a blank lesson and lessons with no pupil).
+fn main_field(meta: &[(String, String, Vec<String>)]) -> Option<String> {
+    let fields = text_fields(meta);
+    let person = [
+        "client", "customer", "student", "pupil", "name", "patient", "guest", "member",
+    ];
+    fields
+        .iter()
+        .find(|k| person.iter().any(|p| k.to_lowercase().contains(p)))
+        .or_else(|| fields.first())
+        .cloned()
 }
 
 fn fit_entry(
@@ -1133,6 +1147,9 @@ fn pin_weekdays(input: &mut Value, ask: &str, today: chrono::NaiveDate) {
             [last, next]
                 .into_iter()
                 .find(|t| (d - *t).num_days().abs() == 1)
+                // "Mon: tune-up for Priya" saved as today, Thursday (review 138): a day's log
+                // is that day, whatever day since it the model wrote.
+                .or_else(|| (past_log && d > last && d <= today).then_some(last))
         };
         let Some(target) = target else { return };
         for k in &dated {
@@ -2819,15 +2836,19 @@ fn app_data_tool_on(
                         _ => {}
                     }
                     if let (false, Some(main)) = (importing, main_field(&meta)) {
-                        let blank = match obj.get(main.as_str()) {
-                            Some(Value::String(t)) => t.trim().is_empty(),
-                            Some(Value::Null) | None => true,
-                            _ => false,
-                        };
+                        // Blank only when every plain text field is: one field the model didn't know
+                        // ("bike") never stops a job from being saved (review 138).
+                        let blank = text_fields(&meta)
+                            .iter()
+                            .all(|k| match obj.get(k.as_str()) {
+                                Some(Value::String(t)) => t.trim().is_empty(),
+                                Some(Value::Null) | None => true,
+                                _ => false,
+                            });
                         if blank {
                             let label = app_field_keys(&app.source)
                                 .into_iter()
-                                .find(|(k, _)| k == main)
+                                .find(|(k, _)| *k == main)
                                 .map(|(_, l)| l)
                                 .unwrap_or_else(|| main.clone());
                             return Err(format!(
@@ -7483,6 +7504,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
+                .or_else(|| crate::appcalc::profit_total_never_filled(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_adds_profit(s(i, "source")))
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
@@ -15288,6 +15310,26 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_days_log_dated_today_moves_to_that_day() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let mut input = json!({ "items": [
+            { "customer": "Priya", "date": "2026-12-10", "price": 75 },
+            { "customer": "Dan", "date": "2026-12-09", "price": 20 }
+        ] });
+        super::pin_weekdays(
+            &mut input,
+            "Mon: tune-up for Priya $75 card. Flat fix for Dan $20 cash.",
+            today,
+        );
+        assert_eq!(input["items"][0]["date"], "2026-12-07");
+        assert_eq!(input["items"][1]["date"], "2026-12-07");
+        // Not a log of a day ("book Priya for Mon"): today stays today.
+        let mut booked = json!({ "item": { "customer": "Priya", "date": "2026-12-10" } });
+        super::pin_weekdays(&mut booked, "Priya called, booked for Mon", today);
+        assert_eq!(booked["item"]["date"], "2026-12-10");
+    }
+
+    #[test]
     fn wrapped_and_renamed_fields_reach_the_app() {
         let fields: Vec<String> = ["pupil", "date", "length", "price", "status"]
             .iter()
@@ -15312,7 +15354,7 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
 ];
 export default function A() { return <Tracker storageKey="lessons" fields={FIELDS} />; }"#;
         let meta = super::app_field_meta(src);
-        assert_eq!(super::main_field(&meta).map(String::as_str), Some("pupil"));
+        assert_eq!(super::main_field(&meta).as_deref(), Some("pupil"));
     }
 
     #[test]
