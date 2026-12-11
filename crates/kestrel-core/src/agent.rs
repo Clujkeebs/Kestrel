@@ -3756,6 +3756,20 @@ fn all_time_total_for_a_period(source: &str) -> Option<String> {
     ))
 }
 
+/// The widget works out "this week" itself (review 150: `monday.setDate(today.getDate() - …)`
+/// kept the time of day, and `new Date("2026-12-07")` is midnight UTC, so every Monday payment
+/// was left out: $85 taken in instead of $145). The kit's helpers get the days right.
+fn own_week_math(source: &str) -> Option<String> {
+    if !source.contains("useAppData(") {
+        return None;
+    }
+    let own = source.contains(".getDay()")
+        || (source.contains(".setDate(") && source.contains("new Date("))
+        || source.contains("startOfWeek")
+        || source.contains("weekStart");
+    own.then(|| "Not saved: this widget works out the week from the date itself, which drops rows dated on Monday (a date like 2026-12-07 reads as midnight UTC, before a Monday that keeps the time of day). Pick the period's rows with the kit's helpers instead: inThisWeek(d) or inThisMonth(d) for a row's date, moneyIn(rows, inThisWeek) for money taken in, and weekRange() for the dates in the title.".to_string())
+}
+
 /// A week or month written into the widget as fixed text ("Money · Dec 7–13"): right this week,
 /// wrong from Monday on (review 102). Refused, with the helper that works it out.
 fn fixed_period_text(source: &str) -> Option<String> {
@@ -8364,6 +8378,9 @@ async fn execute(
                     return Err(why);
                 }
                 if let Some(why) = all_time_total_for_a_period(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = own_week_math(&source) {
                     return Err(why);
                 }
                 if let Some(why) = fixed_period_text(&source) {
@@ -13367,6 +13384,11 @@ fn claims_widget_changed(text: &str) -> bool {
                 "now reads",
                 "now displays",
                 "now counts",
+                // "The This Week widget now includes Ms. Patel's $60" with nothing changed (review 150).
+                "now includes",
+                "now adds",
+                "now uses",
+                "now has",
                 "updated",
                 "fixed",
                 "rebuilt",
@@ -13631,6 +13653,9 @@ mod widget_claim_tests {
     }
     #[test]
     fn a_widget_claim_is_recognized() {
+        assert!(claims_widget_changed(
+            "The This Week widget now includes Ms. Patel's $60 Monday payment."
+        ));
         assert!(claims_widget_changed(
             "Done — the Sessions This Week widget now lists each session."
         ));
@@ -17673,6 +17698,14 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         );
         // "Yes, fix it" names nobody: allowed.
         assert!(update_unasked("yes, fix it", "Ava", &ch, &row, &others, &[]).is_none());
+    }
+
+    #[test]
+    fn a_widget_uses_the_kits_week() {
+        let own = r#"const jobs = useAppData("Grooming Jobs", "grooming_jobs", []); const today = new Date(); const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));"#;
+        assert!(own_week_math(own).unwrap().contains("inThisWeek"));
+        let kit = r#"const jobs = useAppData("Grooming Jobs", "grooming_jobs", []); const t = moneyIn(jobs, inThisWeek); <WidgetTitle note={weekRange()}>This week</WidgetTitle>"#;
+        assert!(own_week_math(kit).is_none());
     }
 
     #[test]

@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "new",
+    "area": "Kestrel",
+    "text": "Weekly schedules, one routine per time, no unasked price or date changes, saved-value check"
+   },
+   {
+    "kind": "new",
     "area": "Website",
     "text": "Full product website with its own server on Railway"
    },
