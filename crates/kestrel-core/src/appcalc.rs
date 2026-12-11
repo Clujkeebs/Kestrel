@@ -1243,6 +1243,59 @@ pub fn owner_pays(source: &str) -> bool {
         || title.contains("wages")
 }
 
+/// No owed field, but a price and a Paid tick (review 144: "Cleaning Jobs" kept price + paid,
+/// so Dr. Patel's unpaid $260 never made "Collect $260 from Dr. Patel"): a row that's done
+/// work, not ticked paid and has no part payment owes its price.
+fn price_unless_ticked(
+    fields: &[String],
+    rows: Vec<Value>,
+) -> Vec<(serde_json::Map<String, Value>, f64)> {
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let tick = fields.iter().any(|f| {
+        (f.contains("\"checkbox\"") || f.contains("'checkbox'"))
+            && text(f).contains("paid")
+            && !text(f).contains("deposit")
+    });
+    let price = fields.iter().find(|f| {
+        (f.contains("\"money\"") || f.contains("'money'"))
+            && ["price", "charge", "amount", "total", "fee"]
+                .iter()
+                .any(|w| text(f).contains(w))
+            && !["paid", "deposit", "cost", "tip", "pay ", "wage"]
+                .iter()
+                .any(|w| text(f).contains(w))
+    });
+    let part = fields.iter().any(|f| {
+        let t = text(f);
+        (t.contains("paid") || t.contains("deposit"))
+            && (f.contains("money") || f.contains("number"))
+    });
+    let (true, Some(price), false) = (tick, price, part) else {
+        return Vec::new();
+    };
+    let Some(pk) = quoted_after(price, "key") else {
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter_map(|r| match r {
+            Value::Object(o) => Some(o),
+            _ => None,
+        })
+        .filter(|o| !not_done_work(o) && !marked_paid(o))
+        .filter_map(|o| {
+            let n = number(o.get(&pk))?;
+            (n > 0.005).then_some((o, n))
+        })
+        .collect()
+}
+
 pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Value>, f64)> {
     if owner_pays(source) {
         return Vec::new();
@@ -1260,12 +1313,13 @@ pub fn owed_rows(source: &str, value: &str) -> Vec<(serde_json::Map<String, Valu
         "left to pay",
         "remaining",
     ];
-    let Some(key) = objects_after(source, "fields").iter().find_map(|f| {
+    let fields = objects_after(source, "fields");
+    let Some(key) = fields.iter().find_map(|f| {
         let k = quoted_after(f, "key")?;
         let t = format!("{k} {}", quoted_after(f, "label").unwrap_or_default()).to_lowercase();
         (words.iter().any(|w| t.contains(w)) && !owed_by_owner(&t)).then_some(k)
     }) else {
-        return Vec::new();
+        return price_unless_ticked(&fields, rows);
     };
     rows.into_iter()
         .filter_map(|r| match r {
@@ -3789,6 +3843,18 @@ export default function Packages() {
         let rows = r#"[{"customer":"Chen","pickup":"2026-12-05","price":150,"deposit":0,"paid":150},{"customer":"Nguyen","pickup":"2026-12-11","price":200,"deposit":50,"paid":0}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$200.00");
+    }
+
+    #[test]
+    fn a_paid_tick_and_a_price_is_enough_to_know_who_owes() {
+        let src = r#"export default function Jobs() { return <Tracker storageKey="jobs" fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"date",label:"Date",type:"date"},{key:"paid",label:"Paid",type:"checkbox"},{key:"method",label:"Method",type:"select",options:["Zelle","Card","Check"]}]} totals={[{label:"Taken In",sum:"price",where:{paid:true}}]} />; }"#;
+        let rows = r#"[{"client":"Dr. Patel","price":260,"date":"2026-12-08","paid":false,"method":"Check"},{"client":"Garcias","price":140,"date":"2026-12-07","paid":true}]"#;
+        let owed = owed_rows(src, rows);
+        assert_eq!(owed.len(), 1);
+        assert_eq!(owed[0].1, 260.0);
+        // An owner-paid list (supplies) or one with part payments isn't read this way.
+        let part = src.replace(r#"{key:"paid",label:"Paid",type:"checkbox"}"#, r#"{key:"paid",label:"Paid",type:"checkbox"},{key:"amountPaid",label:"Amount paid",type:"money"}"#);
+        assert!(owed_rows(&part, rows).is_empty());
     }
 
     #[test]
