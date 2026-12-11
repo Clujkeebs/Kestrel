@@ -3480,9 +3480,19 @@ fn with_weekdays(text: &str) -> String {
 /// (review 138: a $60 tool kit in Bike Costs never came off; review 139: Kai's pay app unread).
 /// A money widget with the amounts typed into its code ("Ava $180", "Ben $450") never changes
 /// when an entry is saved, and chat then repeats it (review 147: "Who owes me" was fixed text).
-fn fixed_money_widget(source: &str) -> Option<String> {
+fn fixed_money_widget(source: &str, names: &[String]) -> Option<String> {
     if source.contains("useAppData") {
-        return None;
+        // Reading the app and still typing "Ben $450, Chloe $100" into a label (review 148:
+        // Home kept saying Ben owed $450 after he paid).
+        let typed = names.iter().find(|n| {
+            n.chars().count() >= 2
+                && source.match_indices(n.as_str()).any(|(at, _)| {
+                    let after = source[at + n.len()..].trim_start_matches([' ', ':', '—', '-']);
+                    let mut c = after.chars();
+                    c.next() == Some('$') && c.next().is_some_and(|d| ('1'..='9').contains(&d))
+                })
+        })?;
+        return Some(format!("Not saved: this widget has {typed}'s amount typed into its text, so it never changes when they log or pay something. Work each person's amount out from the rows useAppData gives you and show that."));
     }
     let b = source.as_bytes();
     let typed = (0..b.len().saturating_sub(1)).any(|n| b[n] == b'$' && b[n + 1].is_ascii_digit());
@@ -4165,6 +4175,48 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
                 )
             });
         };
+        // The key its rows are saved under: "students" read from an app that saves
+        // "pianoStudents" shows nothing (review 148: Weekly Earnings showed only its title).
+        let key_arg = arg[1 + end + 1..]
+            .trim_start()
+            .strip_prefix(',')
+            .map(str::trim_start);
+        if let Some(kq) = key_arg
+            .and_then(|k| k.chars().next())
+            .filter(|c| matches!(c, '"' | '\'' | '`'))
+        {
+            let k = key_arg.unwrap_or_default();
+            if let Some(kend) = k[1..].find(kq) {
+                let key = &k[1..1 + kend];
+                let mut saved: Vec<String> = store
+                    .app_data(&app.name)
+                    .unwrap_or_default()
+                    .into_keys()
+                    .filter(|k| !k.starts_with("__"))
+                    .collect();
+                for (at, _) in app.source.match_indices("storageKey=") {
+                    let v = &app.source[at + "storageKey=".len()..];
+                    let v = v.trim_start_matches(['{', ' ']);
+                    if let Some(q2) = v.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) {
+                        if let Some(e) = v[1..].find(q2) {
+                            saved.push(v[1..1 + e].to_string());
+                        }
+                    }
+                }
+                saved.sort();
+                saved.dedup();
+                if !saved.is_empty() && !saved.iter().any(|s| s == key) {
+                    let list: Vec<String> = saved.iter().map(|s| format!("\"{s}\"")).collect();
+                    return Some(format!(
+                        "Not saved: the widget reads \"{key}\" from {}, but that app saves its rows under {}. Read it with useAppData(\"{}\", {}, []).",
+                        app.title,
+                        list.join(" or "),
+                        app.name,
+                        list[0]
+                    ));
+                }
+            }
+        }
         let found = app_field_keys(&app.source);
         // Fields Kestrel can't read from the app's code: it can't say any are wrong, and
         // "Its fields are: ." sent the model making up rows to "register" them (review 109).
@@ -5989,6 +6041,93 @@ fn resaved_unasked(ask: &str, saved: &[(String, Value)], rows: &[(String, String
         }
     }
     out
+}
+
+/// "Yes, fix it" answered by deleting the widget (review 148: Who Owes Me was removed and the
+/// reply paused, leaving Home without it for half an hour). Removing one needs them to ask.
+fn unasked_widget_removal(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if call.name != "remove_widget" || ctx.unattended {
+        return None;
+    }
+    let low = latest_ask.to_lowercase();
+    let asked = [
+        "remove",
+        "delete",
+        "take ",
+        "get rid",
+        "hide",
+        "drop",
+        "clear",
+        "don't need",
+        "dont need",
+        "don't want",
+        "dont want",
+        "no longer",
+        "trash",
+        "close",
+    ]
+    .iter()
+    .any(|w| low.contains(w));
+    (!asked).then(|| format!(
+        "Not removed: they didn't ask to remove {}. To fix or change it, call create_widget with the same name — that replaces it in place, so it stays on their Home.",
+        spaced(s(&call.input, "name"))
+    ))
+}
+
+/// A row changed for someone their message never mentions, while it names other people in
+/// that app (review 148: "Tue: Ben renewed" also moved Ava's sessions used from 7 to 8), or a
+/// count raised a second time in one reply (Thursday's one lesson for Ava went 8, then 9).
+/// `earlier` holds the fields already changed on this row in this reply.
+fn update_unasked(
+    ask: &str,
+    name: &str,
+    changes: &serde_json::Map<String, Value>,
+    stored: &serde_json::Map<String, Value>,
+    others: &[String],
+    earlier: &[String],
+) -> Option<String> {
+    let low = ask.to_lowercase();
+    let num = |v: &Value| match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(t) => t.trim().trim_start_matches('$').parse().ok(),
+        _ => None,
+    };
+    for (k, v) in changes {
+        if !earlier.contains(k) {
+            continue;
+        }
+        let (Some(new), Some(old)) = (num(v), stored.get(k).and_then(num)) else {
+            continue;
+        };
+        if new > old {
+            return Some(format!(
+                "Not saved: you already changed {name}'s {k} in this reply (it is {old} now). Their message counts it once — don't add it again."
+            ));
+        }
+    }
+    let said = |n: &str| {
+        n.split(|c: char| !c.is_alphabetic())
+            .filter(|w| w.chars().count() >= 3)
+            .any(|w| low.contains(&w.to_lowercase()))
+    };
+    if name.trim().is_empty() || said(name) {
+        return None;
+    }
+    if ["all ", "every", "each", "everyone", "them"]
+        .iter()
+        .any(|w| low.contains(w))
+    {
+        return None;
+    }
+    let named: Vec<&String> = others
+        .iter()
+        .filter(|o| !o.eq_ignore_ascii_case(name) && said(o))
+        .collect();
+    let first = named.first()?;
+    Some(format!(
+        "Not saved: their message is about {first}{} and doesn't mention {name}. {name}'s row already has the earlier messages in it — leave it as it is.",
+        if named.len() > 1 { " and others" } else { "" }
+    ))
 }
 
 /// "2 dozen at $3.50 each" saved as $7 (review 143: the cupcake order went in at 2 × $3.50
@@ -8107,7 +8246,9 @@ async fn execute(
                     return Err(why);
                 }
                 if !store.apps().unwrap_or_default().is_empty() {
-                    if let Some(why) = fixed_money_widget(&source) {
+                    let names: Vec<String> =
+                        named_rows(&store).into_iter().map(|(_, n)| n).collect();
+                    if let Some(why) = fixed_money_widget(&source, &names) {
                         return Err(why);
                     }
                 }
@@ -10029,6 +10170,8 @@ pub async fn run(
     let mut stale_checked = false;
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
+    // (app, row id, field) for every field update_app_item changed in this reply.
+    let mut updated_fields: Vec<(String, String, String)> = Vec::new();
     // Apps whose data a call really changed this reply (titles), and whether the model was
     // already sent back once for saying it changed an app it didn't.
     let mut wrote_apps: Vec<String> = Vec::new();
@@ -10711,6 +10854,10 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = unasked_widget_removal(call, &latest_ask, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = widget_copy(call, &latest_ask, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -10747,6 +10894,49 @@ pub async fn run(
                     true,
                 ));
                 continue;
+            }
+            if call.name == "update_app_item" {
+                if let Some((store, _)) = ctx.memory.as_ref() {
+                    let app = s(&call.input, "app");
+                    let id = s(&call.input, "id");
+                    let real = find_app(store, app).map(|a| a.name).unwrap_or_default();
+                    let mut stored = None;
+                    let mut others: Vec<String> = Vec::new();
+                    for v in store
+                        .app_data(&real)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|(k, _)| !k.starts_with("__"))
+                        .map(|(_, v)| v)
+                    {
+                        if let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&v) {
+                            for r in list {
+                                let Some(o) = r.as_object() else { continue };
+                                if let Some(n) = entry_name(o) {
+                                    others.push(n);
+                                }
+                                if o.get("id").and_then(Value::as_str) == Some(id) {
+                                    stored = Some(o.clone());
+                                }
+                            }
+                        }
+                    }
+                    let changes = call.input.get("changes").and_then(Value::as_object);
+                    if let (Some(row), Some(changes)) = (stored, changes) {
+                        let earlier: Vec<String> = updated_fields
+                            .iter()
+                            .filter(|(a, i, _)| *a == real && i == id)
+                            .map(|(_, _, k)| k.clone())
+                            .collect();
+                        let name = entry_name(&row).unwrap_or_default();
+                        if let Some(why) =
+                            update_unasked(&latest_ask, &name, changes, &row, &others, &earlier)
+                        {
+                            results.push((call.id.clone(), why, true));
+                            continue;
+                        }
+                    }
+                }
             }
             if let Some(why) = unasked_payment(call, &recent_asks, ctx)
                 .or_else(|| unasked_unpay(call, &recent_asks, ctx))
@@ -11131,6 +11321,23 @@ pub async fn run(
                 written.push('\n');
                 written.push_str(&out);
                 written.push('\n');
+            }
+            if !err && call.name == "update_app_item" {
+                if let (Some((store, _)), Some(c)) = (
+                    ctx.memory.as_ref(),
+                    call.input.get("changes").and_then(Value::as_object),
+                ) {
+                    let real = find_app(store, s(&call.input, "app"))
+                        .map(|a| a.name)
+                        .unwrap_or_default();
+                    for k in c.keys() {
+                        updated_fields.push((
+                            real.clone(),
+                            s(&call.input, "id").to_string(),
+                            k.clone(),
+                        ));
+                    }
+                }
             }
             if !err && call.name == "add_to_app" {
                 let app = call
@@ -17107,12 +17314,58 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
     fn a_money_widget_reads_the_app() {
         let fixed =
             r#"export default function W(){return <div><p>Ava $180</p><p>Ben $450</p></div>}"#;
-        assert!(fixed_money_widget(fixed).is_some());
+        assert!(fixed_money_widget(fixed, &[]).is_some());
         let live = r#"export default function W(){const [r]=useAppData("Lessons","lessons",[]);return <p>${r.length}</p>}"#;
-        assert!(fixed_money_widget(live).is_none());
+        assert!(fixed_money_widget(live, &[]).is_none());
+        assert!(fixed_money_widget(
+            r#"export default function W(){return <p>{`${n}`}</p>}"#,
+            &[]
+        )
+        .is_none());
+        // Reading the app but typing the people's amounts into a label (review 148).
+        let names = vec!["Ben".to_string(), "Chloe".to_string()];
+        let typed = r#"const r = useAppData("Piano","pianoStudents",[]); <WidgetLabel>Ben $450, Chloe $100</WidgetLabel>"#;
+        assert!(fixed_money_widget(typed, &names).unwrap().contains("Ben"));
+        let ok = r#"const r = useAppData("Piano","pianoStudents",[]); const t = useAppTotals("Piano"); <Figure value={t.Owed ?? "$0.00"} />"#;
+        assert!(fixed_money_widget(ok, &names).is_none());
+    }
+
+    #[test]
+    fn a_lesson_is_counted_once_for_the_person_named() {
+        let row = json!({"student": "Ava", "sessionsUsed": 7})
+            .as_object()
+            .unwrap()
+            .clone();
+        let ch = json!({"sessionsUsed": 8}).as_object().unwrap().clone();
+        let others: Vec<String> = ["Ava", "Ben", "Chloe"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        // Tuesday's message is about Ben only (review 148).
+        let ask = "Tuesday Dec 8: Ben renewed his pack and paid me $450 today.";
+        let why = update_unasked(ask, "Ava", &ch, &row, &others, &[]).unwrap();
+        assert!(why.contains("Ben") && why.contains("Ava"), "{why}");
+        // Thursday names Ava: one update goes in, a second raise of the same count doesn't.
+        let ask = "Thursday Dec 10: Ava had a lesson from her pack.";
+        assert!(update_unasked(ask, "Ava", &ch, &row, &others, &[]).is_none());
+        let done = json!({"student": "Ava", "sessionsUsed": 8})
+            .as_object()
+            .unwrap()
+            .clone();
+        let again = json!({"sessionsUsed": 9}).as_object().unwrap().clone();
         assert!(
-            fixed_money_widget(r#"export default function W(){return <p>{`${n}`}</p>}"#).is_none()
+            update_unasked(ask, "Ava", &again, &done, &others, &["sessionsUsed".into()]).is_some()
         );
+        // "Yes, fix it" names nobody: allowed.
+        assert!(update_unasked("yes, fix it", "Ava", &ch, &row, &others, &[]).is_none());
+    }
+
+    #[test]
+    fn fixing_a_widget_does_not_remove_it() {
+        let (c, _) = ctx(Autonomy::AskRisky);
+        let rm = call("remove_widget", json!({ "name": "WhoOwesMe" }));
+        assert!(unasked_widget_removal(&rm, "yes, fix it", &c).is_some());
+        assert!(unasked_widget_removal(&rm, "remove the who owes me widget", &c).is_none());
     }
 
     #[test]
@@ -17347,6 +17600,10 @@ rows.filter((w) => w.balance > 0 && dueWithin(w.date, 30)).map((w) => <li key={w
             "{why}"
         );
         assert!(why.contains("couple, date, balance"), "{why}");
+        // The wrong storage key shows nothing (review 148: "students" for "pianoStudents").
+        let wrong = good.replace("\"weddings\", []", "\"rows\", []");
+        let why = unknown_row_fields(&store, &wrong).unwrap();
+        assert!(why.contains("\"weddings\""), "{why}");
     }
 
     #[test]
