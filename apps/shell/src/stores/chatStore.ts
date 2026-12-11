@@ -98,6 +98,14 @@ function watchStreams() {
     });
   }, 5_000);
 }
+/** The transcript without its last exchange when that was this same message and it failed. */
+export function withoutFailedTry<M extends { role: string; content: string; status?: string }>(list: M[], text: string): M[] {
+  const [asked, reply] = list.slice(-2);
+  if (asked?.role === "user" && asked.content.trim() === text.trim() && reply?.role === "assistant" && reply.status === "error")
+    return list.slice(0, -2);
+  return list;
+}
+
 let flushFrame: number | ReturnType<typeof setTimeout> | null = null;
 
 /** Per-realm transcript on screen; the desktop app loads and persists it in kestrel-core's realm DB. */
@@ -139,6 +147,9 @@ export const useChat = create<ChatState>()((set, get) => ({
   },
 
   send: async (realm, text, opts) => {
+    // Sent again after it failed (a busy free model): the failed try goes, as it does in the
+    // saved history, so the chat shows the message once (review 139: seven copies).
+    set((s) => ({ byRealm: { ...s.byRealm, [realm]: withoutFailedTry(s.byRealm[realm] ?? [], text) } }));
     get().push(realm, { role: "user", content: text });
     const messageId = get().push(realm, {
       role: "assistant",

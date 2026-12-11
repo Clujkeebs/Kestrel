@@ -697,6 +697,28 @@ impl RealmStore {
     pub fn append_user(&self, realm_id: &str, content: &str) -> Result<i64, RealmError> {
         self.get(realm_id)?;
         let db = self.db();
+        // Sent again after it failed ("Kilo's free models are busy", review 139: seven copies
+        // of the same message and seven busy notes): the failed try goes, so the chat holds the
+        // message once.
+        let last: Vec<(i64, String, String, Option<String>)> = {
+            let mut st = db.prepare(
+                "SELECT id, role, content, status FROM realm_messages WHERE realm_id=?1 ORDER BY id DESC LIMIT 2",
+            )?;
+            let v = st
+                .query_map(params![realm_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            v
+        };
+        if let [(reply, ra, _, Some(st)), (asked, ua, said, _)] = last.as_slice() {
+            if ra == "assistant" && st == "error" && ua == "user" && said.trim() == content.trim() {
+                db.execute(
+                    "DELETE FROM realm_messages WHERE id IN (?1, ?2)",
+                    params![reply, asked],
+                )?;
+            }
+        }
         db.execute(
             "INSERT INTO realm_messages (realm_id, role, content, created_at) VALUES (?1,'user',?2,?3)",
             params![realm_id, content, now_ms()],
@@ -1028,6 +1050,41 @@ mod tests {
         assert_eq!(ebay.len(), 2);
         assert!(ebay.iter().all(|m| !m.content.contains("diary")));
         assert_eq!(s.history("realm_saas", 40).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_message_sent_again_after_it_failed_is_kept_once() {
+        let s = RealmStore::in_memory().unwrap();
+        let busy = |s: &RealmStore| {
+            s.append_reply(
+                "realm_saas",
+                Reply {
+                    content: "",
+                    provider: "kilo",
+                    model: "m",
+                    status: "error",
+                    error: Some("Kilo's free models are busy"),
+                    usage: None,
+                },
+            )
+            .unwrap();
+        };
+        s.append_user("realm_saas", "Hana paid $105").unwrap();
+        busy(&s);
+        s.append_user("realm_saas", "Hana paid $105").unwrap();
+        busy(&s);
+        s.append_user("realm_saas", "Hana paid $105").unwrap();
+        let all = s.messages("realm_saas", 50).unwrap();
+        assert_eq!(
+            all.len(),
+            1,
+            "{:?}",
+            all.iter().map(|m| &m.content).collect::<Vec<_>>()
+        );
+        // A different message after a failure keeps both.
+        busy(&s);
+        s.append_user("realm_saas", "Who owes me?").unwrap();
+        assert_eq!(s.messages("realm_saas", 50).unwrap().len(), 3);
     }
 
     #[test]

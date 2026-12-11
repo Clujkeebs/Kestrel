@@ -3319,6 +3319,45 @@ fn with_weekdays(text: &str) -> String {
     out
 }
 
+/// A widget showing Profit that reads one app's money in but not the app their costs live in
+/// (review 138: a $60 tool kit in Bike Costs never came off; review 139: Kai's pay app unread).
+fn profit_skips_costs(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    if !source.to_lowercase().contains("profit") || !source.contains("useApp") {
+        return None;
+    }
+    let apps = store.apps().unwrap_or_default();
+    let reads = |a: &crate::forge::ForgedApp| {
+        [&a.name, &a.title].iter().any(|n| {
+            ['"', '\'', '`']
+                .iter()
+                .any(|q| source.contains(&format!("{q}{n}{q}")))
+        })
+    };
+    let costs: Vec<&crate::forge::ForgedApp> = apps
+        .iter()
+        .filter(|a| {
+            let t = format!("{} {}", a.title, a.name).to_lowercase();
+            ["cost", "expense", "supplies", "spend", "receipt", "pay"]
+                .iter()
+                .any(|w| t.contains(w))
+                && !t.contains("payment")
+        })
+        .collect();
+    let missed: Vec<&str> = costs
+        .iter()
+        .filter(|a| !reads(a))
+        .map(|a| a.title.as_str())
+        .collect();
+    if missed.is_empty() || !apps.iter().any(&reads) {
+        return None;
+    }
+    Some(format!(
+        "Not saved: this widget shows Profit but never reads {}, so those costs never come off. Read it with useAppData(\"{}\", …) and take its amounts for the same period off the money in, and say what Profit counts (\"$240 in − $78 costs\").",
+        missed.join(" or "),
+        missed[0]
+    ))
+}
+
 /// A widget reading an app's rows by names the app doesn't have shows empty rows with no
 /// error (`w.couple` where the app saved `names`). Returns why, with the real field names.
 /// A widget showing "To buy" or "Owed" by counting an app's rows itself, when the app already
@@ -4161,6 +4200,12 @@ fn is_narration(sentence: &str) -> bool {
         "call the tool",
         "i'll do:",
         "with your tools",
+        // Review 138: "Report: … Next ask: 'Build it?' — if yes, I'll add sample entries".
+        "next ask:",
+        "sample entr",
+        "sample data",
+        "test data",
+        "dummy data",
         // Tool names are machinery, never words for them.
         "add_to_app",
         "update_app_item",
@@ -5321,6 +5366,41 @@ fn asked_entries(ask: &str) -> usize {
 
 /// How many money amounts a log names ("Lees $45 … Hoffmans $45 … Gas $38" is 3); a tip and
 /// a correction ("actually $50", "not $45") aren't entries of their own. 0 for a question.
+/// A payment promised for a later day: "he'll pay Friday", "she'll pay next week", "pays me
+/// on the 15th". Not a question, and not one already paid.
+fn promised_payday(ask: &str) -> bool {
+    let t = ask.to_lowercase().replace('\u{2019}', "'");
+    if t.contains('?') {
+        return false;
+    }
+    let words: Vec<&str> = t
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().enumerate().any(|(i, w)| {
+        let promise = matches!(
+            *w,
+            "he'll" | "she'll" | "they'll" | "will" | "gonna" | "pays" | "paying"
+        ) || (*w == "to" && words.get(i.wrapping_sub(1)) == Some(&"going"));
+        if !promise {
+            return false;
+        }
+        let rest = &words[i + 1..words.len().min(i + 6)];
+        let Some(at) = rest.iter().position(|x| x.starts_with("pay")) else {
+            return (*w == "pays" || *w == "paying") && when_word(rest);
+        };
+        when_word(&rest[at + 1..])
+    })
+}
+
+fn when_word(rest: &[&str]) -> bool {
+    rest.iter().take(4).any(|x| {
+        weekday_word(x).is_some()
+            || matches!(*x, "tomorrow" | "next" | "monday's" | "friday's")
+            || x.ends_with("th") && x.chars().next().is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
 fn listed_amounts(ask: &str) -> usize {
     let lower = ask.to_lowercase();
     if lower.contains('?')
@@ -7385,6 +7465,9 @@ async fn execute(
                     return Err(why);
                 }
                 if let Some(why) = crate::appcalc::money_in_adds_profit(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = profit_skips_costs(&store, &source) {
                     return Err(why);
                 }
                 store
@@ -9626,7 +9709,7 @@ pub async fn run(
                 {
                     // Open screens redraw within a second or two of the change.
                     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-                    let wrong = widgets_off_their_apps(store, reply_started);
+                    let wrong = widgets_off_their_apps(store, reply_started, ctx.today());
                     if !wrong.is_empty() {
                         messages.push(text_message(
                             "user",
@@ -9763,6 +9846,17 @@ pub async fn run(
                     "saving every entry they listed: their message has {amounts} amounts and only {entries_sent} entr{} went in (each job, sale or receipt is its own entry, a cost in the costs app)",
                     if entries_sent == 1 { "y" } else { "ies" }
                 ));
+            }
+            // "Tune-up for Lee $75, he'll pay Friday" saved with no to-do: nothing on Today ever
+            // says to collect it (reviews 137, 138).
+            if did_tools
+                && promised_payday(&latest_ask)
+                && !called.iter().any(|c| c == "add_task")
+                && all_specs.iter().any(|t| t.name == "add_task")
+            {
+                plan_left.push(
+                    "a to-do on Today for the payment they said is coming: add_task \"Collect $X from Name\" due the day they said they'd pay".into(),
+                );
             }
             if !unsaved.is_empty() {
                 plan_left.push(format!(
@@ -11112,44 +11206,120 @@ fn misquoted_totals(text: &str, totals: &[(String, String)]) -> Vec<(String, Str
 
 /// Widgets that drew after `since` and show a total ("Owed $0.00") that the app with that
 /// total disagrees with: "<widget> shows Owed $0, the app $215.50".
-fn widgets_off_their_apps(store: &crate::realms::RealmStore, since: i64) -> Vec<String> {
-    let totals = app_totals_now(store);
-    if totals.is_empty() {
-        return Vec::new();
-    }
-    store
+fn widgets_off_their_apps(
+    store: &crate::realms::RealmStore,
+    since: i64,
+    today: chrono::NaiveDate,
+) -> Vec<String> {
+    // A "this week" widget is checked against this week's money in, worked out from the rows
+    // the same way chat answers are (review 139: "Taken in this week $0.00" while the app had
+    // $110, the whole time).
+    let week = week_money_in(store, today);
+    let mut out: Vec<String> = store
         .widgets()
         .unwrap_or_default()
         .iter()
         .filter_map(|w| {
             let (text, at) = store.widget_text(&w.name)?;
-            // A widget for a period ("this month", "Dec 7–13") isn't the app's all-time tile.
-            let l = text.to_lowercase();
-            let period = [
-                "this month",
-                "this week",
-                "today",
-                "month",
-                "week",
-                "–",
-                " - ",
-                "all time",
-            ]
+            if at < since {
+                return None;
+            }
+            let (shown, real) = week_widget_off(&text, &week)?;
+            Some(format!(
+                "the {} widget shows Taken in this week {shown}, but their apps took in {real} this week",
+                spaced(&w.name)
+            ))
+        })
+        .collect();
+    let totals = app_totals_now(store);
+    if totals.is_empty() {
+        return out;
+    }
+    out.extend(
+        store
+            .widgets()
+            .unwrap_or_default()
             .iter()
-            .any(|p| l.contains(p));
-            (at >= since && !period).then_some((w.name.clone(), text))
-        })
-        .flat_map(|(name, text)| {
-            misquoted_totals(&label_value_lines(&text), &totals)
-                .into_iter()
-                .map(move |(l, said, real)| {
-                    format!(
-                        "the {} widget shows {l} {said}, the app {real}",
-                        spaced(&name)
-                    )
-                })
-        })
-        .collect()
+            .filter_map(|w| {
+                let (text, at) = store.widget_text(&w.name)?;
+                // A widget for a period ("this month", "Dec 7–13") isn't the app's all-time tile.
+                let l = text.to_lowercase();
+                let period = [
+                    "this month",
+                    "this week",
+                    "today",
+                    "month",
+                    "week",
+                    "–",
+                    " - ",
+                    "all time",
+                ]
+                .iter()
+                .any(|p| l.contains(p));
+                (at >= since && !period).then_some((w.name.clone(), text))
+            })
+            .flat_map(|(name, text)| {
+                misquoted_totals(&label_value_lines(&text), &totals)
+                    .into_iter()
+                    .map(move |(l, said, real)| {
+                        format!(
+                            "the {} widget shows {l} {said}, the app {real}",
+                            spaced(&name)
+                        )
+                    })
+            }),
+    );
+    out
+}
+
+/// Each app's money in this week, as Kestrel works it out from its rows (appcalc::period_sums).
+fn week_money_in(store: &crate::realms::RealmStore, today: chrono::NaiveDate) -> Vec<f64> {
+    let mut out = Vec::new();
+    for app in store.apps().unwrap_or_default() {
+        for (k, v) in store.app_data(&app.name).unwrap_or_default() {
+            if k == "__totals" {
+                continue;
+            }
+            let Some(sums) = crate::appcalc::period_sums(&app.source, &v, today) else {
+                continue;
+            };
+            if let Some(n) = sums
+                .lines()
+                .find(|l| l.starts_with("money in"))
+                .and_then(|l| l.split("this week $").nth(1))
+                .and_then(|r| r.split_whitespace().next())
+                .and_then(|n| n.replace(',', "").parse::<f64>().ok())
+            {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// A week widget's "Taken in" that matches neither all their apps' money in this week nor any
+/// one app's: (what it shows, what came in).
+fn week_widget_off(text: &str, week: &[f64]) -> Option<(String, String)> {
+    if week.is_empty() || !text.to_lowercase().contains("week") {
+        return None;
+    }
+    let lines = label_value_lines(text);
+    let line = lines.lines().find(|l| {
+        let l = l.to_lowercase();
+        l.contains("taken in") || l.contains("money in")
+    })?;
+    let amount = line.split('$').nth(1)?;
+    let num: String = amount
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .collect();
+    let shown = num.replace(',', "").parse::<f64>().ok()?;
+    let total: f64 = week.iter().sum();
+    let close = |a: f64, b: f64| (a - b).abs() < 0.5;
+    if close(shown, total) || week.iter().any(|w| close(shown, *w)) {
+        return None;
+    }
+    Some((format!("${num}"), format!("${total:.2}")))
 }
 
 /// A widget's text with each label joined to the amount on the line under it ("Owed\n$0.00"
@@ -15336,6 +15506,37 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_promised_payday_is_seen() {
+        use super::promised_payday as p;
+        assert!(p(
+            "Tue: brake job for Velo Café $45. Tune-up for Lee $75, he'll pay Friday."
+        ));
+        assert!(p("Standard clean for Dee, she'll pay next week."));
+        assert!(p("Lily's lesson, her mom will pay on Monday"));
+        assert!(!p("Ana paid $20 card."));
+        assert!(!p("Ana pays cash every visit."));
+        assert!(p("Dee pays on the 15th."));
+        assert!(!p("When will Lee pay?"));
+        assert!(!p("I'll pay the supplier Friday? no wait"));
+    }
+
+    #[test]
+    fn a_week_widget_off_its_apps_is_caught() {
+        // "Taken in this week $0.00" while the walks app took in $110 (review 139).
+        let shown = "Money this week · Dec 7–13\nTaken in this week\n$0.00\nProfit\n-$55.00";
+        assert_eq!(
+            super::week_widget_off(shown, &[110.0]),
+            Some(("$0.00".into(), "$110.00".into()))
+        );
+        // The sum of two apps, or one app's own number, is fine.
+        let ok = "This week\nTaken in\n$145.00";
+        assert!(super::week_widget_off(ok, &[110.0, 35.0]).is_none());
+        assert!(super::week_widget_off(ok, &[145.0, 20.0]).is_none());
+        // Not a week widget: left to the all-time check.
+        assert!(super::week_widget_off("Taken in\n$0.00", &[110.0]).is_none());
+    }
+
+    #[test]
     fn its_own_thinking_never_reaches_the_reply() {
         let leaked = "Do the work with your tools; don't tell the operator to do it. The operator said Kai walked Biscuit. I should probably call the tool. But I need to produce the call. I'll do: add the walk. Added Biscuit's 60-min walk on Tue Dec 8 (Kai).";
         assert_eq!(
@@ -15343,6 +15544,13 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             "Added Biscuit's 60-min walk on Tue Dec 8 (Kai)."
         );
         // Plain answers stay.
+        assert_eq!(
+            super::without_narration(
+                "Built Jobs and Costs. Next ask: build it? If yes, I'll add sample entries."
+            )
+            .trim(),
+            "Built Jobs and Costs."
+        );
         let fine = "Hana paid $105 for the week, so she owes nothing. Tess owes $20.";
         assert_eq!(super::without_narration(fine), fine);
     }
@@ -15597,6 +15805,25 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(recounts_app_total(&store, good).is_none());
         let list = r#"const rows = useAppData("Shopping", "items", []); <ul>{rows.map(r => <li>{r.item}</li>)}</ul>"#;
         assert!(recounts_app_total(&store, list).is_none());
+    }
+
+    #[test]
+    fn a_profit_widget_reads_the_costs_app() {
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let app = r#"export default function A() { return <Tracker storageKey="jobs" fields={[{key:"customer"},{key:"price",type:"money"}]} />; }"#;
+        store
+            .save_app("BikeJobs", "Bike Jobs", "", app, "j")
+            .unwrap();
+        store
+            .save_app("BikeCosts", "Bike Costs", "", app, "c")
+            .unwrap();
+        let bad = r#"const jobs = useAppData("Bike Jobs", "jobs", []); return <Figure label="Profit" value={moneyIn(jobs, inThisWeek)} />;"#;
+        let why = profit_skips_costs(&store, bad).unwrap();
+        assert!(why.contains("Bike Costs"), "{why}");
+        let good = r#"const jobs = useAppData("Bike Jobs", "jobs", []); const c = useAppData("Bike Costs", "costs", []); return <Figure label="Profit" value={0} />;"#;
+        assert!(profit_skips_costs(&store, good).is_none());
+        let taken = r#"const jobs = useAppData("Bike Jobs", "jobs", []); return <Figure label="Taken in" value={0} />;"#;
+        assert!(profit_skips_costs(&store, taken).is_none());
     }
 
     fn recount_msg(store: &crate::realms::RealmStore, src: &str) -> String {
