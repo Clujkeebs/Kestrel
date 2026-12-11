@@ -1606,6 +1606,44 @@ fn same_plan(before: &str, now: &str) -> bool {
 /// two walks, Liz paid $80 for Daisy's two, Rocky's pack was paid Dec 1" saved one walk, and a
 /// later "Daisy's Wednesday walk too: $40 cash" was reported "✓ recorded" with nothing saved.
 /// Empty for a question, or a message that isn't about changing data.
+/// Every entry in an add_to_app call is for someone they named ("Lena job 1" is a sample,
+/// "Ava" from "Ava has used 6 of her 10" is theirs).
+fn told_entries(input: &Value, said: &str) -> bool {
+    let items: Vec<&Value> = input
+        .get("item")
+        .into_iter()
+        .chain(
+            input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .collect();
+    !items.is_empty()
+        && items.iter().all(|item| {
+            let Some(name) = item.as_object().and_then(entry_name) else {
+                return false;
+            };
+            let low = name.to_lowercase();
+            if ["sample", "test", "example", "demo", "placeholder"]
+                .iter()
+                .any(|w| low.contains(w))
+                || low.chars().any(char::is_numeric)
+            {
+                return false;
+            }
+            let words: Vec<&str> = low
+                .split(|c: char| !c.is_alphabetic())
+                .filter(|w| w.chars().count() >= 3)
+                .collect();
+            !words.is_empty()
+                && words
+                    .iter()
+                    .all(|w| said.split(|c: char| !c.is_alphabetic()).any(|x| x == *w))
+        })
+}
+
 pub(crate) fn names_not_saved(
     store: &crate::realms::RealmStore,
     ask: &str,
@@ -9753,6 +9791,13 @@ pub async fn run(
         })
         .collect::<Vec<_>>()
         .join("\n");
+    // Everything they've said in this realm, for telling their own entries from samples.
+    let all_asks: String = history
+        .iter()
+        .filter(|m| m.role == Role::User)
+        .map(|m| m.content.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
     // Kestrel's last reply asked "Build it?": their answer is a yes or changes to the plan.
     let awaiting_yes = history
         .iter()
@@ -10924,10 +10969,14 @@ pub async fn run(
             }
             // Building makes empty apps (review 134: a "Lena job 1" sample row added during
             // the build, then a card asking to delete it). Entries come from what they say later.
+            // Their own starting state ("Ava has used 6 of 10, Chloe owes for 2") is real and
+            // goes in (review 146: all 9 students' balances were refused and the apps stayed
+            // empty).
             if call.name == "add_to_app"
                 && crate::context::is_go_ahead(&latest_ask)
                 && (called.iter().any(|c| c == "create_app")
                     || turn.calls.iter().any(|c| c.name == "create_app"))
+                && !told_entries(&call.input, &all_asks)
             {
                 results.push((
                     call.id.clone(),
@@ -16828,6 +16877,28 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(!claims_action("Dr. Patel owes $260 and Brooks owes $260."));
         assert!(!claims_action(
             "Added costs make profit lower than it looks."
+        ));
+    }
+
+    #[test]
+    fn their_own_starting_entries_go_in_at_build_time() {
+        let said =
+            "piano teacher. ava has used 6 of her 10-lesson pack, chloe owes for 2 singles.\nyes";
+        assert!(told_entries(
+            &json!({"app": "Lessons", "items": [{"student": "Ava", "used": 6}, {"student": "Chloe", "owed": 100}]}),
+            said
+        ));
+        assert!(!told_entries(
+            &json!({"app": "Jobs", "item": {"client": "Lena job 1"}}),
+            said
+        ));
+        assert!(!told_entries(
+            &json!({"app": "Jobs", "item": {"client": "Sample client"}}),
+            said
+        ));
+        assert!(!told_entries(
+            &json!({"app": "Lessons", "item": {"student": "Zoe"}}),
+            said
         ));
     }
 
