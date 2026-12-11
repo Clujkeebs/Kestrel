@@ -8252,6 +8252,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
+                .or_else(|| crate::appcalc::two_person_fields(s(i, "source")))
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
                 .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
                 .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
@@ -16819,6 +16820,7 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
             crate::appcalc::total_on_missing_field,
             crate::appcalc::uncomputable,
             crate::appcalc::no_name_field,
+            crate::appcalc::two_person_fields,
             crate::appcalc::no_date_field,
             crate::appcalc::no_paid_field,
             crate::appcalc::no_owed_field,

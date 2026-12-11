@@ -1924,6 +1924,25 @@ pub fn uncomputable(source: &str) -> Option<String> {
 /// costs on every row; Kestrel blanks quotes and works out cancelled rows itself.
 /// A list whose rows have nothing to name them: every row shows as "—" (review 84: supply
 /// rows "— · Dec 2 · $45.00"). One plain text field besides the notes names each row.
+/// Two fields for the same person ("Client" and "Student", review 146): the form asks twice,
+/// rows get one or the other, and owed and to-dos split one person in two.
+pub fn two_person_fields(source: &str) -> Option<String> {
+    const WHO: [&str; 6] = [
+        "client", "customer", "student", "patient", "member", "guest",
+    ];
+    let keys: Vec<String> = objects_after(source, "fields")
+        .iter()
+        .filter_map(|f| quoted_after(f, "key"))
+        .filter(|k| WHO.contains(&k.to_lowercase().as_str()))
+        .collect();
+    (keys.len() >= 2).then(|| {
+        format!(
+            "Not saved: \"{}\" and \"{}\" both name who a row is for, so the form asks twice and one person's rows split in two. Keep one of them and remove the other (and any total or filter on it), keeping every other field as it was.",
+            keys[0], keys[1]
+        )
+    })
+}
+
 pub fn no_name_field(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     if fields.len() < 2 {
@@ -3912,6 +3931,16 @@ export default function Packages() {
         // An owner-paid list (supplies) or one with part payments isn't read this way.
         let part = src.replace(r#"{key:"paid",label:"Paid",type:"checkbox"}"#, r#"{key:"paid",label:"Paid",type:"checkbox"},{key:"amountPaid",label:"Amount paid",type:"money"}"#);
         assert!(owed_rows(&part, rows).is_empty());
+    }
+
+    #[test]
+    fn one_field_names_who_a_row_is_for() {
+        let bad = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"student",label:"Student"},{key:"price",label:"Price",type:"money"}]} />"#;
+        assert!(two_person_fields(bad)
+            .unwrap()
+            .contains("\"client\" and \"student\""));
+        let good = r#"<Tracker fields={[{key:"student",label:"Student"},{key:"name",label:"Piece"},{key:"price",label:"Price",type:"money"}]} />"#;
+        assert!(two_person_fields(good).is_none());
     }
 
     #[test]
