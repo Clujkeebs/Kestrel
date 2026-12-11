@@ -3788,6 +3788,54 @@ fn own_week_math(source: &str) -> Option<String> {
     own.then(|| "Not saved: this widget works out the week from the date itself, which drops rows dated on Monday (a date like 2026-12-07 reads as midnight UTC, before a Monday that keeps the time of day). Pick the period's rows with the kit's helpers instead: inThisWeek(d) or inThisMonth(d) for a row's date, moneyIn(rows, inThisWeek) for money taken in, and weekRange() for the dates in the title.".to_string())
 }
 
+/// Spent that picks either the logged costs or the fixed monthly share, never both (review 152:
+/// `vanSpent > 0 ? vanSpent : weeklyInsurance` dropped the insurance once shampoo was logged), or
+/// a week's share worked out as month ÷ 4.33 when Kestrel everywhere else uses × 12 ÷ 52.
+fn fixed_cost_swapped(source: &str) -> Option<String> {
+    let sq: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    let fixed = |id: &str| {
+        let id = id.to_lowercase();
+        [
+            "insurance",
+            "rent",
+            "weekly",
+            "monthly",
+            "share",
+            "fixed",
+            "subscription",
+            "lease",
+        ]
+        .iter()
+        .any(|w| id.contains(w))
+    };
+    let ident = |t: &str, from_end: bool| -> String {
+        let ok = |c: &char| c.is_alphanumeric() || *c == '_' || *c == '.';
+        if from_end {
+            let r: String = t.chars().rev().take_while(ok).collect();
+            r.chars().rev().collect()
+        } else {
+            t.chars().take_while(ok).collect()
+        }
+    };
+    for (i, _) in sq.match_indices(">0?") {
+        let tested = ident(&sq[..i], true);
+        let rest = &sq[i + 3..];
+        let a = ident(rest, false);
+        let b = rest
+            .get(a.len()..)
+            .and_then(|r| r.strip_prefix(':'))
+            .map(|r| ident(r, false))
+            .unwrap_or_default();
+        if !tested.is_empty() && a == tested && !b.is_empty() && fixed(&b) && !fixed(&a) {
+            return Some(format!(
+                "Not saved: `{tested} > 0 ? {tested} : {b}` drops {b} as soon as any cost is logged. Both are spent this week: add them ({tested} + {b})."
+            ));
+        }
+    }
+    (sq.contains("/4.33") || sq.contains("/4.3)") || sq.contains("/4.3;"))
+        .then(|| "Not saved: a week's share of a monthly cost is monthly × 12 ÷ 52 everywhere else in Kestrel (the chat and the apps); ÷ 4.33 gives a slightly different number. Use (monthly * 12 / 52).".to_string())
+}
+
 /// moneyIn on a costs app (review 151: "Spent $0.00" all week): it counts money that came in
 /// (deposits, payments, paid ticks), so costs read as nothing. Refused, pointing to moneyOut.
 fn money_in_on_costs(source: &str) -> Option<String> {
@@ -8441,6 +8489,9 @@ async fn execute(
                 if let Some(why) = money_in_on_costs(&source) {
                     return Err(why);
                 }
+                if let Some(why) = fixed_cost_swapped(&source) {
+                    return Err(why);
+                }
                 if let Some(why) = fixed_period_text(&source) {
                     return Err(why);
                 }
@@ -10656,7 +10707,10 @@ pub async fn run(
                         .routines(None)
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|r| r.name)
+                        // "The Monday-7-AM routine is now scheduled" names the one that runs on
+                        // Mondays (review 152: the reply then said it wasn't made).
+                        .flat_map(|r| [Some(r.name), schedule_days(&r.schedule)])
+                        .flatten()
                         .collect();
                     unbacked_routines(&turn.text, &names)
                 })
@@ -12032,6 +12086,33 @@ fn claims_blocked(text: &str) -> bool {
 
 /// Routines a reply says were set up ("Mark overdue payments routine scheduled ✓") that no
 /// routine of theirs matches (review 127: the chat listed one; Routines had only another).
+/// A weekly schedule's days as words ("days:mon,thu:07:00" → "monday thursday"), so a reply can
+/// name a routine by when it runs.
+fn schedule_days(schedule: &str) -> Option<String> {
+    let rest = schedule
+        .strip_prefix("days:")
+        .or_else(|| schedule.strip_prefix("biweekly:"))?;
+    let days = rest.split(':').next()?;
+    let full = [
+        ("mon", "monday"),
+        ("tue", "tuesday"),
+        ("wed", "wednesday"),
+        ("thu", "thursday"),
+        ("fri", "friday"),
+        ("sat", "saturday"),
+        ("sun", "sunday"),
+    ];
+    let words: Vec<&str> = days
+        .split(',')
+        .filter_map(|d| {
+            full.iter()
+                .find(|(s, _)| d.trim().eq_ignore_ascii_case(s))
+                .map(|x| x.1)
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
 fn unbacked_routines(text: &str, names: &[String]) -> Vec<String> {
     let names: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     let mut out = Vec::new();
@@ -15936,6 +16017,16 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         assert!(unbacked_routines("Fee summary routine is set up for Mondays.", &names).is_empty());
         assert!(unbacked_routines("Want me to set up a routine for that?", &names).is_empty());
         assert!(unbacked_routines("I can add a routine that reminds you.", &names).is_empty());
+        // Review 152: named by its day.
+        let mon = vec![
+            "List Weekly Appointments".to_string(),
+            schedule_days("days:mon:07:00").unwrap(),
+        ];
+        assert!(unbacked_routines("The Monday-7-AM routine is now scheduled.", &mon).is_empty());
+        assert_eq!(
+            unbacked_routines("The Friday invoices routine is now scheduled.", &mon).len(),
+            1
+        );
         assert_eq!(
             unbacked_app_claims(
                 "Updated Nguyen wedding total to $1,850 (deposit $900 already paid).",
@@ -17791,6 +17882,15 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(money_in_on_costs(bad).unwrap().contains("moneyOut(c"));
         let good = bad.replace("moneyIn(c,", "moneyOut(c,");
         assert!(money_in_on_costs(&good).is_none());
+        // Review 152: logged costs replaced the insurance share.
+        let swap = "const spent = vanSpent > 0 ? vanSpent : weeklyInsurance;";
+        assert!(fixed_cost_swapped(swap)
+            .unwrap()
+            .contains("vanSpent + weeklyInsurance"));
+        assert!(fixed_cost_swapped("const spent = vanSpent + weeklyInsurance;").is_none());
+        assert!(fixed_cost_swapped("const n = rows.length > 0 ? rows.length : 1;").is_none());
+        assert!(fixed_cost_swapped("const weeklyInsurance = 120 / 4.33;").is_some());
+        assert!(fixed_cost_swapped("const weeklyInsurance = 120 * 12 / 52;").is_none());
     }
 
     #[test]
