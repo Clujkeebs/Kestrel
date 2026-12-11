@@ -206,11 +206,14 @@ function Tile({
           {children}
         </span>
       </button>
-      {/* Phones show icons only, like a phone's own dock: names don't fit ten across. Long-press shows the name. */}
+      {/* Phones get a small name too: an app the agent built has a generic icon, so the name is how you tell them apart. */}
       <span
         className={`tracking-[0.01em] transition-colors ${
-          PHONE ? "hidden" : "mt-[3px] block max-w-[70px] truncate text-center text-[11.5px] leading-[14px]"
+          PHONE
+            ? "mt-[2px] block truncate text-center text-[9.5px] leading-[11px]"
+            : "mt-[3px] block max-w-[70px] truncate text-center text-[11.5px] leading-[14px]"
         } ${running ? "text-ink" : "text-mute"} cursor-default`}
+        style={PHONE ? { maxWidth: BASE + 6 } : undefined}
         aria-hidden
         // The name is part of the tile: clicking it opens the app too.
         onClick={(e) => (e.currentTarget.parentElement?.querySelector("button") as HTMLButtonElement | null)?.click()}
@@ -321,6 +324,8 @@ export function Dock() {
     .filter((a) => !hidden.includes(a.name))
     .sort((a, b) => (PHONE ? lastOpened(b.name) - lastOpened(a.name) : 0) || b.updatedAt - a.updatedAt)
     .slice(0, PHONE ? 3 : 6)
+    // The phone picks its three by last use, but keeps them in a steady order so icons don't swap places.
+    .sort((a, b) => (PHONE ? a.title.localeCompare(b.title) : 0))
     .map((a) => ({ name: a.name, title: a.title }));
   // On a phone, apps beyond the newest three open from All apps.
   if (!PHONE) for (const [name, o] of openNames) if (!pinned.some((p) => p.name === name)) pinned.push({ name, title: o.title });

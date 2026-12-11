@@ -72,7 +72,7 @@ export function RulesPane() {
         <Sparkles className="size-4 shrink-0 text-accent" strokeWidth={1.75} />
         <input
           className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-faint"
-          placeholder="Write a rule: “crypto: never more than $200 a day, Coinbase only”"
+          placeholder="e.g. Never spend more than $200 a day"
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-label="Write a rule"

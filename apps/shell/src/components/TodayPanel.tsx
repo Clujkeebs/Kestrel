@@ -377,7 +377,7 @@ export function TodayPanel() {
     <section
       aria-label="Today"
       data-testid="today"
-      className={`pointer-events-auto absolute top-[44px] bottom-[104px] left-4 flex animate-k-fade flex-col sm:left-6 ${
+      className={`pointer-events-auto absolute top-[44px] bottom-[104px] max-[499px]:bottom-[116px] left-4 flex animate-k-fade flex-col sm:left-6 ${
         hasWidgets ? "" : "w-[min(600px,calc(100vw-32px))]"
       }`}
       style={hasWidgets ? { width: todayWidth(vw) } : undefined}
