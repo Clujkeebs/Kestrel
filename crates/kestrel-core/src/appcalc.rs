@@ -3011,6 +3011,19 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
         // "Deposits received" sums money that really came in: a cancelled order's kept deposit
         // is in it (review 75), a quote or an inquiry has none.
         let kept_in = money_in && sum_key.as_ref().is_some_and(|f| paid.contains(f));
+        let tick_in = (money_in || {
+            let l = label.to_lowercase();
+            ["revenue", "income", "earned"]
+                .iter()
+                .any(|w| l.contains(w))
+        }) && paid.is_empty()
+            && !wh.iter().any(|(k, _)| k.to_lowercase().contains("paid"))
+            && rows.iter().any(|r| {
+                r.iter().any(|(k, v)| {
+                    let k = k.to_lowercase();
+                    v.is_boolean() && k.contains("paid") && !k.contains("unpaid")
+                })
+            });
         let picked: Vec<_> = rows
             .iter()
             .filter(|r| wants_cancelled || fee_row(r) || !cancelled(r) || kept_in && called_off(r))
@@ -3023,6 +3036,9 @@ pub fn totals(source: &str, rows_json: &str, today: chrono::NaiveDate) -> Vec<(S
                         .is_none_or(|k| !unbilled(r, k) || marked_paid(r) || part_paid(r, &paid))
             })
             .filter(|r| !late_only || !owes_nothing(r))
+            // "Taken in" on an app with only a paid tick: the paid rows (review 151: "Taken in
+            // this week $300" added Tom's unpaid $170 to the $145 that came in).
+            .filter(|r| !tick_in || marked_paid(r))
             .filter(|r| {
                 wh.iter()
                     .all(|(k, v)| same_value(r.get(k), v) || (fee_row(r) && selects.contains(k)))
@@ -3663,6 +3679,23 @@ export default function Packages() {
         assert_eq!(t[0], ("Owed".to_string(), "$1,520.50".to_string()));
         assert_eq!(t[1], ("Late".to_string(), "$1,200.00".to_string()));
         assert_eq!(t[2], ("Jobs".to_string(), "3".to_string()));
+    }
+
+    #[test]
+    fn taken_in_counts_only_rows_ticked_paid() {
+        let src = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"},{key:"paid",label:"Paid",type:"checkbox"},{key:"date",type:"date"}]} totals={[{label:"Taken in this week",sum:"price",inThisWeek:true},{label:"Booked",sum:"price"}]} />"#;
+        let rows = r#"[{"client":"Patel","price":60,"paid":true,"date":"2026-12-07"},{"client":"Okafor","price":85,"paid":true,"date":"2026-12-10"},{"client":"Reyes","price":170,"paid":false,"date":"2026-12-08"}]"#;
+        let t = totals(
+            src,
+            rows,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        );
+        assert_eq!(
+            t[0],
+            ("Taken in this week".to_string(), "$145.00".to_string()),
+            "{t:?}"
+        );
+        assert_eq!(t[1].1, "$315.00", "{t:?}");
     }
 
     #[test]

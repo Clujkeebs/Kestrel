@@ -773,6 +773,24 @@ fn fit_entry(
         .filter(|k| date_named(k) && !meta.iter().any(|m| &m.0 == *k))
         .map(|k| (k.clone(), String::new(), Vec::new()))
         .collect();
+    // A yes/no choice sent as true/false (review 151: nailTrim:true while the price adds the
+    // trim only for "Yes", so $60 saved as $45): the choice it means.
+    for (k, _, options) in meta {
+        let Some(Value::Bool(b)) = obj.get(k).cloned() else {
+            continue;
+        };
+        let words: &[&str] = if b {
+            &["yes", "y", "true", "on", "done"]
+        } else {
+            &["no", "n", "false", "off", "none"]
+        };
+        if let Some(o) = options
+            .iter()
+            .find(|o| words.contains(&o.trim().to_lowercase().as_str()))
+        {
+            obj.insert(k.clone(), json!(o));
+        }
+    }
     for (k, ty, options) in meta.iter().chain(extra.iter()) {
         let Some(Value::String(v)) = obj.get(k).cloned() else {
             continue;
@@ -3768,6 +3786,43 @@ fn own_week_math(source: &str) -> Option<String> {
         || source.contains("startOfWeek")
         || source.contains("weekStart");
     own.then(|| "Not saved: this widget works out the week from the date itself, which drops rows dated on Monday (a date like 2026-12-07 reads as midnight UTC, before a Monday that keeps the time of day). Pick the period's rows with the kit's helpers instead: inThisWeek(d) or inThisMonth(d) for a row's date, moneyIn(rows, inThisWeek) for money taken in, and weekRange() for the dates in the title.".to_string())
+}
+
+/// moneyIn on a costs app (review 151: "Spent $0.00" all week): it counts money that came in
+/// (deposits, payments, paid ticks), so costs read as nothing. Refused, pointing to moneyOut.
+fn money_in_on_costs(source: &str) -> Option<String> {
+    let costs = |name: &str| {
+        let n = name.to_lowercase();
+        [
+            "cost", "expense", "spend", "spent", "supplies", "purchase", "bills", "outgoing",
+        ]
+        .iter()
+        .any(|w| n.contains(w))
+    };
+    for line in source.split([';', '\n']) {
+        let Some(at) = line.find("useAppData(") else {
+            continue;
+        };
+        let var = line[..at]
+            .trim_end()
+            .trim_end_matches('=')
+            .trim_end()
+            .rsplit(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .next()
+            .unwrap_or("");
+        let args = &line[at + "useAppData(".len()..];
+        let named: String = args.split(')').next().unwrap_or("").to_string();
+        if var.is_empty() || !costs(&named) {
+            continue;
+        }
+        if source.contains(&format!("moneyIn({var}")) {
+            return Some(format!(
+                "Not saved: moneyIn({var}, …) adds up money that came in, so the costs in {} would show $0. Add costs up with moneyOut({var}, inThisWeek) (or inThisMonth).",
+                named.split(',').next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'')
+            ));
+        }
+    }
+    None
 }
 
 /// A week or month written into the widget as fixed text ("Money · Dec 7–13"): right this week,
@@ -6796,7 +6851,7 @@ A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useApp
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), WidgetTitle{note} (the widget's one title, note e.g. weekRange()), Figure{label,value,hint,tone} (the one big number it's about), FigureRow{label,value,tone} (a line of figures under it, amount right-aligned), ItemRow{title,detail,value} (one thing in a list: the thing or pet first, then the person, its day in detail). Numbers given as value show as money. Lay every widget out as: one WidgetCard, one WidgetTitle, at most one Figure, then FigureRows or ItemRows; never a WidgetCard inside another and never the title twice. useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", moneyIn(rows, inThisMonth) -> money taken in that period, every deposit and payment counted on the day it came in (use it for every \"taken in\" or profit figure), paidDay(row) -> the day a row's money came in, timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), WidgetTitle{note} (the widget's one title, note e.g. weekRange()), Figure{label,value,hint,tone} (the one big number it's about), FigureRow{label,value,tone} (a line of figures under it, amount right-aligned), ItemRow{title,detail,value} (one thing in a list: the thing or pet first, then the person, its day in detail). Numbers given as value show as money. Lay every widget out as: one WidgetCard, one WidgetTitle, at most one Figure, then FigureRows or ItemRows; never a WidgetCard inside another and never the title twice. useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", moneyIn(rows, inThisMonth) -> money taken in that period, every deposit and payment counted on the day it came in (use it for every \"taken in\" or profit figure), moneyOut(rows, inThisMonth) -> money spent that period from a costs app (never moneyIn for costs), paidDay(row) -> the day a row's money came in, timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -8381,6 +8436,9 @@ async fn execute(
                     return Err(why);
                 }
                 if let Some(why) = own_week_math(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = money_in_on_costs(&source) {
                     return Err(why);
                 }
                 if let Some(why) = fixed_period_text(&source) {
@@ -15980,6 +16038,25 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
     }
 
     #[test]
+    fn a_yes_no_choice_sent_as_true_saves_the_choice() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let yn = vec!["Yes".to_string(), "No".to_string()];
+        let meta = vec![
+            ("nailTrim".to_string(), "select".to_string(), yn.clone()),
+            ("extra".to_string(), "select".to_string(), yn),
+            ("paid".to_string(), "checkbox".to_string(), Vec::new()),
+        ];
+        let mut obj = serde_json::Map::new();
+        obj.insert("nailTrim".into(), json!(true));
+        obj.insert("extra".into(), json!(false));
+        obj.insert("paid".into(), json!(true));
+        fit_entry(&mut obj, &meta, today).unwrap();
+        assert_eq!(obj["nailTrim"], json!("Yes"));
+        assert_eq!(obj["extra"], json!("No"));
+        assert_eq!(obj["paid"], json!(true), "a checkbox keeps its tick");
+    }
+
+    #[test]
     fn a_date_with_no_day_goes_to_the_notes() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
         let meta = vec![
@@ -17706,6 +17783,14 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(own_week_math(own).unwrap().contains("inThisWeek"));
         let kit = r#"const jobs = useAppData("Grooming Jobs", "grooming_jobs", []); const t = moneyIn(jobs, inThisWeek); <WidgetTitle note={weekRange()}>This week</WidgetTitle>"#;
         assert!(own_week_math(kit).is_none());
+        // Review 151: "Spent $0.00" from moneyIn on the costs app.
+        let bad = r#"const a = useAppData("Appointments", "appointments", []);
+  const c = useAppData("Van Costs", "van_costs", []);
+  const takenIn = moneyIn(a, inThisWeek);
+  const spent = moneyIn(c, inThisWeek);"#;
+        assert!(money_in_on_costs(bad).unwrap().contains("moneyOut(c"));
+        let good = bad.replace("moneyIn(c,", "moneyOut(c,");
+        assert!(money_in_on_costs(&good).is_none());
     }
 
     #[test]

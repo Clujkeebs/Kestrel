@@ -35,7 +35,10 @@ export function rowLabel(f: { label: string; type?: string }): string {
   return f.type === "money" ? f.label.replace(/\s*\((\$|usd|eur|gbp|€|£)\)\s*$/i, "") : f.label;
 }
 
-export function shortDate(d: unknown): string {
+export function shortDate(d?: unknown): string {
+  // shortDate() with nothing: today (review 151's title read "This week · —").
+  // eslint-disable-next-line prefer-rest-params
+  if (arguments.length === 0) return shortDate(today());
   // 0 or an empty date read as a number is "no date", not Jan 1, 1970 (review 104).
   if (d === null || d === undefined || d === "" || (typeof d === "number" && d <= 0)) return "—";
   const date = typeof d === "number" ? new Date(d) : new Date(String(d).length === 10 ? `${d}T12:00:00` : String(d));
@@ -144,6 +147,23 @@ export function moneyIn(rows: unknown, period?: unknown): number {
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
+    const before = total;
+    countRow(r);
+    // A paid tick with no amount-paid field (review 151: "Taken in $0.00" all week while the paid
+    // grooms came to $145): a row ticked paid brought in its price.
+    if (total === before && rowTickedPaid(r)) {
+      const price = Object.keys(r).find(
+        (k) =>
+          /price|total|charge|fee|amount|rate/i.test(k) &&
+          !/paid|deposit|owed|balance|cost|tip|profit|unit|count/i.test(k) &&
+          amount(r[k]) > 0,
+      );
+      if (price && keep(paidDay(r))) total += amount(r[price]);
+    }
+  }
+  return total;
+
+  function countRow(r: Record<string, unknown>) {
     const dateKey = (re: RegExp) => Object.keys(r).find((k) => re.test(k) && !!dayOf(r[k]));
     // A day's sales ("Card sales", "Cash sales") are money in too (review 114: a food truck's
     // "Taken in" stayed 0.00 all week). A total beside its parts is counted once.
@@ -166,6 +186,46 @@ export function moneyIn(rows: unknown, period?: unknown): number {
       const day = own ? r[own] : /deposit/.test(l) ? paidDay(r) : paidDay(r);
       if (keep(day)) total += n;
     }
+  }
+}
+
+/** The row says it's paid: a paid tick, or a status or payment choice of "Paid". */
+function rowTickedPaid(r: Record<string, unknown>): boolean {
+  return Object.entries(r).some(([k, v]) =>
+    v === true
+      ? /paid/i.test(k) && !/unpaid|deposit|part/i.test(k)
+      : typeof v === "string" &&
+        /paid|status|payment/i.test(k) &&
+        /^(paid|paid in full|fully paid|yes)$/i.test(v.trim()) &&
+        !/unpaid/i.test(k),
+  );
+}
+
+/** Money spent on the days `keep` picks: each cost row's amount on its own date
+ *  ("Spent this week" = moneyOut(costs, inThisWeek)). Use it for costs, never moneyIn. */
+export function moneyOut(rows: unknown, period?: unknown): number {
+  if (!Array.isArray(rows)) return 0;
+  const keep: (d: unknown) => boolean =
+    typeof period === "function"
+      ? (period as (d: unknown) => boolean)
+      : typeof period === "string" && /week/i.test(period)
+        ? inThisWeek
+        : typeof period === "string" && /month/i.test(period)
+          ? inThisMonth
+          : () => true;
+  const amount = (v: unknown) =>
+    typeof v === "number" ? v : typeof v === "string" && /^\s*\$?[\d,.]+\s*$/.test(v) ? Number(v.replace(/[$,]/g, "")) : 0;
+  let total = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const key =
+      Object.keys(r).find(
+        (k) => /cost|amount|spent|total|price|paid/i.test(k) && !/count|qty|unit|date|per/i.test(k) && amount(r[k]) > 0,
+      ) ?? null;
+    if (!key) continue;
+    const dk = Object.keys(r).find((k) => /date|^day$|_on$|On$|when/.test(k) && !!dayOf(r[k]));
+    if (keep(dk ? r[dk] : r.date)) total += amount(r[key]);
   }
   return total;
 }
@@ -1272,7 +1332,10 @@ export function Tracker({
     // A sum of the deposits or amounts paid is money in already: the paid tick isn't its filter.
     const sumsPaid = !!t.sum && /deposit|paid/i.test(`${t.sum} ${fields.find((f) => f.key === t.sum)?.label ?? ""}`);
     const inOnly =
-      !!paidBox && !sumsPaid && !t.where?.[paidBox.key] && /\b(revenue|income|earned|collected|received|takings)\b/i.test(t.label);
+      !!paidBox &&
+      !sumsPaid &&
+      !t.where?.[paidBox.key] &&
+      /\b(revenue|income|earned|collected|received|takings|taken in|cash in)\b/i.test(t.label);
     // "Owed", "Unpaid", "Outstanding" on bookings: only visits that already happened. A dog
     // booked for next week doesn't owe anything yet.
     // Not when it's a balance after a deposit (an order picked up next week owes its balance

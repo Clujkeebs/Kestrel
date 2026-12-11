@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Widgets use the kit's week, \"now includes\" is a widget claim"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Weekly schedules, one routine per time, no unasked price or date changes, saved-value check"
    },
    {

@@ -153,6 +153,7 @@ const SDK_NAMES: &[&str] = &[
     "moneyTotal",
     "weekRange",
     "moneyIn",
+    "moneyOut",
     "isPeriodWord",
     "periodOfTotal",
     "monthName",
