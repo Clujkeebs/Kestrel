@@ -1637,7 +1637,25 @@ fn told_entries(input: &Value, said: &str) -> bool {
                 .split(|c: char| !c.is_alphabetic())
                 .filter(|w| w.chars().count() >= 3)
                 .collect();
-            !words.is_empty()
+            // Its numbers are theirs too (review 147: setup saved Ava "$270 paid" and Dev
+            // "$135 paid" this week, worked out from packs, so earnings read $1,000 for $550).
+            let plain = said.replace(',', "");
+            let numbers_said = item.as_object().is_some_and(|o| {
+                o.values().filter_map(Value::as_f64).all(|n| {
+                    n <= 0.0 || {
+                        let t = if n.fract() == 0.0 {
+                            format!("{n:.0}")
+                        } else {
+                            n.to_string()
+                        };
+                        plain
+                            .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+                            .any(|x| x.trim_end_matches('.') == t)
+                    }
+                })
+            });
+            numbers_said
+                && !words.is_empty()
                 && words
                     .iter()
                     .all(|w| said.split(|c: char| !c.is_alphabetic()).any(|x| x == *w))
@@ -3460,6 +3478,17 @@ fn with_weekdays(text: &str) -> String {
 
 /// A widget showing Profit that reads one app's money in but not the app their costs live in
 /// (review 138: a $60 tool kit in Bike Costs never came off; review 139: Kai's pay app unread).
+/// A money widget with the amounts typed into its code ("Ava $180", "Ben $450") never changes
+/// when an entry is saved, and chat then repeats it (review 147: "Who owes me" was fixed text).
+fn fixed_money_widget(source: &str) -> Option<String> {
+    if source.contains("useAppData") {
+        return None;
+    }
+    let b = source.as_bytes();
+    let typed = (0..b.len().saturating_sub(1)).any(|n| b[n] == b'$' && b[n + 1].is_ascii_digit());
+    typed.then(|| "Not saved: this widget has the amounts typed into its code, so it never changes when they log or pay something. Read the app's rows with useAppData(\"<app>\", …) and work the amounts out from them (read_app shows the app's keys).".to_string())
+}
+
 fn profit_skips_costs(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
     if !source.to_lowercase().contains("profit") || !source.contains("useApp") {
         return None;
@@ -8077,6 +8106,11 @@ async fn execute(
                 if let Some(why) = profit_skips_costs(&store, &source) {
                     return Err(why);
                 }
+                if !store.apps().unwrap_or_default().is_empty() {
+                    if let Some(why) = fixed_money_widget(&source) {
+                        return Err(why);
+                    }
+                }
                 if let Some(realm) = ctx.memory.as_ref().map(|m| m.1.clone()) {
                     let mut said: Vec<String> = store
                         .memories(&realm)
@@ -8149,7 +8183,9 @@ async fn execute(
                         .collect()
                 })
                 .unwrap_or_default();
-            if let Some(why) = schedule_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule")) {
+            if let Some(why) = schedule_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule"))
+                .or_else(|| ampm_mismatch(s(i, "name"), s(i, "target"), s(i, "schedule")))
+            {
                 return Err(why);
             }
             if let Some(d) = fixed_date_in(s(i, "target")) {
@@ -12702,6 +12738,51 @@ fn fixed_date_in(target: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// "Every Sunday at 6pm" saved as days:sun:06:00 (review 147: the reminder was set for 6 AM).
+fn ampm_mismatch(name: &str, target: &str, schedule: &str) -> Option<String> {
+    let (head, mm) = schedule.rsplit_once(':')?;
+    let hh: u32 = head.rsplit(':').next()?.parse().ok()?;
+    let words = format!("{name} {target}").to_lowercase().replace('.', "");
+    let toks: Vec<&str> = words.split_whitespace().collect();
+    for (n, t) in toks.iter().enumerate() {
+        // "6pm", "6:30pm", "6 pm"
+        let (num, half) = if let Some(x) = t.strip_suffix("pm") {
+            (x, Some("pm"))
+        } else if let Some(x) = t.strip_suffix("am") {
+            (x, Some("am"))
+        } else {
+            match toks.get(n + 1) {
+                Some(&"pm") => (*t, Some("pm")),
+                Some(&"am") => (*t, Some("am")),
+                _ => (*t, None),
+            }
+        };
+        let Some(half) = half else { continue };
+        let Some(h) = num.split(':').next().and_then(|h| h.parse::<u32>().ok()) else {
+            continue;
+        };
+        if !(1..=12).contains(&h) {
+            continue;
+        }
+        let want = match (half, h) {
+            ("pm", 12) => 12,
+            ("pm", h) => h + 12,
+            (_, 12) => 0,
+            (_, h) => h,
+        };
+        if hh % 12 == want % 12 && hh != want {
+            let fixed = format!(
+                "{}:{want:02}:{mm}",
+                head[..head.len() - 2].trim_end_matches(':')
+            );
+            return Some(format!(
+                "Not saved: the routine says {h}{half}, but the schedule \"{schedule}\" runs at {hh:02}:{mm}. Times are 24-hour: use \"{fixed}\"."
+            ));
+        }
+    }
+    None
+}
+
 fn schedule_mismatch(name: &str, target: &str, schedule: &str) -> Option<String> {
     if !schedule.starts_with("daily:") {
         return None;
@@ -16982,7 +17063,7 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
     #[test]
     fn their_own_starting_entries_go_in_at_build_time() {
         let said =
-            "piano teacher. ava has used 6 of her 10-lesson pack, chloe owes for 2 singles.\nyes";
+            "piano teacher. ava has used 6 of her 10-lesson pack, chloe owes $100 for 2 singles.\nyes";
         assert!(told_entries(
             &json!({"app": "Lessons", "items": [{"student": "Ava", "used": 6}, {"student": "Chloe", "owed": 100}]}),
             said
@@ -16997,6 +17078,11 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         ));
         assert!(!told_entries(
             &json!({"app": "Lessons", "item": {"student": "Zoe"}}),
+            said
+        ));
+        // A number they never said (a payment worked out from a pack) is not theirs.
+        assert!(!told_entries(
+            &json!({"app": "Lessons", "item": {"student": "Ava", "amountPaid": 270}}),
             said
         ));
     }
@@ -17015,6 +17101,34 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
             line.contains("Ava 2 (Package 2); Chloe 1 (Single 1); Ben 1 (Package 1)"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn a_money_widget_reads_the_app() {
+        let fixed =
+            r#"export default function W(){return <div><p>Ava $180</p><p>Ben $450</p></div>}"#;
+        assert!(fixed_money_widget(fixed).is_some());
+        let live = r#"export default function W(){const [r]=useAppData("Lessons","lessons",[]);return <p>${r.length}</p>}"#;
+        assert!(fixed_money_widget(live).is_none());
+        assert!(
+            fixed_money_widget(r#"export default function W(){return <p>{`${n}`}</p>}"#).is_none()
+        );
+    }
+
+    #[test]
+    fn a_pm_routine_is_scheduled_in_the_evening() {
+        let why = ampm_mismatch(
+            "Sunday schedule",
+            "At 6pm every Sunday, draft the week's schedule.",
+            "days:sun:06:00",
+        )
+        .unwrap();
+        assert!(why.contains("\"days:sun:18:00\""), "{why}");
+        assert!(ampm_mismatch("x", "every Sunday at 6 pm", "days:sun:18:00").is_none());
+        assert!(ampm_mismatch("x", "daily at 9am", "daily:09:00").is_none());
+        assert!(ampm_mismatch("x", "daily at 12pm", "daily:00:00")
+            .unwrap()
+            .contains("daily:12:00"));
     }
 
     #[test]
