@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "No specialists nobody asked for; setup guide stops proposing a team"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "MoneyIn reads a month name; a reply that saved an earlier ask is sent back"
    },
    {
