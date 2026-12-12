@@ -10,7 +10,13 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 
 // ── Formatting ───────────────────────────────────────────────────────────────
 export function money(n: unknown, currency = "USD"): string {
-  const v = typeof n === "number" ? n : Number(n);
+  // An app total arrives already written out ("$4,950.00"): read it, not "—" (review 161).
+  const v =
+    typeof n === "number"
+      ? n
+      : typeof n === "string" && /^\s*-?\$?\s*-?[\d,]+(\.\d+)?\s*$/.test(n)
+        ? Number(n.replace(/[$,\s]/g, ""))
+        : Number(n);
   if (!Number.isFinite(v)) return "—";
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(v);
@@ -165,6 +171,12 @@ export function moneyIn(rows: unknown, period?: unknown): number {
 
   function countRow(r: Record<string, unknown>) {
     const dateKey = (re: RegExp) => Object.keys(r).find((k) => re.test(k) && !!dayOf(r[k]));
+    // "balancePaid" shares its stem with "balanceDueDate": the day it came in is never a due date
+    // (review 161: the $1,800 paid Dec 12 was counted on its Nov 5 due date, so never this month).
+    const stemDay = (re: RegExp) => {
+      const keys = Object.keys(r).filter((k) => re.test(k) && !!dayOf(r[k]) && !/due|deadline|expect|remind/i.test(k));
+      return keys.find((k) => /paid|received|collected/i.test(k)) ?? keys[0];
+    };
     // A day's sales ("Card sales", "Cash sales") are money in too (review 114: a food truck's
     // "Taken in" stayed 0.00 all week). A total beside its parts is counted once.
     const isSale = (l: string) => /sales|takings|revenue/.test(l) && !/fee|net|after|count|qty|tax|tip|date|cost|profit/.test(l);
@@ -190,7 +202,7 @@ export function moneyIn(rows: unknown, period?: unknown): number {
       // date (review 154: both paid fields shared one date).
       const stem = l.replace(/paid|amount|received|collected|_/g, "");
       const own =
-        (stem.length >= 3 ? dateKey(new RegExp(`${stem}.*(date|on|at|when)|(date|when).*${stem}`, "i")) : undefined) ??
+        (stem.length >= 3 ? stemDay(new RegExp(`${stem}.*(date|on|at|when)|(date|when).*${stem}`, "i")) : undefined) ??
         (/deposit/.test(l)
           ? dateKey(/deposit.*(date|on|paid)|(date|paid).*deposit/i)
           : Object.keys(r).find(

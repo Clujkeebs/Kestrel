@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moneyIn, moneyOut, shortDate, inThisMonth, isPeriodWord, periodOfTotal, isOwedKey } from "../widget-host/kit";
+import { money, moneyIn, moneyOut, shortDate, inThisMonth, isPeriodWord, periodOfTotal, isOwedKey } from "../widget-host/kit";
 
 describe("moneyIn", () => {
   const today = new Date();
@@ -64,5 +64,19 @@ describe("a balance paid is not owed (review 156)", () => {
     expect(isOwedKey("balancePaid Balance paid")).toBe(false);
     expect(isOwedKey("balanceDue Balance due")).toBe(true);
     expect(isOwedKey("unpaid Unpaid")).toBe(true);
+  });
+});
+
+describe("a balance paid beside its due date (review 161)", () => {
+  const d = new Date();
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  it("counts the payment on the day it came in, never its due date", () => {
+    const row = { client: "Priya & Leo", balanceDueDate: "2020-11-05", balancePaid: 1800, balancePaidOn: iso };
+    expect(moneyIn([row], "month")).toBe(1800);
+  });
+  it("reads an app total that's already written out", () => {
+    expect(money("$4,950.00")).not.toBe("—");
+    expect(money("$4,950.00")).toBe(money(4950));
+    expect(money("soon")).toBe("—");
   });
 });

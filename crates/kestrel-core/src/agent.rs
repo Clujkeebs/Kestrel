@@ -9529,6 +9529,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
                 .or_else(|| crate::appcalc::fixed_amount_by_choice(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_total_skips_payments(s(i, "source")))
+                .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
             {
                 return Err(why);

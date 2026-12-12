@@ -2404,6 +2404,62 @@ pub fn owed_total_skips_payments(source: &str) -> Option<String> {
     None
 }
 
+/// An owed field worked out from the price and some payments but not all of them (review 161:
+/// `balanceDue = price - deposit` beside a `balancePaid` field, so a couple who paid in full
+/// still showed $1,800 owed and the app's Owed read $4,950 for $3,150).
+pub fn owed_calc_skips_payments(source: &str) -> Option<String> {
+    let all = calcs(source);
+    let owed = all.iter().find(|c| is_owed_key(&c.key))?;
+    let (_, paid) = fee_and_paid_keys(source);
+    if paid.len() < 2 {
+        return None;
+    }
+    // What the owed sum reads, through any worked-out field it uses ("price - takenIn").
+    let mut seen = vec![owed.key.clone()];
+    let mut text = owed.body.clone();
+    loop {
+        let more: Vec<&Calc> = all
+            .iter()
+            .filter(|c| !seen.contains(&c.key) && reads_key(&text, &c.key))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        for c in more {
+            seen.push(c.key.clone());
+            text.push(' ');
+            text.push_str(&c.body);
+        }
+    }
+    let taken: Vec<&String> = paid.iter().filter(|k| reads_key(&text, k)).collect();
+    if taken.is_empty() {
+        return None;
+    }
+    let missed: Vec<&String> = paid.iter().filter(|k| !reads_key(&text, k)).collect();
+    if missed.is_empty() {
+        return None;
+    }
+    let mut all_paid: Vec<String> = paid.iter().map(|k| format!("(r.{k}||0)")).collect();
+    all_paid.sort();
+    Some(format!(
+        "Not saved: \"{}\" takes off {} but not {}, so it stays the same after that money comes in. Work it out as the price minus every payment, e.g. compute:(r)=>Math.max(0, Number(r.price||0) - {}), and keep every other field and total as it was.",
+        owed.key,
+        taken.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(" and "),
+        missed.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(" and "),
+        all_paid.join(" - ")
+    ))
+}
+
+/// `r.paid` in `r.paidOn + r.paid`: the key itself, not a longer key that starts with it.
+fn reads_key(text: &str, key: &str) -> bool {
+    text.match_indices(key).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + key.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 /// A "Taken in" total that adds up one payment field while another payment field exists (review
 /// 158: "Taken in" summed only deposits, so a $1,800 balance paid never showed).
 pub fn money_in_total_misses_payments(source: &str) -> Option<String> {
@@ -5024,5 +5080,18 @@ mod fee_rule_tests {
         let rows = r#"[{"date":"2026-12-08","what":"lens","amount":449},{"date":"2026-12-11","what":"Lightroom","amount":23}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
         assert_eq!(totals(src, rows, today)[0].1, "$472.00");
+    }
+    #[test]
+    fn owed_takes_off_every_payment() {
+        let skips = r#"<Tracker storageKey="bookings" fields={[{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"balancePaidOn",label:"Balance paid on",type:"date"},{ key: "balanceDue", label: "Balance due", type: "money", compute: (r) => r.price !== "" && r.deposit !== "" ? r.price - r.deposit : "" }]} totals={[{label:"Owed",sum:"balanceDue"}]} />"#;
+        let why = crate::appcalc::owed_calc_skips_payments(skips).unwrap();
+        assert!(why.contains("\"balancePaid\""), "{why}");
+        let good = skips.replace(
+            "r.price - r.deposit",
+            "r.price - r.deposit - (r.balancePaid||0)",
+        );
+        assert_eq!(crate::appcalc::owed_calc_skips_payments(&good), None);
+        let through = r#"<Tracker fields={[{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"money"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=>(r.paid||0)+(r.deposit||0)},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0, Number(r.price||0) - Number(r.takenIn||0))}]} />"#;
+        assert_eq!(crate::appcalc::owed_calc_skips_payments(through), None);
     }
 }
