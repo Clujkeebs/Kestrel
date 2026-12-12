@@ -2461,17 +2461,15 @@ pub fn owed_below_zero(source: &str, row: &serde_json::Map<String, Value>) -> Op
     let calcs = calcs(source);
     let owed = calcs.iter().find(|c| is_owed_key(&c.key))?;
     let one = serde_json::to_string(&vec![Value::Object(row.clone())]).ok()?;
-    let filled = fill(source, &one).unwrap_or(one);
+    // The app's own sum often floors at zero (`Math.max(0, …)`), which hid a $2,400 "paid" on
+    // top of a $600 deposit for a $2,400 job (review 160): work it out without the floor.
+    let unfloored = source
+        .replace("Math.max(0,", "Math.max(-999999999,")
+        .replace("Math.max(0 ,", "Math.max(-999999999,");
+    let filled = fill(&unfloored, &one).unwrap_or(one);
     let rows: Vec<Value> = serde_json::from_str(&filled).ok()?;
+    let n = number(rows.first()?.get(&owed.key))?;
     let (_, paid) = fee_and_paid_keys(source);
-    // The app's own sum often clamps at zero (`Math.max(0, …)`), which hid a $2,400 "paid"
-    // on top of a $600 deposit for a $2,400 job (review 160): compare the money to the price.
-    let came_in: f64 = paid.iter().filter_map(|k| number(row.get(k))).sum();
-    let shown = number(rows.first()?.get(&owed.key)).unwrap_or(0.0);
-    let n = match price_of(source, row) {
-        Some(price) if came_in > price + 0.005 => price - came_in,
-        _ => shown,
-    };
     if n > -0.005 {
         return None;
     }
