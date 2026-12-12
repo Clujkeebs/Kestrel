@@ -6044,6 +6044,36 @@ fn due_rule_ignored(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// The reply before their newest message didn't finish (it couldn't save something), or two of
+/// their messages came in a row with no reply between.
+fn earlier_left_unfinished(history: &[ChatMessage]) -> bool {
+    let mut it = history.iter().rev();
+    if !it.next().is_some_and(|m| m.role == Role::User) {
+        return false;
+    }
+    match it.next() {
+        Some(m) if m.role == Role::User => true,
+        Some(m) => {
+            let t = m.content.to_lowercase();
+            [
+                "could not be saved",
+                "couldn't be saved",
+                "couldn't save",
+                "could not save",
+                "wasn't saved",
+                "was not saved",
+                "not saved:",
+                "nothing was saved",
+                "nothing was written",
+                "didn't save",
+            ]
+            .iter()
+            .any(|w| t.contains(w))
+        }
+        None => false,
+    }
+}
+
 /// "Both added", "Saved.", "Logged the lens": the reply says something was written.
 fn says_it_saved(text: &str) -> bool {
     let t = text.to_lowercase();
@@ -11657,6 +11687,22 @@ pub async fn run(
             *last = text_message("user", &format!("{snap}\n\n---\n\n{latest_ask}"));
         }
     }
+    // The reply before failed to save something, or an earlier message got no reply: the
+    // model went back and finished that one and skipped what they just said (reviews 165–167).
+    // Mark their newest message as the one to answer.
+    if !ctx.unattended && earlier_left_unfinished(&history) {
+        if let Some(last) = messages.iter_mut().rev().find(|m| m["role"] == "user") {
+            let body = last["content"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| last["content"][0]["text"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            *last = text_message(
+                "user",
+                &format!("{body}\n\n[Kestrel system: this is their newest message. Do what it says first; anything left from an earlier message, mention in one line at the end.]"),
+            );
+        }
+    }
     let mut total = Usage::default();
     let mut text = String::new();
     // Honesty guard: a turn that claims it did things but never ran a tool gets one
@@ -16449,6 +16495,28 @@ mod tests {
         assert!(says_it_saved("Lens — €449 — “Sony” added."));
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
+    }
+
+    #[test]
+    fn a_newest_message_after_a_failed_save_is_marked() {
+        let m = |role, c: &str| ChatMessage {
+            role,
+            content: c.into(),
+        };
+        let failed = vec![
+            m(Role::User, "Priya & Leo paid a $600 deposit on Oct 2."),
+            m(Role::Assistant, "Priya & Leo's entry could not be saved."),
+            m(Role::User, "Bought a 50mm lens for $449."),
+        ];
+        assert!(earlier_left_unfinished(&failed));
+        let fine = vec![
+            m(Role::User, "Priya & Leo paid a $600 deposit on Oct 2."),
+            m(Role::Assistant, "Saved Priya & Leo's deposit."),
+            m(Role::User, "Bought a 50mm lens for $449."),
+        ];
+        assert!(!earlier_left_unfinished(&fine));
+        let two = vec![m(Role::User, "one"), m(Role::User, "two")];
+        assert!(earlier_left_unfinished(&two));
     }
 
     #[test]

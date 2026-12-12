@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Owed isn't cut to this month, a blank payment still owes, an unsaved inquiry is sent back"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "A reply that says it saved, with nothing saved for the latest message, is sent back"
    },
    {
