@@ -1,5 +1,15 @@
 [
  {
+  "date": "2026-12-12",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Payments keep their own day, balances take off the deposit"
+   }
+  ]
+ },
+ {
   "date": "2026-12-11",
   "changes": [
    {

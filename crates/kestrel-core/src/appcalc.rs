@@ -2281,6 +2281,21 @@ pub fn payment_without_day(source: &str) -> Option<String> {
         })
         .collect();
     let mut need = Vec::new();
+    // Nowhere to say the rest was paid (review 155: "they paid their $1,800 balance" became a
+    // status change, and owed kept the $1,800).
+    let ticked = fields.iter().any(|f| {
+        let t = text(f);
+        let ty = quoted_after(f, "type").unwrap_or_default();
+        (ty == "checkbox" && t.contains("paid") && !t.contains("deposit"))
+            || f.contains("\"Paid\"")
+            || f.contains("'Paid'")
+            || f.contains("\"Paid in full\"")
+    });
+    if others.is_empty() && !ticked {
+        need.push(
+            "{key:\"balancePaid\", label:\"Balance paid\", type:\"money\"} and {key:\"balancePaidOn\", label:\"Balance paid on\", type:\"date\"} (and take balancePaid off what's owed)".to_string(),
+        );
+    }
     if !dates.iter().any(|d| d.contains("deposit")) {
         let k = quoted_after(deposits[0], "key").unwrap_or_default();
         need.push(format!(
@@ -4700,6 +4715,11 @@ mod fee_rule_tests {
         assert_eq!(balance_formula_problem(good), None);
         assert_eq!(payment_without_day(good), None);
         assert_eq!(paid_total_sums_owed(good), None);
+        // Review 155: a deposit and its day, but nowhere to record the balance being paid.
+        let no_rest = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"balanceDue",label:"Balance due",type:"money"},{key:"status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]}]} />"#;
+        assert!(payment_without_day(no_rest)
+            .unwrap()
+            .contains("balancePaidOn"));
         let rows = r#"[{"client":"Nguyens","shootDate":"2027-01-09","price":3800,"depositPaid":1000,"depositPaidOn":"2026-12-11","status":"Booked"},{"client":"Priya & Leo","shootDate":"2026-12-19","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02","balancePaid":1800,"balancePaidOn":"2026-12-11","status":"Booked"}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
         let s = period_sums(good, rows, today).unwrap();

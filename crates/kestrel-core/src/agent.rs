@@ -3838,6 +3838,132 @@ fn fixed_cost_swapped(source: &str) -> Option<String> {
 
 /// moneyIn on a costs app (review 151: "Spent $0.00" all week): it counts money that came in
 /// (deposits, payments, paid ticks), so costs read as nothing. Refused, pointing to moneyOut.
+/// A widget's period handed to moneyIn/moneyOut wrongly, or a date text compared with a Date
+/// (review 155: `moneyIn(rows, inThisWeek(new Date()))` counted an October deposit as this
+/// month's, "Money this month" filtered by week, and a "due in 14 days" list compared
+/// "2026-12-26" with a Date, so it never showed anyone).
+fn widget_period_problem(source: &str) -> Option<String> {
+    let code = source.replace(char::is_whitespace, "");
+    for f in ["moneyIn(", "moneyOut("] {
+        let mut rest = code.as_str();
+        while let Some(at) = rest.find(f) {
+            let after = &rest[at + f.len()..];
+            // The call's own arguments, up to its closing paren.
+            let mut depth = 1;
+            let mut end = after.len();
+            for (i, ch) in after.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let args = &after[..end];
+            let name = f.trim_end_matches('(');
+            let mut d = 0;
+            let top_comma = args.char_indices().find(|(_, c)| {
+                match c {
+                    '(' | '[' | '{' => d += 1,
+                    ')' | ']' | '}' => d -= 1,
+                    _ => {}
+                }
+                *c == ',' && d == 0
+            });
+            match top_comma {
+                None if !args.is_empty() => {
+                    return Some(format!(
+                        "Not saved: {name}(rows) with no period counts every payment ever. Pass the period itself: {name}(rows, inThisMonth) or {name}(rows, inThisWeek)."
+                    ));
+                }
+                Some((i, _)) => {
+                    let period = &args[i + 1..];
+                    if period.starts_with("inThisWeek(") || period.starts_with("inThisMonth(") {
+                        return Some(format!(
+                            "Not saved: {name}(rows, {period}) passes a yes/no, so it counts every payment ever. Pass the test itself, without calling it: {name}(rows, inThisMonth) or {name}(rows, inThisWeek)."
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            rest = &after[end.min(after.len())..];
+        }
+    }
+    // A month widget counting by week.
+    let lower = source.to_lowercase();
+    if (lower.contains("this month") || lower.contains("thismonth"))
+        && !lower.contains("this week")
+        && code.contains("inThisWeek")
+        && !code.contains("inThisMonth")
+    {
+        return Some("Not saved: it says \"this month\" but counts with inThisWeek. Use inThisMonth for this month's money (moneyIn(rows, inThisMonth), moneyOut(costs, inThisMonth)).".into());
+    }
+    // A date text compared with a Date object is always false.
+    let mut dated: Vec<String> = Vec::new();
+    for part in code.split(';') {
+        for decl in ["const", "let", "var"] {
+            if let Some(rest) = part.strip_prefix(decl) {
+                if let Some((name, value)) = rest.split_once('=') {
+                    if value.starts_with("newDate(")
+                        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    {
+                        dated.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for name in &dated {
+        for op in [">=", "<=", ">", "<"] {
+            let field_vs = format!("{op}{name}");
+            let vs_field = format!("{name}{op}");
+            let hit = |needle: &str, before: bool| {
+                code.match_indices(needle).any(|(i, _)| {
+                    let side = if before {
+                        &code[..i]
+                    } else {
+                        &code[i + needle.len()..]
+                    };
+                    let tok: String = if before {
+                        side.chars()
+                            .rev()
+                            .take_while(|c| c.is_alphanumeric() || *c == '.' || *c == '_')
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect()
+                    } else {
+                        side.chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '.' || *c == '_')
+                            .collect()
+                    };
+                    let next = if before {
+                        None
+                    } else {
+                        side.chars().nth(tok.chars().count())
+                    };
+                    tok.contains('.')
+                        && !tok.ends_with(".getTime")
+                        && !tok.starts_with("Date.")
+                        && next != Some('(')
+                        && !tok.starts_with(name.as_str())
+                })
+            };
+            if hit(&field_vs, true) || hit(&vs_field, false) {
+                return Some(format!(
+                    "Not saved: it compares a saved date (text like \"2026-12-26\") with the Date {name}, which is never true, so that list stays empty. Use the kit's day tests: dueWithin(r.date, 14) for the next 14 days, daysUntil(r.date) for days left."
+                ));
+            }
+        }
+    }
+    None
+}
+
 fn money_in_on_costs(source: &str) -> Option<String> {
     let costs = |name: &str| {
         let n = name.to_lowercase();
@@ -8484,6 +8610,9 @@ async fn execute(
                     return Err(why);
                 }
                 if let Some(why) = own_week_math(&source) {
+                    return Err(why);
+                }
+                if let Some(why) = widget_period_problem(&source) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_on_costs(&source) {
@@ -17910,6 +18039,18 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert!(money_in_on_costs(bad).unwrap().contains("moneyOut(c"));
         let good = bad.replace("moneyIn(c,", "moneyOut(c,");
         assert!(money_in_on_costs(&good).is_none());
+        // Review 155.
+        let src = r#"const takenIn = moneyIn(bookingsRows, inThisWeek(new Date()));"#;
+        assert!(widget_period_problem(src).unwrap().contains("yes/no"));
+        assert!(widget_period_problem("const t = moneyIn(rows);").is_some());
+        assert!(widget_period_problem(
+            "<WidgetTitle>Money this month</WidgetTitle> moneyIn(rows, inThisWeek)"
+        )
+        .is_some());
+        let cmp = "const today = new Date();\nconst next14 = new Date(today.getTime() + 14 * 864e5);\nrows.filter(r => r.balanceDueDate >= today && r.balanceDueDate <= next14)";
+        assert!(widget_period_problem(cmp).unwrap().contains("dueWithin"));
+        let ok = "const now = new Date(); const h = now.getHours() > 12; const a = moneyIn(rows, inThisMonth); const b = moneyOut(c, inThisMonth); <WidgetTitle>Money this month</WidgetTitle>";
+        assert_eq!(widget_period_problem(ok), None);
         // Review 152: logged costs replaced the insurance share.
         let swap = "const spent = vanSpent > 0 ? vanSpent : weeklyInsurance;";
         assert!(fixed_cost_swapped(swap)
