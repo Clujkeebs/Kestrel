@@ -3626,6 +3626,20 @@ fn with_weekdays(text: &str) -> String {
 /// when an entry is saved, and chat then repeats it (review 147: "Who owes me" was fixed text).
 /// `{thisMonth} · this month` in a backtick string: the `$` is missing, so the home screen
 /// showed the braces as text (review 166).
+/// An Owed figure cut to this month's or this week's jobs (review 167: owed filtered to shoots
+/// this month showed $0 while $3,150 was outstanding). What's owed is owed whenever the work was.
+fn owed_by_period(source: &str) -> Option<String> {
+    let flat: String = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.split(';').find_map(|stmt| {
+        let l = stmt.to_lowercase();
+        let owed = l.contains("owed") || l.contains("owing") || l.contains("unpaid") || l.contains("balance");
+        let period = ["inthismonth(", "inthisweek(", "inmonth("].iter().any(|w| l.contains(w));
+        (owed && period && !l.contains("paidon") && !l.contains("datepaid")).then(|| {
+            "Not saved: the Owed figure only counts this month's (or week's) jobs, so older unpaid work drops out. Owed adds up every row still owing money, whatever its date: drop the month filter from it (keep a dated filter only for money taken in or spent).".to_string()
+        })
+    })
+}
+
 fn unfilled_placeholder(source: &str) -> Option<String> {
     let mut in_tick = false;
     let b: Vec<char> = source.chars().collect();
@@ -9689,7 +9703,9 @@ async fn execute(
                 if let Some(why) = fixed_cost_swapped(&source) {
                     return Err(why);
                 }
-                if let Some(why) = fixed_period_text(&source).or_else(|| unfilled_placeholder(&source)) {
+                if let Some(why) = fixed_period_text(&source)
+                    .or_else(|| unfilled_placeholder(&source))
+                    .or_else(|| owed_by_period(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
@@ -9908,6 +9924,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_skips_deposit(s(i, "source")))
                 .or_else(|| crate::appcalc::no_status_field(s(i, "source")))
+                .or_else(|| crate::appcalc::owed_zero_when_unpaid(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_sums_price(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
             {
@@ -12166,12 +12183,33 @@ pub async fn run(
             // a wedding" got the lens, and the Halls were never saved).
             // Also when nothing was saved but the reply says it was (review 166: "Both added. The
             // 50mm lens…" answered the message before, and the Halls were never saved).
-            if !latest_checked
-                && !ctx.unattended
-                && (!wrote_apps.is_empty() || says_it_saved(&turn.text))
-                && step + 1 < max_steps
-            {
-                if let Some(missed) = latest_ask_missed(&latest_ask, &written) {
+            if !latest_checked && !ctx.unattended && step + 1 < max_steps {
+                // Nothing saved and no claim either ("Noted. No action needed", review 167: the
+                // Halls' inquiry was never saved): checked against everything their apps hold,
+                // so a name that's already saved doesn't send it back.
+                let held = || {
+                    ctx.memory
+                        .as_ref()
+                        .map(|(store, _)| {
+                            store
+                                .apps()
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|a| store.app_data(&a.name).ok())
+                                .flat_map(|d| d.into_values())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default()
+                };
+                let missed = if !wrote_apps.is_empty() || says_it_saved(&turn.text) {
+                    latest_ask_missed(&latest_ask, &written)
+                } else if !did_tools && !only_asks(&latest_ask) && ctx.memory.is_some() {
+                    latest_ask_missed(&latest_ask, &held())
+                } else {
+                    None
+                };
+                if let Some(missed) = missed {
                     latest_checked = true;
                     messages.push(text_message(
                         "user",
@@ -16365,6 +16403,14 @@ mod tests {
         let bad = "const due = rows.filter(r => r.balanceDueDate && dueWithin(r.balanceDueDate, 13));\n<WidgetTitle note=\"next 14 days\">Balances due</WidgetTitle>";
         assert!(due_within_misused(bad).unwrap().contains("14"));
         assert!(due_within_misused(&bad.replace(", 13)", ", 14)")).is_none());
+    }
+
+    #[test]
+    fn owed_is_not_cut_to_this_month() {
+        let bad = "const owedThisMonth = money(bookingsRows\n  .filter(r => inThisMonth(r.shootDate))\n  .reduce((sum, r) => sum + (Number(r.balanceOwed) || 0), 0));";
+        assert!(owed_by_period(bad).is_some());
+        let ok = "const owed = rows.reduce((s, r) => s + Number(r.balanceOwed || 0), 0);\nconst inMo = rows.filter(r => inThisMonth(r.paidOn));";
+        assert!(owed_by_period(ok).is_none());
     }
 
     #[test]

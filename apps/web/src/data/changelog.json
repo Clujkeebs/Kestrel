@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "A reply that says it saved, with nothing saved for the latest message, is sent back"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Money fields take amounts, owed takes off the deposit, bookings have a status, widget text fills in"
    },
    {

@@ -2780,6 +2780,54 @@ pub fn no_status_field(source: &str) -> Option<String> {
     })
 }
 
+/// An Owed that says $0 for a booked job nobody has paid anything on (review 167:
+/// `r.amountPaid !== "" ? r.price - r.deposit - r.amountPaid : 0`, so Sam's $350 owed $0).
+pub fn owed_zero_when_unpaid(source: &str) -> Option<String> {
+    let owed = calcs(source).into_iter().find(|c| is_owed_key(&c.key))?;
+    let fields = money_fields(source);
+    // `r.amountPaid !== "" ? … : 0`: in the app a blank payment is "", so it owes 0. Kestrel's
+    // own sums read a blank as 0 and can't see that, so the test against "" is refused outright.
+    let blank_test = [
+        "!== \"\"", "!= \"\"", "=== \"\"", "== \"\"", "!== ''", "!= ''", "=== ''", "== ''",
+    ]
+    .iter()
+    .any(|w| owed.body.contains(w));
+    let price = fields.iter().find(|(k, l, c)| {
+        let t = format!("{k} {l}").to_lowercase();
+        !c && (t.contains("price") || t.contains("total") || t.contains("rate"))
+            && !t.contains("paid")
+            && !t.contains("deposit")
+    })?;
+    let mut row = serde_json::Map::new();
+    for (k, _, c) in &fields {
+        if !c {
+            row.insert(k.clone(), Value::String(String::new()));
+        }
+    }
+    row.insert(price.0.clone(), Value::from(1000));
+    let one = serde_json::to_string(&vec![Value::Object(row)]).ok()?;
+    let filled = fill(source, &one)?;
+    let rows: Vec<Value> = serde_json::from_str(&filled).ok()?;
+    let n = number(rows.first()?.get(&owed.key)).unwrap_or(0.0);
+    (blank_test || (n - 1000.0).abs() > 0.005).then(|| {
+        format!(
+            "Not saved: with a price of $1,000 and nothing paid yet, \"{}\" must be $1,000.00 (Kestrel worked out {}; a test against a blank \"\" makes it 0 in the app). Count a blank payment as 0, e.g. compute:(r)=>Math.max(0, Number(r.{}||0) - {}), and keep every other field as it was.",
+            owed.key,
+            money(n),
+            price.0,
+            fields
+                .iter()
+                .filter(|(k, l, c)| {
+                    let t = format!("{k} {l}").to_lowercase();
+                    !c && k != &price.0 && (t.contains("paid") || t.contains("deposit")) && !t.contains("unpaid")
+                })
+                .map(|(k, _, _)| format!("Number(r.{k}||0)"))
+                .collect::<Vec<_>>()
+                .join(" - ")
+        )
+    })
+}
+
 pub fn no_paid_field(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     let text = |f: &String| {
@@ -5105,7 +5153,10 @@ pub fn fee_rule_problem(source: &str) -> Option<String> {
 
 #[cfg(test)]
 mod fee_rule_tests {
-    use super::{fee_rule_problem, no_status_field, owed_skips_deposit, tick_in_money_field};
+    use super::{
+        fee_rule_problem, no_status_field, owed_skips_deposit, owed_zero_when_unpaid,
+        tick_in_money_field,
+    };
 
     #[test]
     fn a_fee_follows_the_sale_and_each_platform() {
@@ -5245,5 +5296,15 @@ mod fee_rule_tests {
         assert!(owed_skips_deposit(&incl).is_none());
         let costs = r#"<Tracker storageKey="costs" fields={[{key:"date",label:"Date",type:"date"},{key:"amount",label:"Amount",type:"money"}]} />"#;
         assert!(no_status_field(costs).is_none());
+    }
+    #[test]
+    fn review_167_blank_payment_still_owes() {
+        let src = r#"<Tracker storageKey="bookings" fields={[{key:"client",label:"Client"},{key:"status",label:"Status",type:"select",options:["Inquiry","Booked"]},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"amountPaid",label:"Amount paid",type:"money"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"balanceOwed",label:"Balance owed",type:"money",compute:(r)=> r.price !== "" && r.amountPaid !== "" ? r.price - r.deposit - r.amountPaid : 0}]} />"#;
+        assert!(owed_zero_when_unpaid(src).is_some());
+        let good = src.replace(
+            r#"r.price !== "" && r.amountPaid !== "" ? r.price - r.deposit - r.amountPaid : 0"#,
+            "Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.amountPaid||0))",
+        );
+        assert!(owed_zero_when_unpaid(&good).is_none());
     }
 }
