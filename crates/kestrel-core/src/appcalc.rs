@@ -2969,23 +2969,9 @@ pub fn same_money_twice(source: &str, row: &serde_json::Map<String, Value>) -> O
     if (d - p).abs() > 0.005 {
         return None;
     }
-    let reads = |body: &str, k: &str| {
-        body.match_indices(k).any(|(at, _)| {
-            let before = body[..at].chars().last();
-            let after = body[at + k.len()..].chars().next();
-            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-                && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
-        })
-    };
-    calcs(source)
-        .iter()
-        .filter(|c| is_owed_key(&c.key))
-        .any(|c| reads(&c.body, deposit) && reads(&c.body, paid))
-        .then(|| {
-            format!(
-                "Not saved: \"{deposit}\" and \"{paid}\" are both ${d:.2}, and the balance takes off both, so the same money would count twice. If only the deposit came in, leave {paid} empty (it's money paid beyond the deposit). If they really paid ${d:.2} on top of the deposit, save the deposit first, then the payment as a change."
-            )
-        })
+    Some(format!(
+                "Not saved: \"{deposit}\" and \"{paid}\" are both ${d:.2}, so the same money would count twice in what's owed and what came in. If only the deposit came in, leave {paid} empty (it's money paid beyond the deposit). If they really paid ${d:.2} on top of the deposit, save the deposit first, then the payment as a change."
+            ))
 }
 
 /// A new row sent with its deposit in both the Deposit and the Amount paid fields, in an app

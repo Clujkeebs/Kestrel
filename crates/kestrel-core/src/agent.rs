@@ -7515,6 +7515,21 @@ fn drops_fields(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
     let (store, _) = ctx.memory.as_ref()?;
     let s = |k: &str| call.input.get(k).and_then(Value::as_str).unwrap_or("");
     let old = find_app(store, s("name")).or_else(|| find_app(store, s("title")))?;
+    // A list app (Tracker: add button, rows, totals) swapped for loose fields loses the way to
+    // add anything and every row on screen (review 164: Expenses came back with no add button).
+    let ask = latest_ask.to_lowercase();
+    if old.source.contains("<Tracker")
+        && !s("source").contains("<Tracker")
+        && !["start over", "from scratch", "rebuild", "redo"]
+            .iter()
+            .any(|w| ask.contains(w))
+    {
+        let src: String = old.source.chars().take(12_000).collect();
+        return Some(format!(
+            "Not saved: {} is a list (Tracker) with an add button, its rows and totals; this version drops the Tracker, so nothing could be added or seen. Keep <Tracker …> and change its fields or totals instead. Its current source:\n{src}",
+            old.title
+        ));
+    }
     let new_keys: Vec<String> = app_field_keys(s("source"))
         .into_iter()
         .map(|(k, _)| k)
@@ -16096,6 +16111,30 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[test]
+    fn a_list_app_keeps_its_tracker() {
+        // Review 164: Expenses rebuilt as loose <Field>s with no add button and no rows.
+        let (c, _dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        let tracker = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function E() { return <Tracker storageKey="expenses" title="Expenses" itemName="expense" fields={[{key:"what",label:"What"},{key:"amount",label:"Amount",type:"money"}]} />; }"#;
+        store
+            .save_app("Expenses", "Expenses", "", tracker, "e")
+            .unwrap();
+        let loose = r#"import { App, Field } from "@kestrel/widget-sdk";
+export default function E() { return <App title="Expenses"><Field label="What" /><Field label="Amount" /></App>; }"#;
+        let swap = call(
+            "create_app",
+            json!({"name":"Expenses","title":"Expenses","source":loose}),
+        );
+        let why = drops_fields(&swap, "Add a category to expenses.", &c).unwrap();
+        assert!(why.contains("Tracker"), "{why}");
+        assert_eq!(
+            drops_fields(&swap, "Start over on the Expenses app.", &c),
+            None
+        );
     }
 
     #[test]

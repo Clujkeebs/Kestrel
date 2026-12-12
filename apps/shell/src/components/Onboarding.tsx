@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { planGap } from "../lib/planGap";
 import { ArrowUp, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import { withoutDoneNote } from "../lib/plainText";
@@ -108,7 +109,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // "Your setup is ready" with no widgets built): offer to keep going, not "ready".
   // A busy model cutting the build off is just as unfinished (review 145: "reply was cut off",
   // then "Your setup is ready" with 1 of 6 steps built).
-  const paused = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
+  const cut = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
+  // Widgets or routines from the plan not built yet: still partway (review 164).
+  const gap = planGap(mine);
+  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0));
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
