@@ -80,3 +80,16 @@ describe("a balance paid beside its due date (review 161)", () => {
     expect(money("soon")).toBe("—");
   });
 });
+
+describe("a month name as the period (review 165)", () => {
+  it("counts only that month, not every month", () => {
+    const d = new Date();
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-05`;
+    const name = d.toLocaleString("en-US", { month: "long" });
+    const rows = [
+      { deposit: 1000, depositOn: iso },
+      { deposit: 600, depositOn: "2001-01-02" },
+    ];
+    expect(moneyIn(rows, name)).toBe(1000);
+  });
+});

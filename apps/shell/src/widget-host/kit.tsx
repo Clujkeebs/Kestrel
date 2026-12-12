@@ -146,7 +146,11 @@ export function moneyIn(rows: unknown, period?: unknown): number {
           ? inThisMonth
           : typeof period === "string" && /today/i.test(period)
             ? (d) => daysUntil(d) === 0
-            : () => true;
+            : typeof period === "string" && monthIndex(period) >= 0
+              ? // moneyIn(rows, monthName()) — "December" — counted every month (review 165:
+                // "Taken in this month $4,000" with an October deposit in it).
+                inMonth(monthIndex(period))
+              : () => true;
   const amount = (v: unknown) =>
     typeof v === "number" ? v : typeof v === "string" && /^\s*\$?[\d,.]+\s*$/.test(v) ? Number(v.replace(/[$,]/g, "")) : 0;
   let total = 0;
@@ -287,6 +291,23 @@ export function periodOfTotal(t: { label: string; where?: Record<string, unknown
 }
 
 /** This month's name, e.g. "December". */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "December", "Dec" → 11; anything else → -1. */
+function monthIndex(word: string): number {
+  const w = word.trim().toLowerCase();
+  return w.length >= 3 ? MONTHS.findIndex((m) => w.startsWith(m) && /^[a-z]+$/.test(w)) : -1;
+}
+/** That month, in the latest year it has come round (December in January is last year's). */
+function inMonth(month: number): (d: unknown) => boolean {
+  return (d) => {
+    const day = dayOf(d);
+    if (!day) return false;
+    const now = new Date();
+    const year = month > now.getMonth() ? now.getFullYear() - 1 : now.getFullYear();
+    return day.getMonth() === month && day.getFullYear() === year;
+  };
+}
+
 export function monthName(): string {
   return new Date().toLocaleString("en-US", { month: "long" });
 }

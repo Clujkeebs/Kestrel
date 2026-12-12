@@ -5921,6 +5921,85 @@ fn due_rule_ignored(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// The names in their last message ("The Halls", "Lightroom") when none of them is in anything
+/// this reply saved, and the message reads like something to record.
+fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
+    let lower = latest_ask.to_lowercase();
+    let records = latest_ask.contains('$')
+        || [
+            "inquir", "booked", "paid", "bought", "log ", "spent", "deposit", "ordered", "sold",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
+    if !records {
+        return None;
+    }
+    const SKIP: [&str; 40] = [
+        "the",
+        "this",
+        "that",
+        "they",
+        "their",
+        "them",
+        "then",
+        "we",
+        "and",
+        "but",
+        "bought",
+        "log",
+        "add",
+        "paid",
+        "just",
+        "also",
+        "please",
+        "can",
+        "could",
+        "today",
+        "tomorrow",
+        "yesterday",
+        "next",
+        "last",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "one",
+        "and",
+        "for",
+        "what",
+        "how",
+        "who",
+        "when",
+        "where",
+        "our",
+    ];
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let names: Vec<String> = latest_ask
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| w.chars().count() >= 3 && w.starts_with(|c: char| c.is_uppercase()))
+        .map(|w| w.trim_end_matches("'s").to_string())
+        .filter(|w| {
+            let l = w.to_lowercase();
+            !SKIP.contains(&l.as_str()) && !MONTHS.iter().any(|m| l.starts_with(m))
+        })
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let saved = written.to_lowercase();
+    // Halls / Hall, Nguyens / Nguyen: a plural surname saved singular still counts.
+    let found = names.iter().any(|n| {
+        let l = n.to_lowercase();
+        saved.contains(&l) || (l.ends_with('s') && saved.contains(&l[..l.len() - 1]))
+    });
+    (!found).then(|| names.join(", "))
+}
+
 fn said_paid_not_saved(call: &ToolCall, latest_ask: &str) -> Option<String> {
     if call.name != "add_to_app" {
         return None;
@@ -11454,6 +11533,7 @@ pub async fn run(
     let mut wrote_apps: Vec<String> = Vec::new();
     let mut task_checked = false;
     let mut ask_save_checked = false;
+    let mut latest_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
     let mut value_checked = false;
@@ -11936,6 +12016,20 @@ pub async fn run(
                     "[Kestrel system] They told you something to record; they didn't ask for permission questions. Save it now in the right app with what they said (leave blank what they didn't say), then confirm in one line what was saved. Don't ask whether to add it, and don't repeat earlier entries.",
                 ));
                 continue;
+            }
+            // Saved, but not what their last message said: a reply that caught up on an earlier
+            // ask (review 165: "Bought a lens" got Priya & Leo's booking, "The Halls asked about
+            // a wedding" got the lens, and the Halls were never saved).
+            if !latest_checked && !ctx.unattended && !wrote_apps.is_empty() && step + 1 < max_steps
+            {
+                if let Some(missed) = latest_ask_missed(&latest_ask, &written) {
+                    latest_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] Nothing saved in this reply mentions {missed}, from their last message: \"{}\". If it says something to record, save that now with the tools (don't redo earlier entries), then reply about their last message.", latest_ask.chars().take(400).collect::<String>()),
+                    ));
+                    continue;
+                }
             }
             // "Let me check the Jobs app data." and nothing else: it stopped before looking.
             // Send it back once to do the reading and answer.
@@ -16114,6 +16208,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_that_saved_an_earlier_ask_is_sent_back() {
+        // Review 165: each reply caught up on the message before, and the Halls were never saved.
+        let priya =
+            r#"{"app":"Bookings","item":{"client":"Priya & Leo","price":2400}} Added 1 entry"#;
+        let lens = "Bought a 50mm lens from B&H on Dec 8 for $449. And log this month's $23 Lightroom on Dec 1.";
+        assert_eq!(latest_ask_missed(lens, priya).as_deref(), Some("Lightroom"));
+        let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
+        assert_eq!(latest_ask_missed(halls, priya).as_deref(), Some("Halls"));
+        let saved_hall =
+            r#"{"app":"Bookings","item":{"client":"The Hall family","status":"Inquiry"}}"#;
+        assert_eq!(latest_ask_missed(halls, saved_hall), None);
+        assert_eq!(
+            latest_ask_missed("Priya & Leo just paid their $1,800 balance.", priya),
+            None
+        );
+        assert_eq!(latest_ask_missed("What's my week look like?", priya), None);
+    }
+
+    #[test]
     fn a_list_app_keeps_its_tracker() {
         // Review 164: Expenses rebuilt as loose <Field>s with no add button and no rows.
         let (c, _dir) = ctx(Autonomy::Autopilot);
@@ -16309,6 +16422,42 @@ export default function Bookings() { return <Tracker storageKey="bookings" title
             None
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn review_165_paid_price_on_a_plain_balance_app() {
+        let (c, _dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        store.save_app("Bookings", "Bookings", "", r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function BookingsApp() { return <Tracker storageKey="bookings" title="Bookings" itemName="booking"
+  fields={[{key:"type",label:"Type",type:"select",options:["Portrait","Wedding half‑day","Wedding full‑day"]},{key:"client",label:"Client",type:"text",required:true},{key:"date",label:"Date",type:"date"},{key:"deposit",label:"Deposit",type:"money"},{key:"price",label:"Price",type:"money"},{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]},{key:"paid",label:"Paid",type:"money"},{key:"balance",label:"Owed",type:"money",compute:(r)=> (r.price||0) - (r.deposit||0) - (r.paid||0)},{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"paidOn",label:"Paid on",type:"date"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=> (r.deposit||0) + (r.paid||0)},{key:"dueOn",label:"Due on",type:"date"}]} totals={[{label:"Taken in",sum:"takenIn",tone:"good"},{label:"Owed",sum:"balance",tone:"accent"}]} />; }"#, "b").unwrap();
+        store
+            .set_app_data(
+                "Bookings",
+                "bookings",
+                Some(r#"[{"id":"19c86c1b","client":"Priya & Leo","date":"2026-12-19","deposit":600,"depositOn":"2026-10-02","price":2400,"status":"Booked","type":"Wedding half‑day","balance":1800,"takenIn":600}]"#),
+            )
+            .unwrap();
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let today = c.today().format("%Y-%m-%d").to_string();
+        for changes in [
+            json!({"paid": 2400, "paidOn": today}),
+            json!({"paid": 2400, "paidOn": today, "balance": 0}),
+            json!({"paid": "2400", "paidOn": today, "status": "Booked"}),
+        ] {
+            let (out, err) = handle_call(
+                &call(
+                    "update_app_item",
+                    json!({"app": "Bookings", "id": "19c86c1b", "changes": changes}),
+                ),
+                &c,
+                &cancel,
+                &mut ev,
+            )
+            .await;
+            assert!(err, "{changes}: {out}");
+        }
     }
 
     #[tokio::test]
