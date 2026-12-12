@@ -2780,6 +2780,61 @@ fn make_costs_app(store: &crate::realms::RealmStore, name: &str) -> Option<(Stri
         .map(|a| (a.name, true))
 }
 
+/// The app a save means when the call left its name blank (review 160: 19 `add_to_app` and
+/// `update_app_item` calls with `"app": ""` failed, and a $1,800 payment was never saved): the
+/// app holding that entry's id, or the one app whose fields take every key of the new rows.
+fn app_left_blank(store: &crate::realms::RealmStore, i: &Value) -> Option<String> {
+    let given = i.get("app").and_then(Value::as_str).unwrap_or("").trim();
+    if !given.is_empty() {
+        return None;
+    }
+    let apps = store.apps().ok()?;
+    if let Some(id) = i
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|d| !d.is_empty())
+    {
+        let holds = |a: &crate::forge::ForgedApp| {
+            store.app_data(&a.name).ok().is_some_and(|d| {
+                d.values().any(|v| {
+                    serde_json::from_str::<Value>(v).ok().is_some_and(|rows| {
+                        rows.as_array().is_some_and(|rows| {
+                            rows.iter()
+                                .any(|r| r.get("id").and_then(Value::as_str) == Some(id))
+                        })
+                    })
+                })
+            })
+        };
+        let found: Vec<&crate::forge::ForgedApp> = apps.iter().filter(|a| holds(a)).collect();
+        return (found.len() == 1).then(|| found[0].name.clone());
+    }
+    let mut rows: Vec<&serde_json::Map<String, Value>> = Vec::new();
+    if let Some(r) = i.get("item").and_then(Value::as_object) {
+        rows.push(r);
+    }
+    if let Some(list) = i.get("items").and_then(Value::as_array) {
+        rows.extend(list.iter().filter_map(Value::as_object));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    let fits: Vec<&crate::forge::ForgedApp> = apps
+        .iter()
+        .filter(|a| {
+            let keys: Vec<String> = app_field_keys(&a.source)
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect();
+            !keys.is_empty()
+                && rows
+                    .iter()
+                    .all(|r| r.keys().all(|k| k == "id" || keys.contains(k)))
+        })
+        .collect();
+    (fits.len() == 1).then(|| fits[0].name.clone())
+}
+
 fn app_data_tool_on(
     store: &crate::realms::RealmStore,
     tool: &str,
@@ -3570,6 +3625,19 @@ fn with_weekdays(text: &str) -> String {
 /// A money widget with the amounts typed into its code ("Ava $180", "Ben $450") never changes
 /// when an entry is saved, and chat then repeats it (review 147: "Who owes me" was fixed text).
 fn fixed_money_widget(source: &str, names: &[String]) -> Option<String> {
+    // `<Figure value={123} />`: a number typed in as the figure (review 160: two "Owed"
+    // widgets showed $123 while the build summary said they showed the unpaid balance).
+    let literal = source.match_indices("value={").any(|(at, m)| {
+        let inner = source[at + m.len()..]
+            .split('}')
+            .next()
+            .unwrap_or("")
+            .trim();
+        inner.parse::<f64>().is_ok_and(|n| n != 0.0)
+    });
+    if literal {
+        return Some("Not saved: this widget's figure is a number typed into its code, so it shows the same amount whatever is in the app. Read the rows with useAppData(\"<app>\", …) (or the app's own total with useAppTotals) and work the figure out from them; read_app shows the app's keys.".to_string());
+    }
     if source.contains("useAppData") {
         // Reading the app and still typing "Ben $450, Chloe $100" into a label (review 148:
         // Home kept saying Ben owed $450 after he paid).
@@ -9509,7 +9577,17 @@ async fn execute(
                     v["app"] = json!(name);
                     v
                 }
-                None => i.clone(),
+                None => match (call.name != "read_app")
+                    .then(|| app_left_blank(&store, i))
+                    .flatten()
+                {
+                    Some(name) => {
+                        let mut v = i.clone();
+                        v["app"] = json!(name);
+                        v
+                    }
+                    None => i.clone(),
+                },
             };
             if call.name == "add_to_app" && looks_placeholder(i) {
                 return Err("Not added: their apps hold only real entries, never a temp or placeholder row. Nothing needs a row to exist first: an empty app already has its fields (read_app lists them) and widgets can be built on it. Save only what they told you.".into());
@@ -15866,6 +15944,67 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[test]
+    fn a_blank_app_name_finds_its_app_and_fixed_figures_are_refused() {
+        // Review 160: 19 saves with `"app": ""` failed; Owed was `<Figure value={123} />`; a
+        // $2,400 "paid" on top of a $600 deposit for a $2,400 job hid behind `Math.max(0, …)`.
+        let (c, _dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        let bookings = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function B() { return <Tracker storageKey="bookings" title="Bookings" itemName="booking"
+  fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"money"},{key:"paidOn",label:"Paid on",type:"date"},
+    {key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.paid||0))}]}
+  totals={[{label:"Owed",sum:"owed"}]} />; }"#;
+        let expenses = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function E() { return <Tracker storageKey="expenses" title="Expenses" itemName="expense"
+  fields={[{key:"what",label:"What"},{key:"amount",label:"Amount",type:"money"},{key:"paidOn",label:"Paid on",type:"date"}]} />; }"#;
+        store
+            .save_app("Bookings", "Bookings", "", bookings, "b")
+            .unwrap();
+        store
+            .save_app("Expenses", "Expenses", "", expenses, "e")
+            .unwrap();
+        store
+            .set_app_data(
+                "Bookings",
+                "bookings",
+                Some(r#"[{"id":"4bc93a7a","client":"Priya & Leo","price":2400,"deposit":600}]"#),
+            )
+            .unwrap();
+        let named = |i: Value| app_left_blank(&store, &i);
+        assert_eq!(
+            named(json!({"app":"","id":"4bc93a7a","changes":{"paid":1800}})).as_deref(),
+            Some("Bookings")
+        );
+        assert_eq!(
+            named(json!({"app":"","item":{"what":"Lens","amount":449,"paidOn":"2026-12-08"}}))
+                .as_deref(),
+            Some("Expenses")
+        );
+        // "paidOn" fits both apps: no guess.
+        assert_eq!(
+            named(json!({"app":"","item":{"paidOn":"2026-12-08"}})),
+            None
+        );
+        assert_eq!(named(json!({"app":"Bookings","id":"4bc93a7a"})), None);
+
+        let row = json!({"client":"Priya & Leo","price":2400,"deposit":600,"paid":2400});
+        let why = crate::appcalc::owed_below_zero(bookings, row.as_object().unwrap()).unwrap();
+        assert!(why.contains("-$600.00"), "{why}");
+        let ok = json!({"client":"Priya & Leo","price":2400,"deposit":600,"paid":1800});
+        assert_eq!(
+            crate::appcalc::owed_below_zero(bookings, ok.as_object().unwrap()),
+            None
+        );
+
+        let fixed = r#"export default function O() { return <WidgetCard><WidgetTitle>Owed</WidgetTitle><Figure value={123} hint="Total unpaid" /></WidgetCard>; }"#;
+        assert!(fixed_money_widget(fixed, &[])
+            .unwrap()
+            .contains("typed into its code"));
+        let live = r#"export default function O() { const t = useAppTotals("Bookings"); return <Figure value={t.Owed} />; }"#;
+        assert_eq!(fixed_money_widget(live, &[]), None);
     }
 
     #[test]
