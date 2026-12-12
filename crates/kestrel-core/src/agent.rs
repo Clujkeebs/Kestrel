@@ -5618,9 +5618,23 @@ fn unasked_payment(call: &ToolCall, recent_asks: &str, ctx: &AgentCtx) -> Option
     for t in ["mrs.", "mr.", "ms.", "dr.", "st.", "jr.", "sr."] {
         low = low.replace(&format!(" {t}"), &format!(" {}", t.trim_end_matches('.')));
     }
-    let sentences: Vec<&str> = low
-        .split(['.', '!', '?', '\n', ';'])
-        .filter(|x| PAY.iter().any(|w| x.contains(w)))
+    // "Priya & Leo, half-day wedding Dec 19. They paid their $600 deposit back on Oct 2." is
+    // about Priya & Leo: a "they / she / he" sentence goes with the one before it (review 156:
+    // the deposit was refused as never said, three times).
+    let all: Vec<&str> = low.split(['.', '!', '?', '\n', ';']).collect();
+    let sentences: Vec<String> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| PAY.iter().any(|w| x.contains(w)))
+        .map(|(i, x)| {
+            let pronoun = x
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| ["they", "she", "he", "their", "her", "his", "them"].contains(&w));
+            match (pronoun, i.checked_sub(1).and_then(|j| all.get(j))) {
+                (true, Some(prev)) => format!("{prev} {x}"),
+                _ => x.to_string(),
+            }
+        })
         .collect();
     let told = |row: &Value| {
         // The words of the row that name someone: its text values.
@@ -15817,6 +15831,15 @@ export default function Jobs() {
         assert!(unasked_payment(&add("Noah", 70), said, &c).is_some());
         assert!(unasked_payment(&add("Jake Lin", 70), said, &c).is_none());
         assert!(unasked_payment(&add("Noah", 0), said, &c).is_none());
+        // Review 156: "Priya & Leo, … Dec 19. They paid their $600 deposit back on Oct 2."
+        let couple = call(
+            "add_to_app",
+            json!({"app": "Bookings", "item": {"client": "Priya & Leo", "price": 2400, "deposit": 600}}),
+        );
+        let told =
+            "Priya & Leo, half-day wedding Dec 19. They paid their $600 deposit back on Oct 2.";
+        assert!(unasked_payment(&couple, told, &c).is_none());
+        assert!(unasked_payment(&couple, "Sam booked Dec 14. He paid $350.", &c).is_some());
         // Review 93: "Mrs. Alvarez … she paid cash" was refused.
         let mrs =
             "Fixed a leaky faucet for Mrs. Alvarez today, 2 hours plus $18 parts, she paid cash.";
