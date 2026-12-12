@@ -2454,6 +2454,37 @@ pub fn money_in_total_misses_payments(source: &str) -> Option<String> {
 /// deposit from December money, so it shows $0 or the wrong month (review 154: a photographer's
 /// widget read "Taken in $0.00" all month with $2,800 received). `Some(reason)` naming the date
 /// fields to add.
+/// A payment that takes the row's owed below zero: more came in than the price (review 159:
+/// "paid their $1,800 balance" saved Paid $2,400 beside a $600 deposit, so Owed read -$600
+/// and taken in counted $600 twice).
+pub fn owed_below_zero(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    let calcs = calcs(source);
+    let owed = calcs.iter().find(|c| is_owed_key(&c.key))?;
+    let one = serde_json::to_string(&vec![Value::Object(row.clone())]).ok()?;
+    let filled = fill(source, &one).unwrap_or(one);
+    let rows: Vec<Value> = serde_json::from_str(&filled).ok()?;
+    let n = number(rows.first()?.get(&owed.key))?;
+    if n > -0.005 {
+        return None;
+    }
+    let (_, paid) = fee_and_paid_keys(source);
+    let parts: Vec<String> = paid
+        .iter()
+        .filter_map(|k| {
+            number(row.get(k))
+                .filter(|v| *v > 0.0)
+                .map(|v| format!("{k} {}", money(v)))
+        })
+        .collect();
+    Some(format!(
+        "Not saved: that makes {} {} on this entry — {} add up to more than the price {}. Each payment field holds only its own money: write what they said came in this time (a balance paid after the deposit is the balance, not the price). Nothing was changed.",
+        owed.key,
+        money(n),
+        parts.join(" + "),
+        price_of(source, row).map(money).unwrap_or_default()
+    ))
+}
+
 pub fn payment_without_day(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     let text = |f: &String| {

@@ -5613,6 +5613,117 @@ fn unasked_biweekly(call: &ToolCall, recent_asks: &str) -> Option<String> {
     })
 }
 
+/// "Sam Ortiz booked a portrait session" saved with status Inquiry (review 159): the app's
+/// Owed then skipped Sam's $350. Booked is what they said.
+fn booked_saved_as_inquiry(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
+    if !matches!(call.name.as_str(), "add_to_app" | "update_app_item") {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase();
+    let words: Vec<&str> = ask.split(|c: char| !c.is_alphanumeric()).collect();
+    if !words.iter().any(|w| matches!(*w, "booked" | "confirmed")) {
+        return None;
+    }
+    if [
+        "inquir",
+        "enquir",
+        "asked about",
+        "quote",
+        "not booked",
+        "maybe",
+        "might",
+        "unbook",
+        "cancel",
+    ]
+    .iter()
+    .any(|w| ask.contains(w))
+    {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    let app = find_app(store, s(&call.input, "app"))?;
+    let booked = crate::appcalc::select_options(&app.source)
+        .into_iter()
+        .flat_map(|(_, opts)| opts)
+        .find(|o| {
+            let o = o.to_lowercase();
+            o == "booked" || o == "confirmed"
+        })?;
+    let rows: Vec<&Value> = call
+        .input
+        .get("item")
+        .or_else(|| call.input.get("changes"))
+        .into_iter()
+        .chain(
+            call.input
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .collect();
+    let wrong = rows
+        .iter()
+        .filter_map(|r| r.as_object())
+        .flat_map(|o| o.values())
+        .filter_map(Value::as_str)
+        .find(|v| {
+            matches!(
+                v.trim().to_lowercase().as_str(),
+                "inquiry" | "enquiry" | "lead" | "quote" | "quoted" | "tentative" | "pending"
+            )
+        })?;
+    Some(format!(
+        "Not saved: they said it's booked, so its status is \"{booked}\", not \"{wrong}\". An inquiry is someone who only asked. Nothing was changed; save it again with \"{booked}\"."
+    ))
+}
+
+/// A "due in the next 14 days" widget filtered on the shoot day when they said the balance
+/// is due some days before it (review 159: the Nguyens' balance, due Dec 26 for a Jan 9
+/// wedding, could never show).
+fn due_rule_ignored(call: &ToolCall, recent_asks: &str) -> Option<String> {
+    if call.name != "create_widget" {
+        return None;
+    }
+    let ask = recent_asks.to_lowercase();
+    let at = ask.find(" days before")?;
+    let lead: u32 = ask[..at]
+        .rsplit(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    let from = ask[..at].char_indices().rev().nth(60).map_or(0, |(i, _)| i);
+    if !ask[from..at].contains("due") || lead == 0 || lead > 120 {
+        return None;
+    }
+    let src = s(&call.input, "source");
+    for (i, _) in src.match_indices("dueWithin(") {
+        let args = &src[i + "dueWithin(".len()..];
+        let args = &args[..args.find(')').unwrap_or(args.len())];
+        let mut parts = args.splitn(2, ',');
+        let field = parts.next().unwrap_or("").trim();
+        let days: u32 = parts
+            .next()
+            .and_then(|d| d.trim().parse().ok())
+            .unwrap_or(0);
+        let key = field.rsplit('.').next().unwrap_or("").to_lowercase();
+        let event_day = [
+            "shoot", "event", "wedding", "session", "appoint", "start", "date",
+        ]
+        .iter()
+        .any(|w| key.contains(w))
+            && !key.contains("due");
+        if event_day && days > 0 && days <= lead {
+            return Some(format!(
+                "Not built: they said the balance is due {lead} days before the {key}, so a balance due in the next {days} days is one whose {key} is within {} days and still owes — dueWithin({field}, {}) with owed above 0. List each one (who, amount, due day = {key} minus {lead} days), not one sum.",
+                lead + days,
+                lead + days
+            ));
+        }
+    }
+    None
+}
+
 fn said_paid_not_saved(call: &ToolCall, latest_ask: &str) -> Option<String> {
     if call.name != "add_to_app" {
         return None;
@@ -9529,6 +9640,12 @@ async fn execute(
                         if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, judged) {
                             return Err(why);
                         }
+                        if touches_paid {
+                            if let Some(why) = crate::appcalc::owed_below_zero(&app.source, &whole)
+                            {
+                                return Err(why);
+                            }
+                        }
                         for (k, v) in row.iter_mut() {
                             match crate::appcalc::check_choice(&choices, k, v) {
                                 Ok(Some(fixed)) => *v = Value::String(fixed),
@@ -11966,6 +12083,12 @@ pub async fn run(
                 continue;
             }
             if let Some(why) = said_paid_not_saved(call, &latest_ask) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = booked_saved_as_inquiry(call, &latest_ask, ctx)
+                .or_else(|| due_rule_ignored(call, &recent_asks))
+            {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -15743,6 +15866,71 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[test]
+    fn a_photographers_booking_saves_what_they_said() {
+        // Review 159: Sam "booked" saved as an Inquiry; "$1,800 balance" saved as Paid $2,400;
+        // the 14-day widget filtered on the shoot day while balances are due 14 days before.
+        let (c, dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function Bookings() { return <Tracker storageKey="bookings" title="Bookings" itemName="booking"
+  fields={[
+    {key:"client",label:"Client",type:"text"},
+    {key:"price",label:"Price",type:"money"},
+    {key:"deposit",label:"Deposit",type:"money"},
+    {key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]},
+    {key:"shootDate",label:"Shoot Date",type:"date"},
+    {key:"paid",label:"Paid",type:"money"},
+    {key:"paidOn",label:"Paid on",type:"date"},
+    {key:"owed",label:"Owed",type:"money",compute:(r)=> Number(r.price||0) - Number(r.deposit||0) - Number(r.paid||0)}
+  ]}
+  totals={[{label:"Owed",sum:"owed",tone:"accent"}]}
+/>
+}"#;
+        store
+            .save_app("Bookings", "Bookings", "", src, "b")
+            .unwrap();
+        let ask = "Sam Ortiz booked a portrait session for Dec 14, hasn't paid yet.";
+        let inquiry = call(
+            "add_to_app",
+            json!({"app":"Bookings","item":{"client":"Sam Ortiz","price":350,"status":"Inquiry","shootDate":"2026-12-14"}}),
+        );
+        let why = booked_saved_as_inquiry(&inquiry, ask, &c).unwrap();
+        assert!(why.contains("\"Booked\""), "{why}");
+        let booked = call(
+            "add_to_app",
+            json!({"app":"Bookings","item":{"client":"Sam Ortiz","price":350,"status":"Booked","shootDate":"2026-12-14"}}),
+        );
+        assert_eq!(booked_saved_as_inquiry(&booked, ask, &c), None);
+        let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
+        assert_eq!(booked_saved_as_inquiry(&inquiry, halls, &c), None);
+
+        let row = |paid: f64| {
+            json!({"client":"Priya & Leo","price":2400,"deposit":600,"paid":paid,"status":"Booked"})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let why = crate::appcalc::owed_below_zero(src, &row(2400.0)).unwrap();
+        assert!(why.contains("-$600.00"), "{why}");
+        assert_eq!(crate::appcalc::owed_below_zero(src, &row(1800.0)), None);
+
+        let asks = "Wedding half-day $2,400 with a $600 deposit. The rest of a wedding is due 14 days before the shoot. A widget showing balances due in the next 14 days.";
+        let w = |src: &str| call("create_widget", json!({"name":"Due","source":src}));
+        let shoot =
+            w("const due = rows.filter((r) => dueWithin(r.shootDate, 14) && Number(r.owed) > 0);");
+        let why = due_rule_ignored(&shoot, asks).unwrap();
+        assert!(why.contains("dueWithin(r.shootDate, 28)"), "{why}");
+        let ok =
+            w("const due = rows.filter((r) => dueWithin(r.shootDate, 28) && Number(r.owed) > 0);");
+        assert_eq!(due_rule_ignored(&ok, asks), None);
+        assert_eq!(
+            due_rule_ignored(&shoot, "Balances due in the next 14 days."),
+            None
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
