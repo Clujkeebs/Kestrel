@@ -93,3 +93,16 @@ describe("a month name as the period (review 165)", () => {
     expect(moneyIn(rows, name)).toBe(1000);
   });
 });
+
+describe("a deposit that hasn't come in (review 168)", () => {
+  it("skips a deposit ticked not paid, and money on an inquiry", () => {
+    const d = new Date();
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-05`;
+    const rows = [
+      { client: "Halls", status: "Inquiry", deposit: 1000, depositOn: iso, depositPaid: false },
+      { client: "Kim", status: "Booked", deposit: 500, depositOn: iso, depositPaid: false },
+      { client: "Nguyen", status: "Booked", deposit: 1000, depositOn: iso, depositPaid: true },
+    ];
+    expect(moneyIn(rows, "month")).toBe(1000);
+  });
+});

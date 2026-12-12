@@ -5783,6 +5783,49 @@ fn extra_choices(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// An inquiry or quote saved with money already paid (review 168: the Halls only asked about a
+/// wedding and got a $1,000 deposit dated today, counted as December money).
+fn inquiry_with_money(call: &ToolCall) -> Option<String> {
+    if call.name != "add_to_app" && call.name != "update_app_item" {
+        return None;
+    }
+    let i = &call.input;
+    let mut rows: Vec<&serde_json::Map<String, Value>> = Vec::new();
+    for k in ["item", "fields", "changes"] {
+        if let Some(r) = i.get(k).and_then(Value::as_object) {
+            rows.push(r);
+        }
+    }
+    if let Some(list) = i.get("items").and_then(Value::as_array) {
+        rows.extend(list.iter().filter_map(Value::as_object));
+    }
+    rows.into_iter().find_map(|r| {
+        let enquiry = r.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            (k.contains("status") || k.contains("stage"))
+                && v.as_str().is_some_and(|t| {
+                    matches!(
+                        t.trim().to_lowercase().as_str(),
+                        "inquiry" | "enquiry" | "quote" | "quoted" | "lead"
+                    )
+                })
+        });
+        if !enquiry {
+            return None;
+        }
+        let paid = r.iter().find(|(k, v)| {
+            let k = k.to_lowercase();
+            (k.contains("deposit") || k.contains("paid") || k.contains("received"))
+                && !k.contains("unpaid")
+                && v.as_f64().is_some_and(|n| n > 0.0)
+        })?;
+        Some(format!(
+            "Not saved: an inquiry hasn't paid anything, so \"{}\" stays empty (no amount, no paid date). Save it as an Inquiry with only what they said (name, what they asked about, when), then reply.",
+            paid.0
+        ))
+    })
+}
+
 /// A specialist nobody asked for ("Growth", "Chief of Staff"): the setup guide used to invent a
 /// team for everyone. Only make one when they asked for an agent, a specialist or a helper bot.
 fn unasked_specialist(call: &ToolCall, recent_asks: &str) -> Option<String> {
@@ -12248,6 +12291,26 @@ pub async fn run(
                         })
                         .unwrap_or_default()
                 };
+                // "Priya & Leo just paid their $1,800 balance" and a reply saying it's done with
+                // nothing written (review 168): the names were already saved, so the check below
+                // can't see it.
+                let payment_unsaved = wrote_apps.is_empty()
+                    && !only_asks(&latest_ask)
+                    && latest_ask.contains('$')
+                    && {
+                        let l = latest_ask.to_lowercase();
+                        [" paid", "deposit", "balance", "bought", "spent", "sold"]
+                            .iter()
+                            .any(|w| l.contains(w))
+                    };
+                if payment_unsaved && ctx.memory.is_some() {
+                    latest_checked = true;
+                    messages.push(text_message(
+                        "user",
+                        &format!("[Kestrel system] Nothing was saved in this reply, but their last message gives money to record: \"{}\". Save it now with the tools (update_app_item for an entry that's already there, add_to_app for a new one), then reply with what was saved.", latest_ask.chars().take(400).collect::<String>()),
+                    ));
+                    continue;
+                }
                 let missed = if !wrote_apps.is_empty() || says_it_saved(&turn.text) {
                     latest_ask_missed(&latest_ask, &written)
                 } else if !did_tools && !only_asks(&latest_ask) && ctx.memory.is_some() {
@@ -12668,7 +12731,9 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) = unasked_specialist(call, &recent_asks) {
+            if let Some(why) =
+                unasked_specialist(call, &recent_asks).or_else(|| inquiry_with_money(call))
+            {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
@@ -16517,6 +16582,23 @@ mod tests {
         assert!(!earlier_left_unfinished(&fine));
         let two = vec![m(Role::User, "one"), m(Role::User, "two")];
         assert!(earlier_left_unfinished(&two));
+    }
+
+    #[test]
+    fn an_inquiry_has_paid_nothing() {
+        let call = |item: Value| ToolCall {
+            id: "1".into(),
+            name: "add_to_app".into(),
+            input: json!({"app": "Bookings", "item": item}),
+        };
+        let made_up = call(
+            json!({"client": "The Halls", "status": "Inquiry", "deposit": 1000, "depositOn": "2026-12-12"}),
+        );
+        assert!(inquiry_with_money(&made_up).unwrap().contains("deposit"));
+        let ok = call(json!({"client": "The Halls", "status": "Inquiry", "price": 3800}));
+        assert!(inquiry_with_money(&ok).is_none());
+        let booked = call(json!({"client": "Sam", "status": "Booked", "deposit": 100}));
+        assert!(inquiry_with_money(&booked).is_none());
     }
 
     #[test]

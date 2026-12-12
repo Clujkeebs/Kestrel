@@ -202,6 +202,15 @@ export function moneyIn(rows: unknown, period?: unknown): number {
         continue;
       const n = amount(v);
       if (!(n > 0)) continue;
+      // A deposit ticked not paid (or on an inquiry or quote) hasn't come in (review 168: a
+      // made-up $1,000 deposit on the Halls' inquiry, "depositPaid: false", counted as taken in).
+      if (/deposit/.test(l) && Object.entries(r).some(([k2, v2]) => /deposit.?paid|paid.?deposit/i.test(k2) && v2 === false)) continue;
+      if (
+        Object.entries(r).some(
+          ([k2, v2]) => /status|stage/i.test(k2) && typeof v2 === "string" && /^\s*(inquiry|enquiry|quote|quoted|lead)\s*$/i.test(v2),
+        )
+      )
+        continue;
       // Each payment on its own day: "balancePaid" on "balancePaidOn", never on the deposit's
       // date (review 154: both paid fields shared one date).
       const stem = l.replace(/paid|amount|received|collected|_/g, "");
