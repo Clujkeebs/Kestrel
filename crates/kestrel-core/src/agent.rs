@@ -3624,6 +3624,57 @@ fn with_weekdays(text: &str) -> String {
 /// (review 138: a $60 tool kit in Bike Costs never came off; review 139: Kai's pay app unread).
 /// A money widget with the amounts typed into its code ("Ava $180", "Ben $450") never changes
 /// when an entry is saved, and chat then repeats it (review 147: "Who owes me" was fixed text).
+/// `{thisMonth} · this month` in a backtick string: the `$` is missing, so the home screen
+/// showed the braces as text (review 166).
+fn unfilled_placeholder(source: &str) -> Option<String> {
+    let mut in_tick = false;
+    let b: Vec<char> = source.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == '`' {
+            in_tick = !in_tick;
+        } else if in_tick && c == '$' && b.get(i + 1) == Some(&'{') {
+            // A real `${…}`: skip past its closing brace.
+            let mut depth = 0;
+            while i < b.len() {
+                match b[i] {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        } else if in_tick && c == '{' {
+            let rest: String = b[i + 1..].iter().take(40).collect();
+            if let Some(end) = rest.find('}') {
+                let name = &rest[..end];
+                let bare = name.trim_end_matches("()");
+                if !bare.is_empty()
+                    && bare
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch.is_ascii_alphabetic())
+                    && bare
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+                {
+                    return Some(format!(
+                        "Not saved: `{{{name}}}` in a backtick string shows the braces as text. Write `${{{name}}}` so it shows the value, then save the widget again."
+                    ));
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 fn fixed_money_widget(source: &str, names: &[String]) -> Option<String> {
     // `<Figure value={123} />`: a number typed in as the figure (review 160: two "Owed"
     // widgets showed $123 while the build summary said they showed the unpaid balance).
@@ -4391,6 +4442,40 @@ fn due_within_misused(source: &str) -> Option<String> {
                             || source.contains(&format!("{name}.map(")))
                 })
     });
+    if !(on_today || as_list) {
+        // "next 14 days" over dueWithin(…, 13): Dec 26 fell out of a 14-day list (review 166).
+        let said: Vec<u32> = source
+            .match_indices(" days")
+            .filter_map(|(at, _)| {
+                let head = &source[..at];
+                let digits: String = head
+                    .chars()
+                    .rev()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                digits.parse().ok()
+            })
+            .collect();
+        let used: Vec<u32> = source
+            .match_indices("dueWithin(")
+            .filter_map(|(at, _)| {
+                let rest = &source[at..];
+                let close = rest.find(')')?;
+                rest[..close].rsplit(',').next()?.trim().parse().ok()
+            })
+            .collect();
+        if let (Some(&n), false) = (said.first(), used.is_empty()) {
+            if said.iter().all(|&x| x == n) && used.iter().any(|&u| u != n) {
+                return Some(format!(
+                    "Not saved: the widget says {n} days but checks dueWithin(…, {}). Use dueWithin(date, {n}) so the list matches its label.",
+                    used.iter().find(|&&u| u != n).unwrap()
+                ));
+            }
+        }
+    }
     (on_today || as_list).then(|| {
         "Not saved: dueWithin(date, days) answers yes or no for one row's date, so it can't give a list or take today. Filter the rows on each one's own date, e.g. `const due = rows.filter((r) => dueWithin(r.balanceDueDate, 14) && Number(r.owed) > 0)` (use the app's real date and owed fields), then show `due.map(…)` as ItemRows.".to_string()
     })
@@ -9573,7 +9658,7 @@ async fn execute(
                 if let Some(why) = fixed_cost_swapped(&source) {
                     return Err(why);
                 }
-                if let Some(why) = fixed_period_text(&source) {
+                if let Some(why) = fixed_period_text(&source).or_else(|| unfilled_placeholder(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
@@ -9790,6 +9875,8 @@ async fn execute(
                 .or_else(|| crate::appcalc::fixed_amount_by_choice(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_total_skips_payments(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
+                .or_else(|| crate::appcalc::owed_skips_deposit(s(i, "source")))
+                .or_else(|| crate::appcalc::no_status_field(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_sums_price(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
             {
@@ -9968,7 +10055,9 @@ async fn execute(
                                 return Err(why);
                             }
                         }
-                        if let Some(why) = crate::appcalc::same_money_twice(&app.source, row) {
+                        if let Some(why) = crate::appcalc::same_money_twice(&app.source, row)
+                            .or_else(|| crate::appcalc::tick_in_money_field(&app.source, row))
+                        {
                             return Err(why);
                         }
                         // The whole entry when this change touches money or a tick (review 105:
@@ -16233,6 +16322,25 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[test]
+    fn a_14_day_list_checks_14_days() {
+        let bad = "const due = rows.filter(r => r.balanceDueDate && dueWithin(r.balanceDueDate, 13));\n<WidgetTitle note=\"next 14 days\">Balances due</WidgetTitle>";
+        assert!(due_within_misused(bad).unwrap().contains("14"));
+        assert!(due_within_misused(&bad.replace(", 13)", ", 14)")).is_none());
+    }
+
+    #[test]
+    fn a_placeholder_missing_its_dollar_is_refused() {
+        let bad = "const thisMonth = monthName();\n<WidgetTitle note={`{thisMonth} · this month`}>Taken</WidgetTitle>";
+        assert!(unfilled_placeholder(bad).unwrap().contains("${thisMonth}"));
+        let good =
+            "<WidgetTitle note={`${thisMonth} · ${fmt({a:1}.a)} this month`}>Taken</WidgetTitle>";
+        assert!(unfilled_placeholder(good).is_none());
+        assert!(
+            unfilled_placeholder("<ItemRow title={r.client} value={money(r.owed)} />").is_none()
+        );
     }
 
     #[test]

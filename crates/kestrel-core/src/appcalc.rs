@@ -2683,6 +2683,103 @@ pub fn payment_without_day(source: &str) -> Option<String> {
 /// A priced list that keeps how each one was paid ("Venmo" / "Card") but has no way to say it
 /// wasn't (review 127: an unpaid session and a late cancel read as paid, and "who owes me?"
 /// answered $0 when $160 was owed).
+/// A money field's key and label, lowercased together ("paid Paid").
+fn money_fields(source: &str) -> Vec<(String, String, bool)> {
+    objects_after(source, "fields")
+        .into_iter()
+        .filter(|f| f.contains("\"money\"") || f.contains("'money'"))
+        .filter_map(|f| {
+            let key = quoted_after(&f, "key")?;
+            let label = quoted_after(&f, "label").unwrap_or_default();
+            Some((key, label, f.contains("compute")))
+        })
+        .collect()
+}
+
+/// A tick saved into a money field (review 166: `paid: true` on "Paid", a money field, so the
+/// $1,800 balance was nowhere and taken in stayed $1,000).
+pub fn tick_in_money_field(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    let (key, label, _) = money_fields(source)
+        .into_iter()
+        .find(|(k, _, computed)| !computed && row.get(k).is_some_and(Value::is_boolean))?;
+    Some(format!(
+        "Not saved: \"{}\" ({key}) holds a dollar amount, not yes/no. Save the amount that came in (e.g. {key}: 1800) with its date, then reply.",
+        if label.is_empty() { key.clone() } else { label }
+    ))
+}
+
+/// Owed that leaves out the deposit while the app keeps the deposit apart from "Paid" (review
+/// 166: Owed = price − paid, so a $600 deposit never came off and a $2,400 job owed $2,400).
+pub fn owed_skips_deposit(source: &str) -> Option<String> {
+    let fields = money_fields(source);
+    let deposit = fields
+        .iter()
+        .find(|(k, l, c)| !c && format!("{k} {l}").to_lowercase().contains("deposit"))?;
+    let paid = fields.iter().find(|(k, l, c)| {
+        let t = format!("{k} {l}").to_lowercase();
+        !c && t.contains("paid") && !t.contains("deposit") && !t.contains("unpaid")
+    })?;
+    let paid_label = format!("{} {}", paid.0, paid.1).to_lowercase();
+    if [
+        "incl",
+        "includ",
+        "total paid",
+        "with deposit",
+        "so far",
+        "all paid",
+    ]
+    .iter()
+    .any(|w| paid_label.contains(w))
+    {
+        return None;
+    }
+    let owed = calcs(source).into_iter().find(|c| is_owed_key(&c.key))?;
+    if reads_key(&owed.body, &deposit.0) || !reads_key(&owed.body, &paid.0) {
+        return None;
+    }
+    Some(format!(
+        "Not saved: \"{}\" takes off \"{}\" but not the deposit \"{}\", so a paid deposit never comes off what's owed. Work it out as compute:(r)=>Math.max(0, Number(r.price||0) - Number(r.{}||0) - Number(r.{}||0)), or label \"{}\" \"Paid (incl. deposit)\" if it holds the deposit too. Keep every other field as it was.",
+        owed.key, paid.0, deposit.0, deposit.0, paid.0, paid.0
+    ))
+}
+
+/// A booking, job or order list with a price and a day but no status (review 166: the plan said
+/// Inquiry / Booked / Shot / Delivered, the app had no status, so nothing could be an inquiry).
+pub fn no_status_field(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let priced = fields.iter().any(|f| {
+        let t = text(f);
+        (f.contains("money") || f.contains("number"))
+            && (t.contains("price") || t.contains("deposit") || t.contains("total"))
+            && !f.contains("compute")
+    });
+    let dated = fields
+        .iter()
+        .any(|f| f.contains("\"date\"") || f.contains("'date'"));
+    if !priced || !dated {
+        return None;
+    }
+    let has_status = fields.iter().any(|f| {
+        let t = text(f);
+        (f.contains("select") || f.contains("options"))
+            && (t.contains("status")
+                || t.contains("stage")
+                || f.contains("Booked")
+                || f.contains("Scheduled"))
+    });
+    (!has_status).then(|| {
+        "Not saved: this list has prices and days but no Status choice, so an inquiry, a booking and finished work look the same. Add a select field status with the stages from the plan (for example Inquiry, Booked, Done, Cancelled), keep every other field, and save it again.".to_string()
+    })
+}
+
 pub fn no_paid_field(source: &str) -> Option<String> {
     let fields = objects_after(source, "fields");
     let text = |f: &String| {
@@ -5008,7 +5105,7 @@ pub fn fee_rule_problem(source: &str) -> Option<String> {
 
 #[cfg(test)]
 mod fee_rule_tests {
-    use super::fee_rule_problem;
+    use super::{fee_rule_problem, no_status_field, owed_skips_deposit, tick_in_money_field};
 
     #[test]
     fn a_fee_follows_the_sale_and_each_platform() {
@@ -5129,5 +5226,24 @@ mod fee_rule_tests {
         assert!(why.contains("(r.deposit||0)+(r.balancePaid||0)"), "{why}");
         let ok = bad.replace(r#"sum: "price""#, r#"sum: "deposit""#);
         assert_eq!(crate::appcalc::money_in_total_sums_price(&ok), None);
+    }
+    #[test]
+    fn review_166_booking_app_problems_are_refused() {
+        let src = r#"<Tracker storageKey="bookings" fields={[{key:"client",label:"Client",required:true},{key:"type",label:"Type",type:"select",options:["Portrait","Wedding"]},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"paid",label:"Paid",type:"money"},{key:"paidOn",label:"Paid on",type:"date"},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0, r.price - r.paid)}]} />"#;
+        assert!(no_status_field(src).is_some());
+        assert!(owed_skips_deposit(src).unwrap().contains("deposit"));
+        let row = serde_json::json!({"client": "Priya & Leo", "paid": true});
+        assert!(tick_in_money_field(src, row.as_object().unwrap()).is_some());
+        let row = serde_json::json!({"client": "Priya & Leo", "paid": 1800});
+        assert!(tick_in_money_field(src, row.as_object().unwrap()).is_none());
+        let fixed = src
+            .replace(r#"{key:"price""#, r#"{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Done","Cancelled"]},{key:"price""#)
+            .replace("r.price - r.paid", "r.price - r.deposit - r.paid");
+        assert!(no_status_field(&fixed).is_none());
+        assert!(owed_skips_deposit(&fixed).is_none());
+        let incl = src.replace(r#"label:"Paid","#, r#"label:"Paid (incl. deposit)","#);
+        assert!(owed_skips_deposit(&incl).is_none());
+        let costs = r#"<Tracker storageKey="costs" fields={[{key:"date",label:"Date",type:"date"},{key:"amount",label:"Amount",type:"money"}]} />"#;
+        assert!(no_status_field(costs).is_none());
     }
 }
