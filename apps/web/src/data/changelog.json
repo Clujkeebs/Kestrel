@@ -3,6 +3,11 @@
   "date": "2026-12-12",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Amounts never go in tick boxes, next January is next year, totals never sum a date"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "A \"Balance paid\" field is money in, not owed, in the widget kit"

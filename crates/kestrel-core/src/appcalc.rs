@@ -2319,6 +2319,137 @@ pub fn paid_total_sums_owed(source: &str) -> Option<String> {
     None
 }
 
+/// An owed or price field worked out from the booking type alone, with each type's amount typed
+/// into the formula: a type it doesn't name is never owed anything and a changed price is never
+/// seen (review 158: `r.type==="Wedding half-day"?1800:r.type==="Wedding full-day"?2800:0` left a
+/// $350 portrait owing $0, so it was missing from Owed and from the 14-day list).
+pub fn fixed_amount_by_choice(source: &str) -> Option<String> {
+    let types: std::collections::HashMap<String, String> =
+        field_types(source).into_iter().collect();
+    for c in calcs(source) {
+        let k = c.key.to_lowercase();
+        if !(is_owed_key(&c.key) || k.contains("price") || k.contains("total") || k.contains("fee"))
+        {
+            continue;
+        }
+        if !c.body.contains('?') {
+            continue;
+        }
+        let prefix = format!("{}.", c.arg);
+        let read: Vec<String> = c
+            .body
+            .match_indices(&prefix)
+            .map(|(i, _)| {
+                c.body[i + prefix.len()..]
+                    .chars()
+                    .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                    .collect()
+            })
+            .collect();
+        let reads_amount = read.iter().any(|f| {
+            matches!(
+                types.get(f).map(String::as_str),
+                Some("money") | Some("number")
+            )
+        });
+        if reads_amount {
+            continue;
+        }
+        let amounts: Vec<String> = c
+            .body
+            .split(|ch: char| !ch.is_ascii_digit() && ch != '.')
+            .filter(|n| n.parse::<f64>().is_ok_and(|v| v >= 10.0))
+            .map(str::to_string)
+            .collect();
+        if amounts.len() < 2 {
+            continue;
+        }
+        return Some(format!(
+            "Not saved: \"{}\" types each choice's amount into the formula ({}), so any other choice is owed $0 and a changed price is never seen. Add a money field for the price (fill it from the type when you add a row), work \"{}\" out from that price minus what was paid, e.g. (r) => Math.max(0, (r.price||0) - (r.deposit||0) - (r.paid||0)), and keep every other field and total as it was.",
+            c.key,
+            amounts.join(", "),
+            c.key
+        ));
+    }
+    None
+}
+
+/// An Owed total that adds up a field which never drops when a payment comes in, while another
+/// field takes the payments off it (review 158: "Owed $4,600" summed `balance_due`, next to
+/// "Balance unpaid" = balance_due − balancePaid, and a paid couple still showed $1,800 owed).
+pub fn owed_total_skips_payments(source: &str) -> Option<String> {
+    let all = calcs(source);
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        if !["owed", "owing", "unpaid", "outstanding", "balance", "due"]
+            .iter()
+            .any(|w| l.contains(w))
+        {
+            continue;
+        }
+        let Some(sum) = quoted_after(&t, "sum") else {
+            continue;
+        };
+        let taken_off = all.iter().find(|c| {
+            c.key != sum && c.body.contains(&format!("{}.{}", c.arg, sum)) && c.body.contains('-')
+        });
+        if let Some(c) = taken_off {
+            return Some(format!(
+                "Not saved: the \"{label}\" total adds up \"{sum}\", which stays the same after a payment; \"{}\" takes the payments off it. Make what's owed one field: work \"{sum}\" out as the price minus every payment (or remove it and sum \"{}\"), so every row and total shows the same owed. Keep every other field and total as it was.",
+                c.key, c.key
+            ));
+        }
+    }
+    None
+}
+
+/// A "Taken in" total that adds up one payment field while another payment field exists (review
+/// 158: "Taken in" summed only deposits, so a $1,800 balance paid never showed).
+pub fn money_in_total_misses_payments(source: &str) -> Option<String> {
+    let types: std::collections::HashMap<String, String> =
+        field_types(source).into_iter().collect();
+    let paid: Vec<String> = types
+        .iter()
+        .filter(|(k, ty)| {
+            let l = k.to_lowercase();
+            matches!(ty.as_str(), "money" | "number")
+                && (l.contains("paid") || l.contains("deposit") || l.contains("received"))
+                && !l.contains("unpaid")
+                && !l.contains("required")
+                && !is_owed_key(k)
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    if paid.len() < 2 {
+        return None;
+    }
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        let money_in = ["taken in", "received", "collected", "money in", "income"]
+            .iter()
+            .any(|w| l.contains(w));
+        if !money_in {
+            continue;
+        }
+        let Some(sum) = quoted_after(&t, "sum") else {
+            continue;
+        };
+        if !paid.contains(&sum) {
+            continue;
+        }
+        let mut others: Vec<String> = paid.iter().filter(|k| **k != sum).cloned().collect();
+        others.sort();
+        return Some(format!(
+            "Not saved: the \"{label}\" total adds up only \"{sum}\", so {} never count. Add a money field worked out as every payment added up, e.g. {{key:\"takenIn\",label:\"Taken in\",type:\"money\",compute:(r)=>(r.{sum}||0)+{}}}, sum that, and keep every other field and total as it was.",
+            others.iter().map(|o| format!("\"{o}\"")).collect::<Vec<_>>().join(" and "),
+            others.iter().map(|o| format!("(r.{o}||0)")).collect::<Vec<_>>().join("+")
+        ));
+    }
+    None
+}
+
 /// Deposits and payments with no day they came in: "taken in this month" can't tell an October
 /// deposit from December money, so it shows $0 or the wrong month (review 154: a photographer's
 /// widget read "Taken in $0.00" all month with $2,800 received). `Some(reason)` naming the date
@@ -4776,6 +4907,27 @@ mod fee_rule_tests {
             r#"{head}{{key:"fee",label:"Fee",type:"money",compute:(r) => !r.sold_price ? 0 : r.platform === "Poshmark" ? (r.sold_price < 15 ? 2.95 : r.sold_price * 0.2) : r.sold_price * 0.033 + 0.45}}]}} />"#
         );
         assert!(fee_rule_problem(&right).is_none());
+    }
+
+    #[test]
+    fn a_photographers_owed_reads_the_price_and_every_payment() {
+        use super::*;
+        // Review 158's Bookings app, as built.
+        let built = r#"<Tracker storageKey="bookings" fields={[{key:"type",label:"Type",type:"select",options:["Portrait","Wedding half-day","Wedding full-day"]},{key:"client",label:"Client",required:true,type:"text"},{key:"shoot_date",label:"Shoot date",type:"date"},{key:"deposit_received",label:"Deposit received",type:"money"},{key:"deposit_receivedOn",label:"Deposit paid on",type:"date"},{key:"balance_due",label:"Balance due",type:"money",compute:(r)=>r.type==="Wedding half-day"?1800:r.type==="Wedding full-day"?2800:0},{key:"balance_unpaid",label:"Balance unpaid",type:"money",compute:(r)=>Math.max(0,r.balance_due-(r.balancePaid||0))},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"balancePaidOn",label:"Balance paid on",type:"date"}]} totals={[{label:"Taken in",sum:"deposit_received"},{label:"Owed",sum:"balance_due",tone:"accent"},{label:"Balance unpaid",sum:"balance_unpaid",tone:"accent"}]} />"#;
+        assert!(fixed_amount_by_choice(built)
+            .unwrap()
+            .contains("1800, 2800"));
+        assert!(owed_total_skips_payments(built)
+            .unwrap()
+            .contains("balance_unpaid"));
+        assert!(money_in_total_misses_payments(built)
+            .unwrap()
+            .contains("balancePaid"));
+        // Owed from a price field, and money in adding every payment, pass.
+        let good = r#"<Tracker storageKey="bookings" fields={[{key:"type",label:"Type",type:"select",options:["Portrait","Wedding"]},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=>(r.deposit||0)+(r.balancePaid||0)},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0,(r.price||0)-(r.deposit||0)-(r.balancePaid||0))}]} totals={[{label:"Taken in",sum:"takenIn"},{label:"Owed",sum:"owed"}]} />"#;
+        assert_eq!(fixed_amount_by_choice(good), None);
+        assert_eq!(owed_total_skips_payments(good), None);
+        assert_eq!(money_in_total_misses_payments(good), None);
     }
 
     #[test]

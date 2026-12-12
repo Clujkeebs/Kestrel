@@ -3954,6 +3954,11 @@ fn widget_period_problem(source: &str) -> Option<String> {
                 }
                 Some((i, _)) => {
                     let period = &args[i + 1..];
+                    if ["true", "false", "null", "undefined", "0", "1"].contains(&period) {
+                        return Some(format!(
+                            "Not saved: {name}(rows, {period}) counts every payment ever, in any month. Pass the period test itself: {name}(rows, inThisMonth) or {name}(rows, inThisWeek)."
+                        ));
+                    }
                     if period.starts_with("inThisWeek(") || period.starts_with("inThisMonth(") {
                         return Some(format!(
                             "Not saved: {name}(rows, {period}) passes a yes/no, so it counts every payment ever. Pass the test itself, without calling it: {name}(rows, inThisMonth) or {name}(rows, inThisWeek)."
@@ -4031,6 +4036,108 @@ fn widget_period_problem(source: &str) -> Option<String> {
                 ));
             }
         }
+    }
+    None
+}
+
+/// What a widget shows that never changes with the data (review 158): a figure typed in as text
+/// (`<Figure value="$0.00">`), a list worked out and never shown (`const due = dueWithin(…)`
+/// with "Nobody is due yet" typed below it), `hint="${total}"` showing those characters, and a
+/// month box labelled with this week's dates.
+fn widget_shows_fixed_text(source: &str) -> Option<String> {
+    let code = source.replace(char::is_whitespace, "");
+    if let Some(at) = code.find("<Figurevalue=\"") {
+        let v: String = code[at + "<Figurevalue=\"".len()..]
+            .chars()
+            .take_while(|c| *c != '"')
+            .collect();
+        if v.chars().any(|c| c.is_ascii_digit()) {
+            return Some(format!(
+                "Not saved: the figure is typed in as \"{v}\", so it never changes. Show the number you work out from the app's rows: <Figure value={{money(total)}} …>."
+            ));
+        }
+    }
+    // A plain "…" attribute holding ${…}: JSX shows those characters as they are.
+    let mut rest = code.as_str();
+    while let Some(at) = rest.find("=\"") {
+        let after = &rest[at + 2..];
+        let end = after.find('"').unwrap_or(after.len());
+        if after[..end].contains("${") {
+            return Some(format!(
+                "Not saved: =\"{}\" shows those characters on the home screen. Use braces and backticks for text with values in it: ={{`…${{…}}…`}}, or drop it.",
+                &after[..end]
+            ));
+        }
+        rest = &after[end.min(after.len())..];
+        if rest.is_empty() {
+            break;
+        }
+        rest = &rest[1..];
+    }
+    // Worked out from the rows and never used.
+    let data_calls = [
+        "useAppData(",
+        "dueWithin(",
+        "moneyIn(",
+        "moneyOut(",
+        "useAppTotals(",
+    ];
+    for part in code.split(';') {
+        for decl in ["const", "let"] {
+            let Some(r) = part.strip_prefix(decl) else {
+                continue;
+            };
+            // `part` may begin after a `{`: only a whole statement.
+            let Some((name, value)) = r.split_once('=') else {
+                continue;
+            };
+            if name.is_empty()
+                || !name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                || !data_calls.iter().any(|f| value.starts_with(f))
+            {
+                continue;
+            }
+            // Counted in the source as written ("const due" joins up once spaces are gone),
+            // with quoted text left out: "Nobody is due yet" doesn't show `due`.
+            let bare: String = {
+                let mut out = String::with_capacity(source.len());
+                let mut quote: Option<char> = None;
+                for ch in source.chars() {
+                    match quote {
+                        Some(q) if ch == q => {
+                            quote = None;
+                            out.push(ch);
+                        }
+                        Some(_) => out.push(' '),
+                        None => {
+                            if ch == '"' || ch == '\'' {
+                                quote = Some(ch);
+                            }
+                            out.push(ch);
+                        }
+                    }
+                }
+                out
+            };
+            let used = bare
+                .match_indices(name)
+                .filter(|(i, _)| {
+                    let before = bare[..*i].chars().last();
+                    let after = bare[i + name.len()..].chars().next();
+                    !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                })
+                .count();
+            if used <= 1 {
+                return Some(format!(
+                    "Not saved: it works out `{name}` and never shows it, so the box shows typed-in text instead. Show `{name}` itself (its total, or each row with its name and amount)."
+                ));
+            }
+        }
+    }
+    let lower = source.to_lowercase();
+    if lower.contains("this month") && !lower.contains("this week") && code.contains("weekRange(") {
+        return Some("Not saved: a \"this month\" box is labelled with this week's dates (weekRange()). Label it with the month (monthName()), or leave the label off.".into());
     }
     None
 }
@@ -4318,6 +4425,29 @@ mod period_tests {
         )
         .is_some());
         assert!(nested_cards(r#"<WidgetCard><WidgetTitle>Owed</WidgetTitle><Figure label="Owed now" value={0} /></WidgetCard>"#).is_none());
+    }
+
+    #[test]
+    fn a_widget_shows_what_it_works_out() {
+        // Review 158's "Due in 14 days" box: the list is worked out and a typed $0.00 shown.
+        let due = r#"export default function DueIn14Days() { const bookings = useAppData("Bookings", "bookings", []); const due = dueWithin("due_date", 14); return ( <WidgetCard> <Figure value="$0.00" tone="mute"><FigureRow label="Due in 14 days" value="Nobody is due yet" /></Figure></WidgetCard> ); }"#;
+        assert!(widget_shows_fixed_text(due).unwrap().contains("typed in"));
+        let unused = due.replace(r#"value="$0.00""#, "value={money(0)}");
+        let u = widget_shows_fixed_text(&unused);
+        assert!(u.as_deref().unwrap_or("").contains("`due`"), "{u:?}");
+        let hint = r#"export default function T() { const rows = useAppData("Bookings","bookings",[]); const taken = moneyIn(rows, inThisMonth); return <Figure value={money(taken)} hint="${taken.toLocaleString()}" />; }"#;
+        assert!(widget_shows_fixed_text(hint)
+            .unwrap()
+            .contains("shows those characters"));
+        let week = r#"export default function T() { const rows = useAppData("Bookings","bookings",[]); const taken = moneyIn(rows, inThisMonth); return <WidgetTitle note={weekRange()}>Taken in this month {money(taken)}</WidgetTitle>; }"#;
+        let w = widget_shows_fixed_text(week);
+        assert!(w.as_deref().unwrap_or("").contains("monthName"), "{w:?}");
+        let ok = r#"export default function T() { const rows = useAppData("Bookings","bookings",[]); const taken = moneyIn(rows, inThisMonth); return <WidgetTitle note={monthName()}>Taken in this month <Figure value={money(taken)} hint={`${rows.length} bookings`} /></WidgetTitle>; }"#;
+        assert_eq!(widget_shows_fixed_text(ok), None);
+        // moneyIn(rows, true) counts the October deposit as December money.
+        assert!(widget_period_problem("const t = moneyIn(bookings, true);")
+            .unwrap()
+            .contains("every payment"));
     }
 
     #[test]
@@ -8849,6 +8979,9 @@ async fn execute(
                 if let Some(why) = widget_period_problem(&source) {
                     return Err(why);
                 }
+                if let Some(why) = widget_shows_fixed_text(&source) {
+                    return Err(why);
+                }
                 if let Some(why) = widget_redoes_app_math(&store, &source) {
                     return Err(why);
                 }
@@ -9072,6 +9205,9 @@ async fn execute(
                 .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
                 .or_else(|| crate::appcalc::no_paid_field(s(i, "source")))
                 .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
+                .or_else(|| crate::appcalc::fixed_amount_by_choice(s(i, "source")))
+                .or_else(|| crate::appcalc::owed_total_skips_payments(s(i, "source")))
+                .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
             {
                 return Err(why);
             }
