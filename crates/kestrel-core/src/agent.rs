@@ -4428,6 +4428,43 @@ mod period_tests {
     }
 
     #[test]
+    fn the_choices_they_named_are_the_choices() {
+        let call = ToolCall {
+            id: "1".into(),
+            name: "create_app".into(),
+            input: serde_json::json!({"name":"Bookings","source":r#"<Tracker fields={[{key:"status",label:"Status",type:"select",options:["Inquiry","Quote","Booked","Shot","Delivered"]}]} />"#}),
+        };
+        let asks = "One change: add a status field (Inquiry/Booked/Shot/Delivered).";
+        assert!(extra_choices(&call, asks).unwrap().contains("\"Quote\""));
+        assert_eq!(extra_choices(&call, "Build it"), None);
+        let ok = ToolCall {
+            input: serde_json::json!({"name":"Bookings","source":r#"<Tracker fields={[{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]}]} />"#}),
+            ..call
+        };
+        assert_eq!(extra_choices(&ok, asks), None);
+    }
+
+    #[test]
+    fn an_inquiry_they_tell_you_is_saved_not_offered() {
+        let ask = "The Halls asked about a wedding next June, just an inquiry for now.";
+        let reply =
+            "Priya & Leo are saved.\n\nThe Halls — would you like me to add that as an Inquiry?";
+        assert!(asks_before_saving(ask, reply));
+        assert!(!asks_before_saving(
+            ask,
+            "Saved the Halls as an Inquiry for next June."
+        ));
+        assert!(!asks_before_saving(
+            "How much am I owed?",
+            "You're owed $3,150. Want me to add a reminder?"
+        ));
+        assert!(!asks_before_saving(
+            "Make me a dark theme",
+            "Done. Would you like me to add a wallpaper?"
+        ));
+    }
+
+    #[test]
     fn a_widget_shows_what_it_works_out() {
         // Review 158's "Due in 14 days" box: the list is worked out and a typed $0.00 shown.
         let due = r#"export default function DueIn14Days() { const bookings = useAppData("Bookings", "bookings", []); const due = dueWithin("due_date", 14); return ( <WidgetCard> <Figure value="$0.00" tone="mute"><FigureRow label="Due in 14 days" value="Nobody is due yet" /></Figure></WidgetCard> ); }"#;
@@ -5501,6 +5538,52 @@ fn invented_hours(call: &ToolCall, recent_asks: &str) -> Option<String> {
 
 /// Every other week when they asked for every week (review 156: "a Friday 9 AM routine" was
 /// saved as biweekly:fri:09:00).
+/// They named the choices ("a status field (Inquiry/Booked/Shot/Delivered)") and the app adds
+/// one they didn't ask for (review 158 kept "Quote").
+fn extra_choices(call: &ToolCall, recent_asks: &str) -> Option<String> {
+    if call.name != "create_app" {
+        return None;
+    }
+    let lists: Vec<Vec<String>> = recent_asks
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',' | '.' | ';' | ':' | '"'))
+        .filter(|w| w.matches('/').count() >= 2)
+        .map(|w| {
+            w.split('/')
+                .map(|x| x.trim().to_lowercase())
+                .filter(|x| !x.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|l| {
+            l.len() >= 3
+                && l.iter()
+                    .all(|x| x.chars().all(|c| c.is_alphabetic() || c == '-'))
+        })
+        .collect();
+    if lists.is_empty() {
+        return None;
+    }
+    for (key, options) in crate::appcalc::select_options(s(&call.input, "source")) {
+        let lower: Vec<String> = options.iter().map(|o| o.to_lowercase()).collect();
+        for list in &lists {
+            if !list.iter().all(|x| lower.contains(x)) {
+                continue;
+            }
+            let extra: Vec<&String> = options
+                .iter()
+                .filter(|o| !list.contains(&o.to_lowercase()))
+                .collect();
+            if !extra.is_empty() {
+                return Some(format!(
+                    "Not saved: they asked for exactly these choices in \"{key}\": {}. Remove {} and keep everything else as it was.",
+                    list.join(" / "),
+                    extra.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(" and ")
+                ));
+            }
+        }
+    }
+    None
+}
+
 fn unasked_biweekly(call: &ToolCall, recent_asks: &str) -> Option<String> {
     if call.name != "schedule_routine" {
         return None;
@@ -5661,6 +5744,66 @@ fn unasked_task(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<Str
 
 /// A plan that ends by asking "Build it?": nothing was meant to happen yet, so it gets no
 /// "Nothing was changed" note (review 119: "…is ready" in the plan read as a claim).
+/// Their message tells you something to record, and the reply ends offering to record it
+/// instead of recording it.
+fn asks_before_saving(ask: &str, reply: &str) -> bool {
+    let a = ask.trim().to_lowercase().replace('’', "'");
+    if a.is_empty() || plain_question(ask) {
+        return false;
+    }
+    let tells = [
+        "booked",
+        "inquiry",
+        "enquiry",
+        "asked about",
+        "paid",
+        "bought",
+        "spent",
+        "log ",
+        "add ",
+        "for now",
+        "signed",
+        "ordered",
+        "sold",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    if !tells {
+        return false;
+    }
+    let last = reply
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .to_lowercase()
+        .replace('’', "'");
+    last.contains('?')
+        && [
+            "like me to add",
+            "like me to save",
+            "like me to log",
+            "like me to record",
+            "like me to create",
+            "want me to add",
+            "want me to save",
+            "want me to log",
+            "want me to record",
+            "should i add",
+            "should i save",
+            "should i log",
+            "should i record",
+            "shall i add",
+            "shall i save",
+            "shall i log",
+            "add that as",
+            "add them as",
+            "add it as",
+        ]
+        .iter()
+        .any(|w| last.contains(w))
+}
+
 fn ends_asking_build(text: &str) -> bool {
     text.lines()
         .rev()
@@ -10949,6 +11092,7 @@ pub async fn run(
     // already sent back once for saying it changed an app it didn't.
     let mut wrote_apps: Vec<String> = Vec::new();
     let mut task_checked = false;
+    let mut ask_save_checked = false;
     let mut build_checked = false;
     let mut claim_checked = false;
     let mut value_checked = false;
@@ -11412,6 +11556,26 @@ pub async fn run(
                 events.text(note);
                 text.push_str(note);
             }
+            // "The Halls asked about a wedding, just an inquiry for now" answered with "would you
+            // like me to add that as an Inquiry?" and nothing saved (review 158): what they told
+            // you is saved, not offered back.
+            if !ask_save_checked
+                && !ctx.unattended
+                && wrote_apps.is_empty()
+                && step + 1 < max_steps
+                && asks_before_saving(&latest_ask, &turn.text)
+                && ctx
+                    .memory
+                    .as_ref()
+                    .is_some_and(|(st, _)| !st.apps().unwrap_or_default().is_empty())
+            {
+                ask_save_checked = true;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] They told you something to record; they didn't ask for permission questions. Save it now in the right app with what they said (leave blank what they didn't say), then confirm in one line what was saved. Don't ask whether to add it, and don't repeat earlier entries.",
+                ));
+                continue;
+            }
             // "Let me check the Jobs app data." and nothing else: it stopped before looking.
             // Send it back once to do the reading and answer.
             if !did_tools
@@ -11802,6 +11966,10 @@ pub async fn run(
                 continue;
             }
             if let Some(why) = said_paid_not_saved(call, &latest_ask) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = extra_choices(call, &recent_asks) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
