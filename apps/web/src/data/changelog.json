@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "An inquiry has paid nothing, an unpaid deposit isn't money in, a payment told but not saved is sent back"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "After a failed save, the newest message is marked as the one to answer"
    },
    {

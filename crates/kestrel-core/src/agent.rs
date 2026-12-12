@@ -12303,7 +12303,14 @@ pub async fn run(
                             .iter()
                             .any(|w| l.contains(w))
                     };
-                if payment_unsaved && ctx.memory.is_some() {
+                // Only once their apps exist and outside the setup guide: a setup message ("I
+                // sell cards, $40 each") is answered with a plan, not a save.
+                let has_apps = ctx.tools.is_none()
+                    && ctx
+                        .memory
+                        .as_ref()
+                        .is_some_and(|(store, _)| !store.apps().unwrap_or_default().is_empty());
+                if payment_unsaved && has_apps && !awaiting_yes {
                     latest_checked = true;
                     messages.push(text_message(
                         "user",
@@ -12313,7 +12320,7 @@ pub async fn run(
                 }
                 let missed = if !wrote_apps.is_empty() || says_it_saved(&turn.text) {
                     latest_ask_missed(&latest_ask, &written)
-                } else if !did_tools && !only_asks(&latest_ask) && ctx.memory.is_some() {
+                } else if !did_tools && !only_asks(&latest_ask) && has_apps && !awaiting_yes {
                     latest_ask_missed(&latest_ask, &held())
                 } else {
                     None
