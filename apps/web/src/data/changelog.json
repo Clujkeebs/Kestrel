@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Money fields take amounts, owed takes off the deposit, bookings have a status, widget text fills in"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Today sits centered when there are no widgets"
    },
    {

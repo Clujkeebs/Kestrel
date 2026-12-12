@@ -6030,6 +6030,37 @@ fn due_rule_ignored(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// "Both added", "Saved.", "Logged the lens": the reply says something was written.
+fn says_it_saved(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "added",
+        "saved",
+        "logged",
+        "recorded",
+        "updated",
+        "booked it",
+        "marked",
+    ]
+    .iter()
+    .any(|w| {
+        t.match_indices(w).any(|(at, _)| {
+            // "not saved", "haven't added", "nothing was saved" aren't claims.
+            let before = &t[..at];
+            let mut from = before.len().saturating_sub(20);
+            while !before.is_char_boundary(from) {
+                from -= 1;
+            }
+            let near = &before[from..];
+            !(near.contains("not ")
+                || near.contains("n't ")
+                || near.contains("nothing")
+                || near.contains("never")
+                || near.trim_end().ends_with(" be"))
+        })
+    })
+}
+
 /// The names in their last message ("The Halls", "Lightroom") when none of them is in anything
 /// this reply saved, and the message reads like something to record.
 fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
@@ -12133,7 +12164,12 @@ pub async fn run(
             // Saved, but not what their last message said: a reply that caught up on an earlier
             // ask (review 165: "Bought a lens" got Priya & Leo's booking, "The Halls asked about
             // a wedding" got the lens, and the Halls were never saved).
-            if !latest_checked && !ctx.unattended && !wrote_apps.is_empty() && step + 1 < max_steps
+            // Also when nothing was saved but the reply says it was (review 166: "Both added. The
+            // 50mm lens…" answered the message before, and the Halls were never saved).
+            if !latest_checked
+                && !ctx.unattended
+                && (!wrote_apps.is_empty() || says_it_saved(&turn.text))
+                && step + 1 < max_steps
             {
                 if let Some(missed) = latest_ask_missed(&latest_ask, &written) {
                     latest_checked = true;
@@ -16357,6 +16393,16 @@ mod tests {
             "Add a bookkeeper agent that only reads my apps"
         )
         .is_none());
+    }
+
+    #[test]
+    fn a_claimed_save_with_nothing_saved_checks_the_latest_message() {
+        assert!(says_it_saved("Both added. The 50mm lens is in Costs."));
+        assert!(!says_it_saved("Nothing was saved yet. Want me to add it?"));
+        assert!(!says_it_saved("That hasn't been added yet."));
+        assert!(says_it_saved("Lens — €449 — “Sony” added."));
+        let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
+        assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
     }
 
     #[test]
