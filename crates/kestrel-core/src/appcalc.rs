@@ -1542,6 +1542,67 @@ pub fn fill(source: &str, value: &str) -> Option<String> {
 }
 
 /// The top-level `{…}` objects inside the `[…]` that follows `word` (`totals={[{…},{…}]}`).
+/// The app's money and number field keys.
+pub fn number_field_keys(source: &str) -> Vec<String> {
+    number_fields(source).into_keys().collect()
+}
+
+/// Each field's key and type ("date", "money", …).
+pub fn field_types(source: &str) -> Vec<(String, String)> {
+    objects_after(source, "fields")
+        .iter()
+        .filter_map(|f| {
+            Some((
+                quoted_after(f, "key")?,
+                quoted_after(f, "type").unwrap_or_default(),
+            ))
+        })
+        .collect()
+}
+
+/// An app total for money taken in over a period in an app whose rows are paid in parts on
+/// different days (a deposit in October, the balance in December): one summed field can't
+/// count each part on its own day (review 156: "Taken in this month" summed the price of
+/// December shoots and showed $3,400 when $2,800 came in).
+pub fn period_money_in_total(source: &str) -> Option<String> {
+    let deposit = objects_after(source, "fields")
+        .iter()
+        .any(|f| f.to_lowercase().contains("deposit"));
+    if !deposit {
+        return None;
+    }
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        let money_in = [
+            "taken in",
+            "received",
+            "collected",
+            "deposits",
+            "income",
+            "earned",
+            "revenue",
+            "money in",
+            "paid",
+        ]
+        .iter()
+        .any(|w| l.contains(w))
+            && !l.contains("unpaid");
+        let lower = t.to_lowercase();
+        let period = ["this month", "this week", "today", "month's", "week's"]
+            .iter()
+            .any(|w| l.contains(w))
+            || lower.contains("inthismonth")
+            || lower.contains("inthisweek");
+        if money_in && period {
+            return Some(format!(
+                "Not saved: the \"{label}\" total can't count money in for a period here — a deposit and a balance come in on different days, and one summed field counts them on the same one. Leave money taken in this week or month to a widget (moneyIn(rows, inThisMonth) counts each payment on its own day), keep app totals to what's owed and all-time sums, and keep every other field and total as it was."
+            ));
+        }
+    }
+    None
+}
+
 fn objects_after(source: &str, word: &str) -> Vec<String> {
     let Some(at) = source.find(word) else {
         return Vec::new();
@@ -4720,6 +4781,12 @@ mod fee_rule_tests {
         assert!(payment_without_day(no_rest)
             .unwrap()
             .contains("balancePaidOn"));
+        // Review 156: money taken in this month summed by the shoot's month.
+        let by_shoot = r#"<Tracker fields={[{key:"client"},{key:"price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"shootDate",type:"date"}]} totals={[{label:"Taken in this month", sum:"price", where:{shootDate: {inThisMonth:true}}},{label:"Owed",sum:"owed"}]} />"#;
+        assert!(period_money_in_total(by_shoot)
+            .unwrap()
+            .contains("Taken in this month"));
+        assert_eq!(period_money_in_total(good), None);
         let rows = r#"[{"client":"Nguyens","shootDate":"2027-01-09","price":3800,"depositPaid":1000,"depositPaidOn":"2026-12-11","status":"Booked"},{"client":"Priya & Leo","shootDate":"2026-12-19","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02","balancePaid":1800,"balancePaidOn":"2026-12-11","status":"Booked"}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
         let s = period_sums(good, rows, today).unwrap();

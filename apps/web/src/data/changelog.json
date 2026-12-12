@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Widgets get their period right, deposits come with a balance paid"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Payments keep their own day, balances take off the deposit"
    }
   ]

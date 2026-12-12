@@ -4250,6 +4250,37 @@ mod period_tests {
     }
 
     #[test]
+    fn a_photographers_widgets_read_the_apps_own_owed() {
+        // Review 156.
+        let store = crate::realms::RealmStore::in_memory().unwrap();
+        let src = r#"export default function B() { return <Tracker storageKey="bookings" fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"balancePaidOn",label:"Balance paid on",type:"date"},{key:"balanceDue",label:"Balance due",type:"money",compute:(r)=> r.price - (r.deposit||0) - (r.balancePaid||0)}]} />; }"#;
+        store
+            .save_app("Bookings", "Bookings", "", src, "b")
+            .unwrap();
+        let owed = r#"const rows = useAppData("Bookings", "bookings", []); const t = rows.reduce((sum, r) => sum + Math.max(0, (r.price || 0) - (r.deposit || 0)), 0);"#;
+        assert!(widget_redoes_app_math(&store, owed)
+            .unwrap()
+            .contains("r.balanceDue"));
+        let dates = r#"const rows = useAppData("Bookings", "bookings", []); const t = rows.reduce((s, r) => s + Math.max(0, (r.balanceDue * 1) - (r.depositOn * 1)), 0);"#;
+        assert!(widget_redoes_app_math(&store, dates)
+            .unwrap()
+            .contains("depositOn"));
+        let good = r#"const rows = useAppData("Bookings", "bookings", []); const t = rows.reduce((s, r) => s + (r.balanceDue || 0), 0); const soon = rows.filter((r) => dueWithin(r.depositOn, 14));"#;
+        assert_eq!(widget_redoes_app_math(&store, good), None);
+        let weekly = ToolCall {
+            id: "c1".into(),
+            name: "schedule_routine".into(),
+            input: json!({"name":"Balances","schedule":"biweekly:fri:09:00"}),
+        };
+        assert!(
+            unasked_biweekly(&weekly, "a Friday 9 AM routine listing balances due")
+                .unwrap()
+                .contains("days:fri:09:00")
+        );
+        assert_eq!(unasked_biweekly(&weekly, "every other Friday at 9"), None);
+    }
+
+    #[test]
     fn money_in_counts_the_deposits_the_app_keeps() {
         let store = crate::realms::RealmStore::in_memory().unwrap();
         let src = r#"export default function W() { return <Tracker storageKey="walks" fields={[{key:"owner",label:"Owner"},{key:"date",label:"Date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Amount paid",type:"money"}]} />; }"#;
@@ -4382,6 +4413,87 @@ fn unknown_totals(store: &crate::realms::RealmStore, source: &str) -> Option<Str
                     labels[0]
                 )
             });
+        }
+    }
+    None
+}
+
+/// The apps a widget reads with useAppData("<app>", …).
+fn widget_apps(store: &crate::realms::RealmStore, source: &str) -> Vec<crate::forge::ForgedApp> {
+    let mut out = Vec::new();
+    let mut rest = source;
+    while let Some(at) = rest.find("useAppData(") {
+        rest = &rest[at + 11..];
+        let arg = rest.trim_start();
+        let Some(q) = arg.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            continue;
+        };
+        let Some(end) = arg[1..].find(q) else {
+            continue;
+        };
+        if let Some(app) = find_app(store, &arg[1..1 + end]) {
+            if !out
+                .iter()
+                .any(|a: &crate::forge::ForgedApp| a.name == app.name)
+            {
+                out.push(app);
+            }
+        }
+    }
+    out
+}
+
+/// A widget working out what's owed itself when the app already does, or doing sums on a
+/// date (review 156: "Owed" took price − deposit and ignored the $1,800 balance paid, and the
+/// 14-day list subtracted "Deposit paid on" from a money field).
+fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
+    let code = source.replace(char::is_whitespace, "");
+    for app in widget_apps(store, source) {
+        let owed: Vec<String> = computed_keys(&app.source)
+            .into_iter()
+            .filter(|k| crate::appcalc::is_owed_key(k))
+            .collect();
+        if let Some(k) = owed.first() {
+            let uses_owed = owed.iter().any(|o| code.contains(&format!(".{o}")));
+            let prices: Vec<String> = crate::appcalc::number_field_keys(&app.source)
+                .into_iter()
+                .filter(|p| {
+                    let l = p.to_lowercase();
+                    ["price", "total", "rate", "fee", "charge", "quote"]
+                        .iter()
+                        .any(|w| l.contains(w))
+                })
+                .collect();
+            let hand = prices.iter().any(|p| {
+                code.contains(&format!(".{p}-"))
+                    || code.contains(&format!(".{p}||0)-"))
+                    || code.contains(&format!(".{p}??0)-"))
+                    || code.contains(&format!(".{p})-"))
+            });
+            if hand && !uses_owed {
+                return Some(format!(
+                    "Not saved: the widget works out what's owed itself, so a payment the app takes off (a balance paid, a part payment) still shows as owed. Read the app's own owed field instead: r.{k} on each row (0 once paid), and add those up."
+                ));
+            }
+        }
+        for (key, ty) in crate::appcalc::field_types(&app.source) {
+            if ty != "date" {
+                continue;
+            }
+            let hits = [
+                format!(".{key}*"),
+                format!(".{key}-"),
+                format!(".{key}+"),
+                format!(".{key}/"),
+                format!("-r.{key}"),
+                format!("*r.{key}"),
+                format!("-(r.{key}"),
+            ];
+            if hits.iter().any(|h| code.contains(h.as_str())) {
+                return Some(format!(
+                    "Not saved: the widget does sums with \"{key}\", which is a date. Use the kit's day tests for dates — dueWithin(r.{key}, 14), daysUntil(r.{key}) — and add up only money fields."
+                ));
+            }
         }
     }
     None
@@ -5176,6 +5288,37 @@ fn invented_hours(call: &ToolCall, recent_asks: &str) -> Option<String> {
     (with_hours > said).then(|| {
         format!(
             "Nothing was saved: {with_hours} entries have hours, but their messages give hours for only {said}. Never fill in hours they didn't say: leave hours empty on the others (or ask), then save again."
+        )
+    })
+}
+
+/// Every other week when they asked for every week (review 156: "a Friday 9 AM routine" was
+/// saved as biweekly:fri:09:00).
+fn unasked_biweekly(call: &ToolCall, recent_asks: &str) -> Option<String> {
+    if call.name != "schedule_routine" {
+        return None;
+    }
+    let sched = s(&call.input, "schedule").to_lowercase();
+    if !sched.starts_with("biweekly") {
+        return None;
+    }
+    let a = recent_asks.to_lowercase();
+    let asked = [
+        "other week",
+        "every other",
+        "every two weeks",
+        "every 2 weeks",
+        "biweekly",
+        "bi-weekly",
+        "fortnight",
+        "alternate",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    (!asked).then(|| {
+        format!(
+            "Not scheduled: they didn't ask for every other week. Use {} so it runs every week.",
+            sched.replacen("biweekly", "days", 1)
         )
     })
 }
@@ -8615,6 +8758,9 @@ async fn execute(
                 if let Some(why) = widget_period_problem(&source) {
                     return Err(why);
                 }
+                if let Some(why) = widget_redoes_app_math(&store, &source) {
+                    return Err(why);
+                }
                 if let Some(why) = money_in_on_costs(&source) {
                     return Err(why);
                 }
@@ -8830,6 +8976,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
                 .or_else(|| crate::appcalc::payment_without_day(s(i, "source")))
                 .or_else(|| crate::appcalc::paid_total_sums_owed(s(i, "source")))
+                .or_else(|| crate::appcalc::period_money_in_total(s(i, "source")))
                 .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
                 .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
                 .or_else(|| crate::appcalc::no_paid_field(s(i, "source")))
@@ -11428,6 +11575,10 @@ pub async fn run(
                 continue;
             }
             if let Some(why) = said_paid_not_saved(call, &latest_ask) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
+            if let Some(why) = unasked_biweekly(call, &recent_asks) {
                 results.push((call.id.clone(), why, true));
                 continue;
             }
