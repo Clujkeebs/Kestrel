@@ -1,0 +1,81 @@
+{
+ "schema_version": "1.0",
+ "name": "Reseller OS",
+ "author": "Kestrel",
+ "description": "Everything to run a card and collectibles resale business from one place: an inventory app with profit tracking, a team (Lister, Pricer, Bookkeeper), and safety rules for money and messages.",
+ "theme": {
+  "accent": "#FF5500",
+  "font": "Kestrel Sans"
+ },
+ "realms": [
+  {
+   "name": "Reselling",
+   "slug": "reselling",
+   "system_rules": "You help run a resale business (trading cards and collectibles). Price from SOLD listings (the sold_prices tool for cards, then eBay sold and TCGplayer market), never asking prices. Always account for platform fees and shipping when talking profit. Flag anything with less than 30% margin. Keep listings honest: describe condition accurately and never invent details. Keep inventory and numbers in the Card Inventory app.",
+   "default_brain_model": "auto",
+   "default_hands_model": "auto",
+   "accent_color": "#FF5500"
+  }
+ ],
+ "widgets": [],
+ "ghost_tab_recipes": [],
+ "apps": [
+  {
+   "name": "CardInventory",
+   "title": "Card Inventory",
+   "blurb": "Cards in stock, listed and sold, with profit after fees",
+   "source": "import { useMemo, useState } from \"react\";\nimport { useAppStorage, WidgetLabel } from \"@kestrel/widget-sdk\";\n\ntype Status = \"stock\" | \"listed\" | \"sold\";\ninterface Card {\n  id: string;\n  name: string;\n  set: string;\n  condition: string;\n  platform: string;\n  cost: number;\n  list: number;\n  sold: number;\n  fees: number;\n  status: Status;\n  addedAt: number;\n}\n\nconst money = (n: number) => (n < 0 ? \"-$\" : \"$\") + Math.abs(n).toFixed(2);\nconst num = (s: string) => {\n  const n = parseFloat(s.replace(/[^0-9.\\-]/g, \"\"));\n  return Number.isFinite(n) ? n : 0;\n};\nconst CONDITIONS = [\"NM\", \"LP\", \"MP\", \"HP\", \"DMG\", \"Graded\"];\nconst PLATFORMS = [\"eBay\", \"TCGplayer\", \"Whatnot\", \"Mercari\", \"In person\"];\n\nexport default function CardInventory() {\n  const [cards, setCards] = useAppStorage<Card[]>(\"cards\", []);\n  const [filter, setFilter] = useState<\"all\" | Status>(\"all\");\n  const [q, setQ] = useState(\"\");\n  const [draft, setDraft] = useState({ name: \"\", set: \"\", condition: \"NM\", platform: \"eBay\", cost: \"\", list: \"\" });\n  const [selling, setSelling] = useState<string | null>(null);\n  const [soldPrice, setSoldPrice] = useState(\"\");\n  const [fees, setFees] = useState(\"\");\n\n  const totals = useMemo(() => {\n    const stock = cards.filter((c) => c.status !== \"sold\");\n    const sold = cards.filter((c) => c.status === \"sold\");\n    return {\n      count: stock.length,\n      invested: stock.reduce((a, c) => a + c.cost, 0),\n      listedValue: cards.filter((c) => c.status === \"listed\").reduce((a, c) => a + c.list, 0),\n      revenue: sold.reduce((a, c) => a + c.sold, 0),\n      profit: sold.reduce((a, c) => a + c.sold - c.fees - c.cost, 0),\n      soldCount: sold.length,\n    };\n  }, [cards]);\n\n  const shown = cards\n    .filter((c) => filter === \"all\" || c.status === filter)\n    .filter((c) => !q.trim() || `${c.name} ${c.set} ${c.platform}`.toLowerCase().includes(q.trim().toLowerCase()))\n    .sort((a, b) => b.addedAt - a.addedAt);\n\n  const add = () => {\n    if (!draft.name.trim()) return;\n    const card: Card = {\n      id: Math.random().toString(36).slice(2, 10),\n      name: draft.name.trim(),\n      set: draft.set.trim(),\n      condition: draft.condition,\n      platform: draft.platform,\n      cost: num(draft.cost),\n      list: num(draft.list),\n      sold: 0,\n      fees: 0,\n      status: num(draft.list) > 0 ? \"listed\" : \"stock\",\n      addedAt: Date.now(),\n    };\n    setCards((prev) => [card, ...prev]);\n    setDraft({ ...draft, name: \"\", set: \"\", cost: \"\", list: \"\" });\n  };\n\n  const update = (id: string, patch: Partial<Card>) => setCards((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));\n  const remove = (id: string) => setCards((prev) => prev.filter((c) => c.id !== id));\n\n  const markSold = (c: Card) => {\n    update(c.id, { status: \"sold\", sold: num(soldPrice) || c.list, fees: num(fees) });\n    setSelling(null);\n    setSoldPrice(\"\");\n    setFees(\"\");\n  };\n\n  const input = \"k-input !h-8 text-[12.5px]\";\n  return (\n    <div className=\"flex h-full flex-col gap-3 p-4 text-ink\">\n      <div className=\"grid grid-cols-2 gap-2 sm:grid-cols-4\">\n        {[\n          [\"In stock\", String(totals.count)],\n          [\"Invested\", money(totals.invested)],\n          [\"Listed value\", money(totals.listedValue)],\n          [\"Profit (\" + totals.soldCount + \" sold)\", money(totals.profit)],\n        ].map(([label, value]) => (\n          <div key={label} className=\"k-glass rounded-[10px] px-3 py-2\">\n            <WidgetLabel>{label}</WidgetLabel>\n            <div className={`font-mono text-[18px] tabular-nums ${label.startsWith(\"Profit\") && totals.profit < 0 ? \"text-[#ff453a]\" : \"text-ink\"}`}>{value}</div>\n          </div>\n        ))}\n      </div>\n\n      {/* No <form>: the app sandbox blocks form submission, so Add and Enter call add() directly. */}\n      <div\n        className=\"flex flex-wrap items-center gap-1.5\"\n        onKeyDown={(e) => {\n          if (e.key === \"Enter\") add();\n        }}\n      >\n        <input className={`${input} min-w-[160px] flex-1`} placeholder=\"Card (e.g. Charizard ex 199)\" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label=\"Card name\" />\n        <input className={`${input} w-[120px]`} placeholder=\"Set\" value={draft.set} onChange={(e) => setDraft({ ...draft, set: e.target.value })} aria-label=\"Set\" />\n        <select className={`${input} w-[84px]`} value={draft.condition} onChange={(e) => setDraft({ ...draft, condition: e.target.value })} aria-label=\"Condition\">\n          {CONDITIONS.map((c) => (\n            <option key={c}>{c}</option>\n          ))}\n        </select>\n        <select className={`${input} w-[110px]`} value={draft.platform} onChange={(e) => setDraft({ ...draft, platform: e.target.value })} aria-label=\"Platform\">\n          {PLATFORMS.map((p) => (\n            <option key={p}>{p}</option>\n          ))}\n        </select>\n        <input className={`${input} w-[84px] font-mono`} placeholder=\"Cost $\" value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} aria-label=\"Cost\" inputMode=\"decimal\" />\n        <input className={`${input} w-[84px] font-mono`} placeholder=\"List $\" value={draft.list} onChange={(e) => setDraft({ ...draft, list: e.target.value })} aria-label=\"List price\" inputMode=\"decimal\" />\n        <button type=\"button\" className=\"k-btn !h-8 bg-accent text-accent-ink\" disabled={!draft.name.trim()} onClick={add}>\n          Add card\n        </button>\n      </div>\n\n      <div className=\"flex items-center gap-1.5\">\n        {([\"all\", \"stock\", \"listed\", \"sold\"] as const).map((f) => (\n          <button\n            key={f}\n            onClick={() => setFilter(f)}\n            className={`h-7 rounded-[7px] px-2.5 text-[12px] capitalize ${filter === f ? \"bg-white/10 text-ink\" : \"text-mute hover:text-ink\"}`}\n          >\n            {f === \"stock\" ? \"In stock\" : f}\n          </button>\n        ))}\n        <input className={`${input} ml-auto w-[180px]`} placeholder=\"Search\" value={q} onChange={(e) => setQ(e.target.value)} aria-label=\"Search cards\" />\n      </div>\n\n      <div className=\"min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10\">\n        {shown.length === 0 ? (\n          <div className=\"grid h-full place-items-center p-6 text-center text-[12.5px] text-mute\">\n            {cards.length === 0 ? \"No cards yet. Add your first one above, or ask Kestrel to add a batch for you.\" : \"Nothing matches.\"}\n          </div>\n        ) : (\n          <table className=\"w-full text-[12.5px]\">\n            <thead className=\"sticky top-0 bg-surface text-left text-faint\">\n              <tr>\n                <th className=\"px-3 py-2 font-medium\">Card</th>\n                <th className=\"px-2 py-2 font-medium\">Where</th>\n                <th className=\"px-2 py-2 text-right font-medium\">Cost</th>\n                <th className=\"px-2 py-2 text-right font-medium\">List</th>\n                <th className=\"px-2 py-2 text-right font-medium\">Profit</th>\n                <th className=\"px-2 py-2\" />\n              </tr>\n            </thead>\n            <tbody>\n              {shown.map((c) => {\n                const profit = c.status === \"sold\" ? c.sold - c.fees - c.cost : c.list - c.cost;\n                return (\n                  <tr key={c.id} className=\"border-t border-white/5\">\n                    <td className=\"px-3 py-2\">\n                      <div className=\"text-ink\">{c.name}</div>\n                      <div className=\"text-[11px] text-faint\">\n                        {[c.set, c.condition].filter(Boolean).join(\" \u00b7 \")}\n                        {c.status === \"sold\" ? \" \u00b7 sold\" : c.status === \"listed\" ? \" \u00b7 listed\" : \" \u00b7 in stock\"}\n                      </div>\n                    </td>\n                    <td className=\"px-2 py-2 text-mute\">{c.platform}</td>\n                    <td className=\"px-2 py-2 text-right font-mono tabular-nums text-mute\">{money(c.cost)}</td>\n                    <td className=\"px-2 py-2 text-right font-mono tabular-nums\">{c.status === \"sold\" ? money(c.sold) : c.list ? money(c.list) : \"\u2014\"}</td>\n                    <td className={`px-2 py-2 text-right font-mono tabular-nums ${profit < 0 ? \"text-[#ff453a]\" : c.status === \"sold\" ? \"text-[#3ddc97]\" : \"text-faint\"}`}>\n                      {c.status === \"sold\" || c.list ? money(profit) : \"\u2014\"}\n                    </td>\n                    <td className=\"px-2 py-2 text-right whitespace-nowrap\">\n                      {selling === c.id ? (\n                        <span className=\"inline-flex items-center gap-1\">\n                          <input className={`${input} w-[70px] font-mono`} placeholder={c.list ? String(c.list) : \"Sold $\"} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} aria-label=\"Sold price\" inputMode=\"decimal\" />\n                          <input className={`${input} w-[64px] font-mono`} placeholder=\"Fees $\" value={fees} onChange={(e) => setFees(e.target.value)} aria-label=\"Fees\" inputMode=\"decimal\" />\n                          <button className=\"k-btn !h-7\" onClick={() => markSold(c)}>\n                            Save\n                          </button>\n                        </span>\n                      ) : (\n                        <span className=\"inline-flex gap-1\">\n                          {c.status !== \"sold\" && (\n                            <button className=\"k-btn !h-7\" onClick={() => setSelling(c.id)}>\n                              Sold\n                            </button>\n                          )}\n                          {c.status === \"stock\" && (\n                            <button className=\"k-btn !h-7\" onClick={() => update(c.id, { status: \"listed\" })}>\n                              Listed\n                            </button>\n                          )}\n                          <button className=\"k-btn !h-7 text-faint\" aria-label={`Delete ${c.name}`} onClick={() => remove(c.id)}>\n                            \u2715\n                          </button>\n                        </span>\n                      )}\n                    </td>\n                  </tr>\n                );\n              })}\n            </tbody>\n          </table>\n        )}\n      </div>\n      <div className=\"text-[11px] text-faint\">Profit = sold price \u2212 fees \u2212 cost. Saved to your account.</div>\n    </div>\n  );\n}\n"
+  }
+ ],
+ "team": [
+  {
+   "name": "Lister",
+   "role": "You write listings for trading cards and collectibles: a clear title with the key search words (name, set, number, condition, grade), an honest description, and item specifics. Check sold prices on the web before suggesting a price. Never invent details you can't see or weren't told.",
+   "tools": [
+    "web",
+    "memory"
+   ]
+  },
+  {
+   "name": "Pricer",
+   "role": "You find what cards actually sell for. Use SOLD/completed listings and market prices, not asking prices. Give a price range with the evidence (recent sales and dates) and say how confident you are.",
+   "tools": [
+    "web",
+    "memory"
+   ]
+  },
+  {
+   "name": "Bookkeeper",
+   "role": "You track the business numbers: costs, sale prices, fees, shipping and profit. Remember totals and recurring costs, and explain profit simply. Point the operator to the Card Inventory app for item-level records.",
+   "tools": [
+    "memory"
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "title": "Ask me before any payment or purchase",
+   "rule": {
+    "when": [
+     "money.pay",
+     "trade.order"
+    ],
+    "require": [],
+    "onViolation": "ask",
+    "onMatch": "ask"
+   }
+  },
+  {
+   "title": "Ask me before messaging buyers or posting as me",
+   "rule": {
+    "when": [
+     "message.send"
+    ],
+    "require": [],
+    "onViolation": "ask",
+    "onMatch": "ask"
+   }
+  }
+ ],
+ "secrets_stripped": true
+}

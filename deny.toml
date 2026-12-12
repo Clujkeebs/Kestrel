@@ -1,0 +1,19 @@
+# cargo-deny: block known-vulnerable crates and unknown sources.
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # chrono and chrono-tz are flagged unmaintained with no replacement version. Every date in
+    # Kestrel goes through them; moving to jiff is a planned migration, not a security fix.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no safe upgrade, migration to jiff planned" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained; no safe upgrade, migration to jiff planned" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

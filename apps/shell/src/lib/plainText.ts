@@ -1,0 +1,79 @@
+/** A one-line preview of an agent's markdown report: no table bars, headings, bullets or stars. */
+export function plainText(md: string): string {
+  return md
+    .split("\n")
+    .filter((l) => !/^\s*\|?\s*:?-{2,}/.test(l)) // table divider rows
+    .map((l) =>
+      l
+        .replace(/^\s*#{1,6}\s+/, "")
+        .replace(/^\s*[-*+]\s+/, "")
+        .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
+        .replace(/\s*\|\s*/g, " · ")
+        .replace(/\*\*|__|`/g, ""),
+    )
+    .filter((l) => l.trim())
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Kestrel's own history note ("[Done in this reply: …]") that a model sometimes copies into its answer. */
+/** Notes about its own bookkeeping ("Save that as the lasting fact before I ask anything else",
+ * "It's saved. I'm waiting on your answer") aren't for them. */
+export function isMetaNote(sentence: string): boolean {
+  const s = sentence.trim();
+  if (/^(it's|it is|that's) saved\.?$/i.test(s)) return true;
+  if (/\b(i'm|i am) (still )?waiting (on|for) your (answer|reply)\b/i.test(s)) return true;
+  if (/\bbefore i ask anything else\b/i.test(s)) return true;
+  // "Let me check what apps you already have before I propose the setup."
+  if (/^(let me|i'll|i will|first,? i'll) (check|look at|see) what\b.*\b(already|have|exists?)\b/i.test(s)) return true;
+  return /^(save|saving|saved|i've saved|i saved|noted|noting)\b/i.test(s) && /\b(lasting fact|to memory|in memory|as a fact)\b/i.test(s);
+}
+
+export function withoutDoneNote(text: string): string {
+  const cleaned = text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "");
+  // A paragraph said again word for word (a summary written twice) shows once.
+  const seen = new Set<string>();
+  // A question asked again later in the same reply (often after a tool call) shows once.
+  const asked = new Set<string>();
+  const once = (line: string) => {
+    const parts = line.split(/(?<=[.!?]) /);
+    const kept = parts.filter((s) => {
+      if (isMetaNote(s)) return false;
+      if (!s.trimEnd().endsWith("?")) return true;
+      const q = s
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N} ]/gu, "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .join(" ");
+      if (q.length < 15) return true;
+      if (asked.has(q)) return false;
+      asked.add(q);
+      return true;
+    });
+    return kept.length === 0 && line.trim() ? null : kept.join(" ");
+  };
+  return (
+    cleaned
+      .split("\n\n")
+      .filter((p) => {
+        const key = p.split(/\s+/).join(" ").trim().toLowerCase();
+        if (key.length >= 40 && seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((p) =>
+        p
+          .split("\n")
+          .map(once)
+          .filter((l): l is string => l !== null)
+          .join("\n"),
+      )
+      // A bold mark left open ("**$285") would show its stars: drop the stray one.
+      .map((p) => ((p.match(/\*\*/g)?.length ?? 0) % 2 === 1 ? p.replace(/\*\*(?![\s\S]*\*\*)/, "") : p))
+      .filter((p) => p.trim())
+      .join("\n\n")
+      .trimEnd()
+  );
+}

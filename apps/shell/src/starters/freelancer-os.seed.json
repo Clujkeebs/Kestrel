@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "name": "Freelancer OS",
+  "author": "Kestrel",
+  "description": "Run a one-person business: a client tracker that shows who owes you and what's in the pipeline, a proposal writer, and a bookkeeper that chases late invoices with drafts you approve.",
+  "theme": {
+    "accent": "#10B981",
+    "font": "Kestrel Sans"
+  },
+  "realms": [
+    {
+      "name": "Clients",
+      "slug": "clients",
+      "system_rules": "You help a freelancer run their business. Keep every quote, job and invoice in the Clients app. Write proposals and emails that are short, specific about scope, price and timeline, and professional. Flag invoices that are overdue. Never send emails or invoices, or charge anyone, without asking first.",
+      "default_brain_model": "auto",
+      "default_hands_model": "auto",
+      "accent_color": "#10B981"
+    }
+  ],
+  "widgets": [],
+  "ghost_tab_recipes": [],
+  "apps": [
+    {
+      "name": "Clients",
+      "title": "Clients",
+      "blurb": "Quotes, work, invoices and payments; who owes you",
+      "source": "import { useMemo, useState } from \"react\";\nimport { useAppStorage, WidgetLabel } from \"@kestrel/widget-sdk\";\n\ntype Status = \"quoted\" | \"working\" | \"invoiced\" | \"paid\";\ninterface Job {\n  id: string;\n  client: string;\n  work: string;\n  amount: number;\n  status: Status;\n  due: string;\n  addedAt: number;\n  paidAt: number;\n}\n\nconst STATUSES: Status[] = [\"quoted\", \"working\", \"invoiced\", \"paid\"];\nconst money = (n: number) => \"$\" + n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });\nconst num = (s: string) => {\n  const n = parseFloat(s.replace(/[^0-9.]/g, \"\"));\n  return Number.isFinite(n) ? n : 0;\n};\nconst today = () => new Date().toISOString().slice(0, 10);\n\nexport default function Clients() {\n  const [jobs, setJobs] = useAppStorage<Job[]>(\"jobs\", []);\n  const [draft, setDraft] = useState({ client: \"\", work: \"\", amount: \"\" });\n  const [filter, setFilter] = useState<\"open\" | Status>(\"open\");\n\n  const t = useMemo(() => {\n    const month = new Date().toISOString().slice(0, 7);\n    return {\n      owed: jobs.filter((j) => j.status === \"invoiced\").reduce((a, j) => a + j.amount, 0),\n      overdue: jobs.filter((j) => j.status === \"invoiced\" && j.due && j.due < today()).length,\n      pipeline: jobs.filter((j) => j.status === \"quoted\" || j.status === \"working\").reduce((a, j) => a + j.amount, 0),\n      paidMonth: jobs.filter((j) => j.status === \"paid\" && new Date(j.paidAt).toISOString().slice(0, 7) === month).reduce((a, j) => a + j.amount, 0),\n    };\n  }, [jobs]);\n\n  const clients = useMemo(() => Array.from(new Set(jobs.map((j) => j.client))).sort(), [jobs]);\n  const shown = jobs\n    .filter((j) => (filter === \"open\" ? j.status !== \"paid\" : j.status === filter))\n    .sort((a, b) => STATUSES.indexOf(b.status) - STATUSES.indexOf(a.status) || b.addedAt - a.addedAt);\n\n  const add = () => {\n    if (!draft.client.trim() || !draft.work.trim()) return;\n    setJobs([\n      ...jobs,\n      { id: Math.random().toString(36).slice(2, 10), client: draft.client.trim(), work: draft.work.trim(), amount: num(draft.amount), status: \"quoted\", due: \"\", addedAt: Date.now(), paidAt: 0 },\n    ]);\n    setDraft({ client: draft.client, work: \"\", amount: \"\" });\n  };\n  const advance = (j: Job) => {\n    const next = STATUSES[STATUSES.indexOf(j.status) + 1];\n    if (!next) return;\n    const due = next === \"invoiced\" ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : j.due;\n    setJobs(jobs.map((x) => (x.id === j.id ? { ...x, status: next, due, paidAt: next === \"paid\" ? Date.now() : x.paidAt } : x)));\n  };\n\n  const input = \"h-8 rounded-[8px] bg-white/[0.06] px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:bg-white/[0.09]\";\n  return (\n    <div className=\"flex h-full flex-col gap-3 p-4\">\n      <div className=\"grid grid-cols-4 gap-2\">\n        {[\n          [\"Owed to you\", money(t.owed)],\n          [\"Overdue invoices\", String(t.overdue)],\n          [\"In the pipeline\", money(t.pipeline)],\n          [\"Paid this month\", money(t.paidMonth)],\n        ].map(([label, value]) => (\n          <div key={label} className=\"rounded-[10px] bg-white/[0.04] px-3 py-2\">\n            <WidgetLabel>{label}</WidgetLabel>\n            <div className={`font-mono text-[17px] tabular-nums ${label.startsWith(\"Overdue\") && t.overdue > 0 ? \"text-[#ff453a]\" : \"text-ink\"}`}>{value}</div>\n          </div>\n        ))}\n      </div>\n\n      <div className=\"flex flex-wrap items-center gap-1.5\" onKeyDown={(e) => e.key === \"Enter\" && add()}>\n        <input className={`${input} w-[150px]`} placeholder=\"Client\" value={draft.client} onChange={(e) => setDraft({ ...draft, client: e.target.value })} aria-label=\"Client\" list=\"k-clients\" />\n        <datalist id=\"k-clients\">\n          {clients.map((c) => (\n            <option key={c} value={c} />\n          ))}\n        </datalist>\n        <input className={`${input} min-w-[160px] flex-1`} placeholder=\"The work (e.g. Logo + 3 revisions)\" value={draft.work} onChange={(e) => setDraft({ ...draft, work: e.target.value })} aria-label=\"Work\" />\n        <input className={`${input} w-[100px] font-mono`} placeholder=\"Amount $\" inputMode=\"decimal\" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} aria-label=\"Amount\" />\n        <button type=\"button\" className=\"k-btn !h-8 bg-accent text-accent-ink\" disabled={!draft.client.trim() || !draft.work.trim()} onClick={add}>\n          Add job\n        </button>\n      </div>\n\n      <div className=\"flex items-center gap-1.5\">\n        {([\"open\", ...STATUSES] as const).map((f) => (\n          <button key={f} onClick={() => setFilter(f)} className={`h-7 rounded-[7px] px-2.5 text-[12px] capitalize ${filter === f ? \"bg-white/10 text-ink\" : \"text-mute hover:text-ink\"}`}>\n            {f}\n          </button>\n        ))}\n      </div>\n\n      <div className=\"min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10\">\n        {shown.length === 0 ? (\n          <div className=\"grid h-full place-items-center p-6 text-center text-[12.5px] text-mute\">\n            {jobs.length === 0 ? \"No jobs yet. Add one above, or ask Kestrel to set up your current clients.\" : \"Nothing here.\"}\n          </div>\n        ) : (\n          <table className=\"w-full text-[12.5px]\">\n            <tbody>\n              {shown.map((j) => {\n                const late = j.status === \"invoiced\" && j.due && j.due < today();\n                return (\n                  <tr key={j.id} className=\"border-t border-white/5 first:border-t-0\">\n                    <td className=\"px-3 py-2\">\n                      <div className=\"text-ink\">{j.work}</div>\n                      <div className=\"text-[11px] text-faint\">\n                        {j.client} · <span className=\"capitalize\">{j.status}</span>\n                        {j.status === \"invoiced\" && j.due ? <span className={late ? \" text-[#ff453a]\" : \"\"}>{` · due ${j.due}`}</span> : \"\"}\n                      </div>\n                    </td>\n                    <td className=\"px-2 py-2 text-right font-mono tabular-nums\">{money(j.amount)}</td>\n                    <td className=\"px-2 py-2 text-right whitespace-nowrap\">\n                      {j.status !== \"paid\" && (\n                        <button className=\"k-btn !h-7 !text-[11.5px]\" onClick={() => advance(j)}>\n                          {j.status === \"quoted\" ? \"Won it\" : j.status === \"working\" ? \"Mark invoiced\" : \"Mark paid\"}\n                        </button>\n                      )}\n                      <button className=\"ml-2 text-[11px] text-faint hover:text-ink\" onClick={() => setJobs(jobs.filter((x) => x.id !== j.id))}>\n                        Delete\n                      </button>\n                    </td>\n                  </tr>\n                );\n              })}\n            </tbody>\n          </table>\n        )}\n      </div>\n    </div>\n  );\n}\n"
+    }
+  ],
+  "team": [
+    {
+      "name": "Proposal Writer",
+      "role": "You write proposals and quotes: the problem in the client's words, the scope (what's included and not), timeline, price and next step. One page. Reuse the freelancer's past wording from memory when it fits.",
+      "tools": [
+        "memory",
+        "files"
+      ]
+    },
+    {
+      "name": "Bookkeeper",
+      "role": "You keep the money straight: summarize who owes what from the Clients app details the freelancer shares, draft friendly reminder emails for overdue invoices (for them to approve), and set up reminder routines.",
+      "tools": [
+        "memory",
+        "routines"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "title": "Ask me before sending messages or posting as me",
+      "rule": {
+        "when": [
+          "message.send"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    },
+    {
+      "title": "Ask me before any payment or purchase",
+      "rule": {
+        "when": [
+          "money.pay",
+          "trade.order"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    }
+  ],
+  "secrets_stripped": true
+}

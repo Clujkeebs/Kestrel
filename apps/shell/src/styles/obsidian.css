@@ -1,0 +1,803 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   KESTREL OS — "Tactile Obsidian & Living Ink" design tokens
+   Monochrome canvas + one user-tunable physical accent (--k-accent).
+   ─────────────────────────────────────────────────────────────────────────── */
+@import "tailwindcss";
+
+/* The interface font: Geist, bundled so nothing loads from another site. Tabular figures
+   keep money columns lined up. */
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Kestrel Mono";
+  src: url("../assets/fonts/KestrelMono-Variable.woff2") format("woff2-variations");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Registered so realm/accent changes can animate smoothly. */
+@property --k-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff5500;
+}
+@property --k-realm {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff5500;
+}
+
+@theme {
+  --font-sans:
+    "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Kestrel Mono", monospace;
+
+  --color-wall: #070709;
+  --color-canvas: #0a0a0c;
+  --color-surface: #121216;
+  --color-raised: #18181d;
+  --color-line: #1f1f28;
+  --color-ink: #ececef;
+  --color-mute: #9a9aa6;
+  /* 4.5:1 on the surface: small grey text stays readable. */
+  --color-faint: #7c7c88;
+  --color-ghost: #3a3a44;
+  --color-danger: #ff453a;
+  --color-ok: #3ddc97;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-k-fade: k-fade 220ms var(--ease-out-quint) both;
+  --animate-k-pop: k-pop 200ms var(--ease-out-quint) both;
+  --animate-k-win: k-win 240ms var(--ease-out-quint) backwards;
+  --animate-k-drop: k-drop 160ms var(--ease-out-quint) both;
+  --animate-k-pulse: k-pulse 2.4s ease-in-out infinite;
+  --animate-k-ping: k-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-k-blink: k-blink 1.1s steps(1) infinite;
+  --animate-k-step-in: k-step-in 320ms var(--ease-out-quint) both;
+  --animate-k-shimmer: k-shimmer 1.6s linear infinite;
+  --animate-k-check: k-check 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-k-sweep: k-sweep 1.4s ease-in-out infinite;
+}
+
+/* Runtime-tunable accent. `inline` keeps utilities pointing at the live var. */
+@theme inline {
+  --color-accent: var(--k-accent);
+  --color-accent-ink: var(--k-accent-ink);
+  --color-realm: var(--k-realm);
+}
+
+:root {
+  --k-accent: #ff5500;
+  --k-accent-ink: #0a0a0c;
+  --k-realm: #ff5500;
+  --k-menubar-h: 30px;
+  /* The channel every hairline, hover and well is drawn in: white on dark looks. */
+  --k-hi: 255 255 255;
+  /* Chrome tones derived from the palette, so every look (dark or light) stays consistent. */
+  --k-bar: color-mix(in oklab, var(--color-wall) 60%, var(--color-surface));
+  --k-panel: color-mix(in oklab, var(--color-surface) 75%, var(--color-wall));
+  --k-pop: color-mix(in oklab, var(--color-raised) 50%, var(--color-surface));
+  --k-side: color-mix(in oklab, var(--color-wall) 70%, transparent);
+  --k-tile-hi: #26262e;
+  --k-tile-lo: #131317;
+  --k-vignette: 0.55;
+  transition:
+    --k-accent 600ms var(--ease-out-quint),
+    --k-realm 900ms var(--ease-out-quint);
+}
+
+@layer base {
+  /* Touch screens: menu bar buttons get a finger-sized width (the bar itself stays slim). */
+  @media (pointer: coarse) {
+    header[aria-label="Menu bar"] button {
+      min-width: 40px;
+    }
+  }
+
+  html,
+  body,
+  #root {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--color-wall);
+  }
+  body {
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+  input,
+  textarea,
+  [contenteditable] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--k-accent) 35%, transparent);
+    color: var(--color-ink);
+  }
+  button {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 1.5px solid color-mix(in oklab, var(--k-accent) 80%, transparent);
+    outline-offset: 2px;
+  }
+  /* No default browser scrollbars anywhere — only hairline thumbs inside windows. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--k-hi) / 0.1) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--k-hi) / 0.09);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(var(--k-hi) / 0.16);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer components {
+  /* Frosted glass, three densities. Inner 1px highlight + hairline stroke. */
+  /* Solid surfaces: a live backdrop blur re-renders everything behind it every frame,
+     which is what made windows, the dock and the chat lag on an iPad. */
+  .k-glass {
+    background: rgb(20 20 24);
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.08),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.06);
+  }
+  /* Windows: opaque enough to stay readable where backdrop blur doesn't composite (some Linux/VM setups). */
+  /* 94% opaque already: a backdrop blur here costs a full re-blur every frame and can't be seen. */
+  .k-glass-strong {
+    background: rgb(16 16 20 / 0.95);
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.09),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.07);
+  }
+  .k-shadow-window {
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.6),
+      0 2px 6px rgb(0 0 0 / 0.35),
+      0 24px 80px rgb(0 0 0 / 0.65);
+  }
+  .k-shadow-window-idle {
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.55),
+      0 1px 3px rgb(0 0 0 / 0.3),
+      0 14px 44px rgb(0 0 0 / 0.5);
+  }
+  .k-shadow-pop {
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.5),
+      0 12px 40px rgb(0 0 0 / 0.55),
+      0 2px 8px rgb(0 0 0 / 0.3);
+  }
+  .k-kbd {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    padding: 3px 5px;
+    border-radius: 5px;
+    color: var(--color-mute);
+    background: rgb(var(--k-hi) / 0.05);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
+  }
+  /* Section labels the way macOS and Windows write them: small, semibold, sentence case. */
+  .k-label {
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    color: var(--color-mute);
+  }
+  .k-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: rgb(0 0 0 / 0.28);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
+    color: var(--color-ink);
+    font-size: 12.5px;
+    outline: none;
+    transition: box-shadow 140ms;
+  }
+  .k-input:focus {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--k-accent) 70%, transparent),
+      0 0 0 3px color-mix(in oklab, var(--k-accent) 14%, transparent);
+  }
+  .k-input::placeholder {
+    color: var(--color-faint);
+  }
+  /* A choice looks like a choice: a chevron, not a filled-in text box. */
+  select.k-input {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 28px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 10px 6px;
+  }
+  .k-input:disabled {
+    opacity: 0.55;
+  }
+  .k-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-ink);
+    background: rgb(var(--k-hi) / 0.06);
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.08),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.05);
+    transition:
+      background 120ms,
+      transform 120ms;
+  } /* Secondary row actions (Remove, Delete): present but quiet, so the main action leads. */
+  /* Touch screens: every button is at least finger height (Apple's 44 pt). */
+  @media (pointer: coarse) {
+    .k-btn {
+      height: 44px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+  }
+  .k-btn-ghost {
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--color-mute);
+  }
+  .k-btn-ghost:hover {
+    background: rgb(var(--k-hi) / 0.07) !important;
+    color: var(--color-ink);
+  }
+
+  .k-btn:hover:not(:disabled) {
+    background: rgb(var(--k-hi) / 0.1);
+  }
+  .k-btn:active:not(:disabled) {
+    transform: translateY(0.5px) scale(0.985);
+  }
+  .k-btn:disabled {
+    opacity: 0.45;
+  }
+  .k-btn-accent {
+    color: var(--k-accent-ink);
+    background: var(--k-accent);
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--k-hi) / 0.18),
+      inset 0 1px 0 rgb(var(--k-hi) / 0.25),
+      0 4px 14px color-mix(in oklab, var(--k-accent) 30%, transparent);
+  }
+  .k-btn-accent:disabled {
+    opacity: 1;
+    color: var(--color-faint);
+    background: rgb(var(--k-hi) / 0.06);
+    box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
+  }
+  .k-btn-accent:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--k-accent) 88%, white);
+  }
+  .k-hairline {
+    height: 1px;
+    background: rgb(var(--k-hi) / 0.06);
+  }
+}
+
+@keyframes k-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes k-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes k-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes k-win {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes k-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes k-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  80%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+@keyframes k-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes k-boot-glyph {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+@keyframes k-boot-veil {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes k-slide-down {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes k-slide-up {
+  from {
+    transform: translate(-50%, 140%);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+@keyframes k-drawer-in {
+  from {
+    transform: translateX(calc(100% + 16px));
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes k-halt-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}
+/* Agent at work: each step slides in, the running one shimmers, a finished one pops its check. */
+@keyframes k-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes k-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+@keyframes k-check {
+  0% {
+    transform: scale(0.3) rotate(-30deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes k-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.k-step-running {
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--k-accent) 14%, transparent) 50%, transparent 70%);
+  background-size: 200% 100%;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--k-accent) 40%, transparent),
+    0 0 18px -6px var(--k-accent);
+}
+.k-skeleton {
+  background-image: linear-gradient(100deg, rgb(var(--k-hi) / 0.04) 30%, rgb(var(--k-hi) / 0.09) 50%, rgb(var(--k-hi) / 0.04) 70%);
+  background-size: 200% 100%;
+  animation: k-shimmer 1.4s linear infinite;
+}
+.k-thinking {
+  background: linear-gradient(90deg, var(--color-mute) 0%, var(--color-ink) 40%, var(--color-mute) 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+@keyframes k-dock-bounce {
+  0% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-14px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  72% {
+    transform: translateY(-5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* xterm.js: let the window's frosted surface show through. */
+.xterm,
+.xterm .xterm-viewport,
+.xterm .xterm-screen {
+  background-color: transparent !important;
+}
+/* Light looks (paper, daylight). Overlays drawn as "white at 6%" on dark become "black at
+   6%" here: Tailwind's white/black utilities and every --k-hi hairline flip together. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --k-hi: 0 0 0;
+  --color-white: #000;
+  --color-black: #fff;
+  --color-line: color-mix(in oklab, var(--color-ink) 13%, var(--color-surface));
+  --color-ghost: color-mix(in oklab, var(--color-ink) 30%, var(--color-surface));
+  --k-panel: var(--color-surface);
+  --k-side: color-mix(in oklab, var(--color-wall) 55%, transparent);
+  --k-tile-hi: #ffffff;
+  --k-tile-lo: #efebe4;
+  --k-vignette: 0.1;
+}
+:root[data-theme="light"] .k-glass {
+  background: var(--color-surface);
+}
+:root[data-theme="light"] .k-glass-strong {
+  background: color-mix(in oklab, var(--color-surface) 97%, transparent);
+}
+:root[data-theme="light"] .k-input {
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+:root[data-theme="light"] .k-shadow-window {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.1),
+    0 2px 6px rgb(0 0 0 / 0.06),
+    0 24px 70px rgb(0 0 0 / 0.16);
+}
+:root[data-theme="light"] .k-shadow-window-idle {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.09),
+    0 1px 3px rgb(0 0 0 / 0.05),
+    0 12px 40px rgb(0 0 0 / 0.1);
+}
+:root[data-theme="light"] .k-shadow-pop {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.1),
+    0 12px 40px rgb(0 0 0 / 0.14),
+    0 2px 8px rgb(0 0 0 / 0.06);
+}
+@media (max-width: 640px) {
+  :root[data-theme="light"] .k-glass,
+  :root[data-theme="light"] .k-glass-strong,
+  :root[data-theme="light"] [data-win-frame] {
+    background: var(--color-surface) !important;
+  }
+}
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+}
+
+/* Phones and tablets. Panels over the desktop are solid on small screens (text behind a
+   chat reply is unreadable at phone size); touch targets are at least 40px; text fields
+   use 16px so iOS Safari doesn't zoom the page when one is tapped. */
+@media (max-width: 640px) {
+  .k-glass,
+  .k-glass-strong {
+    background: rgb(14 14 18);
+  }
+  /* Windows overlap on a phone: a see-through one shows the text of the one behind. */
+  [data-win-frame] {
+    background: rgb(14 14 18) !important;
+  }
+}
+@media (pointer: coarse) {
+  /* Fingers and tablets: a size that reads at arm's length. */
+  body {
+    font-size: 14px;
+  }
+  .k-btn {
+    min-height: 44px;
+  }
+  .k-input,
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  .k-input {
+    height: 40px;
+  }
+}
+
+/* Docs' rich editor: the same look as a formatted doc, while you type. */
+.k-rich {
+  font-size: 15px;
+  line-height: 1.7;
+  color: color-mix(in oklab, var(--color-ink) 90%, transparent);
+  caret-color: var(--k-accent);
+}
+/* The page keeps a comfortable line length in a wide window, like the formatted view. */
+.k-rich {
+  padding-inline: max(2rem, calc((100% - 640px) / 2));
+}
+@media (max-width: 639px) {
+  .k-rich {
+    padding-inline: 1.25rem;
+  }
+}
+.k-rich > :first-child {
+  margin-top: 0;
+}
+.k-rich > p:only-child:has(> br:only-child)::before {
+  content: "Title, then start writing…";
+  position: absolute;
+  color: var(--color-faint);
+  pointer-events: none;
+}
+.k-rich h1 {
+  margin: 1.1em 0 0.35em;
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+.k-rich h2 {
+  margin: 1.2em 0 0.3em;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+}
+.k-rich h3 {
+  margin: 1.1em 0 0.25em;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+.k-rich p,
+.k-rich > div {
+  margin: 0.55em 0;
+}
+.k-rich ul,
+.k-rich ol {
+  margin: 0.55em 0;
+  padding-left: 1.4em;
+}
+.k-rich ul {
+  list-style: disc;
+}
+.k-rich ol {
+  list-style: decimal;
+}
+.k-rich li {
+  margin: 0.2em 0;
+}
+.k-rich li::marker {
+  color: var(--k-accent);
+}
+.k-rich ul[data-checklist] {
+  list-style: none;
+  padding-left: 0;
+}
+.k-rich ul[data-checklist] > li {
+  position: relative;
+  padding-left: 26px;
+}
+.k-rich ul[data-checklist] > li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.36em;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-ink) 35%, transparent);
+  cursor: pointer;
+}
+.k-rich ul[data-checklist] > li[data-check="1"] {
+  color: var(--color-faint);
+  text-decoration: line-through;
+}
+.k-rich ul[data-checklist] > li[data-check="1"]::before {
+  background: var(--k-accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.6'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+  box-shadow: none;
+}
+.k-rich strong,
+.k-rich b {
+  font-weight: 650;
+  color: var(--color-ink);
+}
+.k-rich code {
+  border-radius: 5px;
+  background: rgb(var(--k-hi) / 0.06);
+  padding: 1px 5px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.88em;
+}
+.k-rich a {
+  color: var(--k-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.k-rich kbd {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--color-mute);
+  background: rgb(var(--k-hi) / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(var(--k-hi) / 0.07);
+}
+
+/* Touch screens: the thin menu bar's buttons get a finger-sized hit area without growing. */
+@media (pointer: coarse) {
+  header[aria-label="Menu bar"] button {
+    position: relative;
+  }
+  header[aria-label="Menu bar"] button::after {
+    content: "";
+    position: absolute;
+    inset: -11px -2px;
+  }
+}
+/* Sandboxed widget and app frames: the frame's color scheme must match its page's, or the
+   browser paints an opaque white (or black) canvas behind the rounded corners. */
+iframe {
+  color-scheme: dark;
+}
+:root[data-theme="light"] iframe {
+  color-scheme: light;
+}

@@ -1,0 +1,389 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, FileUp, LoaderCircle, Paperclip } from "lucide-react";
+import { Markdown } from "../lib/markdown";
+import { withoutDoneNote } from "../lib/plainText";
+import { SETUP_AGENT_ID } from "@kestrel/protocols";
+import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
+import { serverMe } from "../lib/server";
+import { useChat } from "../stores/chatStore";
+import { useActiveRealm } from "../stores/realmStore";
+import { useSettings } from "../stores/settingsStore";
+import { useWindows } from "../stores/windowStore";
+import { ApprovalCard, AssistantBubble } from "./AiDrawer";
+import { KestrelGlyph } from "./KestrelGlyph";
+import { MicButton } from "./MicButton";
+
+/** Onboarding is per account on a server (several people share one), per device otherwise. */
+function doneKey(): string {
+  // By account id: an account recreated under the same name gets the setup again.
+  const me = inServer() ? serverMe() : null;
+  const who = me ? (me.id ?? me.username) : null;
+  return who ? `kestrel.onboarded:${who}` : "kestrel.onboarded";
+}
+
+export function onboardingDone(): boolean {
+  try {
+    return localStorage.getItem(doneKey()) === "1";
+  } catch {
+    return true;
+  }
+}
+
+export function markOnboardingDone() {
+  void onboarding.set(true);
+  try {
+    localStorage.setItem(doneKey(), "1");
+  } catch {
+    /* storage blocked: onboarding shows again next time, which is harmless */
+  }
+}
+
+/** Show the setup guide again (Settings → Account → Run setup again). */
+export async function restartOnboarding() {
+  await onboarding.set(false);
+  try {
+    localStorage.removeItem(doneKey());
+  } catch {
+    /* storage blocked */
+  }
+  window.location.reload();
+}
+
+const OPENING =
+  "Hi — I'm Kestrel. I'll set this computer up around you, then build it.\n\n**What do you do, and what do you want off your plate?** Work, school, a business, a side hustle — say it however it comes out. Add files (notes, a resume, a price list, a syllabus) and I'll read them.";
+
+const STARTERS = [
+  "I run a small business and I'm behind on everything",
+  "I'm a student juggling classes and a job",
+  "I make videos and posts and want to post more",
+  "I freelance and lose track of clients and invoices",
+];
+
+interface Uploaded {
+  name: string;
+  status: "uploading" | "done" | "error";
+  error?: string;
+}
+
+/**
+ * First run: a full-screen conversation with the setup guide (a built-in agent in
+ * kestrel-core). It runs on Kilo's free models — nothing to sign up for — asks a few
+ * questions, reads any files you add, proposes your setup and builds it: the look,
+ * widgets, apps, routines, a team and rule cards. Then it steps aside for the desktop;
+ * the same conversation continues in the side chat.
+ */
+export function Onboarding({ onDone }: { onDone: () => void }) {
+  const realm = useActiveRealm();
+  const { aiProvider, aiModels } = useSettings();
+  const model = aiModels[aiProvider] || (aiProvider === "kilo" ? "kilo-auto/free" : "");
+  const messages = useChat((s) => s.byRealm[realm.slug]) ?? [];
+  const approvals = useChat((s) => s.approvals);
+  const streaming = useChat((s) => Object.values(s.streams).some((r) => r.realm === realm.slug));
+  const [startIndex] = useState(() => (useChat.getState().byRealm[realm.slug] ?? []).length);
+  const [draft, setDraft] = useState("");
+  const [uploads, setUploads] = useState<Uploaded[]>([]);
+  const [mentioned, setMentioned] = useState(0);
+  const pick = useRef<HTMLInputElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const mine = messages.slice(startIndex);
+  // "Ready" means something was really built: an app, a widget, a space, a routine, the look
+  // or a specialist — not a saved memory or a to-do.
+  const BUILDS = ["create_app", "create_widget", "create_realm", "schedule_routine", "set_appearance", "create_agent"];
+  // The look alone isn't a setup: something they'll use (an app, a widget, a routine…) is.
+  const built = mine.some((m) => m.tools?.some((t) => t.status === "done" && BUILDS.includes(t.name) && t.name !== "set_appearance"));
+  // Built something but still asking ("confirm before I build the rest?"): not ready yet.
+  const last = mine.at(-1);
+  // Asking anywhere in its last paragraph ("what should I call you? It signs your drafts.").
+  const asking =
+    last?.role === "assistant" &&
+    /\?/.test(
+      withoutDoneNote(last.content ?? "")
+        .trim()
+        .split(/\n\s*\n/)
+        .at(-1) ?? "",
+    );
+
+  // The build hit the step limit partway (review 113: "Paused after 30 tool steps", then
+  // "Your setup is ready" with no widgets built): offer to keep going, not "ready".
+  // A busy model cutting the build off is just as unfinished (review 145: "reply was cut off",
+  // then "Your setup is ready" with 1 of 6 steps built).
+  const paused = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [mine.length, mine[mine.length - 1]?.content, mine[mine.length - 1]?.tools?.length, approvals.length, built]);
+
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = Math.min(180, el.scrollHeight) + "px";
+  }, [draft]);
+
+  // Files already in Context (e.g. a profile prepared for this account) count as added.
+  useEffect(() => {
+    if (!hasHost()) return;
+    void files
+      .list("Context")
+      .then((l) => {
+        const found = l.entries.filter((e) => !e.isDir && !e.hidden).map((e) => ({ name: e.name, status: "done" as const }));
+        if (found.length) setUploads((u) => [...found.filter((f) => !u.some((x) => x.name === f.name)), ...u]);
+      })
+      .catch(() => {
+        /* no Context folder yet */
+      });
+  }, []);
+
+  const upload = async (list: FileList | null) => {
+    if (!list?.length) return;
+    for (const f of Array.from(list)) {
+      setUploads((u) => [...u, { name: f.name, status: "uploading" }]);
+      const mark = (patch: Partial<Uploaded>) =>
+        setUploads((u) => u.map((x) => (x.name === f.name && x.status === "uploading" ? { ...x, ...patch } : x)));
+      try {
+        if (f.size > 25 * 1024 * 1024) throw new Error("Files can be up to 25 MB.");
+        const saved = await files.upload(f.name, await fileToBase64(f));
+        mark({ status: "done", name: saved.split(/[\\/]/).pop() ?? f.name });
+      } catch (e) {
+        mark({ status: "error", error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (pick.current) pick.current.value = "";
+  };
+
+  // Sent while a reply is still coming: it waits and goes out when that reply ends.
+  const [queued, setQueued] = useState<string | null>(null);
+  useEffect(() => {
+    if (!streaming && queued) {
+      const q = queued;
+      setQueued(null);
+      send(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streaming, queued]);
+  const send = (text?: string) => {
+    const t = (text ?? draft).trim();
+    if (!t || !model) return;
+    if (streaming) {
+      setQueued((q) => (q ? `${q}\n${t}` : t));
+      setDraft("");
+      return;
+    }
+    const fresh = uploads.filter((u) => u.status === "done").slice(mentioned);
+    const note = fresh.length
+      ? `\n\n(${fresh.length === 1 ? "A file" : "Files"} about me in Context: ${fresh.map((u) => u.name).join(", ")})`
+      : "";
+    setMentioned((n) => n + fresh.length);
+    setDraft("");
+    void useChat.getState().send(realm.slug, t + note, { provider: aiProvider, model, realmId: realm.id, agentId: SETUP_AGENT_ID });
+  };
+
+  const finish = () => {
+    markOnboardingDone();
+    // Land on Home (Today), not inside whatever app the guide just opened.
+    useWindows.getState().showHome();
+    onDone();
+  };
+
+  // Once the guide has built something, setup counts as done: a reload goes to the desktop.
+  useEffect(() => {
+    if (built && !streaming && !asking && !paused) markOnboardingDone();
+  }, [built, streaming, paused]);
+
+  // "Open AI models" (adding a key when the free models are busy) opens Settings: step
+  // aside while it's open, instead of covering it (review 112: the link seemed to do nothing).
+  const settingsOpen = useWindows((s) => Object.values(s.windows).some((w) => w.appId === "vault" && !w.closing && !w.minimized));
+  if (settingsOpen) {
+    return (
+      <button
+        className="k-btn k-shadow-pop fixed bottom-6 left-1/2 z-[9500] -translate-x-1/2 !h-10 !px-5"
+        data-testid="onboarding-back"
+        onClick={() => {
+          const st = useWindows.getState();
+          for (const w of Object.values(st.windows)) if (w.appId === "vault") st.close(w.id);
+        }}
+      >
+        Back to setup
+      </button>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-[9500] flex flex-col bg-canvas" data-testid="onboarding" role="dialog" aria-label="Set up Kestrel">
+      <div className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-2 sm:px-8">
+        <KestrelGlyph size={22} className="text-accent" />
+        <span className="text-[13px] font-medium text-ink">Setting up your Kestrel</span>
+        <span className="hidden font-mono text-[11px] text-faint sm:inline">
+          {aiProvider === "kilo" ? "free model · no key needed" : model}
+        </span>
+        {/* One way out at a time: once the setup is ready, the card below has the button. */}
+        {!(built && !streaming && !asking && !paused) && (
+          <button className="k-btn ml-auto !h-8" onClick={finish} data-testid="onboarding-done">
+            Skip for now
+          </button>
+        )}
+      </div>
+
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5 sm:px-8">
+        <div className="mx-auto max-w-[680px] space-y-5 py-6">
+          <div className="animate-k-fade text-[15px] leading-relaxed text-ink [&_p]:my-2">
+            <Markdown source={OPENING} />
+          </div>
+          {mine.length === 0 && (
+            <div className="flex flex-wrap gap-2 pt-1" aria-label="Starting points">
+              {STARTERS.map((t) => (
+                <button
+                  key={t}
+                  className="rounded-full bg-white/[0.05] px-3.5 py-2 text-[13px] text-ink/85 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)] transition-colors hover:bg-white/[0.09] hover:text-ink"
+                  onClick={() => {
+                    setDraft(t);
+                    input.current?.focus();
+                  }}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+          {mine.map((m) =>
+            m.role === "user" ? (
+              <div key={m.id} className="flex justify-end">
+                <div className="max-w-[85%] rounded-[14px] bg-white/[0.07] px-3.5 py-2.5 text-[13.5px] whitespace-pre-wrap text-ink">
+                  {m.content}
+                </div>
+              </div>
+            ) : m.role === "assistant" ? (
+              <AssistantBubble key={m.id} m={m} quietMemory />
+            ) : null,
+          )}
+          {approvals.map((a) => (
+            <ApprovalCard key={a.approvalId} a={a} />
+          ))}
+          {paused && !streaming && (
+            <div
+              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-white/[0.04] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
+              data-testid="onboarding-paused"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-ink">Part of your setup is built.</div>
+                <div className="text-[12.5px] text-mute">Kestrel stopped partway through the plan. Keep going to build the rest.</div>
+              </div>
+              <button
+                className="k-btn k-btn-accent !h-9"
+                onClick={() => send("Continue building the rest of the plan.")}
+                data-testid="onboarding-continue"
+              >
+                Keep going
+              </button>
+            </div>
+          )}
+          {built && !streaming && !asking && !paused && (
+            <div
+              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
+              data-testid="onboarding-ready"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-ink">Your setup is ready.</div>
+                <div className="text-[12.5px] text-mute">
+                  It's on your Home screen now, and Kestrel keeps working on it every few hours. Ask here for any change first.
+                </div>
+              </div>
+              <button className="k-btn k-btn-accent !h-9" onClick={finish} data-testid="onboarding-home">
+                Go to Home
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="shrink-0 px-5 pb-5 sm:px-8">
+        <div className="mx-auto max-w-[680px]">
+          {uploads.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5" aria-label="Your files">
+              {uploads.map((u, i) => (
+                <span
+                  key={i}
+                  title={u.error}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] ${u.status === "error" ? "bg-danger/15 text-ink" : "bg-white/[0.06] text-mute"}`}
+                >
+                  {u.status === "uploading" ? <LoaderCircle className="size-3 animate-spin" /> : <FileUp className="size-3" />}
+                  {u.name}
+                  {u.status === "error" && <span className="text-danger">· {u.error}</span>}
+                </span>
+              ))}
+            </div>
+          )}
+          {/* The guide asked "Build it?": one tap instead of typing it. */}
+          {!streaming && (!built || asking) && mine.at(-1)?.role === "assistant" && /build it\?/i.test(mine.at(-1)?.content ?? "") && (
+            <div className="mb-2 flex gap-2">
+              <button className="k-btn k-btn-accent" onClick={() => send("Yes, build it.")} data-testid="build-it">
+                Build it
+              </button>
+              <span className="self-center text-[12px] text-faint">or tell it what to change first</span>
+            </div>
+          )}
+          {queued && (
+            <p className="mb-1.5 truncate px-1 text-[11.5px] text-faint" data-testid="queued">
+              Sends when this reply finishes: “{queued}”
+            </p>
+          )}
+          <div className="k-glass-strong flex items-end gap-2 rounded-[16px] p-2 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]">
+            <input
+              ref={pick}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => void upload(e.target.files)}
+              aria-label="Add files"
+            />
+            <button
+              className="k-btn !h-9 !w-9 shrink-0 !px-0"
+              aria-label="Add files"
+              disabled={!hasHost()}
+              title={hasHost() ? "Add files for Kestrel to read" : "Files need Kestrel behind this page"}
+              onClick={() => pick.current?.click()}
+            >
+              <Paperclip className="size-4" />
+            </button>
+            <textarea
+              ref={input}
+              rows={1}
+              autoFocus
+              className="max-h-[180px] min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
+              placeholder={
+                built && !streaming && !asking
+                  ? "Ask for a change"
+                  : mine.length
+                    ? "Answer, or say “build it”"
+                    : "Tell me what you do and what eats your week…"
+              }
+              aria-label="Message"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            {!streaming && <MicButton size={36} onText={(t) => setDraft(t)} onDone={(t) => send(t)} />}
+            <button
+              className="k-btn k-btn-accent !h-9 !w-9 shrink-0 !px-0"
+              aria-label="Send"
+              disabled={!draft.trim() || streaming || !model}
+              onClick={() => send()}
+            >
+              {streaming ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+            </button>
+          </div>
+          <p className="mt-2 text-center text-[11px] text-faint">
+            Everything it builds can be undone. Add your own model key any time in Settings → AI models.
+            {!hasHost() && " This preview has no Kestrel behind it, so nothing will be built."}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

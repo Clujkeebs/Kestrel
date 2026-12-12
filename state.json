@@ -1,0 +1,14 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "https://kestrel-runner-production.up.railway.app",
+      "localStorage": [
+        {
+          "name": "kestrel.boot",
+          "value": "{\"attempts\":0}"
+        }
+      ]
+    }
+  ]
+}
