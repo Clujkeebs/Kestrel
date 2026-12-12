@@ -177,12 +177,25 @@ export function moneyIn(rows: unknown, period?: unknown): number {
         if (n > 0 && keep(paidDay(r))) total += n;
         continue;
       }
-      if (!/deposit|paid|received|collected/.test(l) || /unpaid|date|on$|at$|by$|method|owed|balance|due|count|used|left/.test(l)) continue;
+      // "Balance paid" is money in; "Balance" or "Balance due" alone is what's still owed.
+      if (
+        !/deposit|paid|received|collected/.test(l) ||
+        /unpaid|date|on$|at$|by$|method|owed|due|count|used|left/.test(l) ||
+        (/balance/.test(l) && !/paid|received|collected/.test(l))
+      )
+        continue;
       const n = amount(v);
       if (!(n > 0)) continue;
-      const own = /deposit/.test(l)
-        ? dateKey(/deposit.*(date|on|paid)|(date|paid).*deposit/i)
-        : dateKey(/(paid|received).?(on|date|at)|date.?(paid|received)/i);
+      // Each payment on its own day: "balancePaid" on "balancePaidOn", never on the deposit's
+      // date (review 154: both paid fields shared one date).
+      const stem = l.replace(/paid|amount|received|collected|_/g, "");
+      const own =
+        (stem.length >= 3 ? dateKey(new RegExp(`${stem}.*(date|on|at|when)|(date|when).*${stem}`, "i")) : undefined) ??
+        (/deposit/.test(l)
+          ? dateKey(/deposit.*(date|on|paid)|(date|paid).*deposit/i)
+          : Object.keys(r).find(
+              (k) => /(paid|received).?(on|date|at)|date.?(paid|received)/i.test(k) && !/deposit/i.test(k) && !!dayOf(r[k]),
+            ));
       const day = own ? r[own] : /deposit/.test(l) ? paidDay(r) : paidDay(r);
       if (keep(day)) total += n;
     }
@@ -232,7 +245,20 @@ export function moneyOut(rows: unknown, period?: unknown): number {
 
 /** A `where` value that names a period ("this week", "today"), not a value a row holds. */
 export function isPeriodWord(v: unknown): boolean {
+  if (v && typeof v === "object" && !Array.isArray(v)) return periodText(v) !== "";
   return typeof v === "string" && /^\s*(this (week|month)|today|this_week|this_month|week|month)\s*$/i.test(v);
+}
+
+/** `{ inThisMonth: true }` as a `where` value (review 154: "Spent this month" stayed $0.00 with
+ *  $472 spent in December): the period it names, as words, or "" when it names none. */
+function periodText(v: object): string {
+  const on = Object.entries(v as Record<string, unknown>)
+    .filter(([, x]) => x === true)
+    .map(([k]) => k.toLowerCase());
+  if (on.some((k) => /^(in)?this_?week$/.test(k))) return "this week";
+  if (on.some((k) => /^(in)?this_?month$/.test(k))) return "this month";
+  if (on.some((k) => /^(in)?today$/.test(k))) return "today";
+  return "";
 }
 
 /** The period a total's label or `where` names, as a day test: "This week's taken" counts this
@@ -240,6 +266,7 @@ export function isPeriodWord(v: unknown): boolean {
 export function periodOfTotal(t: { label: string; where?: Record<string, unknown> }): ((d: unknown) => boolean) | undefined {
   const text = `${t.label} ${Object.values(t.where ?? {})
     .filter(isPeriodWord)
+    .map((v) => (v && typeof v === "object" ? periodText(v) : String(v)))
     .join(" ")}`.toLowerCase();
   if (/\b(this week|week's|this_week|weekly)\b|^\s*week\b/.test(text)) return inThisWeek;
   if (/\b(this month|month's|this_month|monthly)\b|^\s*month\b/.test(text)) return inThisMonth;

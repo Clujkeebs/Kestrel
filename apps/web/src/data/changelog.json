@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Setup builds finish, blank replies retry (review 153)"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Costs add to the fixed share, setup notes don't block later costs (review 152)"
    },
    {

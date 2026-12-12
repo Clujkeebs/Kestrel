@@ -1107,10 +1107,35 @@ pub fn period_sums(source: &str, value: &str, today: chrono::NaiveDate) -> Optio
                     .sum::<f64>()
                     <= 0.0
             };
+            // Each payment on its own date: "balancePaid" on "balancePaidOn", never on the
+            // deposit's (review 154).
+            let stem = k
+                .to_lowercase()
+                .replace("paid", "")
+                .replace("amount", "")
+                .replace("received", "")
+                .replace('_', "");
+            let stem_day = (stem.len() >= 3)
+                .then(|| {
+                    dates
+                        .iter()
+                        .find(|(dk, _)| dk.to_lowercase().contains(&stem))
+                })
+                .flatten();
             let own = if is_deposit(k, l) {
-                deposit_day.or_else(|| paid_day.filter(|_| only_deposit()))
+                stem_day
+                    .or(deposit_day)
+                    .or_else(|| paid_day.filter(|_| only_deposit()))
             } else {
-                paid_day
+                stem_day.or_else(|| {
+                    dates
+                        .iter()
+                        .find(|(dk, dl)| {
+                            let t = format!("{dk} {dl}").to_lowercase();
+                            (t.contains("paid") || t.contains("received")) && !t.contains("deposit")
+                        })
+                        .or(paid_day)
+                })
             };
             own.and_then(|(dk, _)| day(r, dk))
                 .or_else(|| job_day.and_then(|(dk, _)| day(r, dk)))
@@ -1563,18 +1588,51 @@ fn where_pairs(obj: &str) -> Vec<(String, Value)> {
         return Vec::new();
     };
     let rest = &obj[at + 5..];
-    let (Some(o), Some(c)) = (rest.find('{'), rest.find('}')) else {
+    let Some(o) = rest.find('{') else {
         return Vec::new();
     };
-    if c < o {
-        return Vec::new();
+    // The matching brace: `where: { date: { inThisMonth: true } }` names a period, not a value.
+    let mut depth = 0;
+    let mut c = None;
+    for (i, ch) in rest[o..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    c = Some(o + i);
+                    break;
+                }
+            }
+            _ => {}
+        }
     }
-    rest[o + 1..c]
-        .split(',')
+    let Some(c) = c else {
+        return Vec::new();
+    };
+    let mut parts = Vec::new();
+    let (mut d, mut from) = (0, o + 1);
+    for (i, ch) in rest[o + 1..c].char_indices() {
+        match ch {
+            '{' => d += 1,
+            '}' => d -= 1,
+            ',' if d == 0 => {
+                parts.push(&rest[from..o + 1 + i]);
+                from = o + 1 + i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&rest[from..c]);
+    parts
+        .into_iter()
         .filter_map(|pair| {
             let (k, v) = pair.split_once(':')?;
             let k = k.trim().trim_matches(['"', '\'']).to_string();
             let v = v.trim();
+            if v.starts_with('{') {
+                return None;
+            }
             let v = match v {
                 "true" => Value::Bool(true),
                 "false" => Value::Bool(false),
@@ -1965,7 +2023,8 @@ pub fn count_as_money(source: &str) -> Option<String> {
     for t in objects_after(source, "totals") {
         let label = quoted_after(&t, "label").unwrap_or_default();
         let l = label.to_lowercase();
-        let counts = t.contains("count") && quoted_after(&t, "sum").is_none();
+        // A total with no sum counts rows (review 154: "Balance owed 1").
+        let counts = quoted_after(&t, "sum").is_none();
         let money = [
             "owed", "owing", "taken in", "profit", "spent", "earned", "revenue", "income", "paid",
             "cost", "balance", "made",
@@ -2053,6 +2112,207 @@ pub fn no_owed_field(source: &str) -> Option<String> {
     ]);
     (priced && deposit && !owed).then(|| {
         "Not saved: it keeps a price and a deposit but no field shows what's still owed, so a row with a deposit reads as the full price unpaid. Add {key:\"owed\", label:\"Owed\", type:\"money\", compute:(r)=>…} worked out as price minus deposit minus any amount paid (0 once marked paid, cancelled, or a quote), and keep every other field and total as it was.".to_string()
+    })
+}
+
+/// `after` with today's date filled into a payment's own day field when the payment went up and
+/// that day was left blank (review 154: deposits and a $1,800 balance were saved with no day, so
+/// "taken in this month" read $0). `None` when nothing needed filling.
+pub fn payment_days(
+    source: &str,
+    before: Option<&str>,
+    after: &str,
+    today: &str,
+) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
+    let dates: Vec<(String, String)> = fields
+        .iter()
+        .filter(|f| quoted_after(f, "type").as_deref() == Some("date"))
+        .filter_map(|f| Some((quoted_after(f, "key")?, text(f))))
+        .collect();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for f in &fields {
+        let ty = quoted_after(f, "type").unwrap_or_default();
+        let Some(k) = quoted_after(f, "key") else {
+            continue;
+        };
+        let t = text(f);
+        let pays = (t.contains("deposit")
+            || t.contains("paid")
+            || t.contains("received")
+            || t.contains("collected"))
+            && !t.contains("unpaid");
+        if !(ty == "money" || ty == "number") || !pays || worked_out.contains(&k) {
+            continue;
+        }
+        let stem = k
+            .to_lowercase()
+            .replace("paid", "")
+            .replace("amount", "")
+            .replace("received", "")
+            .replace('_', "");
+        let deposit = t.contains("deposit");
+        let day = dates
+            .iter()
+            .find(|(dk, _)| stem.len() >= 3 && dk.to_lowercase().contains(&stem))
+            .or_else(|| {
+                dates.iter().find(|(_, dt)| {
+                    if deposit {
+                        dt.contains("deposit")
+                    } else {
+                        (dt.contains("paid") || dt.contains("received")) && !dt.contains("deposit")
+                    }
+                })
+            });
+        if let Some((dk, _)) = day {
+            pairs.push((k, dk.clone()));
+        }
+    }
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut rows: Value = serde_json::from_str(after).ok()?;
+    let old: Vec<Value> = before
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let mut changed = false;
+    for row in rows.as_array_mut()? {
+        let prev = row
+            .get("id")
+            .and_then(|id| old.iter().find(|o| o.get("id") == Some(id)))
+            .cloned();
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        for (k, dk) in &pairs {
+            let now = number(obj.get(k)).unwrap_or(0.0);
+            let was = prev.as_ref().and_then(|p| number(p.get(k))).unwrap_or(0.0);
+            let blank = obj
+                .get(dk)
+                .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+            if now > was && blank {
+                obj.insert(dk.clone(), Value::String(today.to_string()));
+                changed = true;
+            }
+        }
+    }
+    changed.then(|| rows.to_string())
+}
+
+/// A total named for money paid that adds up what's still owed, or the other way round
+/// (review 154: "Balance paid" summed the Owed field and showed $600 after a couple paid in full).
+pub fn paid_total_sums_owed(source: &str) -> Option<String> {
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        let Some(sum) = quoted_after(&t, "sum") else {
+            continue;
+        };
+        let k = sum.to_lowercase();
+        let paid_label = (l.contains("paid") || l.contains("received") || l.contains("taken in"))
+            && !l.contains("unpaid")
+            && !l.contains("owed");
+        let owed_label = ["owed", "owing", "unpaid", "outstanding"]
+            .iter()
+            .any(|w| l.contains(w));
+        let owed_sum = is_owed_key(&sum);
+        let paid_sum = (k.contains("paid") || k.contains("deposit") || k.contains("received"))
+            && !k.contains("unpaid");
+        if (paid_label && owed_sum) || (owed_label && paid_sum) {
+            return Some(format!(
+                "Not saved: the \"{label}\" total adds up \"{sum}\", which is {}. Make it sum the field it's named for, and keep every other field and total as it was.",
+                if owed_sum { "what's still owed, not what was paid" } else { "what was paid, not what's still owed" }
+            ));
+        }
+    }
+    None
+}
+
+/// Deposits and payments with no day they came in: "taken in this month" can't tell an October
+/// deposit from December money, so it shows $0 or the wrong month (review 154: a photographer's
+/// widget read "Taken in $0.00" all month with $2,800 received). `Some(reason)` naming the date
+/// fields to add.
+pub fn payment_without_day(source: &str) -> Option<String> {
+    let fields = objects_after(source, "fields");
+    let text = |f: &String| {
+        format!(
+            "{} {}",
+            quoted_after(f, "key").unwrap_or_default(),
+            quoted_after(f, "label").unwrap_or_default()
+        )
+        .to_lowercase()
+    };
+    let worked_out: Vec<String> = calcs(source).into_iter().map(|c| c.key).collect();
+    let money = |f: &String| {
+        let ty = quoted_after(f, "type").unwrap_or_default();
+        (ty == "money" || ty == "number")
+            && !quoted_after(f, "key").is_some_and(|k| worked_out.contains(&k))
+    };
+    let dates: Vec<String> = fields
+        .iter()
+        .filter(|f| quoted_after(f, "type").as_deref() == Some("date"))
+        .map(text)
+        .collect();
+    let deposits: Vec<&String> = fields
+        .iter()
+        .filter(|f| money(f) && text(f).contains("deposit"))
+        .collect();
+    if deposits.is_empty() {
+        return None;
+    }
+    let others: Vec<&String> = fields
+        .iter()
+        .filter(|f| {
+            let t = text(f);
+            money(f)
+                && !t.contains("deposit")
+                && (t.contains("paid") || t.contains("received") || t.contains("collected"))
+                && !t.contains("unpaid")
+        })
+        .collect();
+    let mut need = Vec::new();
+    if !dates.iter().any(|d| d.contains("deposit")) {
+        let k = quoted_after(deposits[0], "key").unwrap_or_default();
+        need.push(format!(
+            "{{key:\"{k}On\", label:\"Deposit paid on\", type:\"date\"}}"
+        ));
+    }
+    for f in others {
+        let k = quoted_after(f, "key").unwrap_or_default();
+        let stem = k
+            .to_lowercase()
+            .replace("paid", "")
+            .replace("amount", "")
+            .replace("received", "")
+            .replace('_', "");
+        let has = dates.iter().any(|d| {
+            !d.contains("deposit")
+                && ((stem.len() >= 3 && d.contains(&stem))
+                    || d.contains("paid")
+                    || d.contains("received"))
+        });
+        if !has {
+            let label = quoted_after(f, "label").unwrap_or_else(|| k.clone());
+            need.push(format!(
+                "{{key:\"{k}On\", label:\"{label} on\", type:\"date\"}}"
+            ));
+        }
+    }
+    (!need.is_empty()).then(|| {
+        format!(
+            "Not saved: it takes deposits and payments but not the day each came in, so money taken in this month or week can't be worked out (a deposit paid in October would count as December money, or not at all). Add {} and keep every other field and total as it was.",
+            need.join(" and ")
+        )
     })
 }
 
@@ -2465,10 +2725,41 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
         row.insert(k.clone(), Value::from(v));
     }
     let price = price_key?;
+    let deposit_keys: Vec<&String> = nums
+        .keys()
+        .filter(|k| {
+            let t = text(k);
+            t.contains("deposit") || t.contains("retainer")
+        })
+        .collect();
     // Only a formula that reads the price and a payment is judged.
     for c in calcs(source).iter().filter(|c| is_owed_key(&c.key)) {
         if !c.body.contains(price.as_str()) {
             continue;
+        }
+        // A deposit the balance never takes off (review 154: a $3,800 wedding with $1,000 down
+        // showed $3,800 owed, and a couple who paid in full still owed their $600 deposit).
+        // A plain "Paid" may already include the deposit; a "Balance paid" or "Final payment"
+        // never does.
+        let paid_read: Vec<String> = nums
+            .keys()
+            .filter(|k| c.body.contains(k.as_str()) && **k != price && !is_owed_key(k))
+            .map(|k| text(k))
+            .filter(|t| t.contains("paid") || t.contains("payment") || t.contains("received"))
+            .collect();
+        let only_the_rest = paid_read.is_empty()
+            || paid_read.iter().any(|t| {
+                ["balance", "final", "rest", "remain"]
+                    .iter()
+                    .any(|w| t.contains(w))
+            });
+        if let Some(dep) = deposit_keys.first().filter(|_| only_the_rest) {
+            if !deposit_keys.iter().any(|d| c.body.contains(d.as_str())) {
+                return Some(format!(
+                    "Not saved: the \"{}\" formula never takes off the deposit, so a $1,000 job with $300 down still shows the deposit as owed. Owed is the price minus the deposit minus anything else paid, never below 0, e.g. Math.max(0, (r.{price} || 0) - (r.{dep} || 0) - (r.paid || 0)) with the app's real keys; keep every other field and total as it was.",
+                    c.key
+                ));
+            }
         }
         let Some(n) = value_of(c, &row, &nums).and_then(|v| v.as_f64()) else {
             continue;
@@ -2492,9 +2783,13 @@ pub fn balance_formula_problem(source: &str) -> Option<String> {
         .flat_map(|(k, opts)| opts.into_iter().map(move |o| (k.clone(), o)))
         .filter(|(_, o)| {
             let o = o.to_lowercase();
-            ["book", "confirm", "schedul", "upcoming"]
-                .iter()
-                .any(|w| o.contains(w))
+            // Work that's happened still owes what wasn't paid (review 154: "Shot" and
+            // "Delivered" zeroed what a couple still owed).
+            [
+                "book", "confirm", "schedul", "upcoming", "shot", "deliver", "complet", "finish",
+            ]
+            .iter()
+            .any(|w| o.contains(w))
         })
         .collect();
     let mut cases: Vec<serde_json::Map<String, Value>> = vec![unpaid.clone()];
@@ -3195,6 +3490,10 @@ pub fn money_short(v: f64) -> String {
 /// A worked-out field that means money still owed (balance, owed, outstanding, remaining).
 pub fn is_owed_key(key: &str) -> bool {
     let k = key.to_lowercase();
+    // "balancePaid" is money that came in, not money owed.
+    if k.contains("paid") && !k.contains("unpaid") {
+        return false;
+    }
     [
         "owed",
         "owing",
@@ -4378,5 +4677,47 @@ mod fee_rule_tests {
             r#"{head}{{key:"fee",label:"Fee",type:"money",compute:(r) => !r.sold_price ? 0 : r.platform === "Poshmark" ? (r.sold_price < 15 ? 2.95 : r.sold_price * 0.2) : r.sold_price * 0.033 + 0.45}}]}} />"#
         );
         assert!(fee_rule_problem(&right).is_none());
+    }
+
+    #[test]
+    fn a_photographers_bookings_keep_each_payments_day() {
+        use super::*;
+        // Review 154: the balance ignored the deposit, and no payment had a day.
+        let bad = r#"export default function B() { return <Tracker storageKey="bookings" fields={[{key:"client",label:"Client",type:"text"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"depositPaid",label:"Deposit paid",type:"money"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status !== "Delivered" && r.status !== "Shot" ? Math.max(0, (r.price || 0) - (r.balancePaid || 0)) : 0},{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]}]} totals={[{label:"Balance paid",sum:"owed"},{label:"Balance owed"}]} />; }"#;
+        assert!(balance_formula_problem(bad)
+            .unwrap()
+            .contains("never takes off the deposit"));
+        let no_day = payment_without_day(bad).unwrap();
+        assert!(
+            no_day.contains("depositPaidOn") && no_day.contains("balancePaidOn"),
+            "{no_day}"
+        );
+        assert!(paid_total_sums_owed(bad).is_some());
+        assert!(count_as_money(bad).unwrap().contains("Balance owed"));
+        let shot_zero = r#"<Tracker fields={[{key:"client"},{key:"price",label:"Price",type:"money"},{key:"depositPaid",label:"Deposit paid",type:"money"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Shot" ? 0 : Math.max(0, (r.price || 0) - (r.depositPaid || 0) - (r.balancePaid || 0))},{key:"status",type:"select",options:["Inquiry","Booked","Shot"]}]} />"#;
+        assert!(balance_formula_problem(shot_zero).is_some());
+        let good = r#"export default function B() { return <Tracker storageKey="bookings" fields={[{key:"client",label:"Client",type:"text"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"price",label:"Price",type:"money"},{key:"depositPaid",label:"Deposit paid",type:"money"},{key:"depositPaidOn",label:"Deposit paid on",type:"date"},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"balancePaidOn",label:"Balance paid on",type:"date"},{key:"owed",label:"Owed",type:"money",compute:(r)=>r.status === "Inquiry" ? 0 : Math.max(0, (r.price || 0) - (r.depositPaid || 0) - (r.balancePaid || 0))},{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]}]} totals={[{label:"Owed",sum:"owed"},{label:"Balances paid",sum:"balancePaid"}]} />; }"#;
+        assert_eq!(balance_formula_problem(good), None);
+        assert_eq!(payment_without_day(good), None);
+        assert_eq!(paid_total_sums_owed(good), None);
+        let rows = r#"[{"client":"Nguyens","shootDate":"2027-01-09","price":3800,"depositPaid":1000,"depositPaidOn":"2026-12-11","status":"Booked"},{"client":"Priya & Leo","shootDate":"2026-12-19","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02","balancePaid":1800,"balancePaidOn":"2026-12-11","status":"Booked"}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let s = period_sums(good, rows, today).unwrap();
+        assert!(s.contains("this month (December) $2,800.00"), "{s}");
+        // A payment saved without its day gets today's.
+        let before = r#"[{"id":"a","client":"Priya & Leo","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02"}]"#;
+        let after = r#"[{"id":"a","client":"Priya & Leo","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02","balancePaid":1800}]"#;
+        let out = payment_days(good, Some(before), after, "2026-12-11").unwrap();
+        assert!(out.contains(r#""balancePaidOn":"2026-12-11""#), "{out}");
+        assert!(out.contains(r#""depositPaidOn":"2026-10-02""#), "{out}");
+    }
+
+    #[test]
+    fn a_where_naming_this_month_is_not_a_value() {
+        use super::*;
+        let src = r#"<Tracker fields={[{key:"date",type:"date"},{key:"what"},{key:"amount",type:"money"}]} totals={[{label:"Spent this month",sum:"amount",where:{ date: { inThisMonth: true } }}]} />"#;
+        let rows = r#"[{"date":"2026-12-08","what":"lens","amount":449},{"date":"2026-12-11","what":"Lightroom","amount":23}]"#;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        assert_eq!(totals(src, rows, today)[0].1, "$472.00");
     }
 }

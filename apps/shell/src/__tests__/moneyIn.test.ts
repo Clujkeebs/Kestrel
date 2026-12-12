@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moneyIn, moneyOut, shortDate } from "../widget-host/kit";
+import { moneyIn, moneyOut, shortDate, inThisMonth, isPeriodWord, periodOfTotal } from "../widget-host/kit";
 
 describe("moneyIn", () => {
   const today = new Date();
@@ -39,5 +39,22 @@ describe("a paid tick and costs (review 151)", () => {
   it("shortDate() with nothing is today", () => {
     expect(shortDate()).not.toBe("—");
     expect(shortDate(undefined)).toBe("—");
+  });
+});
+
+describe("deposits and balances on their own days (review 154)", () => {
+  const d = new Date();
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  it("counts each payment on its own date, never the deposit's", () => {
+    const rows = [
+      { client: "Nguyens", price: 3800, depositPaid: 1000, depositPaidOn: iso, balancePaid: 0 },
+      { client: "Priya & Leo", price: 2400, depositPaid: 600, depositPaidOn: "2020-10-02", balancePaid: 1800, balancePaidOn: iso },
+    ];
+    expect(moneyIn(rows, inThisMonth)).toBe(2800);
+  });
+  it("reads { inThisMonth: true } in a where as this month", () => {
+    expect(isPeriodWord({ inThisMonth: true })).toBe(true);
+    expect(periodOfTotal({ label: "Spent", where: { date: { inThisMonth: true } } })).toBe(inThisMonth);
+    expect(isPeriodWord({ status: "Paid" })).toBe(false);
   });
 });

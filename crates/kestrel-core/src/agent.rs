@@ -8699,6 +8699,8 @@ async fn execute(
                 .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
                 .or_else(|| crate::appcalc::two_person_fields(s(i, "source")))
                 .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
+                .or_else(|| crate::appcalc::payment_without_day(s(i, "source")))
+                .or_else(|| crate::appcalc::paid_total_sums_owed(s(i, "source")))
                 .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
                 .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
                 .or_else(|| crate::appcalc::no_paid_field(s(i, "source")))
