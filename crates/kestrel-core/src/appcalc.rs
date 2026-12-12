@@ -1830,6 +1830,19 @@ pub fn total_on_missing_field(source: &str) -> Option<String> {
         .collect();
     for d in objects_after(source, "totals") {
         let label = quoted_after(&d, "label").unwrap_or_default();
+        // A total adding up a date (review 157: "Owed" summed "Balance due date" and read $0).
+        if let Some(sum) = quoted_after(&d, "sum") {
+            if let Some(f) = fields
+                .iter()
+                .find(|f| quoted_after(f, "key").as_deref() == Some(sum.as_str()))
+            {
+                if quoted_after(f, "type").as_deref() == Some("date") {
+                    return Some(format!(
+                        "Not saved: the \"{label}\" total adds up \"{sum}\", which is a date, so it always reads $0. Sum a money field — add {{key:\"owed\", label:\"Owed\", type:\"money\", compute:(r)=>…}} if it needs working out — and keep every other field and total as it was."
+                    ));
+                }
+            }
+        }
         // A total works one field out: `compute` on a total is ignored, so "Jo Pay" showed the
         // hours ("8") instead of $160 (review 144).
         if d.contains("compute") {
@@ -2159,9 +2172,16 @@ pub fn no_owed_field(source: &str) -> Option<String> {
             .iter()
             .any(|f| words.iter().any(|w| text(f).contains(w)))
     };
+    // A "Balance due date" is a day, not what's owed (review 157).
+    let has_amount = |words: &[&str]| {
+        fields.iter().any(|f| {
+            quoted_after(f, "type").as_deref() != Some("date")
+                && words.iter().any(|w| text(f).contains(w))
+        })
+    };
     let priced = has(&["price", "rate", "fee", "charge", "cost per"]);
     let deposit = has(&["deposit"]);
-    let owed = has(&[
+    let owed = has_amount(&[
         "owed",
         "owing",
         "balance",
@@ -2352,7 +2372,10 @@ pub fn payment_without_day(source: &str) -> Option<String> {
             || f.contains("'Paid'")
             || f.contains("\"Paid in full\"")
     });
-    if others.is_empty() && !ticked {
+    // A Paid tick can't say how much of the rest came in or when (review 157: the $1,800
+    // balance never counted as money in).
+    let _ = ticked;
+    if others.is_empty() {
         need.push(
             "{key:\"balancePaid\", label:\"Balance paid\", type:\"money\"} and {key:\"balancePaidOn\", label:\"Balance paid on\", type:\"date\"} (and take balancePaid off what's owed)".to_string(),
         );
@@ -4787,6 +4810,13 @@ mod fee_rule_tests {
             .unwrap()
             .contains("Taken in this month"));
         assert_eq!(period_money_in_total(good), None);
+        // Review 157: a "Balance due date", a Paid tick, and Owed summing the date.
+        let r157 = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"total",label:"Total price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"depositPaid",label:"Deposit paid on",type:"date"},{key:"paid",label:"Paid",type:"checkbox"},{key:"balanceDue",label:"Balance due date",type:"date"}]} totals={[{label:"Owed",sum:"balanceDue"},{label:"Taken in",sum:"total",where:{paid:true}}]} />"#;
+        assert!(total_on_missing_field(r157)
+            .unwrap()
+            .contains("which is a date"));
+        assert!(no_owed_field(r157).is_some());
+        assert!(payment_without_day(r157).unwrap().contains("balancePaid"));
         let rows = r#"[{"client":"Nguyens","shootDate":"2027-01-09","price":3800,"depositPaid":1000,"depositPaidOn":"2026-12-11","status":"Booked"},{"client":"Priya & Leo","shootDate":"2026-12-19","price":2400,"depositPaid":600,"depositPaidOn":"2026-10-02","balancePaid":1800,"balancePaidOn":"2026-12-11","status":"Booked"}]"#;
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
         let s = period_sums(good, rows, today).unwrap();

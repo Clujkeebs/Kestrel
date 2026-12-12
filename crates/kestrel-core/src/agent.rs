@@ -791,6 +791,24 @@ fn fit_entry(
             obj.insert(k.clone(), json!(o));
         }
     }
+    // An amount in a tick box (review 157: "paid their $1,800 balance" saved paid: 2400, so
+    // the row stayed "Not paid" and the money never counted).
+    for (k, ty, _) in meta.iter() {
+        if ty != "checkbox" {
+            continue;
+        }
+        if let Some(n) = obj.get(k).and_then(Value::as_f64).filter(|n| *n > 1.0) {
+            let money: Vec<&str> = meta
+                .iter()
+                .filter(|m| m.1 == "money" && m.0 != *k)
+                .map(|m| m.0.as_str())
+                .collect();
+            return Err(format!(
+                "Not saved: {k} is a tick box (true or false), not an amount, so {n} can't go in it. Save the amount in a money field ({}) with the day it was paid, and set {k} to true only if it's paid in full.",
+                if money.is_empty() { "add one to the app first".to_string() } else { money.join(", ") }
+            ));
+        }
+    }
     for (k, ty, options) in meta.iter().chain(extra.iter()) {
         let Some(Value::String(v)) = obj.get(k).cloned() else {
             continue;
@@ -864,6 +882,22 @@ fn fit_entry(
                         - chrono::Duration::days(7))
                     .format("%Y-%m-%d")
                     .to_string(),
+                    _ => d,
+                };
+                // A shoot, due date or booking months behind is next year's (review 157: "Jan 9"
+                // saved in December as 2026-01-09, so the wedding read Late and its balance due
+                // date became 2025-12-26).
+                let d = match chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d") {
+                    Ok(mut day) if ahead_date_key(k, meta) => {
+                        use chrono::Datelike;
+                        while (today - day).num_days() > 180 {
+                            match day.with_year(day.year() + 1) {
+                                Some(n) => day = n,
+                                None => break,
+                            }
+                        }
+                        day.format("%Y-%m-%d").to_string()
+                    }
                     _ => d,
                 };
                 obj.insert(k.clone(), json!(d));
@@ -1488,6 +1522,43 @@ fn loose_date(raw: &str, today: chrono::NaiveDate) -> Option<String> {
         }
     }
     None
+}
+
+/// A date that's usually ahead of today: a shoot, event, due date or booking, never a day
+/// something was paid, bought or done.
+fn ahead_date_key(key: &str, meta: &[(String, String, Vec<String>)]) -> bool {
+    let _ = meta;
+    let t = key.to_lowercase();
+    let ahead = [
+        "shoot",
+        "due",
+        "event",
+        "wedding",
+        "booking",
+        "appointment",
+        "session",
+        "deadline",
+        "pickup",
+        "pick up",
+        "delivery",
+        "start",
+    ]
+    .iter()
+    .any(|w| t.contains(w));
+    let past = [
+        "paid",
+        "bought",
+        "spent",
+        "created",
+        "received",
+        "done",
+        "completed",
+        "sent",
+        "deposit",
+    ]
+    .iter()
+    .any(|w| t.contains(w));
+    ahead && !past
 }
 
 /// A field whose name says it holds a day (shipBy, due, orderDate, deadline), even when the
@@ -4267,6 +4338,8 @@ mod period_tests {
             .contains("depositOn"));
         let good = r#"const rows = useAppData("Bookings", "bookings", []); const t = rows.reduce((s, r) => s + (r.balanceDue || 0), 0); const soon = rows.filter((r) => dueWithin(r.depositOn, 14));"#;
         assert_eq!(widget_redoes_app_math(&store, good), None);
+        let num_date = r#"const rows = useAppData("Bookings", "bookings", []); const v = Number(r.depositOn) - (Number(r.deposit) || 0);"#;
+        assert!(widget_redoes_app_math(&store, num_date).is_some());
         let weekly = ToolCall {
             id: "c1".into(),
             name: "schedule_routine".into(),
@@ -4488,6 +4561,10 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
                 format!("-r.{key}"),
                 format!("*r.{key}"),
                 format!("-(r.{key}"),
+                format!(".{key})-"),
+                format!(".{key})*"),
+                format!(".{key})+"),
+                format!("Number(r.{key})"),
             ];
             if hits.iter().any(|h| code.contains(h.as_str())) {
                 return Some(format!(
@@ -18892,6 +18969,27 @@ export default function A() { return <Tracker storageKey="cards" fields={FIELDS}
             Some("2026-12-07")
         );
         assert_eq!(loose_date("Jan 3", today).as_deref(), Some("2027-01-03"));
+        // Review 157: an ISO "2026-01-09" shoot date given in December is next year's.
+        let meta157 = vec![
+            ("client".to_string(), "Client".to_string(), Vec::new()),
+            ("shootDate".to_string(), "date".to_string(), Vec::new()),
+            ("depositOn".to_string(), "date".to_string(), Vec::new()),
+            ("paid".to_string(), "checkbox".to_string(), Vec::new()),
+            ("balancePaid".to_string(), "money".to_string(), Vec::new()),
+        ];
+        let dec12 = chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let mut o = serde_json::Map::new();
+        o.insert("client".into(), json!("Nguyens"));
+        o.insert("shootDate".into(), json!("2026-01-09"));
+        o.insert("depositOn".into(), json!("2026-10-02"));
+        fit_entry(&mut o, &meta157, dec12).unwrap();
+        assert_eq!(o["shootDate"], json!("2027-01-09"));
+        assert_eq!(o["depositOn"], json!("2026-10-02"));
+        let mut p = serde_json::Map::new();
+        p.insert("paid".into(), json!(2400));
+        assert!(fit_entry(&mut p, &meta157, dec12)
+            .unwrap_err()
+            .contains("tick box"));
         assert_eq!(loose_date("12/9", today).as_deref(), Some("2026-12-09"));
         assert!(loose_date("soon", today).is_none());
         let mut bad = json!({ "platform": "TCGplayer" });

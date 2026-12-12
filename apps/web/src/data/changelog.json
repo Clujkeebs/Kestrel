@@ -3,6 +3,16 @@
   "date": "2026-12-12",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A \"Balance paid\" field is money in, not owed, in the widget kit"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "A \"they paid\" sentence counts for the people named before it"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "Widgets read the app's owed, period money-in stays off app totals"
