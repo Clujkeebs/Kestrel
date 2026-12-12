@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moneyIn, moneyOut, shortDate, inThisMonth, isPeriodWord, periodOfTotal } from "../widget-host/kit";
+import { moneyIn, moneyOut, shortDate, inThisMonth, isPeriodWord, periodOfTotal, isOwedKey } from "../widget-host/kit";
 
 describe("moneyIn", () => {
   const today = new Date();
@@ -56,5 +56,13 @@ describe("deposits and balances on their own days (review 154)", () => {
     expect(isPeriodWord({ inThisMonth: true })).toBe(true);
     expect(periodOfTotal({ label: "Spent", where: { date: { inThisMonth: true } } })).toBe(inThisMonth);
     expect(isPeriodWord({ status: "Paid" })).toBe(false);
+  });
+});
+
+describe("a balance paid is not owed (review 156)", () => {
+  it("isOwedKey skips paid fields", () => {
+    expect(isOwedKey("balancePaid Balance paid")).toBe(false);
+    expect(isOwedKey("balanceDue Balance due")).toBe(true);
+    expect(isOwedKey("unpaid Unpaid")).toBe(true);
   });
 });

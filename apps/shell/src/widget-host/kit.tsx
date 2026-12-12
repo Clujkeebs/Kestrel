@@ -777,6 +777,9 @@ export function paidFields<F extends { key: string; label?: string; compute?: un
 
 /** A worked-out field meaning money still owed. */
 export function isOwedKey(text: string): boolean {
+  // "Balance paid" is money that came in, not owed (review 156: a paid $1,800 balance showed
+  // as "$1,800.00 owed" on the row).
+  if (/paid/i.test(text) && !/unpaid/i.test(text)) return false;
   return /owed|owing|balance|outstanding|remaining|amount ?due|unpaid/i.test(text);
 }
 
