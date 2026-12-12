@@ -2460,6 +2460,48 @@ fn reads_key(text: &str, key: &str) -> bool {
     })
 }
 
+/// A "Taken in" total that adds up the price: what a booking costs, not what came in (review
+/// 163: "Taken in" summed `price` on Booked rows, money nobody had paid yet).
+pub fn money_in_total_sums_price(source: &str) -> Option<String> {
+    let (_, paid) = fee_and_paid_keys(source);
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default();
+        let l = label.to_lowercase();
+        if !["taken in", "received", "collected", "money in", "came in"]
+            .iter()
+            .any(|w| l.contains(w))
+        {
+            continue;
+        }
+        let Some(sum) = quoted_after(&t, "sum") else {
+            continue;
+        };
+        let k = sum.to_lowercase();
+        let pricey = ["price", "total", "charge", "rate", "fee", "quote"]
+            .iter()
+            .any(|w| k.contains(w))
+            && !["paid", "deposit", "received", "collected", "taken", "in"]
+                .iter()
+                .any(|w| k == *w || k.contains("paid") || k.contains("deposit"));
+        if !pricey || paid.contains(&sum) {
+            continue;
+        }
+        let parts: Vec<String> = paid.iter().map(|p| format!("(r.{p}||0)")).collect();
+        let how = if parts.is_empty() {
+            "add a money field for what they paid and sum that".to_string()
+        } else {
+            format!(
+                "add {{key:\"takenIn\",label:\"Taken in\",type:\"money\",compute:(r)=>{}}} and sum \"takenIn\"",
+                parts.join("+")
+            )
+        };
+        return Some(format!(
+            "Not saved: the \"{label}\" total adds up \"{sum}\", what the work costs, not money that came in. Taken in is the deposits and payments: {how}. Keep every other field and total as it was."
+        ));
+    }
+    None
+}
+
 /// A "Taken in" total that adds up one payment field while another payment field exists (review
 /// 158: "Taken in" summed only deposits, so a $1,800 balance paid never showed).
 pub fn money_in_total_misses_payments(source: &str) -> Option<String> {
@@ -5093,5 +5135,13 @@ mod fee_rule_tests {
         assert_eq!(crate::appcalc::owed_calc_skips_payments(&good), None);
         let through = r#"<Tracker fields={[{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Paid",type:"money"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=>(r.paid||0)+(r.deposit||0)},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0, Number(r.price||0) - Number(r.takenIn||0))}]} />"#;
         assert_eq!(crate::appcalc::owed_calc_skips_payments(through), None);
+    }
+    #[test]
+    fn taken_in_never_sums_the_price() {
+        let bad = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"balancePaid",label:"Balance paid",type:"money"}]} totals={[{ label: "Taken in", sum: "price", tone: "good", where: { status: "Booked" } }]} />"#;
+        let why = crate::appcalc::money_in_total_sums_price(bad).unwrap();
+        assert!(why.contains("(r.deposit||0)+(r.balancePaid||0)"), "{why}");
+        let ok = bad.replace(r#"sum: "price""#, r#"sum: "deposit""#);
+        assert_eq!(crate::appcalc::money_in_total_sums_price(&ok), None);
     }
 }

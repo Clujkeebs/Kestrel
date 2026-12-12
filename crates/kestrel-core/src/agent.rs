@@ -4372,6 +4372,30 @@ fn money_in_skips_deposits(store: &crate::realms::RealmStore, source: &str) -> O
 
 /// A card inside a card, or the same title twice ("Owed" over a nested "Owed" box, review 104):
 /// the widget looks unfinished. Refused, with the layout to use.
+/// `dueWithin(today, 14)` and `.length` on what it gives: it answers yes or no for one row's
+/// date, so a list built that way never shows (review 163: "due in 14 days" never appeared).
+fn due_within_misused(source: &str) -> Option<String> {
+    let squashed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    let on_today = squashed.contains("dueWithin(today,") || squashed.contains("dueWithin(today(),");
+    let as_list = source.match_indices("dueWithin(").any(|(at, _)| {
+        // `const due14 = dueWithin(…)` then `due14.length`.
+        let before = source[..at].trim_end();
+        before.ends_with('=')
+            && before[..before.len() - 1]
+                .trim_end()
+                .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .is_some_and(|name| {
+                    !name.is_empty()
+                        && (source.contains(&format!("{name}.length"))
+                            || source.contains(&format!("{name}.map(")))
+                })
+    });
+    (on_today || as_list).then(|| {
+        "Not saved: dueWithin(date, days) answers yes or no for one row's date, so it can't give a list or take today. Filter the rows on each one's own date, e.g. `const due = rows.filter((r) => dueWithin(r.balanceDueDate, 14) && Number(r.owed) > 0)` (use the app's real date and owed fields), then show `due.map(…)` as ItemRows.".to_string()
+    })
+}
+
 fn nested_cards(source: &str) -> Option<String> {
     (source.matches("<WidgetCard").count() > 1).then(|| {
         "Not saved: the widget has a WidgetCard inside another, which shows as a box in a box with its title twice. Use one WidgetCard with one WidgetTitle, at most one Figure for the main number, then FigureRow or ItemRow lines.".to_string()
@@ -5691,6 +5715,103 @@ fn unasked_biweekly(call: &ToolCall, recent_asks: &str) -> Option<String> {
 
 /// "Sam Ortiz booked a portrait session" saved with status Inquiry (review 159): the app's
 /// Owed then skipped Sam's $350. Booked is what they said.
+/// "They paid their $600 deposit back on Oct 2" saved with today as the day it was paid
+/// (review 163: an October deposit counted as December money, "taken in" $3,400 for $2,800).
+fn said_day_saved_as_today(
+    call: &ToolCall,
+    latest_ask: &str,
+    today: chrono::NaiveDate,
+) -> Option<String> {
+    if !matches!(call.name.as_str(), "add_to_app" | "update_app_item") {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase();
+    if ask.contains("today") {
+        return None;
+    }
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    // A past day named right after a payment word: "deposit back on Oct 2", "paid Nov 30".
+    let mut said: Option<chrono::NaiveDate> = None;
+    let words: Vec<(usize, &str)> = ask
+        .split_inclusive(|c: char| !c.is_alphanumeric())
+        .scan(0usize, |at, w| {
+            let start = *at;
+            *at += w.len();
+            Some((start, w.trim_end_matches(|c: char| !c.is_alphanumeric())))
+        })
+        .filter(|(_, w)| !w.is_empty())
+        .collect();
+    for (n, (at, w)) in words.iter().enumerate() {
+        let Some(m) = MONTHS.iter().position(|m| w.starts_with(m) && w.len() <= 9) else {
+            continue;
+        };
+        let Some(day) = words.get(n + 1).and_then(|(_, d)| {
+            d.trim_end_matches(|c: char| c.is_alphabetic())
+                .parse::<u32>()
+                .ok()
+        }) else {
+            continue;
+        };
+        let mut from = at.saturating_sub(60);
+        while !ask.is_char_boundary(from) {
+            from -= 1;
+        }
+        let near = &ask[from..*at];
+        if !["paid", "deposit", "received", "came in", "sent", "payment"]
+            .iter()
+            .any(|p| near.contains(p))
+        {
+            continue;
+        }
+        let mut date =
+            chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), m as u32 + 1, day)?;
+        // Later this year is a day still to come (the shoot); far ahead is last year's
+        // ("paid Dec 20" said in January).
+        if date > today {
+            if (date - today).num_days() <= 180 {
+                continue;
+            }
+            date = chrono::NaiveDate::from_ymd_opt(
+                chrono::Datelike::year(&today) - 1,
+                m as u32 + 1,
+                day,
+            )?;
+        }
+        if date < today {
+            said = Some(date);
+            break;
+        }
+    }
+    let said = said?;
+    let today_s = today.format("%Y-%m-%d").to_string();
+    let i = &call.input;
+    let mut rows: Vec<&serde_json::Map<String, Value>> = Vec::new();
+    for k in ["item", "changes"] {
+        if let Some(r) = i.get(k).and_then(Value::as_object) {
+            rows.push(r);
+        }
+    }
+    if let Some(list) = i.get("items").and_then(Value::as_array) {
+        rows.extend(list.iter().filter_map(Value::as_object));
+    }
+    let stamped = rows.iter().find_map(|r| {
+        r.iter().find_map(|(k, v)| {
+            let l = k.to_lowercase();
+            let stamp = ["paid", "deposit", "received", "collected"]
+                .iter()
+                .any(|w| l.contains(w));
+            (stamp && v.as_str().is_some_and(|t| t.starts_with(&today_s))).then(|| k.clone())
+        })
+    })?;
+    Some(format!(
+        "Not saved: they said it came in on {}, but \"{stamped}\" is set to today ({today_s}). Save {} as that day so it counts in the month it came in. Nothing was changed.",
+        said.format("%b %-d"),
+        said.format("%Y-%m-%d")
+    ))
+}
+
 fn booked_saved_as_inquiry(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) -> Option<String> {
     if !matches!(call.name.as_str(), "add_to_app" | "update_app_item") {
         return None;
@@ -6538,6 +6659,19 @@ fn list_total_mismatch(text: &str) -> Option<(f64, f64)> {
             &line[cut..end]
         } else {
             &line[cut..]
+        };
+        // The list ends with its sentence: "Still owed: $3,150 — Sam $350 and Nguyen $2,800. Due
+        // in 14 days: Sam $350 …" (review 163: "add up to $6,300, not $3,150" on a right total).
+        let body = {
+            let b = body.as_bytes();
+            let end = (0..b.len().saturating_sub(2))
+                .find(|&i| {
+                    (b[i] == b'.' || b[i] == b';')
+                        && b[i + 1] == b' '
+                        && body[i + 2..].starts_with(|c: char| c.is_uppercase())
+                })
+                .unwrap_or(body.len());
+            &body[..end]
         };
         let parts = amounts(body);
         let (Some(&said), true) = (head.last(), parts.len() >= 2) else {
@@ -9330,7 +9464,7 @@ async fn execute(
                 if let Some(why) = money_in_skips_deposits(&store, &source) {
                     return Err(why);
                 }
-                if let Some(why) = nested_cards(&source) {
+                if let Some(why) = nested_cards(&source).or_else(|| due_within_misused(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = recounts_app_total(&store, &source) {
@@ -9538,6 +9672,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::fixed_amount_by_choice(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_total_skips_payments(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
+                .or_else(|| crate::appcalc::money_in_total_sums_price(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
             {
                 return Err(why);
@@ -12180,7 +12315,8 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) = booked_saved_as_inquiry(call, &latest_ask, ctx)
+            if let Some(why) = said_day_saved_as_today(call, &latest_ask, ctx.today())
+                .or_else(|| booked_saved_as_inquiry(call, &latest_ask, ctx))
                 .or_else(|| due_rule_ignored(call, &recent_asks))
             {
                 results.push((call.id.clone(), why, true));
@@ -15963,6 +16099,45 @@ mod tests {
     }
 
     #[test]
+    fn a_day_they_named_is_not_saved_as_today() {
+        // Review 163: "deposit back on Oct 2" saved with depositOn today.
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let ask = "Priya & Leo booked a half-day wedding for $2,400 on Dec 19. They paid their $600 deposit back on Oct 2.";
+        let save = |on: &str| {
+            call(
+                "add_to_app",
+                json!({"app":"Bookings","item":{"client":"Priya & Leo","price":2400,"deposit":600,"depositOn":on,"shootDate":"2026-12-19"}}),
+            )
+        };
+        let why = said_day_saved_as_today(&save("2026-12-12"), ask, today).unwrap();
+        assert!(why.contains("2026-10-02"), "{why}");
+        assert_eq!(
+            said_day_saved_as_today(&save("2026-10-02"), ask, today),
+            None
+        );
+        // A future day (the shoot) or "today" never trips it.
+        let later = "Priya & Leo paid the $1,800 balance for their Dec 19 wedding.";
+        assert_eq!(
+            said_day_saved_as_today(&save("2026-12-12"), later, today),
+            None
+        );
+        let now = "Nguyens paid a $1,000 deposit today for their Jan 9 wedding.";
+        assert_eq!(
+            said_day_saved_as_today(&save("2026-12-12"), now, today),
+            None
+        );
+    }
+
+    #[test]
+    fn due_within_on_today_is_refused() {
+        // Review 163: `const due14 = dueWithin(today, 14)` then `due14.length`: never a list.
+        let bad = r#"const due14 = dueWithin(today, 14); return <>{due14 && due14.length > 0 && <ItemRow title="Balances due" />}</>;"#;
+        assert!(due_within_misused(bad).unwrap().contains("rows.filter"));
+        let ok = r#"const due = rows.filter((r) => dueWithin(r.balanceDueDate, 14) && Number(r.owed) > 0); return <>{due.map((r) => <ItemRow key={r.id} title={r.client} />)}</>;"#;
+        assert_eq!(due_within_misused(ok), None);
+    }
+
+    #[test]
     fn money_this_month_with_no_day_is_refused() {
         // Review 162: every deposit ever paid summed as "Taken in this month".
         let undated = r#"const bookings = useAppData("Bookings", "bookings", []); const totalDeposits = bookings.reduce((sum, r) => sum + Number(r.deposit || 0), 0); const totalPaidBalances = bookings.reduce((sum, r) => sum + Number(r.balancePaid || 0), 0); const takenInThisMonth = totalDeposits + totalPaidBalances; return <Figure value={takenInThisMonth} hint="Taken in this month" />;"#;
@@ -17283,6 +17458,12 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
         )
         .is_none());
         assert!(list_total_mismatch("Owed: $210 (Cleo $110, Ben $50, Dan $50, Eve $80)").is_some());
+        // Review 163: the next sentence's list isn't this total's parts.
+        assert!(list_total_mismatch("Still owed: $3,150 — Sam Ortiz $350, Nguyen $2,800. Due in the next 14 days: Sam Ortiz $350 Dec 14, Nguyen $2,800 Dec 26.").is_none());
+        assert!(list_total_mismatch(
+            "Still owed: $3,000 — Sam Ortiz $350, Nguyen $2,800. Nothing else."
+        )
+        .is_some());
         assert!(list_total_mismatch("Lena Fox — $665 (quote $950, deposit $285 paid)").is_none());
     }
 

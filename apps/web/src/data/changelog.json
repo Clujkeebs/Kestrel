@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Money sent as text is checked, lists inside FigureRow show, undated monthly money in refused"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Owed takes off every payment, balance paid counts on its paid day, app totals read in widgets"
    },
    {
