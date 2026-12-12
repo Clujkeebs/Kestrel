@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "MoneyIn reads a month name; a reply that saved an earlier ask is sent back"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Same money in deposit and paid always refused, list apps keep their Tracker, setup isn't 'ready' with plan widgets or routines missing"
    },
    {

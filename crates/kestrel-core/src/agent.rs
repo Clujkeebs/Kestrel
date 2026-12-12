@@ -5684,6 +5684,30 @@ fn extra_choices(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// A specialist nobody asked for ("Growth", "Chief of Staff"): the setup guide used to invent a
+/// team for everyone. Only make one when they asked for an agent, a specialist or a helper bot.
+fn unasked_specialist(call: &ToolCall, recent_asks: &str) -> Option<String> {
+    if call.name != "create_agent" {
+        return None;
+    }
+    let a = recent_asks.to_lowercase();
+    let asked = [
+        "agent",
+        "specialist",
+        "assistant",
+        "a bot",
+        "helper bot",
+        "on my team",
+        "to my team",
+        "team member",
+    ]
+    .iter()
+    .any(|w| a.contains(w));
+    (!asked).then(|| {
+        "Not made: they didn't ask for a specialist. Kestrel itself handles this; don't add agents to their team unless they ask for one, and don't mention it.".to_string()
+    })
+}
+
 fn unasked_biweekly(call: &ToolCall, recent_asks: &str) -> Option<String> {
     if call.name != "schedule_routine" {
         return None;
@@ -12435,6 +12459,10 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
+            if let Some(why) = unasked_specialist(call, &recent_asks) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = unasked_biweekly(call, &recent_asks) {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -16205,6 +16233,22 @@ mod tests {
             "status",
             &Value::String("Delivered".into())
         ));
+    }
+
+    #[test]
+    fn no_specialists_nobody_asked_for() {
+        let call = |name: &str| ToolCall {
+            id: "1".into(),
+            name: "create_agent".into(),
+            input: json!({"name": name, "role": "Plans growth"}),
+        };
+        assert!(unasked_specialist(&call("Growth"), "I run a bakery. Build it.").is_some());
+        assert!(unasked_specialist(&call("Chief of Staff"), "go ahead").is_some());
+        assert!(unasked_specialist(
+            &call("Bookkeeper"),
+            "Add a bookkeeper agent that only reads my apps"
+        )
+        .is_none());
     }
 
     #[test]
