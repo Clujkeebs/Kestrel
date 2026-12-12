@@ -4287,10 +4287,18 @@ fn fixed_period_text(source: &str) -> Option<String> {
 /// paid Dec 5 for a Dec 12 clean counted as this week's money on Dec 8). Money in is counted on
 /// the day it came in: paidDay(r).
 fn money_in_by_job_day(source: &str) -> Option<String> {
-    if !counts_a_period(source) || source.contains("paidDay(") || source.contains("moneyIn(") {
+    let lower = source.to_lowercase();
+    // "Taken in this month" that never looks at a day at all counts every deposit ever paid
+    // (review 162: $4,000 shown, an October deposit included, for $2,800 in December).
+    let says_period = ["this month", "this week", "thismonth", "thisweek"]
+        .iter()
+        .any(|p| lower.contains(p));
+    if !(counts_a_period(source) || says_period)
+        || source.contains("paidDay(")
+        || source.contains("moneyIn(")
+    {
         return None;
     }
-    let lower = source.to_lowercase();
     let money_in = [
         "taken in",
         "money in",
@@ -9712,9 +9720,16 @@ async fn execute(
                         }
                         // The whole entry when this change touches money or a tick (review 105:
                         // "Paid" ticked on its own later left Leo's $40 balance marked paid).
-                        let touches_paid = row
-                            .values()
-                            .any(|v| v.is_boolean() || v.is_number());
+                        // Money sent as text ("2400", "$1,800") counts too (review 162: a
+                        // $2,400 "balance paid" beside a $600 deposit went through unchecked).
+                        let touches_paid = row.values().any(|v| {
+                            v.is_boolean()
+                                || v.is_number()
+                                || v.as_str().is_some_and(|t| {
+                                    let t = t.trim().trim_start_matches('$').replace(',', "");
+                                    !t.is_empty() && t.parse::<f64>().is_ok()
+                                })
+                        });
                         let judged = if touches_paid { &whole } else { &*row };
                         if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, judged) {
                             return Err(why);
@@ -15948,6 +15963,15 @@ mod tests {
     }
 
     #[test]
+    fn money_this_month_with_no_day_is_refused() {
+        // Review 162: every deposit ever paid summed as "Taken in this month".
+        let undated = r#"const bookings = useAppData("Bookings", "bookings", []); const totalDeposits = bookings.reduce((sum, r) => sum + Number(r.deposit || 0), 0); const totalPaidBalances = bookings.reduce((sum, r) => sum + Number(r.balancePaid || 0), 0); const takenInThisMonth = totalDeposits + totalPaidBalances; return <Figure value={takenInThisMonth} hint="Taken in this month" />;"#;
+        assert!(money_in_by_job_day(undated).unwrap().contains("moneyIn"));
+        let ok = r#"const bookings = useAppData("Bookings", "bookings", []); return <Figure value={moneyIn(bookings, inThisMonth)} hint="Taken in this month" />;"#;
+        assert_eq!(money_in_by_job_day(ok), None);
+    }
+
+    #[test]
     fn a_blank_app_name_finds_its_app_and_fixed_figures_are_refused() {
         // Review 160: 19 saves with `"app": ""` failed; Owed was `<Figure value={123} />`; a
         // $2,400 "paid" on top of a $600 deposit for a $2,400 job hid behind `Math.max(0, …)`.
@@ -16071,6 +16095,36 @@ export default function Bookings() { return <Tracker storageKey="bookings" title
             None
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_balance_written_as_text_is_still_checked() {
+        // Review 162: "balancePaid": "2400" beside a $600 deposit on a $2,400 wedding was saved;
+        // only number values were checked against the price.
+        let (c, _dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        store.save_app("Bookings", "Bookings", "", r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function B() { return <Tracker storageKey="bookings" title="Bookings" itemName="booking" fields={[{key:"client",label:"Client",required:true},{key:"price",label:"Price",type:"money"},{key:"deposit",label:"Deposit",type:"money"},{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"status",label:"Status",type:"select",options:["Inquiry","Booked","Shot","Delivered"]},{key:"balanceOwed",label:"Balance Owed",type:"money",compute:(r)=>Math.max(0, Number(r.price||0) - (r.balancePaid||0) - (r.deposit||0))},{key:"balancePaid",label:"Balance paid",type:"money"},{key:"balancePaidOn",label:"Balance paid on",type:"date"}]} totals={[{label:"Owed",sum:"balanceOwed"}]} />; }"#, "b").unwrap();
+        store
+            .set_app_data(
+                "Bookings",
+                "bookings",
+                Some(r#"[{"id":"p1","client":"Priya & Leo","price":2400,"deposit":600,"depositOn":"2026-10-02","status":"Booked"}]"#),
+            )
+            .unwrap();
+        let mut ev = Rec(Vec::new());
+        let cancel = CancellationToken::new();
+        let today = c.today().format("%Y-%m-%d").to_string();
+        let send = |paid: &str| {
+            call(
+                "update_app_item",
+                json!({"app": "Bookings", "id": "p1", "changes": {"balancePaid": paid, "balancePaidOn": today}}),
+            )
+        };
+        let (out, err) = handle_call(&send("2400"), &c, &cancel, &mut ev).await;
+        assert!(err && out.contains("-$600.00"), "{out}");
+        let (out, err) = handle_call(&send("1800"), &c, &cancel, &mut ev).await;
+        assert!(!err, "{out}");
     }
 
     #[tokio::test]

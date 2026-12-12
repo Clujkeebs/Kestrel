@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Owed takes off every payment, balance paid counts on its paid day, app totals read in widgets"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Overpayment check reads the app's own owed sum without its zero floor"
    },
    {

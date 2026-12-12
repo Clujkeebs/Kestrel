@@ -619,12 +619,32 @@ export function Figure({
 }
 
 /** One line of figures under the main number: label left, amount right. */
-export function FigureRow({ label, value, tone }: { label: ReactNode; value: ReactNode; tone?: "good" | "bad" | "mute" }) {
+export function FigureRow({
+  label,
+  value,
+  tone,
+  children,
+}: {
+  label: ReactNode;
+  value?: ReactNode;
+  tone?: "good" | "bad" | "mute";
+  children?: ReactNode;
+}) {
   const color = tone === "bad" ? "text-danger" : tone === "good" ? "text-ok" : tone === "mute" ? "text-mute" : "text-ink";
-  return (
+  const line = (
     <div className="flex items-baseline justify-between gap-3 border-t border-line/60 py-1.5 text-[12.5px] first:border-t-0">
       <span className="truncate text-mute">{label}</span>
-      <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value)}</span>
+      {value !== undefined && value !== "" && <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value)}</span>}
+    </div>
+  );
+  // Rows put inside it are a list under its label: shown, not dropped (review 162: "Due in 14
+  // days" was an empty heading with Sam and the Nguyens inside it).
+  const list = Array.isArray(children) ? children.filter((c) => c !== null && c !== undefined && c !== false) : children;
+  if (list === undefined || list === null || list === false || (Array.isArray(list) && list.length === 0)) return line;
+  return (
+    <div className="border-t border-line/60 first:border-t-0">
+      {line}
+      <div className="pl-2">{list}</div>
     </div>
   );
 }
