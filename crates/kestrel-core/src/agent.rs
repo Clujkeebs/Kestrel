@@ -5783,6 +5783,114 @@ fn extra_choices(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// "Balance due 14 days before the wedding": how many days before.
+fn due_lead_days(asks: &str) -> Option<i64> {
+    let a = asks.to_lowercase();
+    for (at, _) in a.match_indices(" before") {
+        let head = &a[..at];
+        let mut from = head.len().saturating_sub(70);
+        while !head.is_char_boundary(from) {
+            from -= 1;
+        }
+        let near = &head[from..];
+        if !near.contains("due") && !near.contains("balance") && !near.contains("rest") {
+            continue;
+        }
+        let tail = near.trim_end();
+        let n = if let Some(t) = tail
+            .strip_suffix("days")
+            .or_else(|| tail.strip_suffix("day"))
+        {
+            t.trim_end()
+                .rsplit(|c: char| !c.is_ascii_digit())
+                .next()
+                .and_then(|d| d.parse::<i64>().ok())
+        } else if tail.ends_with("a week") || tail.ends_with("one week") {
+            Some(7)
+        } else if tail.ends_with("two weeks") || tail.ends_with("2 weeks") {
+            Some(14)
+        } else if tail.ends_with("a month") || tail.ends_with("30 days") {
+            Some(30)
+        } else {
+            None
+        };
+        if let Some(n) = n.filter(|n| *n > 0 && *n <= 120) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// An entry saved with its event day but no balance-due day, when they gave the rule (review 168:
+/// "balance due 14 days before", the Nguyens' Jan 9 wedding never got Dec 26, so every 14-day
+/// list missed them).
+fn due_day_left_blank(
+    call: &ToolCall,
+    all_asks: &str,
+    store: &crate::realms::RealmStore,
+) -> Option<String> {
+    if call.name != "add_to_app" {
+        return None;
+    }
+    let lead = due_lead_days(all_asks)?;
+    let name = s(&call.input, "app");
+    let app = store
+        .apps()
+        .ok()?
+        .into_iter()
+        .find(|a| a.name.eq_ignore_ascii_case(name))?;
+    let keys: Vec<String> = app_field_keys(&app.source)
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let due = keys.iter().find(|k| {
+        let l = k.to_lowercase();
+        l.contains("due") && !l.contains("amount") && !l.contains("owed")
+    })?;
+    let event = keys.iter().find(|k| {
+        let l = k.to_lowercase();
+        [
+            "shoot", "event", "wedding", "session", "party", "pickup", "start",
+        ]
+        .iter()
+        .any(|w| l.contains(w))
+            && !l.contains("due")
+            && !l.contains("paid")
+            && !l.contains("deposit")
+    })?;
+    let mut rows: Vec<&serde_json::Map<String, Value>> = Vec::new();
+    if let Some(r) = call.input.get("item").and_then(Value::as_object) {
+        rows.push(r);
+    }
+    if let Some(list) = call.input.get("items").and_then(Value::as_array) {
+        rows.extend(list.iter().filter_map(Value::as_object));
+    }
+    rows.into_iter().find_map(|r| {
+        let day = r.get(event)?.as_str()?;
+        let day = chrono::NaiveDate::parse_from_str(day.get(..10)?, "%Y-%m-%d").ok()?;
+        let set = r
+            .get(due)
+            .and_then(Value::as_str)
+            .is_some_and(|v| !v.trim().is_empty());
+        if set {
+            return None;
+        }
+        let owes = r.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            (k.contains("price") || k.contains("total")) && v.as_f64().is_some_and(|n| n > 0.0)
+        });
+        if !owes {
+            return None;
+        }
+        let when = day - chrono::Duration::days(lead);
+        Some(format!(
+            "Not saved: they said the balance is due {lead} days before, so this entry needs {due}: \"{}\" ({event} {} minus {lead} days). Add it and save again.",
+            when.format("%Y-%m-%d"),
+            day.format("%Y-%m-%d")
+        ))
+    })
+}
+
 /// An inquiry or quote saved with money already paid (review 168: the Halls only asked about a
 /// wedding and got a $1,000 deposit dated today, counted as December money).
 fn inquiry_with_money(call: &ToolCall) -> Option<String> {
@@ -12738,8 +12846,13 @@ pub async fn run(
                 results.push((call.id.clone(), why, true));
                 continue;
             }
-            if let Some(why) =
-                unasked_specialist(call, &recent_asks).or_else(|| inquiry_with_money(call))
+            if let Some(why) = unasked_specialist(call, &recent_asks)
+                .or_else(|| inquiry_with_money(call))
+                .or_else(|| {
+                    ctx.memory
+                        .as_ref()
+                        .and_then(|(store, _)| due_day_left_blank(call, &all_asks, store))
+                })
             {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -16589,6 +16702,45 @@ mod tests {
         assert!(!earlier_left_unfinished(&fine));
         let two = vec![m(Role::User, "one"), m(Role::User, "two")];
         assert!(earlier_left_unfinished(&two));
+    }
+
+    #[test]
+    fn the_balance_due_rule_is_read() {
+        assert_eq!(
+            due_lead_days("Weddings: 25% deposit, balance due 14 days before the wedding."),
+            Some(14)
+        );
+        assert_eq!(
+            due_lead_days("the rest is due a week before the party"),
+            Some(7)
+        );
+        assert_eq!(due_lead_days("I shoot weddings before noon"), None);
+        let (c, _dir) = ctx(Autonomy::Autopilot);
+        let (store, _) = c.memory.clone().unwrap();
+        let src = r#"import { Tracker } from "@kestrel/widget-sdk";
+export default function B() { return <Tracker storageKey="bookings" title="Bookings" itemName="booking" fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"balanceDueDate",label:"Balance due",type:"date"}]} />; }"#;
+        store
+            .save_app("Bookings", "Bookings", "", src, "b")
+            .unwrap();
+        let add = |item: Value| ToolCall {
+            id: "1".into(),
+            name: "add_to_app".into(),
+            input: json!({"app": "Bookings", "item": item}),
+        };
+        let rule = "balance due 14 days before the wedding";
+        let why = due_day_left_blank(
+            &add(json!({"client": "Nguyens", "price": 3800, "shootDate": "2027-01-09"})),
+            rule,
+            &store,
+        )
+        .unwrap();
+        assert!(why.contains("2026-12-26"), "{why}");
+        assert!(due_day_left_blank(
+            &add(json!({"client": "Nguyens", "price": 3800, "shootDate": "2027-01-09", "balanceDueDate": "2026-12-26"})),
+            rule,
+            &store,
+        )
+        .is_none());
     }
 
     #[test]
