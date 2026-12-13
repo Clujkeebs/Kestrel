@@ -6227,6 +6227,25 @@ fn booked_saved_as_inquiry(call: &ToolCall, latest_ask: &str, ctx: &AgentCtx) ->
                 .flatten(),
         )
         .collect();
+    // A new entry with no status at all takes the list's first choice, often "Inquiry" (review
+    // 169: "Sam booked a portrait" was saved with no status and showed as an Inquiry owing $0).
+    if call.name == "add_to_app" {
+        let (status_key, first) = crate::appcalc::select_options(&app.source)
+            .into_iter()
+            .find(|(_, opts)| opts.iter().any(|o| o.eq_ignore_ascii_case(&booked)))
+            .map(|(k, opts)| (k, opts.first().cloned().unwrap_or_default()))?;
+        if !first.eq_ignore_ascii_case(&booked)
+            && rows.iter().filter_map(|r| r.as_object()).any(|o| {
+                o.get(&status_key)
+                    .and_then(Value::as_str)
+                    .is_none_or(|v| v.trim().is_empty())
+            })
+        {
+            return Some(format!(
+                "Not saved: they said it's booked, but the entry has no {status_key}, so it would show as \"{first}\". Save it again with {status_key}: \"{booked}\"."
+            ));
+        }
+    }
     let wrong = rows
         .iter()
         .filter_map(|r| r.as_object())
@@ -17082,6 +17101,12 @@ export default function Bookings() { return <Tracker storageKey="bookings" title
             json!({"app":"Bookings","item":{"client":"Sam Ortiz","price":350,"status":"Booked","shootDate":"2026-12-14"}}),
         );
         assert_eq!(booked_saved_as_inquiry(&booked, ask, &c), None);
+        let no_status = call(
+            "add_to_app",
+            json!({"app":"Bookings","item":{"client":"Sam Ortiz","price":350,"shootDate":"2026-12-14"}}),
+        );
+        let why = booked_saved_as_inquiry(&no_status, ask, &c).unwrap();
+        assert!(why.contains("\"Inquiry\""), "{why}");
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(booked_saved_as_inquiry(&inquiry, halls, &c), None);
 

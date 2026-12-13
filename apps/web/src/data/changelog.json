@@ -1,5 +1,15 @@
 [
  {
+  "date": "2026-12-13",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Owed ignores the stage, due lists need a due day, no collect to-do for an expense"
+   }
+  ]
+ },
+ {
   "date": "2026-12-12",
   "changes": [
    {
