@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Widgets print money formatted; balance routines skip $0 entries and date by when it's due"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Blank app names find their app from the changes; no widget claimed that wasn't built; paid-off rows say paid in full"
    },
    {

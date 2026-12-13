@@ -3696,6 +3696,40 @@ fn due_within_on_money(source: &str) -> Option<String> {
     })
 }
 
+/// `money(bookings.filter(...))` hands a list of rows to `money()` and shows "—" (review 171):
+/// the amounts have to be added up first.
+fn money_of_rows(source: &str) -> Option<String> {
+    source.match_indices("money(").find_map(|(at, _)| {
+        if at > 0 && source[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.') {
+            return None;
+        }
+        let rest = &source[at + "money(".len()..];
+        let mut depth = 1;
+        let mut end = None;
+        for (i, c) in rest.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let arg = &rest[..end?];
+        let list = arg.contains(".filter(") || arg.contains(".map(");
+        let summed = [".reduce(", "moneyIn(", "moneyOut(", "sum(", ".length"]
+            .iter()
+            .any(|w| arg.contains(w));
+        (list && !summed).then(|| {
+            format!("Not saved: money({}) gets a list of rows, not a number, so it shows \"—\". Add the amounts up first, e.g. money(rows.filter(...).reduce((a, r) => a + Number(r.amount || 0), 0)), or use moneyIn(rows, \"month\") / moneyOut(rows, \"month\").", arg.trim().chars().take(80).collect::<String>())
+        })
+    })
+}
+
 /// `$${r.balanceOwed}` prints "$2800" (review 170): money in a widget goes through `money()`.
 fn raw_dollar_amount(source: &str) -> Option<String> {
     source.match_indices("$${").find_map(|(at, _)| {
@@ -6429,6 +6463,22 @@ fn says_it_saved(text: &str) -> bool {
                 || near.trim_end().ends_with(" be"))
         })
     })
+}
+
+/// Dollar amounts in their message ("$1,800") that nothing written this reply contains.
+fn amounts_unwritten(latest_ask: &str, written: &str) -> bool {
+    let amounts: Vec<String> = latest_ask
+        .match_indices('$')
+        .filter_map(|(at, _)| {
+            let n: String = latest_ask[at + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == ',')
+                .filter(char::is_ascii_digit)
+                .collect();
+            (!n.is_empty()).then_some(n)
+        })
+        .collect();
+    !amounts.is_empty() && amounts.iter().any(|n| !written.contains(n.as_str()))
 }
 
 /// The names in their last message ("The Halls", "Lightroom") when none of them is in anything
@@ -10064,7 +10114,8 @@ async fn execute(
                     .or_else(|| owed_by_period(&source))
                     .or_else(|| owed_by_stage(&source))
                     .or_else(|| due_within_on_money(&source))
-                    .or_else(|| raw_dollar_amount(&source)) {
+                    .or_else(|| raw_dollar_amount(&source))
+                    .or_else(|| money_of_rows(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
@@ -10283,6 +10334,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_skips_deposit(s(i, "source")))
                 .or_else(|| crate::appcalc::no_status_field(s(i, "source")))
+                .or_else(|| crate::appcalc::total_filtered_wrongly(s(i, "source")))
                 .or_else(|| crate::appcalc::owed_zero_when_unpaid(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_sums_price(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
@@ -12070,6 +12122,7 @@ pub async fn run(
     let mut task_checked = false;
     let mut ask_save_checked = false;
     let mut latest_checked = false;
+    let mut note_unsaved = false;
     let mut build_checked = false;
     let mut claim_checked = false;
     let mut value_checked = false;
@@ -12558,6 +12611,37 @@ pub async fn run(
             // a wedding" got the lens, and the Halls were never saved).
             // Also when nothing was saved but the reply says it was (review 166: "Both added. The
             // 50mm lens…" answered the message before, and the Halls were never saved).
+            // Sent back once (or out of steps) and the reply still says a name from their last
+            // message was saved when nothing holds it (review 171: "Added The Halls (Inquiry…)"
+            // with nothing written): tell them the truth under the reply.
+            if (latest_checked || step + 1 >= max_steps)
+                && !ctx.unattended
+                && !note_unsaved
+                && says_it_saved(&turn.text)
+            {
+                if let Some(missed) = latest_ask_missed(&latest_ask, &written) {
+                    let held_all = ctx
+                        .memory
+                        .as_ref()
+                        .map(|(store, _)| {
+                            store
+                                .apps()
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|a| store.app_data(&a.name).ok())
+                                .flat_map(|d| d.into_values())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default();
+                    if latest_ask_missed(&latest_ask, &held_all).is_some() {
+                        note_unsaved = true;
+                        let note = format!("\n\n_Not saved: nothing for {missed} was written to your apps. Say it again and Kestrel will save it._");
+                        events.text(&note);
+                        text.push_str(&note);
+                    }
+                }
+            }
             if !latest_checked && !ctx.unattended && step + 1 < max_steps {
                 // Nothing saved and no claim either ("Noted. No action needed", review 167: the
                 // Halls' inquiry was never saved): checked against everything their apps hold,
@@ -12580,7 +12664,10 @@ pub async fn run(
                 // "Priya & Leo just paid their $1,800 balance" and a reply saying it's done with
                 // nothing written (review 168): the names were already saved, so the check below
                 // can't see it.
-                let payment_unsaved = wrote_apps.is_empty()
+                // Or something was written but not the amount: "just paid their $1,800 balance"
+                // saved as `status: "Shot"` (review 171).
+                let payment_unsaved = (wrote_apps.is_empty()
+                    || amounts_unwritten(&latest_ask, &written))
                     && !only_asks(&latest_ask)
                     && latest_ask.contains('$')
                     && {
@@ -16929,6 +17016,19 @@ mod tests {
         assert!(!says_it_saved("Nothing was saved yet. Want me to add it?"));
         assert!(!says_it_saved("That hasn't been added yet."));
         assert!(says_it_saved("Lens — €449 — “Sony” added."));
+        // Review 171: "$1,800 balance" saved as a status change only.
+        assert!(super::amounts_unwritten(
+            "Priya & Leo just paid their $1,800 balance.",
+            r#"{"app":"Bookings","id":"p1","changes":{"status":"Shot"}}"#
+        ));
+        assert!(!super::amounts_unwritten(
+            "Priya & Leo just paid their $1,800 balance.",
+            r#"{"app":"Bookings","id":"p1","changes":{"balancePaid":1800,"balancePaidOn":"2026-12-12"}}"#
+        ));
+        assert!(!super::amounts_unwritten(
+            "The Halls asked about a wedding.",
+            ""
+        ));
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
     }
@@ -17006,6 +17106,17 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
         // Review 170: the late widget printed "$2800".
         assert!(super::raw_dollar_amount("<span>{`$${r.balanceOwed}`}</span>").is_some());
         assert!(super::raw_dollar_amount("<span>{money(r.balanceOwed)}</span>").is_none());
+        // Review 171: rows handed to money().
+        assert!(super::money_of_rows(
+            r#"const takenIn = money(bookings.filter((r) => r.status === "Shot"));"#
+        )
+        .is_some());
+        assert!(super::money_of_rows(
+            "money(rows.filter((r) => r.x).reduce((a, r) => a + Number(r.amount || 0), 0))"
+        )
+        .is_none());
+        assert!(super::money_of_rows("money(moneyIn(bookings, \"month\"))").is_none());
+        assert!(super::money_of_rows("money(r.owed)").is_none());
         let routine = |target: &str| ToolCall {
             id: "1".into(),
             name: "schedule_routine".into(),

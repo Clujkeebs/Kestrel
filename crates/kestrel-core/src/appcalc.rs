@@ -2780,6 +2780,33 @@ pub fn no_status_field(source: &str) -> Option<String> {
     })
 }
 
+/// A Spent total narrowed to some categories (review 171: "Spent this month" summed only
+/// Subscriptions/Materials/Software, so $472 of gear and travel showed $0.00), or an Owed total
+/// that counts one status only (`where:{status:"Booked"}` left a "Shot" job's $1,800 out).
+pub fn total_filtered_wrongly(source: &str) -> Option<String> {
+    for t in objects_after(source, "totals") {
+        let label = quoted_after(&t, "label").unwrap_or_default().to_lowercase();
+        let Some(at) = t.find("where") else { continue };
+        let filter = t[at..].to_lowercase();
+        let spent = ["spent", "expense", "cost", "outgo"]
+            .iter()
+            .any(|w| label.contains(w));
+        if spent && filter.contains("categor") {
+            return Some(format!(
+                "Not saved: the \"{}\" total only counts some categories, so their other spending reads $0. A spent total counts every expense: drop the category filter from its where (keep a date filter such as inThisMonth). Keep every other field as it was.",
+                quoted_after(&t, "label").unwrap_or_default()
+            ));
+        }
+        if is_owed_key(&label) && filter.contains("status") {
+            return Some(format!(
+                "Not saved: the \"{}\" total only counts some statuses, so a finished job that still owes money drops out. Remove the status filter from that total and have the owed field's compute return 0 when status is Inquiry, Quote or Cancelled instead. Keep every other field as it was.",
+                quoted_after(&t, "label").unwrap_or_default()
+            ));
+        }
+    }
+    None
+}
+
 /// An Owed that says $0 for a booked job nobody has paid anything on (review 167:
 /// `r.amountPaid !== "" ? r.price - r.deposit - r.amountPaid : 0`, so Sam's $350 owed $0).
 pub fn owed_zero_when_unpaid(source: &str) -> Option<String> {
@@ -5306,5 +5333,22 @@ mod fee_rule_tests {
             "Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.amountPaid||0))",
         );
         assert!(owed_zero_when_unpaid(&good).is_none());
+    }
+}
+
+#[cfg(test)]
+mod total_filter_tests {
+    use super::total_filtered_wrongly;
+
+    #[test]
+    fn spent_by_category_and_owed_by_status_are_refused() {
+        // Review 171.
+        let spent = r#"<Tracker fields={[{key:"amount",label:"Amount",type:"money"}]} totals={[{label:"Spent this month",sum:"amount",where:{category:["Subscriptions","Materials","Software"]}}]} />"#;
+        assert!(total_filtered_wrongly(spent).is_some());
+        let owed =
+            r#"<Tracker totals={[{label:"Owed",sum:"balanceDue",where:{status:"Booked"}}]} />"#;
+        assert!(total_filtered_wrongly(owed).is_some());
+        let fine = r#"<Tracker totals={[{label:"Spent this month",sum:"amount",where:{date:{inThisMonth:true}}},{label:"Owed",sum:"balanceDue"}]} />"#;
+        assert!(total_filtered_wrongly(fine).is_none());
     }
 }

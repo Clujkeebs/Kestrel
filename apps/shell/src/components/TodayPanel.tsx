@@ -453,7 +453,10 @@ export function TodayPanel() {
             </button>
           </div>
           {host && (
-            <div className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none]" aria-label="Quick asks">
+            <div
+              className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)]"
+              aria-label="Quick asks"
+            >
               {QUICK_ASKS.map((q) => (
                 <button
                   key={q.label}
