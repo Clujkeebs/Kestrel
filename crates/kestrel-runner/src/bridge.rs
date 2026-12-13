@@ -721,6 +721,9 @@ impl Bridge {
                     200,
                     json!({
                         "version": env!("CARGO_PKG_VERSION"),
+                        // The git commit this server was built from (Railway passes it to the build),
+                        // so a deploy check can tell a stale server from the one just pushed.
+                        "commit": option_env!("KESTREL_COMMIT").unwrap_or(""),
                         "signup": n == 0 || self.accounts.open_signup,
                         "firstAccount": n == 0 && std::env::var("KESTREL_OWNER").map(|v| v.trim().is_empty()).unwrap_or(true),
                         // The homepage (terms and privacy live there), if this server has one.

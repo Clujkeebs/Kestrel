@@ -19,6 +19,9 @@ COPY crates ./crates
 COPY apps/shell/src/assets/fonts ./apps/shell/src/assets/fonts
 COPY --from=shell /src/apps/shell/dist ./apps/shell/dist
 # The desktop host isn't needed on a server: drop it from the workspace for this build.
+# Railway passes the commit being built; /v1/server reports it so deploy checks catch a stale server.
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV KESTREL_COMMIT=$RAILWAY_GIT_COMMIT_SHA
 RUN sed -i 's#, "apps/shell/src-tauri"##' Cargo.toml && cargo build --release -p kestrel-runner
 
 # 3. The server computer.

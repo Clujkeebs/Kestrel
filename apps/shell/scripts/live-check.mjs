@@ -8,6 +8,16 @@ const shot = (p, n) => p.screenshot({ path: `/tmp/kestrel-live-live-${n}.png` })
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 writeFileSync("/tmp/kestrel-live-prices.txt", "Sam's Cards price list\nPokemon singles $2-$40\nSealed booster boxes $140\nSell on eBay and Whatnot, ship Mon/Wed/Fri\n");
 
+// A stale server passes every step while testing old code (Railway once followed the wrong branch for
+// a day): refuse to run unless the server was built from the commit we expect.
+if (process.env.KESTREL_EXPECT_COMMIT) {
+  const info = await (await fetch(URL.replace(/\/$/, "") + "/v1/server")).json();
+  if (!String(info.commit || "").startsWith(process.env.KESTREL_EXPECT_COMMIT)) {
+    console.log("FAIL stale server: running " + (info.commit || "an unknown commit") + ", expected " + process.env.KESTREL_EXPECT_COMMIT);
+    process.exit(1);
+  }
+  log("PASS server runs " + process.env.KESTREL_EXPECT_COMMIT);
+}
 const b = await chromium.launch();
 const ctx = await b.newContext({ ...devices["iPad Pro 11 landscape"] });
 const p = await ctx.newPage();
