@@ -6138,6 +6138,66 @@ fn collect_from_expense(call: &ToolCall, latest_ask: &str) -> Option<String> {
     })
 }
 
+/// "Collect $1800 from Priya & Leo" right after they said Priya & Leo paid that $1,800
+/// (review 175): the money is in, so there is nothing left to collect.
+fn collect_just_paid(call: &ToolCall, latest_ask: &str) -> Option<String> {
+    if call.name != "add_task" {
+        return None;
+    }
+    let title = s(&call.input, "title").to_lowercase().replace(',', "");
+    if !title.starts_with("collect") && !title.contains("chase") {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase().replace(',', "");
+    let paid = [
+        "paid",
+        "sent",
+        "received",
+        "came in",
+        "got their",
+        "got the",
+    ]
+    .iter()
+    .any(|w| ask.contains(w));
+    let still_owing = [
+        "still owe",
+        "owes",
+        "remaining",
+        "left to pay",
+        "will pay",
+        "going to pay",
+        "hasn't paid",
+        "haven't paid",
+        "not paid",
+        "didn't pay",
+        "unpaid",
+    ]
+    .iter()
+    .any(|w| ask.contains(w));
+    if !paid || still_owing {
+        return None;
+    }
+    let amount = title
+        .split_whitespace()
+        .find(|w| w.starts_with('$'))?
+        .trim_end_matches(".00")
+        .to_string();
+    let name = title.split(" from ").nth(1)?;
+    let first = name
+        .split(|c: char| !c.is_alphanumeric())
+        .find(|w| w.len() > 1)?;
+    let said_amount = ask
+        .split(|c: char| c.is_whitespace() || c == '(' || c == ')')
+        .any(|w| {
+            w.trim_end_matches(['.', '!', ';', ':'])
+                .trim_end_matches(".00")
+                == amount
+        });
+    (said_amount && ask.contains(first)).then(|| {
+        format!("Not added: they just said {name} paid {amount}, so there is nothing to collect. Record the payment on their entry instead.")
+    })
+}
+
 /// An inquiry or quote saved with money already paid (review 168: the Halls only asked about a
 /// wedding and got a $1,000 deposit dated today, counted as December money).
 fn inquiry_with_money(call: &ToolCall) -> Option<String> {
@@ -13281,6 +13341,7 @@ pub async fn run(
                 .or_else(|| inquiry_with_money(call))
                 .or_else(|| due_rule_has_no_field(call, &all_asks))
                 .or_else(|| collect_from_expense(call, &latest_ask))
+                .or_else(|| collect_just_paid(call, &latest_ask))
                 .or_else(|| {
                     ctx.memory
                         .as_ref()
@@ -17327,6 +17388,21 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
         assert!(collect_from_expense(
             &task("Collect $350 from Sam"),
             "Sam booked a portrait for $350, he owes it on the day."
+        )
+        .is_none());
+        assert!(collect_just_paid(
+            &task("Collect $1800 from Priya & Leo"),
+            "Priya & Leo paid the $1,800 balance today by Zelle."
+        )
+        .is_some());
+        assert!(collect_just_paid(
+            &task("Collect $1300 from Priya & Leo"),
+            "Priya & Leo paid $500 today, they still owe $1,300."
+        )
+        .is_none());
+        assert!(collect_just_paid(
+            &task("Collect $1800 from Dana"),
+            "Priya & Leo paid the $1,800 balance today."
         )
         .is_none());
     }

@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Refuse the same date field twice and non-dates in date fields; check app source as saved"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Note unsaved amounts from a two-item message; refuse an Owed widget that drops overdue balances and slug titles"
    },
    {
