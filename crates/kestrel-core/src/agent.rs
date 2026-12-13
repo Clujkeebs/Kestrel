@@ -3640,6 +3640,43 @@ fn owed_by_period(source: &str) -> Option<String> {
     })
 }
 
+/// Owed that drops a client once the work is shot or delivered (review 169: `status !==
+/// "Delivered" && status !== "Shot"`): what's owed depends on what's been paid, not the stage.
+fn owed_by_stage(source: &str) -> Option<String> {
+    let flat: String = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.split(';').find_map(|stmt| {
+        let l = stmt.to_lowercase();
+        let owed = l.contains("owed") || l.contains("owing") || l.contains("balance") || l.contains("unpaid");
+        let stage = ["\"delivered\"", "\"shot\"", "\"done\"", "\"completed\"", "'delivered'", "'shot'", "'done'", "'completed'"]
+            .iter()
+            .any(|w| l.contains(w));
+        (owed && stage && l.contains("status")).then(|| {
+            "Not saved: the Owed figure leaves out rows by their stage (Shot, Delivered, Done), so a client who still owes drops out once the work is finished. Owed counts every row whose balance is above 0 (leave out only Cancelled, Inquiry and Quote).".to_string()
+        })
+    })
+}
+
+/// `dueWithin(r.balanceDue, 14)`: a dollar amount where a day belongs (review 169: the 14-day
+/// list could never show anyone).
+fn due_within_on_money(source: &str) -> Option<String> {
+    source.match_indices("dueWithin(").find_map(|(at, _)| {
+        let rest = &source[at + "dueWithin(".len()..];
+        let arg = rest[..rest.find([',', ')'])?].trim();
+        let key = arg.rsplit('.').next()?.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        let l = key.to_lowercase();
+        let dayish = ["date", "day", "on", "by", "when", "at"]
+            .iter()
+            .any(|w| l.ends_with(w))
+            || l.contains("date");
+        let moneyish = ["owed", "balance", "amount", "due", "price", "total", "paid"]
+            .iter()
+            .any(|w| l.contains(w));
+        (moneyish && !dayish).then(|| {
+            format!("Not saved: dueWithin({arg}, …) needs a date, but {key} is an amount. Use the entry's balance-due date field (add one to the app if it has none, worked out from their rule), e.g. dueWithin(r.balanceDueDate, 14) && Number(r.{key}) > 0.")
+        })
+    })
+}
+
 fn unfilled_placeholder(source: &str) -> Option<String> {
     let mut in_tick = false;
     let b: Vec<char> = source.chars().collect();
@@ -5888,6 +5925,63 @@ fn due_day_left_blank(
             when.format("%Y-%m-%d"),
             day.format("%Y-%m-%d")
         ))
+    })
+}
+
+/// They gave a balance-due rule but the app has no field for that day (review 169: no
+/// balance-due date anywhere, so nothing could ever be "due in the next 14 days").
+fn due_rule_has_no_field(call: &ToolCall, all_asks: &str) -> Option<String> {
+    if call.name != "create_app" {
+        return None;
+    }
+    let lead = due_lead_days(all_asks)?;
+    let src = s(&call.input, "source");
+    let keys = app_field_keys(src);
+    let priced = keys.iter().any(|(k, l)| {
+        let t = format!("{k} {l}").to_lowercase();
+        t.contains("price") || t.contains("total")
+    });
+    let event = keys.iter().any(|(k, _)| {
+        let l = k.to_lowercase();
+        ["shoot", "event", "wedding", "session", "party", "pickup"]
+            .iter()
+            .any(|w| l.contains(w))
+    });
+    let due_day = keys.iter().any(|(k, l)| {
+        let t = format!("{k} {l}").to_lowercase();
+        t.contains("due")
+            && (t.contains("date") || t.contains("day") || t.contains(" on") || t.contains("by"))
+    });
+    (priced && event && !due_day).then(|| {
+        format!("Not saved: they said the balance is due {lead} days before, but the app has no field for that day. Add a date field balanceDueDate (\"Balance due\") filled in on each entry as the event day minus {lead} days, keep every other field, and save again.")
+    })
+}
+
+/// "Collect $449 from 50mm lens": a to-do to collect money from something they bought.
+fn collect_from_expense(call: &ToolCall, latest_ask: &str) -> Option<String> {
+    if call.name != "add_task" {
+        return None;
+    }
+    let title = s(&call.input, "title").to_lowercase();
+    if !title.starts_with("collect") && !title.contains("chase") {
+        return None;
+    }
+    let ask = latest_ask.to_lowercase();
+    let bought = [
+        "bought",
+        "spent",
+        "paid for",
+        "purchased",
+        "subscription",
+        "ordered",
+    ]
+    .iter()
+    .any(|w| ask.contains(w));
+    let owed_to_them = ["owes", "owe me", "pay me", "invoice", "balance", "deposit"]
+        .iter()
+        .any(|w| ask.contains(w));
+    (bought && !owed_to_them).then(|| {
+        "Not added: that's money they spent, not money anyone owes them, so there's nothing to collect. Save it as a cost only.".to_string()
     })
 }
 
@@ -9886,7 +9980,9 @@ async fn execute(
                 }
                 if let Some(why) = fixed_period_text(&source)
                     .or_else(|| unfilled_placeholder(&source))
-                    .or_else(|| owed_by_period(&source)) {
+                    .or_else(|| owed_by_period(&source))
+                    .or_else(|| owed_by_stage(&source))
+                    .or_else(|| due_within_on_money(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
@@ -12848,6 +12944,8 @@ pub async fn run(
             }
             if let Some(why) = unasked_specialist(call, &recent_asks)
                 .or_else(|| inquiry_with_money(call))
+                .or_else(|| due_rule_has_no_field(call, &all_asks))
+                .or_else(|| collect_from_expense(call, &latest_ask))
                 .or_else(|| {
                     ctx.memory
                         .as_ref()
@@ -16739,6 +16837,42 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             &add(json!({"client": "Nguyens", "price": 3800, "shootDate": "2027-01-09", "balanceDueDate": "2026-12-26"})),
             rule,
             &store,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn review_169_owed_and_due_lists() {
+        let stage = r#"const owed = bookingsRows.filter(r => r.status !== "Delivered" && r.status !== "Shot").reduce((sum, r) => sum + (Number(r.balanceDue) || 0), 0);"#;
+        assert!(owed_by_stage(stage).is_some());
+        let ok = r#"const owed = rows.filter(r => r.status !== "Cancelled" && r.status !== "Inquiry").reduce((s, r) => s + Number(r.owed || 0), 0);"#;
+        assert!(owed_by_stage(ok).is_none());
+        assert!(due_within_on_money("rows.filter(r => dueWithin(r.balanceDue, 14))").is_some());
+        assert!(due_within_on_money("rows.filter(r => dueWithin(r.balanceDueDate, 14))").is_none());
+        assert!(due_within_on_money("rows.filter(r => dueWithin(r.paidOn, 7))").is_none());
+        let app = |src: &str| ToolCall {
+            id: "1".into(),
+            name: "create_app".into(),
+            input: json!({"name": "Bookings", "source": src}),
+        };
+        let rule = "balance due 14 days before the wedding";
+        let no_field = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"shootDate",label:"Shoot date",type:"date"}]}"#;
+        assert!(due_rule_has_no_field(&app(no_field), rule).is_some());
+        let with = r#"<Tracker fields={[{key:"client",label:"Client"},{key:"price",label:"Price",type:"money"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"balanceDueDate",label:"Balance due",type:"date"}]}"#;
+        assert!(due_rule_has_no_field(&app(with), rule).is_none());
+        let task = |t: &str| ToolCall {
+            id: "1".into(),
+            name: "add_task".into(),
+            input: json!({"title": t}),
+        };
+        assert!(collect_from_expense(
+            &task("Collect $449 from 50mm lens"),
+            "Bought a 50mm lens from B&H on Dec 8 for $449."
+        )
+        .is_some());
+        assert!(collect_from_expense(
+            &task("Collect $350 from Sam"),
+            "Sam booked a portrait for $350, he owes it on the day."
         )
         .is_none());
     }

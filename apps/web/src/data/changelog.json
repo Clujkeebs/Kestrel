@@ -3,6 +3,11 @@
   "date": "2026-12-12",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "A booking saved without the balance-due day their rule gives is refused with the day"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "The unsaved-payment and unsaved-name checks stay out of setup and empty accounts"
