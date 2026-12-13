@@ -5045,6 +5045,48 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
     None
 }
 
+/// Widget shapes that read wrong on the desktop. The reason to send back, or None.
+/// - Titles with the space's slug ("home: Owed", review 174): the desktop already shows the
+///   space; the slug just reads as a code word.
+/// - An "Owed" box whose total only counts balances due in the next N days (review 174: $3,150
+///   shown while $4,950 was owed, because an overdue $1,800 had dropped out).
+fn widget_shape_problem(source: &str) -> Option<String> {
+    if source.contains("{realm.slug}") || source.contains("${realm.slug}") {
+        return Some("Not saved: the widget puts the space's short name in its titles (\"home: Owed\"), which reads as a code word on their desktop. Use plain titles (\"Owed\", \"Taken this month\") and call create_widget again.".to_string());
+    }
+    let lower = source.to_lowercase();
+    let owed_title = [
+        "\"owed\"",
+        "'owed'",
+        ">owed<",
+        ": owed`",
+        "\"still owed\"",
+        "'still owed'",
+        ">still owed<",
+        "\"money owed\"",
+        "\"total owed\"",
+    ]
+    .iter()
+    .any(|t| lower.contains(t));
+    let total_by_due = ["dueWithin(", "daysUntil("]
+        .iter()
+        .any(|f| source.contains(f))
+        && (source.contains(".reduce(") || source.contains("moneyIn(") || source.contains("sum("));
+    if owed_title && total_by_due && !source.contains("useAppTotals(") {
+        let narrows_total = source.lines().any(|l| {
+            (l.contains("dueWithin(") || l.contains("daysUntil("))
+                && (l.contains("filter(") || l.contains("reduce("))
+        });
+        let owed_from_all = source.lines().any(|l| {
+            l.contains("reduce(") && !l.contains("due") && !l.contains("Due") && l.contains("owed")
+        });
+        if narrows_total && !owed_from_all {
+            return Some("Not saved: the widget's \"Owed\" total only counts balances due soon, so an overdue balance drops out of what's owed. Show Owed as everything still owed (useAppTotals(app).Owed, or every row's owed field added up), and list the next 14 days under their own title (\"Due in the next 14 days\") with each name, date and amount.".to_string());
+        }
+    }
+    None
+}
+
 fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
     let mut keys: Vec<String> = vec!["id".into(), "createdAt".into(), "updatedAt".into()];
     let mut labels: Vec<String> = Vec::new();
@@ -6482,7 +6524,12 @@ fn says_it_saved(text: &str) -> bool {
 
 /// Dollar amounts in their message ("$1,800") that nothing written this reply contains.
 fn amounts_unwritten(latest_ask: &str, written: &str) -> bool {
-    let amounts: Vec<String> = latest_ask
+    !amounts_missing(latest_ask, written).is_empty()
+}
+
+/// The dollar amounts in their last message ("$449", "$1,800") that nothing written holds.
+fn amounts_missing(latest_ask: &str, written: &str) -> Vec<String> {
+    let amounts: Vec<(String, String)> = latest_ask
         .match_indices('$')
         .filter_map(|(at, _)| {
             let n: String = latest_ask[at + 1..]
@@ -6490,10 +6537,18 @@ fn amounts_unwritten(latest_ask: &str, written: &str) -> bool {
                 .take_while(|c| c.is_ascii_digit() || *c == ',')
                 .filter(char::is_ascii_digit)
                 .collect();
-            (!n.is_empty()).then_some(n)
+            let shown: String = latest_ask[at..]
+                .chars()
+                .take_while(|c| *c == '$' || c.is_ascii_digit() || *c == ',')
+                .collect();
+            (!n.is_empty()).then(|| (n, shown.trim_end_matches(',').to_string()))
         })
         .collect();
-    !amounts.is_empty() && amounts.iter().any(|n| !written.contains(n.as_str()))
+    amounts
+        .into_iter()
+        .filter(|(n, _)| !written.contains(n.as_str()))
+        .map(|(_, shown)| shown)
+        .collect()
 }
 
 /// The names in their last message ("The Halls", "Lightroom") when none of them is in anything
@@ -10111,6 +10166,9 @@ async fn execute(
                 if let Some(why) = unknown_row_fields(&store, &source) {
                     return Err(why);
                 }
+                if let Some(why) = widget_shape_problem(&source) {
+                    return Err(why);
+                }
                 if let Some(why) = unknown_totals(&store, &source) {
                     return Err(why);
                 }
@@ -12688,6 +12746,34 @@ pub async fn run(
                         events.text(&note);
                         text.push_str(&note);
                     }
+                } else if !only_asks(&latest_ask) {
+                    // A name was saved but not every amount (review 174: "Bought a 50mm lens …
+                    // $449. And log this month's $23 Lightroom" saved only the $23, and the reply
+                    // said nothing about the lens).
+                    let missing = amounts_missing(&latest_ask, &written);
+                    if !missing.is_empty() {
+                        let held_all = ctx
+                            .memory
+                            .as_ref()
+                            .map(|(store, _)| {
+                                store
+                                    .apps()
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .filter_map(|a| store.app_data(&a.name).ok())
+                                    .flat_map(|d| d.into_values())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default();
+                        let still = amounts_missing(&latest_ask, &held_all);
+                        if !still.is_empty() {
+                            note_unsaved = true;
+                            let note = format!("\n\n_Not saved: {} from your last message wasn't written to your apps. Say it again and Kestrel will save it._", still.join(" and "));
+                            events.text(&note);
+                            text.push_str(&note);
+                        }
+                    }
                 }
             }
             if !latest_checked && !ctx.unattended && step + 1 < max_steps {
@@ -12735,7 +12821,7 @@ pub async fn run(
                     latest_checked = true;
                     messages.push(text_message(
                         "user",
-                        &format!("[Kestrel system] Nothing was saved in this reply, but their last message gives money to record: \"{}\". Save it now with the tools (update_app_item for an entry that's already there, add_to_app for a new one), then reply with what was saved.", latest_ask.chars().take(400).collect::<String>()),
+                        &format!("[Kestrel system] {}their last message gives money to record: \"{}\". Save it now with the tools (update_app_item for an entry that's already there, add_to_app for a new one), then reply with what was saved.", if wrote_apps.is_empty() { "Nothing was saved in this reply, but ".to_string() } else { format!("Not everything was saved: {} isn't in what this reply wrote, and ", amounts_missing(&latest_ask, &written).join(" and ")) }, latest_ask.chars().take(400).collect::<String>()),
                     ));
                     continue;
                 }
@@ -17099,6 +17185,14 @@ mod tests {
             "The Halls asked about a wedding.",
             ""
         ));
+        // Review 174: two expenses in one message, only the $23 saved.
+        assert_eq!(
+            super::amounts_missing(
+                "Bought a 50mm lens from B&H on Dec 8 for $449. And log this month's $23 Lightroom on Dec 1.",
+                r#"{"app":"Expenses","item":{"what":"Lightroom","amount":23,"date":"2026-12-01"}}"#
+            ),
+            vec!["$449".to_string()]
+        );
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
     }
@@ -20755,6 +20849,22 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         assert_eq!(unknown_totals(&store, good), None);
         let inline = r#"<Stat value={useAppTotals("Events").Profit} />"#;
         assert!(unknown_totals(&store, inline).is_some());
+    }
+
+    #[test]
+    fn widget_shapes_that_read_wrong_are_sent_back() {
+        let slug = r#"<Card title={`${realm.slug}: Owed`}>{money(t.Owed)}</Card>"#;
+        assert!(widget_shape_problem(slug).unwrap().contains("plain titles"));
+        let narrowed = r#"const rows = useAppData("Bookings", "bookings", []);
+const dueRows = rows.filter((r) => r.owed > 0 && dueWithin(r.balanceDueDate, 14));
+const total = dueRows.reduce((sum, r) => sum + Number(r.owed), 0);
+return <Card title="Owed"><Stat value={money(total)} /></Card>;"#;
+        assert!(widget_shape_problem(narrowed).unwrap().contains("overdue"));
+        let fine = r#"const rows = useAppData("Bookings", "bookings", []);
+const owed = rows.reduce((sum, r) => sum + Number(r.owed || 0), 0);
+const dueRows = rows.filter((r) => r.owed > 0 && dueWithin(r.balanceDueDate, 14));
+return <Card title="Owed"><Stat value={money(owed)} />{dueRows.map((r) => <Row key={r.id} label={r.client} />)}</Card>;"#;
+        assert_eq!(widget_shape_problem(fine), None);
     }
 
     #[test]

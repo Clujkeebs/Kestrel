@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "A booking list dated only by its due date must get its own date field"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Refuse taken-in that adds the price, balance due after the event; $inThisMonth totals; no Not-saved note on plan changes"
    },
    {
