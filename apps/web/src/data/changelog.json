@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Refuse self-adding worked-out fields, catch wrong-case field names in widgets"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "A build picked back up (continue, finish the plan) gets the long step budget; a plan whose question has a note after it still counts as approved"
    },
    {

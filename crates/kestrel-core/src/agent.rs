@@ -6563,7 +6563,13 @@ fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
             !SKIP.contains(&l.as_str()) && !MONTHS.iter().any(|m| l.starts_with(m))
         })
         .collect();
-    if names.is_empty() {
+    // A setup description names its products, tools and apps (review 172: "nothing for I'm,
+    // Theo, Prices, Wedding, Lightroom, Photoshop, Bookings, Expenses was written"): a record
+    // names one or two people, so a long list isn't something to save.
+    let mut distinct = names.clone();
+    distinct.sort();
+    distinct.dedup();
+    if names.is_empty() || distinct.len() > 5 {
         return None;
     }
     let saved = written.to_lowercase();
@@ -17249,6 +17255,11 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             None
         );
         assert_eq!(latest_ask_missed("What's my week look like?", priya), None);
+        // A setup description isn't a record (review 172).
+        assert_eq!(
+            latest_ask_missed("I'm Theo, a photographer. Prices: Wedding $3,000. I use Lightroom and Photoshop. I want Bookings and Expenses, and deposits paid up front.", ""),
+            None
+        );
     }
 
     #[test]
