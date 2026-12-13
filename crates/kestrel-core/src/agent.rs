@@ -5047,6 +5047,7 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
 
 fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option<String> {
     let mut keys: Vec<String> = vec!["id".into(), "createdAt".into(), "updatedAt".into()];
+    let mut labels: Vec<String> = Vec::new();
     let mut apps = Vec::new();
     let mut rest = source;
     while let Some(at) = rest.find("useAppData(") {
@@ -5125,6 +5126,7 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
             return None;
         }
         keys.extend(found.into_iter().map(|(k, _)| k));
+        labels.extend(crate::appcalc::total_labels(&app.source));
         apps.push(app.title);
     }
     if apps.is_empty() {
@@ -5166,6 +5168,19 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
             .take_while(|c| c.is_alphanumeric() || *c == '_')
             .collect();
         let next = source[dot + 1 + prop.len()..].trim_start().chars().next();
+        // Field keys are case-sensitive: r.Date on a "date" field reads blank (review 172: the
+        // spent total showed $0 and the 14-day list was empty from r.Amount and row.ShootDate).
+        let wrong_case = prop.chars().next().is_some_and(|c| c.is_uppercase())
+            && !labels.contains(&prop)
+            && keys
+                .iter()
+                .any(|k| k != &prop && k.eq_ignore_ascii_case(&prop));
+        if wrong_case {
+            if !unknown.contains(&prop) {
+                unknown.push(prop);
+            }
+            continue;
+        }
         if prop.is_empty()
             // Totals read by label (t.Owed) and constants start upper case.
             || prop.chars().next().is_some_and(|c| c.is_ascii_digit() || c.is_uppercase())
@@ -5183,7 +5198,7 @@ fn unknown_row_fields(store: &crate::realms::RealmStore, source: &str) -> Option
     }
     keys.retain(|k| !["id", "createdAt", "updatedAt"].contains(&k.as_str()));
     Some(format!(
-        "Not saved: the widget reads {} from {}, which has no such field, so those rows would show blank. Its fields are: {}. Use those names (or useAppTotals for its totals) and call create_widget again.",
+        "Not saved: the widget reads {} from {}, which has no such field, so those rows would show blank. Its fields are: {}. Use those exact names (they are case-sensitive), or useAppTotals for its totals, and call create_widget again.",
         unknown.join(", "),
         apps.join(", "),
         keys.join(", ")
@@ -10314,6 +10329,7 @@ async fn execute(
             if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
                 .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
+                .or_else(|| crate::appcalc::compute_reads_itself(s(i, "source")))
                 .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_total_never_filled(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_adds_profit(s(i, "source")))
@@ -20206,6 +20222,7 @@ export default function A() { return <Tracker storageKey="items" fields={[{key:"
         for check in [
             crate::appcalc::total_on_missing_field,
             crate::appcalc::uncomputable,
+            crate::appcalc::compute_reads_itself,
             crate::appcalc::no_name_field,
             crate::appcalc::two_person_fields,
             crate::appcalc::no_date_field,
@@ -20738,6 +20755,13 @@ rows.filter((w) => w.balance > 0 && dueWithin(w.date, 30)).map((w) => <li key={w
         let wrong = good.replace("\"weddings\", []", "\"rows\", []");
         let why = unknown_row_fields(&store, &wrong).unwrap();
         assert!(why.contains("\"weddings\""), "{why}");
+        // Keys are case-sensitive (review 172: r.Date and row.ShootDate read blank).
+        let cased = good.replace("w.date", "w.Date");
+        let why = unknown_row_fields(&store, &cased).unwrap();
+        assert!(
+            why.contains("Date") && why.contains("case-sensitive"),
+            "{why}"
+        );
     }
 
     #[test]

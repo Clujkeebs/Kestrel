@@ -2783,6 +2783,33 @@ pub fn no_status_field(source: &str) -> Option<String> {
 /// A Spent total narrowed to some categories (review 171: "Spent this month" summed only
 /// Subscriptions/Materials/Software, so $472 of gear and travel showed $0.00), or an Owed total
 /// that counts one status only (`where:{status:"Booked"}` left a "Shot" job's $1,800 out).
+/// A worked-out field whose formula reads its own value (review 172: "Total paid" was
+/// `deposit + paid` under the key "paid"). Every save stores the result and the next save adds
+/// it again, so taken in grew $2,000 → $12,000 for one couple. `Some(reason)` to send back.
+pub fn compute_reads_itself(source: &str) -> Option<String> {
+    for c in calcs(source) {
+        let a = &c.arg;
+        let k = &c.key;
+        let dotted = format!("{a}.{k}");
+        let reads = c.body.match_indices(&dotted).any(|(at, _)| {
+            let before_ok = at == 0
+                || !c.body[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.');
+            let after = c.body[at + dotted.len()..].chars().next();
+            before_ok && !after.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+        }) || c.body.contains(&format!("{a}[\"{k}\"]"))
+            || c.body.contains(&format!("{a}['{k}']"));
+        if reads {
+            return Some(format!(
+                "Not saved: the worked-out field \"{k}\" adds up its own value ({a}.{k}), so every save would add it again and the total would keep growing. Give the worked-out field its own key (e.g. {{key:\"totalPaid\", label:\"Total paid\", type:\"money\", compute:(r)=>Number(r.deposit||0)+Number(r.balancePaid||0)}}) and keep the typed-in amounts in their own fields."
+            ));
+        }
+    }
+    None
+}
+
 pub fn total_filtered_wrongly(source: &str) -> Option<String> {
     for t in objects_after(source, "totals") {
         let label = quoted_after(&t, "label").unwrap_or_default().to_lowercase();
@@ -5333,6 +5360,22 @@ mod fee_rule_tests {
             "Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.amountPaid||0))",
         );
         assert!(owed_zero_when_unpaid(&good).is_none());
+    }
+}
+
+#[cfg(test)]
+mod compute_self_tests {
+    #[test]
+    fn a_field_that_adds_itself_is_refused() {
+        let src = r#"fields:[{key:"deposit",label:"Deposit",type:"money"},{key:"paid",label:"Total paid",type:"money",compute:(r)=>Number(r.deposit||0)+Number(r.paid||0)}]"#;
+        let why = super::compute_reads_itself(src).expect("refused");
+        assert!(why.contains("\"paid\""));
+    }
+
+    #[test]
+    fn other_fields_and_longer_names_pass() {
+        let src = r#"fields:[{key:"paid",label:"Paid",type:"money"},{key:"paidTotal",label:"Total paid",type:"money",compute:(r)=>Number(r.deposit||0)+Number(r.paid||0)},{key:"owed",label:"Owed",type:"money",compute:(r)=>Math.max(0,Number(r.price||0)-Number(r.paidTotal||0))}]"#;
+        assert_eq!(super::compute_reads_itself(src), None);
     }
 }
 
