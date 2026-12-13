@@ -31,3 +31,97 @@ export function planGap(messages: PlanMessage[]): { widgets: number; routines: n
     routines: Math.max(0, wantRoutines - done("schedule_routine")),
   };
 }
+
+/** What one line of the plan builds, by the tool that builds it. */
+const KINDS: [RegExp, string][] = [
+  [/\b(connect|sign in|log in|link (?:your|my)|zapier|gmail|google calendar|outlook|slack|notion)\b/i, "connect_service"],
+  [/\bwidgets?\b/i, "create_widget"],
+  [/\broutines?\b|\bevery (?:day|morning|week|monday|friday)\b/i, "schedule_routine"],
+  [/\bapps?\b|\btracker\b/i, "create_app"],
+  [/\b(?:space|realm)s?\b/i, "create_realm"],
+  [/\b(?:specialist|assistant|agent|teammate|team)\b/i, "create_agent"],
+  [/\b(?:look|theme|colou?rs?|wallpaper|appearance)\b/i, "set_appearance"],
+];
+
+export interface SetupProgress {
+  /** Plan steps Kestrel can tell apart (each made by one kind of build step). */
+  total: number;
+  done: number;
+  /** The plan's own words for the steps not built yet, in plan order. */
+  left: string[];
+  /** A service waiting on their sign-in ("Zapier"), and the page to do it on. */
+  signIn: { name: string; url: string } | null;
+}
+
+/** "mcp.zapier.com" → "Zapier". */
+export function serviceName(host: string): string {
+  const parts = host.replace(/^www\./, "").split(".");
+  const core = parts.length >= 2 ? parts[parts.length - 2]! : parts[0]!;
+  return core.charAt(0).toUpperCase() + core.slice(1);
+}
+
+const SIGN_IN_URL = /https:\/\/[^\s<>()\]]+/g;
+
+/** The newest sign-in page an assistant reply sent them to, if they haven't connected it since. */
+function pendingSignIn(messages: PlanMessage[]): SetupProgress["signIn"] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.role !== "assistant") continue;
+    const urls = [...(m.content ?? "").matchAll(SIGN_IN_URL)].map((x) => x[0].replace(/[.,;:!?'"]+$/, ""));
+    for (const raw of urls.reverse()) {
+      let u: URL;
+      try {
+        u = new URL(raw);
+      } catch {
+        continue;
+      }
+      const signIn = /authori[sz]e|oauth/i.test(u.pathname) || (u.searchParams.has("client_id") && u.searchParams.has("redirect_uri"));
+      if (!signIn) continue;
+      // Connected since (a later connect step finished): nothing waits on them.
+      const connected = messages.slice(i + 1).some((n) => (n.tools ?? []).some((t) => t.name === "connect_service" && t.status === "done"));
+      return connected ? null : { name: serviceName(u.hostname), url: raw };
+    }
+  }
+  return null;
+}
+
+/**
+ * How far the setup plan got, step by step (review: "Kestrel stopped partway through the plan"
+ * read as a failure). Each numbered plan line is matched to the build step that makes it; lines
+ * that name nothing buildable are left out of the count rather than guessed at.
+ */
+export function setupProgress(messages: PlanMessage[]): SetupProgress {
+  let plan: string[] = [];
+  messages.forEach((m) => {
+    if (m.role !== "assistant") return;
+    const lines = (m.content ?? "").split("\n").filter((l) => /^\s*\d+[.)]\s+\S/.test(l));
+    if (lines.length >= 2) plan = lines;
+  });
+  const signIn = pendingSignIn(messages);
+  const built = new Map<string, number>();
+  for (const m of messages) for (const t of m.tools ?? []) if (t.status === "done") built.set(t.name, (built.get(t.name) ?? 0) + 1);
+  let total = 0;
+  let done = 0;
+  const left: string[] = [];
+  for (const line of plan) {
+    const kind = KINDS.find(([re]) => re.test(line))?.[1];
+    if (!kind) continue;
+    total++;
+    const n = built.get(kind) ?? 0;
+    // A sign-in still waiting means its connect step isn't done, whatever else ran.
+    const waiting = kind === "connect_service" && signIn !== null;
+    if (n > 0 && !waiting) {
+      built.set(kind, n - 1);
+      done++;
+    } else {
+      left.push(
+        line
+          .replace(/^\s*\d+[.)]\s+/, "")
+          .replace(/\*\*|__|`/g, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+    }
+  }
+  return { total, done, left, signIn };
+}

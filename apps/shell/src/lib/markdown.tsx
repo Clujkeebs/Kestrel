@@ -110,6 +110,40 @@ function parseBlocks(src: string): Block[] {
 const INLINE_SRC =
   /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|(?<![A-Za-z0-9])_[^_\s][^_]*_(?![A-Za-z0-9]))|(\[[^\]]+\]\([^)\s]+\))|(<kbd>[^<]+<\/kbd>)|(https:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g;
 
+const safeUrl = (t: string): URL | null => {
+  try {
+    return new URL(t);
+  } catch {
+    return null;
+  }
+};
+const hostOf = (u: URL) => u.hostname.replace(/^www\./, "");
+/** An OAuth sign-in page: "/authorize", "/oauth/…", or a query that asks for a client's consent. */
+const isSignIn = (u: URL) =>
+  /authori[sz]e|oauth|\/login\b|\/signin\b/i.test(u.pathname) || (u.searchParams.has("client_id") && u.searchParams.has("redirect_uri"));
+/** "example.com/a/b" for a link's text: the site and a short path, never the query string. */
+export function shortUrl(t: string): string {
+  const u = safeUrl(t);
+  if (!u) return t.length > 40 ? t.slice(0, 39) + "…" : t;
+  const path = u.pathname.length > 1 ? (u.pathname.length > 28 ? u.pathname.slice(0, 27) + "…" : u.pathname) : "";
+  return hostOf(u) + path;
+}
+
+function SignInButton({ href, host }: { href: string; host: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      title={`Opens ${host} to sign in`}
+      data-testid="sign-in-link"
+      className="mx-[2px] inline-flex max-w-full items-center rounded-[8px] bg-accent px-2.5 py-0.5 align-baseline text-[12.5px] font-medium whitespace-nowrap text-accent-ink no-underline hover:brightness-110"
+    >
+      <span className="truncate">Sign in at {host}</span>
+    </a>
+  );
+}
+
 function inline(text: string, keyBase: string): ReactNode[] {
   // A bold that was opened and never closed ("**$237.60 on supplies") shows no stray asterisks.
   if ((text.match(/\*\*/g)?.length ?? 0) % 2 === 1) text = text.replace(/\*\*/g, "");
@@ -147,40 +181,32 @@ function inline(text: string, keyBase: string): ReactNode[] {
     } else if (m[5]) {
       const lm = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)!;
       const href = /^(https?:|mailto:)/i.test(lm[2]!) ? lm[2]! : undefined;
+      // A sign-in link is one button, whatever its label says; a label that is itself an
+      // address reads as the site's name, never as a wall of query string.
+      const u = href ? safeUrl(href) : null;
+      const label = /^https?:\/\//i.test(lm[1]!.trim()) ? shortUrl(lm[1]!.trim()) : lm[1]!;
       nodes.push(
-        <a
-          key={key}
-          href={href}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-        >
-          {lm[1]}
-        </a>,
+        u && isSignIn(u) ? (
+          <SignInButton key={key} href={href!} host={hostOf(u)} />
+        ) : (
+          <a
+            key={key}
+            href={href}
+            target="_blank"
+            rel="noreferrer noopener"
+            title={href}
+            className="text-accent underline decoration-accent/40 underline-offset-2 [overflow-wrap:anywhere] hover:decoration-accent"
+          >
+            {label}
+          </a>
+        ),
       );
     } else if (m[7]) {
       // A bare address. Sign-in pages (OAuth "authorize") read as a button, others as a short link.
-      let host = tok;
-      let path = "";
-      try {
-        const u = new URL(tok);
-        host = u.hostname.replace(/^www\./, "");
-        path = u.pathname;
-      } catch {
-        /* keep as is */
-      }
-      const signIn = /authori[sz]e|oauth/i.test(path);
+      const u = safeUrl(tok);
       nodes.push(
-        signIn ? (
-          <a
-            key={key}
-            href={tok}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="mx-[2px] inline-flex items-center rounded-[8px] bg-accent px-2.5 py-0.5 text-[12.5px] font-medium text-accent-ink no-underline hover:brightness-110"
-          >
-            Sign in at {host}
-          </a>
+        u && isSignIn(u) ? (
+          <SignInButton key={key} href={tok} host={hostOf(u)} />
         ) : (
           <a
             key={key}
@@ -188,9 +214,9 @@ function inline(text: string, keyBase: string): ReactNode[] {
             target="_blank"
             rel="noreferrer noopener"
             title={tok}
-            className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+            className="text-accent underline decoration-accent/40 underline-offset-2 [overflow-wrap:anywhere] hover:decoration-accent"
           >
-            {host + (path.length > 1 ? (path.length > 28 ? path.slice(0, 27) + "…" : path) : "")}
+            {shortUrl(tok)}
           </a>
         ),
       );
@@ -210,7 +236,7 @@ function inline(text: string, keyBase: string): ReactNode[] {
 export function Markdown({ source }: { source: string }) {
   const blocks = parseBlocks(source);
   return (
-    <div className="text-[13.5px] leading-[1.7] text-ink/85">
+    <div className="text-[13.5px] leading-[1.7] [overflow-wrap:break-word] text-ink/85">
       {blocks.map((b, i) => {
         const k = `b${i}`;
         switch (b.t) {
@@ -339,8 +365,11 @@ export function Markdown({ source }: { source: string }) {
  *  "(id bc5c348a)" dropped: the person sees labels, never what's behind them (review 115).
  *  Code blocks, file names and paths are left as they are. */
 export function plainKeys(text: string): string {
+  // Code blocks, link targets and web addresses are left exactly as written: an OAuth link's
+  // "redirect_uri" turned into "redirect uri" broke the address in two, and the rest of it
+  // leaked onto the screen as one long line (setup chat, Zapier sign-in).
   return text
-    .split(/(```[\s\S]*?```)/)
+    .split(/(```[\s\S]*?```|\]\([^)\s]*\)|https?:\/\/[^\s<>()\]]+)/)
     .map((part, i) =>
       i % 2 === 1
         ? part

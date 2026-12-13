@@ -9,7 +9,9 @@ import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { CalendarToday } from "./CalendarToday";
 import { InlineWidgets } from "./WidgetLayer";
-import { openForged, useForge } from "../stores/forgeStore";
+import { useForge } from "../stores/forgeStore";
+import { HomeApps } from "./HomeApps";
+import { PINNED_CHAT_W, useAppearance } from "../stores/appearanceStore";
 import { findShippable, markShipped } from "../lib/shipped";
 import { ConnectorHealth } from "./ConnectorHealth";
 import { WaitingOnYou } from "./WaitingOnYou";
@@ -203,6 +205,7 @@ export function TodayPanel() {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
+  const hasApps = useForge((s) => s.apps.length > 0);
 
   // Deletes still showing their Undo (see `remove`): hidden from every reload meanwhile.
   const pending = useRef(new Map<string, number>());
@@ -375,12 +378,178 @@ export function TodayPanel() {
   const dateText = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
+  // Room for two columns (no widgets beside Today, the chat not taking the right side): the
+  // list on the left, their apps and what's on today on the right.
+  const chatPinned = useAppearance((s) => s.appearance.chat === "pinned");
+  const inset = (chatOpen || chatPinned) && vw >= 1100 ? PINNED_CHAT_W : 0;
+  const wide = !hasWidgets && vw - inset >= 1000;
+  // The how-to hint is for a first look only: gone once they have an app or a task.
+  const fresh = loaded && host && tasks.length === 0 && !hasApps;
+
+  const askBox = !chatOpen && (
+    <div className="shrink-0 pb-3">
+      <div className="k-glass-strong flex items-center gap-2 rounded-[16px] p-2 pl-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.09),0_8px_30px_-12px_rgb(0_0_0/0.6)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--k-accent)] hover:shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.16),0_8px_30px_-12px_rgb(0_0_0/0.6)]">
+        <button
+          className="min-w-0 flex-1 truncate py-2 text-left text-[15px] text-faint [@media(pointer:coarse)]:h-11"
+          onClick={() => ask()}
+          aria-label="Ask Kestrel"
+        >
+          Ask Kestrel anything…
+        </button>
+        <MicButton size={36} onText={() => {}} onDone={(t) => ask(t)} />
+        <button
+          className="k-btn k-btn-accent !h-9 !w-9 !rounded-[11px] !px-0 [@media(pointer:coarse)]:!size-11"
+          aria-label="Open chat"
+          onClick={() => ask()}
+        >
+          <ArrowUp className="size-4" />
+        </button>
+      </div>
+      {host && (
+        <div
+          className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)]"
+          aria-label="Quick asks"
+        >
+          {QUICK_ASKS.map((q) => (
+            <button
+              key={q.label}
+              className="shrink-0 rounded-full bg-white/[0.045] px-3 py-1.5 text-[12.5px] text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)] transition-colors hover:bg-white/[0.08] hover:text-ink [@media(pointer:coarse)]:py-2.5"
+              onClick={() => useShell.getState().askDrawer(q.text, q.send)}
+            >
+              {q.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const taskList = (
+    <div className="k-glass-strong flex min-h-0 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
+      <form
+        className="flex shrink-0 items-center gap-2 px-3 py-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <Plus className="size-4 shrink-0 text-faint" />
+        <input
+          className="min-w-0 flex-1 bg-transparent py-1 text-[14px] text-ink outline-none placeholder:text-faint [@media(pointer:coarse)]:h-11"
+          placeholder="Add a task"
+          aria-label="New task"
+          value={title}
+          disabled={!host}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <label
+          className={`relative inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[7px] px-2 text-[11.5px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 transition-colors ${
+            due ? "bg-accent/15 text-ink" : "text-faint hover:bg-white/[0.05] hover:text-mute"
+          }`}
+          title="Due date"
+        >
+          <CalendarDays className="size-3.5" />
+          {due ? dueLabel(due, now).text : <span className="sr-only">Due date</span>}
+          <input
+            ref={dateRef}
+            type="date"
+            aria-label="Due date"
+            className="absolute inset-0 cursor-pointer opacity-0"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className="k-btn k-btn-accent !h-7 !px-2.5 !text-[12px] [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!px-4"
+          disabled={!title.trim()}
+        >
+          Add
+        </button>
+      </form>
+
+      {error && (
+        <div className="mx-3 mt-2 rounded-[8px] bg-danger/12 px-3 py-2 text-[12px] text-ink" role="alert">
+          {error}
+        </div>
+      )}
+
+      {/* The list fades out at the bottom instead of cutting a row in half. */}
+      <div className="min-h-0 overflow-y-auto border-t border-line px-2 pt-2 pb-4 max-sm:pb-16 [mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]">
+        <WaitingOnYou />
+        <BudgetNotice />
+        <RulesWaiting />
+        {!wide && <CalendarToday />}
+        {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
+        <InlineWidgets place="top" listEmpty={loaded && tasks.length === 0} />
+        {!wide && loaded && host && tasks.length === 0 && (
+          <div className="pt-1 pb-2">
+            <HomeApps columns={2} />
+          </div>
+        )}
+        {fresh && (
+          // The header already says the list is empty (review 140 read it twice): only the hint.
+          // Phones skip it, so their widgets show without scrolling.
+          <p className="px-3 py-5 text-[13px] leading-relaxed text-mute max-sm:hidden">
+            Add something above, or tell Kestrel “remind me to call the bank Friday” and it lands here. Meeting notes and files you share
+            become tasks too.
+          </p>
+        )}
+        {wide && loaded && host && hasApps && tasks.length === 0 && (
+          <p className="px-2 py-4 text-[13px] text-faint">
+            To-dos you add, or that Kestrel finds in your chats and meetings, show up here.
+          </p>
+        )}
+        {groups.map((g) => (
+          <div key={g.key} className="mb-2">
+            <h2
+              className={`px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] uppercase ${g.key === "late" ? "text-accent" : "text-faint"}`}
+            >
+              {g.label}
+              <span className="ml-1.5 font-normal text-faint">{g.items.length}</span>
+            </h2>
+            <ul>
+              {g.items.map((t, n) => (
+                <TaskRow
+                  key={t.id}
+                  t={t}
+                  index={n}
+                  now={now}
+                  showSpace={showSpace}
+                  settling={settling.has(t.id)}
+                  onToggle={() => void toggle(t)}
+                  onDelete={() => remove(t)}
+                  onRename={(title) => void rename(t, title)}
+                />
+              ))}
+            </ul>
+          </div>
+        ))}
+        {/* Their apps stay one tap away under the list, not only while it's empty. */}
+        {!wide && loaded && host && tasks.length > 0 && (
+          <div className="pt-2 pb-2">
+            <HomeApps columns={2} />
+          </div>
+        )}
+        {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
+        <InlineWidgets place="bottom" listEmpty={loaded && tasks.length === 0} />
+        {/* Their list comes first on a small screen; what agents did sits below it. */}
+        {!wide && <ConnectorHealth />}
+        {!wide && <InitiativeCard />}
+      </div>
+    </div>
+  );
+
   return (
     <section
       aria-label="Today"
       data-testid="today"
       className={`pointer-events-auto absolute top-[44px] bottom-[104px] max-[499px]:bottom-[116px] left-4 flex animate-k-fade flex-col sm:left-6 ${
-        hasWidgets ? "" : "w-[min(680px,calc(100vw-32px))] sm:left-[max(24px,calc(50vw-340px))]"
+        wide
+          ? "w-[min(1040px,calc(100vw-48px))] sm:left-[max(24px,calc(50vw-520px))]"
+          : hasWidgets
+            ? ""
+            : "w-[min(680px,calc(100vw-32px))] sm:left-[max(24px,calc(50vw-340px))]"
       }`}
       style={hasWidgets ? { width: todayWidth(vw) } : undefined}
     >
@@ -432,147 +601,29 @@ export function TodayPanel() {
         </p>
       </header>
 
-      {/* Asking comes first: the one box that does anything, then the list it feeds. */}
-      {!chatOpen && (
-        <div className="shrink-0 pb-3">
-          <div className="k-glass-strong flex items-center gap-2 rounded-[16px] p-2 pl-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.09),0_8px_30px_-12px_rgb(0_0_0/0.6)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--k-accent)] hover:shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.16),0_8px_30px_-12px_rgb(0_0_0/0.6)]">
-            <button
-              className="min-w-0 flex-1 truncate py-2 text-left text-[15px] text-faint [@media(pointer:coarse)]:h-11"
-              onClick={() => ask()}
-              aria-label="Ask Kestrel"
-            >
-              Ask Kestrel anything…
-            </button>
-            <MicButton size={36} onText={() => {}} onDone={(t) => ask(t)} />
-            <button
-              className="k-btn k-btn-accent !h-9 !w-9 !rounded-[11px] !px-0 [@media(pointer:coarse)]:!size-11"
-              aria-label="Open chat"
-              onClick={() => ask()}
-            >
-              <ArrowUp className="size-4" />
-            </button>
+      {wide ? (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(300px,360px)] gap-6">
+          {/* Asking comes first: the one box that does anything, then the list it feeds. */}
+          <div className="flex min-h-0 flex-col">
+            {askBox}
+            {taskList}
           </div>
-          {host && (
-            <div
-              className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)]"
-              aria-label="Quick asks"
-            >
-              {QUICK_ASKS.map((q) => (
-                <button
-                  key={q.label}
-                  className="shrink-0 rounded-full bg-white/[0.045] px-3 py-1.5 text-[12.5px] text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)] transition-colors hover:bg-white/[0.08] hover:text-ink [@media(pointer:coarse)]:py-2.5"
-                  onClick={() => useShell.getState().askDrawer(q.text, q.send)}
-                >
-                  {q.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <aside
+            aria-label="Apps and today"
+            className="min-h-0 space-y-5 overflow-y-auto pb-6 [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,#000_calc(100%-20px),transparent)]"
+          >
+            {loaded && host && <HomeApps showEmpty />}
+            <CalendarToday card />
+            <ConnectorHealth />
+            <InitiativeCard feed />
+          </aside>
         </div>
+      ) : (
+        <>
+          {askBox}
+          {taskList}
+        </>
       )}
-
-      <div className="k-glass-strong flex min-h-0 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
-        <form
-          className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
-          <Plus className="size-4 shrink-0 text-faint" />
-          <input
-            className="min-w-0 flex-1 bg-transparent py-1 text-[14px] text-ink outline-none placeholder:text-faint [@media(pointer:coarse)]:h-11"
-            placeholder="Add a task"
-            aria-label="New task"
-            value={title}
-            disabled={!host}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <label
-            className={`relative inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[7px] px-2 text-[11.5px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 transition-colors ${
-              due ? "bg-accent/15 text-ink" : "text-faint hover:bg-white/[0.05] hover:text-mute"
-            }`}
-            title="Due date"
-          >
-            <CalendarDays className="size-3.5" />
-            {due ? dueLabel(due, now).text : <span className="sr-only">Due date</span>}
-            <input
-              ref={dateRef}
-              type="date"
-              aria-label="Due date"
-              className="absolute inset-0 cursor-pointer opacity-0"
-              value={due}
-              onChange={(e) => setDue(e.target.value)}
-            />
-          </label>
-          <button
-            type="submit"
-            className="k-btn k-btn-accent !h-7 !px-2.5 !text-[12px] [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!px-4"
-            disabled={!title.trim()}
-          >
-            Add
-          </button>
-        </form>
-
-        {error && (
-          <div className="mx-3 mt-2 rounded-[8px] bg-danger/12 px-3 py-2 text-[12px] text-ink" role="alert">
-            {error}
-          </div>
-        )}
-
-        {/* The list fades out at the bottom instead of cutting a row in half. */}
-        <div className="min-h-0 overflow-y-auto px-2 pt-2 pb-4 max-sm:pb-16 [mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]">
-          <WaitingOnYou />
-          <BudgetNotice />
-          <RulesWaiting />
-          <CalendarToday />
-          {/* An iPad beside the chat: widgets (who owes, what's next) first, in sight. */}
-          <InlineWidgets place="top" listEmpty={loaded && tasks.length === 0} />
-          {loaded && host && tasks.length === 0 && <BuiltForYou />}
-          {loaded && host && tasks.length === 0 && (
-            // The header already says the list is empty (review 140 read it twice): only the hint.
-            // Phones skip it, so their widgets show without scrolling.
-            <div className="px-3 py-6 text-[13px] leading-relaxed text-mute max-sm:hidden">
-              <p>
-                Add something above, or just tell Kestrel — “remind me to call the bank Friday” — and it lands here. Meeting notes and files
-                you share become tasks too.
-              </p>
-            </div>
-          )}
-          {groups.map((g) => (
-            <div key={g.key} className="mb-2">
-              <h2
-                className={`px-2 pt-2 pb-1 text-[11px] font-semibold tracking-[0.06em] uppercase ${g.key === "late" ? "text-accent" : "text-faint"}`}
-              >
-                {g.label}
-                <span className="ml-1.5 font-normal text-faint">{g.items.length}</span>
-              </h2>
-              <ul>
-                {g.items.map((t, n) => (
-                  <TaskRow
-                    key={t.id}
-                    t={t}
-                    index={n}
-                    now={now}
-                    showSpace={showSpace}
-                    settling={settling.has(t.id)}
-                    onToggle={() => void toggle(t)}
-                    onDelete={() => remove(t)}
-                    onRename={(title) => void rename(t, title)}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-          {/* Their apps stay one tap away under the list, not only while it's empty. */}
-          {loaded && host && tasks.length > 0 && <BuiltForYou />}
-          {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
-          <InlineWidgets place="bottom" listEmpty={loaded && tasks.length === 0} />
-          {/* Their list comes first on a small screen; what agents did sits below it. */}
-          <ConnectorHealth />
-          <InitiativeCard />
-        </div>
-      </div>
     </section>
   );
 }
@@ -584,24 +635,3 @@ const QUICK_ASKS = [
   { label: "Make an app", text: "Make me an app that ", send: false },
   { label: "Catch me up", text: "Catch me up on what happened since I was last here.", send: true },
 ];
-
-/** The apps they built, one tap away (and what an empty list right after setup points at). */
-function BuiltForYou() {
-  const apps = useForge((s) => s.apps);
-  useEffect(() => {
-    if (useForge.getState().apps.length === 0) void useForge.getState().load();
-  }, []);
-  if (apps.length === 0) return null;
-  return (
-    <div className="mx-1 mt-3 mb-2 rounded-[12px] bg-white/[0.035] px-3 py-3" data-testid="built-for-you">
-      <p className="text-[12px] font-medium text-mute">Your apps</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {apps.slice(0, 6).map((a) => (
-          <button key={a.name} className="k-btn !h-8 !text-[12.5px]" onClick={() => openForged(a.name)}>
-            {a.title}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}

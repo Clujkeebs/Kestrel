@@ -109,6 +109,8 @@ function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newes
             <p className="text-[12.5px] leading-snug text-mute">{e.report.slice(0, 240)}</p>
           ) : (
             <>
+              {/* Older runs' asks were usually handled since: only the newest run asks, first. */}
+              {newest && needs.map((d) => <Item key={`n${d}`} text={d} needs onHandled={() => resolve(d)} />)}
               {(all ? e.done : e.done.slice(0, 4)).map((d, i) => (
                 <Item key={`d${i}`} text={d} />
               ))}
@@ -117,8 +119,6 @@ function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newes
                   {all ? "Fewer" : `${e.done.length - 4} more done`}
                 </button>
               )}
-              {/* Older runs' asks were usually handled since: only the newest run asks. */}
-              {newest && needs.map((d) => <Item key={`n${d}`} text={d} needs onHandled={() => resolve(d)} />)}
               {e.done.length === 0 && needs.length === 0 && <p className="text-[12.5px] text-mute">{e.report.slice(0, 240)}</p>}
             </>
           )}
@@ -132,7 +132,7 @@ function Entry({ e, first, newest }: { e: InitiativeEntry; first: boolean; newes
  * Kestrel's own work on Today: what it did for you while you were away (the initiative
  * engine runs every few hours in the daytime), what needs you, and the switch.
  */
-export function InitiativeCard() {
+export function InitiativeCard({ feed = false }: { feed?: boolean }) {
   const [st, setSt] = useState<InitiativeStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -178,7 +178,10 @@ export function InitiativeCard() {
   const shown = more ? st.entries : st.entries.slice(0, 2);
 
   return (
-    <div className="mb-2 rounded-[12px] bg-white/[0.035] py-1.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]" data-testid="initiative">
+    <div
+      className={`rounded-[14px] bg-white/[0.035] py-1.5 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/${feed ? "0.07" : "0.06"})] ${feed ? "" : "mb-2"}`}
+      data-testid="initiative"
+    >
       <div className="flex items-center gap-2 px-3 pt-1">
         <h3 className="flex-1 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">On its own</h3>
         {st.enabled && !st.running && (
@@ -212,7 +215,8 @@ export function InitiativeCard() {
       )}
       {shown.map((e, i) => (
         // Your list matters most: runs start folded (with their counts), one tap opens them.
-        <Entry key={e.id} e={e} first={false} newest={i === 0} />
+        // Beside the list (a wide Home) the newest run reads open, as a feed.
+        <Entry key={e.id} e={e} first={feed && i === 0} newest={i === 0} />
       ))}
       {(st.routineRuns ?? []).length > 0 && (
         <div className="mt-1 border-t border-line px-3 pt-2 pb-1" data-testid="routine-runs">

@@ -19,3 +19,39 @@ describe("planGap (review 164: 'ready' with 1 of 4 widgets)", () => {
     expect(planGap([did(["create_widget"])])).toEqual({ widgets: 0, routines: 0 });
   });
 });
+
+describe("setupProgress (the partial-setup card reads as progress, not a failure)", () => {
+  const zapier = "https://mcp.zapier.com/authorize?response_type=code&client_id=k_1&redirect_uri=https%3A%2F%2Fkestrel.sh%2Fcb&state=a_b";
+  const plan4 = {
+    role: "assistant",
+    content:
+      "1. **Card Inventory** app\n2. Profit widget on Home\n3. Friday routine: weekly recap\n4. Connect Zapier for eBay orders\n\nBuild it?",
+  };
+  it("counts what's built and names what's left, with the service waiting on a sign-in", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const p = setupProgress([
+      plan4,
+      did(["create_app", "create_widget", "schedule_routine"]),
+      { role: "assistant", content: `Zapier needs you to sign in: [Connect Zapier](${zapier})` },
+    ]);
+    expect(p.total).toBe(4);
+    expect(p.done).toBe(3);
+    expect(p.left).toEqual(["Connect Zapier for eBay orders"]);
+    expect(p.signIn).toEqual({ name: "Zapier", url: zapier });
+  });
+  it("lists every step not built yet, in plan order", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const p = setupProgress([plan4, did(["create_app"])]);
+    expect(p).toMatchObject({ total: 4, done: 1, signIn: null });
+    expect(p.left).toEqual(["Profit widget on Home", "Friday routine: weekly recap", "Connect Zapier for eBay orders"]);
+  });
+  it("drops the sign-in once the service is connected", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const p = setupProgress([
+      plan4,
+      { role: "assistant", content: `Sign in: ${zapier}` },
+      did(["create_app", "create_widget", "schedule_routine", "connect_service"]),
+    ]);
+    expect(p).toMatchObject({ total: 4, done: 4, left: [], signIn: null });
+  });
+});

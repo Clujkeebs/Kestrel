@@ -36,7 +36,8 @@ test("Today: add tasks with and without dates, tick one off, delete one — it a
   await add("Latin homework", day(-2));
 
   // Grouped: overdue first (with how late), then today, then undated.
-  const order = await today.locator("h2").allInnerTexts();
+  // (The task groups only: "Your apps" sits beside the list on a wide Home.)
+  const order = await today.locator("h2").filter({ hasNotText: /your apps|on your calendar/i }).allInnerTexts();
   assert.deepEqual(order.map((h) => h.replace(/[\s\d]+$/, "")), ["OVERDUE", "TODAY", "LATER"]);
   await today.getByText("2 days late").waitFor();
   await today.getByText(/3 things on your list, 1 overdue/).waitFor();
@@ -74,8 +75,8 @@ test("Today: Kestrel works on its own — a run's Done for you and Needs you sho
   const card = page.getByTestId("initiative");
   await card.getByTestId("initiative-status").getByText(/every few hours on the free model · next at/).waitFor();
   await card.getByRole("button", { name: /Now/ }).click();
-  // Runs start folded with their counts; one tap opens one.
-  await card.getByText(/2 done · 1 need you/).click();
+  // Beside the list on a wide Home the newest run reads open, as a feed: what needs you first.
+  await card.getByText(/2 done · 1 need you/).waitFor();
   await card.getByText("Drafted the launch post").waitFor();
   await card.getByText("Kestrel/Drafts/launch.md").waitFor();
   assert.equal(await card.getByRole("button", { name: "Open" }).count(), 2, "files it wrote or compared open from Today (done and needs-you items)");
@@ -112,6 +113,84 @@ test("Spotlight finds your to-dos and offers to ask Kestrel when nothing matches
   await spot.getByRole("textbox").fill("zzqx nothing");
   await spot.getByRole("button", { name: "Ask Kestrel" }).waitFor();
   assert.doesNotMatch(await spot.innerText(), /mutate/i);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Home: each built app is a card with its own numbers, and opens with one tap", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  const rows = [
+    { id: "a1", name: "Charizard ex", price: 210, status: "Listed", createdAt: Date.now() - 3600e3 },
+    { id: "a2", name: "Mew ex", price: 85, status: "Sold", createdAt: Date.now() - 7200e3 },
+  ];
+  await page.evaluate((rows) => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const source =
+      'export default () => <Tracker storageKey="cards" itemName="card" title="Card Inventory" fields={[]} totals={[{ label: "Inventory value", sum: "price" }, { label: "Sold", count: true }]} />;';
+    db.apps = [
+      { name: "card-inventory", title: "Card Inventory", blurb: "", source, prompt: "", version: 1, updatedAt: Date.now() - 86400e3 },
+      { name: "empty-app", title: "Client List", blurb: "", source: 'export default () => <Tracker storageKey="clients" />;', prompt: "", version: 1, updatedAt: Date.now() },
+    ];
+    // kestrel-core sends each app's own totals with its data (`__totals`, sorted by name).
+    db.appData = { "card-inventory": { cards: JSON.stringify(rows), __totals: JSON.stringify({ "Inventory value": "$295.00", Sold: "1" }) } };
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  }, rows);
+  await page.reload();
+  const apps = page.getByTestId("built-for-you");
+  const card = apps.getByRole("button", { name: "Open Card Inventory" });
+  await card.getByText("$295.00").waitFor();
+  const text = await card.innerText();
+  assert.match(text, /2 cards · updated 1h ago/);
+  // The app's own order: Inventory value before Sold.
+  assert.ok(text.indexOf("Inventory value") < text.indexOf("Sold"), text);
+  // An app with nothing saved says so, with no made-up numbers.
+  const empty = apps.getByRole("button", { name: "Open Client List" });
+  assert.match(await empty.innerText(), /Nothing saved yet/);
+  assert.doesNotMatch(await empty.innerText(), /\$/);
+  // Nothing on the list but an app: the first-look hint is gone.
+  assert.equal(await page.getByText(/remind me to call the bank Friday/).count(), 0);
+  // An agent adds a card: the card's numbers follow without a reload.
+  await page.evaluate((rows) => {
+    window.__fake.setAppData("card-inventory", "__totals", JSON.stringify({ "Inventory value": "$335.00", Sold: "1" }));
+    window.__fake.setAppData("card-inventory", "cards", JSON.stringify([...rows, { id: "a3", name: "Pikachu", price: 40, createdAt: Date.now() }]));
+  }, rows);
+  await card.getByText("$335.00").waitFor();
+  await card.getByText(/3 cards · updated just now/).waitFor();
+  await card.click();
+  await page.locator('[role=dialog][aria-label="Card Inventory"]').waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Setup: a build waiting on a sign-in reads as progress, with the sign-in as one button", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true, onboarding: true });
+  const zapier =
+    "https://mcp.zapier.com/authorize?response_type=code&client_id=kestrel_os_9f2&redirect_uri=https%3A%2F%2Fkestrel.sh%2Foauth%2Fcallback&state=s_8f_2c";
+  await page.evaluate((zapier) => {
+    const db = JSON.parse(sessionStorage.getItem("__fakeRealmDb"));
+    const msgs = [
+      { role: "assistant", content: "1. **Card Inventory** app\n2. Profit widget on Home\n3. Friday routine: weekly recap\n4. Connect Zapier for eBay orders\n\nBuild it?" },
+      { role: "user", content: "Yes, build it." },
+      {
+        role: "assistant",
+        content: `Built them. Zapier needs you to sign in: [Connect Zapier](${zapier})`,
+        tools: ["create_app", "create_widget", "schedule_routine"].map((name) => ({ name, summary: name, status: "done" })),
+      },
+    ];
+    for (const r of db.realms) db.messages[r.id] = msgs.map((m) => ({ id: ++db.seq, at: Date.now(), provider: null, model: null, status: "done", error: null, usage: null, ...m }));
+    sessionStorage.setItem("__fakeRealmDb", JSON.stringify(db));
+  }, zapier);
+  await page.reload();
+  const setup = page.getByTestId("onboarding");
+  const card = setup.getByTestId("onboarding-paused");
+  await card.getByText("3 of 4 done — Zapier needs you to sign in").waitFor();
+  assert.match(await card.innerText(), /Connect Zapier for eBay orders/);
+  assert.doesNotMatch(await card.innerText(), /stopped partway/);
+  assert.equal(await card.getByRole("link", { name: "Sign in to Zapier" }).getAttribute("href"), zapier);
+  // The chat's own link is one button too: none of the address shows as text.
+  const reply = await setup.innerText();
+  assert.doesNotMatch(reply, /client_id|redirect_uri|%2F/);
+  assert.equal(await setup.getByTestId("sign-in-link").getAttribute("href"), zapier);
   assert.deepEqual(errors, []);
   await context.close();
 });

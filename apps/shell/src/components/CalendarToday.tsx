@@ -8,7 +8,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour:
  * What's on their calendars today (read-only, from private iCal links). Shows nothing until a
  * calendar is connected, and says honestly when one couldn't be read.
  */
-export function CalendarToday() {
+export function CalendarToday({ card = false }: { card?: boolean }) {
   const [got, setGot] = useState<CalendarEvents | null>(null);
   useEffect(() => {
     let alive = true;
@@ -34,17 +34,24 @@ export function CalendarToday() {
   if (!got) return null;
   const now = Date.now();
   const left = got.events.filter((e) => e.end > now || e.allDay);
+  // The next timed event gets the accent mark: what's coming up, at a glance.
+  const next = left.find((e) => !e.allDay);
   return (
-    <section className="mb-2 px-3 pb-1" data-testid="calendar-today">
-      <h2 className="mb-1 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase">On your calendar</h2>
+    <section
+      className={card ? "rounded-[14px] bg-white/[0.035] px-3.5 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" : "mb-2 px-3 pb-1"}
+      data-testid="calendar-today"
+      aria-label="On your calendar"
+    >
+      <h2 className="mb-1.5 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase">On your calendar</h2>
       {left.length === 0 && got.errors.length === 0 && (
         <p className="text-[13px] text-mute">{got.events.length ? "Nothing else today." : "Nothing today."}</p>
       )}
-      <ul className="space-y-0.5">
+      <ul className="space-y-1">
         {left.map((e, i) => (
-          <li key={`${e.start}-${i}`} className="flex gap-3 text-[13px] leading-snug">
-            <span className="w-[68px] shrink-0 text-mute tabular-nums">{e.allDay ? "All day" : clock(e.start)}</span>
-            <span className="min-w-0 flex-1 truncate text-ink" title={e.location ? `${e.title} · ${e.location}` : e.title}>
+          <li key={`${e.start}-${i}`} className="flex items-stretch gap-2.5 text-[13px] leading-snug">
+            <span className={`w-[2px] shrink-0 rounded-full ${e === next ? "bg-accent" : "bg-white/[0.1]"}`} aria-hidden />
+            <span className="w-[64px] shrink-0 py-0.5 text-mute tabular-nums">{e.allDay ? "All day" : clock(e.start)}</span>
+            <span className="min-w-0 flex-1 truncate py-0.5 text-ink" title={e.location ? `${e.title} · ${e.location}` : e.title}>
               {e.title}
               {e.location && <span className="text-faint"> · {e.location}</span>}
             </span>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { planGap } from "../lib/planGap";
-import { ArrowUp, FileUp, LoaderCircle, Paperclip } from "lucide-react";
+import { planGap, setupProgress } from "../lib/planGap";
+import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import { withoutDoneNote } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
@@ -102,7 +102,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       withoutDoneNote(last.content ?? "")
         .trim()
         .split(/\n\s*\n/)
-        .at(-1) ?? "",
+        .at(-1)
+        // A link's query string ("authorize?client_id=…") isn't a question.
+        ?.replace(/https?:\/\/\S+/g, "") ?? "",
     );
 
   // The build hit the step limit partway (review 113: "Paused after 30 tool steps", then
@@ -112,7 +114,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const cut = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
   // Widgets or routines from the plan not built yet: still partway (review 164).
   const gap = planGap(mine);
-  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0));
+  // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
+  const progress = setupProgress(mine);
+  // A service still waiting on their sign-in isn't "ready" either: the card says what's left.
+  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0 || progress.signIn !== null));
+  // Everything built but a sign-in only they can do: setup still counts as done (a reload goes
+  // to the desktop), and the card says what's left.
+  const onlySignIn = paused && !cut && gap.widgets === 0 && gap.routines === 0;
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -192,8 +200,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   // Once the guide has built something, setup counts as done: a reload goes to the desktop.
   useEffect(() => {
-    if (built && !streaming && !asking && !paused) markOnboardingDone();
-  }, [built, streaming, paused]);
+    if (built && !streaming && !asking && (!paused || onlySignIn)) markOnboardingDone();
+  }, [built, streaming, asking, paused, onlySignIn]);
 
   // "Open AI models" (adding a key when the free models are busy) opens Settings: step
   // aside while it's open, instead of covering it (review 112: the link seemed to do nothing).
@@ -264,24 +272,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
-          {paused && !streaming && (
-            <div
-              className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-white/[0.04] px-4 py-3 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
-              data-testid="onboarding-paused"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-medium text-ink">Part of your setup is built.</div>
-                <div className="text-[12.5px] text-mute">Kestrel stopped partway through the plan. Keep going to build the rest.</div>
-              </div>
-              <button
-                className="k-btn k-btn-accent !h-9"
-                onClick={() => send("Continue building the rest of the plan.")}
-                data-testid="onboarding-continue"
-              >
-                Keep going
-              </button>
-            </div>
-          )}
+          {paused && !streaming && <SetupProgressCard progress={progress} onContinue={(t) => send(t)} />}
           {built && !streaming && !asking && !paused && (
             <div
               className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
@@ -387,6 +378,97 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {!hasHost() && " This preview has no Kestrel behind it, so nothing will be built."}
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** A setup that isn't finished yet, as progress: how much is built, what's left, and the one
+ *  thing that waits on them (a sign-in), never "stopped partway". */
+function SetupProgressCard({
+  progress: p,
+  onContinue,
+}: {
+  progress: ReturnType<typeof setupProgress>;
+  onContinue: (text: string) => void;
+}) {
+  const counted = p.total > 0;
+  const head = counted
+    ? `${p.done} of ${p.total} done${p.signIn ? ` — ${p.signIn.name} needs you to sign in` : ""}`
+    : p.signIn
+      ? `${p.signIn.name} needs you to sign in`
+      : "Your setup is partly built";
+  // Steps other than the sign-in that Kestrel can still build by itself.
+  const buildable = p.left.filter((l) => !(p.signIn && new RegExp(`\\b(connect|sign in|${p.signIn.name})\\b`, "i").test(l)));
+  const sub = p.signIn
+    ? buildable.length
+      ? "Sign in, then Kestrel builds the rest."
+      : "Everything else is built and on your Home screen."
+    : "Kestrel can build the rest now.";
+  return (
+    <div
+      className="animate-k-fade rounded-[14px] bg-white/[0.04] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
+      data-testid="onboarding-paused"
+      role="status"
+    >
+      <div className="text-[14px] font-medium text-ink">{head}</div>
+      <div className="mt-0.5 text-[12.5px] text-mute">{sub}</div>
+      {counted && (
+        <div
+          className="mt-3 h-1 overflow-hidden rounded-full bg-white/[0.08]"
+          role="progressbar"
+          aria-label="Setup progress"
+          aria-valuemin={0}
+          aria-valuemax={p.total}
+          aria-valuenow={p.done}
+        >
+          <div
+            className="h-full rounded-full bg-accent transition-[width] duration-500"
+            style={{ width: `${(p.done / p.total) * 100}%` }}
+          />
+        </div>
+      )}
+      {p.left.length > 0 && (
+        <ul className="mt-3 space-y-1.5" aria-label="Still to do">
+          {p.left.map((l) => (
+            <li key={l} className="flex items-start gap-2.5 text-[13px] leading-snug text-ink/85">
+              <span className="mt-[3px] size-[13px] shrink-0 rounded-full shadow-[inset_0_0_0_1.5px_rgb(var(--k-hi)/0.25)]" aria-hidden />
+              <span className="min-w-0">{l}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {counted && p.done > 0 && !(p.signIn && !buildable.length) && (
+        <p className="mt-2 flex items-center gap-1.5 text-[12px] text-faint">
+          <Check className="size-3 text-accent" strokeWidth={3} />
+          {p.done} built and on your Home screen
+        </p>
+      )}
+      <div className="mt-3.5 flex flex-wrap gap-2">
+        {p.signIn && (
+          <a
+            href={p.signIn.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="k-btn k-btn-accent !h-9 no-underline"
+            data-testid="onboarding-sign-in"
+          >
+            Sign in to {p.signIn.name}
+          </a>
+        )}
+        <button
+          className={`k-btn !h-9 ${p.signIn ? "" : "k-btn-accent"}`}
+          onClick={() =>
+            onContinue(
+              p.signIn
+                ? `I've signed in to ${p.signIn.name}. Finish connecting it, then build the rest of the plan.`
+                : "Continue building the rest of the plan.",
+            )
+          }
+          data-testid="onboarding-continue"
+        >
+          {p.signIn ? "I've signed in" : "Build the rest"}
+        </button>
       </div>
     </div>
   );

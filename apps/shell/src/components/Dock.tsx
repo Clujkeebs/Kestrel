@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { shortLabel } from "../lib/dockLabel";
+import { DOCK_LABEL_FITS, shortLabel } from "../lib/dockLabel";
 import { createPortal } from "react-dom";
 import { House, LayoutGrid } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
@@ -170,7 +170,7 @@ function Tile({
   const reg = anchorRef(anchorKey);
   return (
     <div className="relative flex flex-col items-center" data-tile={id}>
-      {hover && short !== label && (
+      {hover && (short !== label || label.length > DOCK_LABEL_FITS) && (
         <div className="k-glass-strong k-shadow-pop pointer-events-none absolute bottom-full mb-3 animate-k-fade rounded-[7px] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-ink">
           {label}
         </div>
@@ -211,7 +211,7 @@ function Tile({
         className={`tracking-[0.01em] transition-colors ${
           PHONE
             ? "mt-[2px] block truncate text-center text-[9.5px] leading-[11px]"
-            : "mt-[3px] block max-w-[70px] truncate text-center text-[11.5px] leading-[14px]"
+            : "mt-[3px] block max-w-[74px] truncate text-center text-[11.5px] leading-[14px]"
         } ${running ? "text-ink" : "text-mute"} cursor-default`}
         style={PHONE ? { maxWidth: BASE + 6 } : undefined}
         aria-hidden
@@ -407,7 +407,7 @@ export function Dock() {
         id={key}
         size={size}
         label={title}
-        // Long names ("Card Inventory") show their first word under the icon; hover has it all.
+        // Long names end in an ellipsis under the icon ("Card Invent…"); hover has it all.
         shortLabel={shortLabel(
           title,
           pinned.map((p) => p.title),
