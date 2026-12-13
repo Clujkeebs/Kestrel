@@ -3696,6 +3696,19 @@ fn due_within_on_money(source: &str) -> Option<String> {
     })
 }
 
+/// `$${r.balanceOwed}` prints "$2800" (review 170): money in a widget goes through `money()`.
+fn raw_dollar_amount(source: &str) -> Option<String> {
+    source.match_indices("$${").find_map(|(at, _)| {
+        let rest = &source[at + 3..];
+        let expr = rest[..rest.find('}')?].trim();
+        let formatted = expr.starts_with("money(")
+            || ["toLocaleString", "toFixed", "Intl."].iter().any(|w| expr.contains(w));
+        (!formatted).then(|| {
+            format!("Not saved: `$${{{expr}}}` prints a bare number like \"$2800\". Show money with money({expr}) from @kestrel/widget-sdk, which reads \"$2,800.00\".")
+        })
+    })
+}
+
 fn unfilled_placeholder(source: &str) -> Option<String> {
     let mut in_tick = false;
     let b: Vec<char> = source.chars().collect();
@@ -5158,6 +5171,36 @@ fn fix_due(call: &ToolCall, ask: &str, today: chrono::NaiveDate) -> Option<ToolC
     }
     let mut input = call.input.clone();
     input["due"] = serde_json::Value::String(want);
+    Some(ToolCall {
+        id: call.id.clone(),
+        name: call.name.clone(),
+        input,
+    })
+}
+
+/// For `schedule_routine`: a routine that lists balances coming due skips entries already paid
+/// off and dates each by when the money is due (review 170: the run listed a paid booking at
+/// "$0.00" under its shoot date).
+fn fix_balance_target(call: &ToolCall) -> Option<ToolCall> {
+    if call.name != "schedule_routine" {
+        return None;
+    }
+    let target = call.input.get("target").and_then(|v| v.as_str())?;
+    let t = target.to_lowercase();
+    let about_balances = ["balance", "owed", "owes", "owe ", "unpaid"]
+        .iter()
+        .any(|w| t.contains(w))
+        && ["due", "within", "coming", "next"]
+            .iter()
+            .any(|w| t.contains(w));
+    if !about_balances || t.contains("$0") {
+        return None;
+    }
+    let mut input = call.input.clone();
+    input["target"] = serde_json::Value::String(format!(
+        "{} Skip any entry that owes $0. For each one listed, give the date its balance is due (not the event date) and the amount still owed, written like $2,800.00.",
+        target.trim_end()
+    ));
     Some(ToolCall {
         id: call.id.clone(),
         name: call.name.clone(),
@@ -10020,7 +10063,8 @@ async fn execute(
                     .or_else(|| unfilled_placeholder(&source))
                     .or_else(|| owed_by_period(&source))
                     .or_else(|| owed_by_stage(&source))
-                    .or_else(|| due_within_on_money(&source)) {
+                    .or_else(|| due_within_on_money(&source))
+                    .or_else(|| raw_dollar_amount(&source)) {
                     return Err(why);
                 }
                 if let Some(why) = money_in_by_job_day(&source) {
@@ -12850,6 +12894,8 @@ pub async fn run(
             let fixed;
             let call = match fix_due(call, &latest_ask, ctx.today())
                 .or_else(|| fix_schedule(call, &user_said))
+                .map(|c| fix_balance_target(&c).unwrap_or(c))
+                .or_else(|| fix_balance_target(call))
             {
                 Some(c) => {
                     fixed = c;
@@ -13475,7 +13521,9 @@ pub async fn run(
                         None
                     } else {
                         let fixed = fix_due(c, &latest_ask, ctx.today())
-                            .or_else(|| fix_schedule(c, &user_said));
+                            .or_else(|| fix_schedule(c, &user_said))
+                            .map(|f| fix_balance_target(&f).unwrap_or(f))
+                            .or_else(|| fix_balance_target(c));
                         self_report(fixed.as_ref().unwrap_or(c), out, ctx.today())
                     }
                 })
@@ -16955,6 +17003,25 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
         assert!(due_within_on_money("rows.filter(r => dueWithin(r.balanceDue, 14))").is_some());
         assert!(due_within_on_money("rows.filter(r => dueWithin(r.balanceDueDate, 14))").is_none());
         assert!(due_within_on_money("rows.filter(r => dueWithin(r.paidOn, 7))").is_none());
+        // Review 170: the late widget printed "$2800".
+        assert!(super::raw_dollar_amount("<span>{`$${r.balanceOwed}`}</span>").is_some());
+        assert!(super::raw_dollar_amount("<span>{money(r.balanceOwed)}</span>").is_none());
+        let routine = |target: &str| ToolCall {
+            id: "1".into(),
+            name: "schedule_routine".into(),
+            input: json!({"name": "List balances due", "kind": "prompt", "target": target, "schedule": "days:fri:09:00"}),
+        };
+        let fixed = super::fix_balance_target(&routine(
+            "List bookings with a balance due within the next 14 days.",
+        ))
+        .unwrap();
+        assert!(fixed.input["target"]
+            .as_str()
+            .unwrap()
+            .contains("Skip any entry that owes $0"));
+        assert!(super::fix_balance_target(&fixed).is_none(), "added once");
+        assert!(super::fix_balance_target(&routine("Summarize new eBay messages")).is_none());
+        assert!(super::raw_dollar_amount("{`$${Number(r.owed).toLocaleString()}`}").is_none());
         let app = |src: &str| ToolCall {
             id: "1".into(),
             name: "create_app".into(),
