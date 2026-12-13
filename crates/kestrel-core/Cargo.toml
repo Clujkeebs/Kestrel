@@ -36,6 +36,8 @@ rustls-platform-verifier = "0.7"
 oxc_ast = "0.96"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 chrono-tz = "0.10"
+# Sending email as the operator (SMTP over rustls; asked first by the risk engine).
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

@@ -756,6 +756,53 @@ async fn mail_disconnect(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn mail_send_status(
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::smtp::SendingStatus, String> {
+    let v = state.vault.clone();
+    blocking(move || kestrel_core::smtp::status(&v)).await
+}
+
+#[tauri::command]
+async fn mail_send_connect(
+    state: State<'_, AppState>,
+    address: String,
+    password: String,
+    host: Option<String>,
+    port: Option<u16>,
+) -> Result<kestrel_core::smtp::SendingStatus, String> {
+    kestrel_core::smtp::connect(&state.vault, &address, &password, host.as_deref(), port).await
+}
+
+#[tauri::command]
+async fn mail_send_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    let v = state.vault.clone();
+    blocking(move || kestrel_core::smtp::disconnect(&v)).await?
+}
+
+#[tauri::command]
+async fn stripe_status(
+    state: State<'_, AppState>,
+) -> Result<kestrel_core::payments::StripeStatus, String> {
+    let v = state.vault.clone();
+    blocking(move || kestrel_core::payments::status(&v)).await
+}
+
+#[tauri::command]
+async fn stripe_connect(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<kestrel_core::payments::StripeStatus, String> {
+    kestrel_core::payments::connect(&state.vault, &key).await
+}
+
+#[tauri::command]
+async fn stripe_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    let v = state.vault.clone();
+    blocking(move || kestrel_core::payments::disconnect(&v)).await?
+}
+
+#[tauri::command]
 async fn routine_save(state: State<'_, AppState>, draft: RoutineDraft) -> Result<Routine, String> {
     let r = state.realms.clone();
     blocking(move || r.save_routine(&draft))
@@ -2529,6 +2576,12 @@ pub fn run() {
             calendar_events,
             mail_status,
             mail_connect,
+            mail_send_status,
+            mail_send_connect,
+            mail_send_disconnect,
+            stripe_status,
+            stripe_connect,
+            stripe_disconnect,
             mail_disconnect,
             routine_save,
             routine_delete,

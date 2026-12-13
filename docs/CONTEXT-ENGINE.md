@@ -7,9 +7,13 @@ tokens, fewer wrong moves, steadier answers. This page is how that's done and ho
 
 1. **Tool routing.** Every model call used to carry all 27 tool descriptions (~4,700 tokens).
    Now the base agent gets 8 everyday tools (tasks, memory, files) plus only the groups the
-   request is about — build, look, schedule, rules, web, folders, team, accounts, shell —
-   matched by plain words in the latest two messages. The model can load any other group
-   itself with `more_tools`. Fewer tools is also fewer wrong choices for a weaker model.
+   request is about — build, look, schedule, rules, web, folders, team, accounts, email,
+   calendar, message, payments, shell — matched by plain words in the latest two messages. The
+   model can load any other group itself with `more_tools`. Fewer tools is also fewer wrong
+   choices for a weaker model. `message` carries `draft_message` and `send_email` ("send ",
+   "email", "chase"…); `send_email` is only offered when a sending account is saved (Settings →
+   Connections → Email sending), so without one the model drafts instead. `payments` carries
+   `create_payment_link` ("payment link", "invoice", "deposit", "get paid", "stripe"…).
 2. **History compaction.** The last 8 messages go in word for word. Older ones are folded into
    one digest marked "already handled — don't act on it again", each trimmed, capped at
    6,000 characters. (Without that mark, trimmed history made a model redo earlier requests.)

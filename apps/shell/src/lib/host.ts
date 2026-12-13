@@ -68,6 +68,8 @@ import {
   type CalendarEvents,
   type CalendarFeed,
   type MailStatus,
+  type MailSendStatus,
+  type StripeStatus,
   type Task,
   type StoredMessage,
   type ProviderId,
@@ -666,6 +668,21 @@ export const mail = {
   connect: (email: string, password: string, host?: string): Promise<MailStatus> =>
     call(Commands.mailConnect, { email, password, host: host || null }),
   disconnect: (): Promise<void> => call(Commands.mailDisconnect),
+};
+
+/** The address agents send email from (SMTP; the app password stays in the vault). Null without a host. */
+export const mailSend = {
+  status: (): Promise<MailSendStatus | null> => (hasHost() ? call(Commands.mailSendStatus) : Promise.resolve(null)),
+  connect: (address: string, password: string, host?: string, port?: number): Promise<MailSendStatus> =>
+    call(Commands.mailSendConnect, { address, password, host: host || null, port: port ?? null }),
+  disconnect: (): Promise<void> => call(Commands.mailSendDisconnect),
+};
+
+/** The Stripe key agents make payment links with (vault only; the UI sees hasKey + masked). Null without a host. */
+export const stripe = {
+  status: (): Promise<StripeStatus | null> => (hasHost() ? call(Commands.stripeStatus) : Promise.resolve(null)),
+  connect: (key: string): Promise<StripeStatus> => call(Commands.stripeConnect, { key }),
+  disconnect: (): Promise<void> => call(Commands.stripeDisconnect),
 };
 
 /** Kestrel working on its own (the initiative engine). Null when there's no host. */

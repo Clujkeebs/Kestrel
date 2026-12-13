@@ -85,3 +85,39 @@ test("Calendars: add one by its private link, it shows on Today, and the link ne
   await today.getByText("All day").waitFor();
   assert.deepEqual(errors, []);
 });
+
+test("Connections: email sending and Stripe keep their secrets back", async () => {
+  const { page, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.type("connect an mcp");
+  await page.keyboard.press("Enter");
+  const w = page.locator('[role=dialog][aria-label="Settings"]');
+  const mail = w.getByTestId("email-sending");
+  await mail.getByRole("button", { name: "Connect" }).click();
+  await mail.getByLabel("Sending address").fill("owner@gmail.com");
+  await mail.getByLabel("App password").fill("wrong");
+  await mail.getByRole("button", { name: "Save" }).click();
+  await mail.getByText(/turned down the sign-in/).waitFor();
+  await mail.getByLabel("App password").fill("abcd efgh ijkl mnop");
+  await mail.getByRole("button", { name: "Save" }).click();
+  await mail.getByText("Sending as owner@gmail.com").waitFor();
+  assert.equal(await w.getByText(/abcd efgh/).count(), 0, "the password isn't shown back");
+
+  const card = w.getByTestId("stripe");
+  await card.getByRole("button", { name: "Add key" }).click();
+  await card.getByLabel("Stripe secret key").fill("pk_test_123456789012");
+  await card.getByRole("button", { name: "Save" }).click();
+  await card.getByText(/publishable key/).waitFor();
+  await card.getByLabel("Stripe secret key").fill("sk_test_51AbcdefghijklmnopQRS7");
+  await card.getByRole("button", { name: "Save" }).click();
+  await card.getByText("sk_test_…QRS7").waitFor();
+  await card.getByText(/test mode/).waitFor();
+  assert.equal(await w.getByText(/Abcdefghijklmnop/).count(), 0, "the key isn't shown back");
+
+  // Disconnecting forgets them.
+  await card.getByRole("button", { name: "Remove key" }).click();
+  await card.getByRole("button", { name: "Add key" }).waitFor();
+  await mail.getByRole("button", { name: "Disconnect" }).click();
+  await mail.getByRole("button", { name: "Connect" }).waitFor();
+  assert.deepEqual(errors, []);
+});

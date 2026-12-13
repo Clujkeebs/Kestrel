@@ -1,8 +1,16 @@
 import { ClaudeHistory, ConnectClaude, Telegram } from "./AccountPane";
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Plug, RefreshCw, Trash2 } from "lucide-react";
-import type { CalendarFeed, CatalogEntry, CatalogIndirect, McpEntry, McpServerConfig } from "@kestrel/protocols";
-import { calendar, hasHost, inServer, mcp } from "../lib/host";
+import { CalendarDays, CreditCard, Mail, Plug, RefreshCw, Trash2 } from "lucide-react";
+import type {
+  CalendarFeed,
+  CatalogEntry,
+  CatalogIndirect,
+  MailSendStatus,
+  McpEntry,
+  McpServerConfig,
+  StripeStatus,
+} from "@kestrel/protocols";
+import { calendar, hasHost, inServer, mailSend, mcp, stripe } from "../lib/host";
 import { serverMe } from "../lib/server";
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -370,6 +378,221 @@ function Calendars() {
   );
 }
 
+const CARD = "mb-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)]";
+
+/** The address agents send email from. Every email still waits for a yes before it goes. */
+function EmailSending() {
+  const [st, setSt] = useState<MailSendStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("587");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void mailSend
+      .status()
+      .then(setSt)
+      .catch(() => {});
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSt(await mailSend.connect(address.trim(), password, host.trim() || undefined, Number(port) || 587));
+      setOpen(false);
+      setPassword("");
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setError(null);
+    try {
+      await mailSend.disconnect();
+      setSt(await mailSend.status());
+    } catch (e) {
+      setError(err(e));
+    }
+  };
+  return (
+    <section className={CARD} data-testid="email-sending">
+      <div className="flex items-center gap-2">
+        <Mail className="size-4 text-mute" />
+        <h3 className="flex-1 text-[13.5px] font-medium text-ink">Email sending</h3>
+        {st?.connected ? (
+          <button className="k-btn !h-7 !text-[11.5px]" onClick={() => void remove()}>
+            Disconnect
+          </button>
+        ) : (
+          !open && (
+            <button className="k-btn !h-7 !text-[11.5px]" onClick={() => setOpen(true)}>
+              Connect
+            </button>
+          )
+        )}
+      </div>
+      <p className="mt-1 text-[12px] leading-snug text-mute">
+        Your agents can send email from your own address: invoices, reminders, replies. You see each email and say yes before it goes;
+        routines that run on their own never send.
+      </p>
+      {st?.connected && (
+        <p className="mt-3 flex items-center gap-2 text-[12.5px] text-ink">
+          <span className="size-1.5 rounded-full bg-ok" />
+          Sending as {st.address}{" "}
+          <span className="font-mono text-[11px] text-faint">
+            via {st.host}:{st.port}
+          </span>
+        </p>
+      )}
+      {open && !st?.connected && (
+        <div className="mt-3 space-y-2">
+          <input
+            className="k-input w-full"
+            type="email"
+            autoComplete="off"
+            placeholder="you@yourbusiness.com"
+            aria-label="Sending address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+          <input
+            className="k-input w-full font-mono !text-[12px]"
+            type="password"
+            autoComplete="off"
+            placeholder="App password"
+            aria-label="App password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <input
+              className="k-input min-w-0 flex-1"
+              placeholder="Server (blank for Gmail, Outlook, iCloud, Yahoo)"
+              aria-label="Sending server"
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+            />
+            <select className="k-input !w-28" aria-label="Port" value={port} onChange={(e) => setPort(e.target.value)}>
+              <option value="587">587 (STARTTLS)</option>
+              <option value="465">465 (TLS)</option>
+            </select>
+          </div>
+          <p className="text-[11.5px] leading-snug text-faint">
+            Use an app password, not your normal one. Gmail: myaccount.google.com/apppasswords. iCloud: account.apple.com → App-Specific
+            Passwords. Kestrel signs in once to check it, then keeps it in your vault.
+          </p>
+          <div className="flex gap-2">
+            <button className="k-btn k-btn-accent !h-8" disabled={busy || !address.trim() || !password.trim()} onClick={() => void save()}>
+              {busy ? "Checking…" : "Save"}
+            </button>
+            <button className="k-btn !h-8" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </section>
+  );
+}
+
+/** The operator's own Stripe key, for payment links. Only the masked key comes back. */
+function Stripe() {
+  const [st, setSt] = useState<StripeStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void stripe
+      .status()
+      .then(setSt)
+      .catch(() => {});
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSt(await stripe.connect(key.trim()));
+      setOpen(false);
+      setKey("");
+    } catch (e) {
+      setError(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setError(null);
+    try {
+      await stripe.disconnect();
+      setSt(await stripe.status());
+    } catch (e) {
+      setError(err(e));
+    }
+  };
+  return (
+    <section className={CARD} data-testid="stripe">
+      <div className="flex items-center gap-2">
+        <CreditCard className="size-4 text-mute" />
+        <h3 className="flex-1 text-[13.5px] font-medium text-ink">Stripe</h3>
+        {st?.hasKey ? (
+          <button className="k-btn !h-7 !text-[11.5px]" onClick={() => void remove()}>
+            Remove key
+          </button>
+        ) : (
+          !open && (
+            <button className="k-btn !h-7 !text-[11.5px]" onClick={() => setOpen(true)}>
+              Add key
+            </button>
+          )
+        )}
+      </div>
+      <p className="mt-1 text-[12px] leading-snug text-mute">
+        Your agents can make payment links so clients pay you by card, straight into your Stripe account. Making a link moves no money;
+        emailing it to a client still asks you first.
+      </p>
+      {st?.hasKey && (
+        <p className="mt-3 flex items-center gap-2 text-[12.5px] text-ink">
+          <span className="size-1.5 rounded-full bg-ok" />
+          <span className="font-mono text-[12px]">{st.masked}</span>
+          <span className="text-faint">{st.live ? "live: real payments" : "test mode: test cards only"}</span>
+        </p>
+      )}
+      {open && !st?.hasKey && (
+        <div className="mt-3 space-y-2">
+          <input
+            className="k-input w-full font-mono !text-[12px]"
+            type="password"
+            autoComplete="off"
+            placeholder="sk_live_… or rk_live_…"
+            aria-label="Stripe secret key"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <p className="text-[11.5px] leading-snug text-faint">
+            Stripe Dashboard → Developers → API keys. A restricted key with write access to Prices and Payment Links is enough. It's kept in
+            your vault and only ever sent to Stripe.
+          </p>
+          <div className="flex gap-2">
+            <button className="k-btn k-btn-accent !h-8" disabled={busy || !key.trim()} onClick={() => void save()}>
+              {busy ? "Checking…" : "Save"}
+            </button>
+            <button className="k-btn !h-8" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </section>
+  );
+}
+
 export function ConnectionsPane() {
   const [items, setItems] = useState<McpEntry[]>([]);
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
@@ -411,6 +634,9 @@ export function ConnectionsPane() {
       </header>
       {/* Calendars first: the one everyone has. */}
       {desktop && <Calendars />}
+      {/* Doing real work for them: sending email and getting paid. */}
+      {desktop && <EmailSending />}
+      {desktop && <Stripe />}
       {/* Claude and Telegram (account-level links on a Kestrel server) sit with the rest. */}
       {inServer() && (
         <div className="mb-6">

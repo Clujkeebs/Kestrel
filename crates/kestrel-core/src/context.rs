@@ -109,8 +109,13 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
     ),
     (
         "message",
-        "draft a text or email for them to send from their own phone",
-        &["draft_message"],
+        "draft a text or email for them to send, or send an email from their address",
+        &["draft_message", "send_email"],
+    ),
+    (
+        "payments",
+        "make a Stripe payment link so a client can pay them",
+        &["create_payment_link"],
     ),
     ("shell", "run a command on the computer", &["run_command"]),
 ];
@@ -316,6 +321,26 @@ const CUES: &[(&str, &[&str])] = &[
             "write to",
             "let them know",
             "tell ",
+            "send ",
+        ],
+    ),
+    (
+        "payments",
+        &[
+            "payment link",
+            "pay link",
+            "link to pay",
+            "get paid",
+            "invoice",
+            "bill ",
+            "deposit",
+            "stripe",
+            "charge ",
+            "pay online",
+            "pay by card",
+            "card payment",
+            "collect payment",
+            "take payment",
         ],
     ),
     (
@@ -893,6 +918,12 @@ mod tests {
             t.contains(&"set_appearance") && t.contains(&"add_task") && !t.contains(&"create_app")
         );
         assert!(routed("create_app") && !routed("mcp__github__issue"));
+        // Getting paid: a link, and emailing it, both come in.
+        let g = route(&["Send Ana a payment link for the $250 deposit"]);
+        assert!(g.contains(&"payments") && g.contains(&"message"), "{g:?}");
+        let t = tools_for(&g);
+        assert!(t.contains(&"create_payment_link") && t.contains(&"send_email"));
+        assert!(route(&["Email Jane her invoice"]).contains(&"payments"));
         let called = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let ask = "I sell cards, remember that, and build me an inventory app";
         assert!(

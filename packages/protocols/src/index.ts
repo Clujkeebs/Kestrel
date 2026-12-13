@@ -157,6 +157,14 @@ export const Commands = {
   mailStatus: "mail_status",
   mailConnect: "mail_connect",
   mailDisconnect: "mail_disconnect",
+  /** Email sending: one SMTP account (address + app password in the vault). Agents send with it only after a yes. */
+  mailSendStatus: "mail_send_status",
+  mailSendConnect: "mail_send_connect",
+  mailSendDisconnect: "mail_send_disconnect",
+  /** Stripe: the operator's own secret key (vault only) for payment links. UI sees { hasKey, masked }. */
+  stripeStatus: "stripe_status",
+  stripeConnect: "stripe_connect",
+  stripeDisconnect: "stripe_disconnect",
   routineSave: "routine_save",
   routineDelete: "routine_delete",
   routineRunNow: "routine_run_now",
@@ -739,6 +747,22 @@ export interface MailStatus {
   host: string;
   lastCheck: number | null;
   lastError: string;
+}
+
+/** The account agents send email from (never the password). Args to connect: { address, password, host?, port? }. */
+export interface MailSendStatus {
+  connected: boolean;
+  address: string;
+  host: string;
+  port: number;
+}
+
+/** The Stripe key agents make payment links with: only whether it's set and its masked form. */
+export interface StripeStatus {
+  hasKey: boolean;
+  masked: string;
+  /** A live key takes real payments; a test key only test cards. */
+  live: boolean;
 }
 
 export interface Routine {

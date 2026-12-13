@@ -168,6 +168,17 @@ pub fn facts_of(tool: &str, input: &Value) -> ActionFacts {
         "save_ghost_tab" => "web.recipe".into(),
         "list_ghost_tabs" => "web.read".into(),
         "search_email" => "email.read".into(),
+        // Sending as them: one card ("never message anyone as me") covers it like any connector.
+        "send_email" => {
+            put("recipient", Value::String(s("to")));
+            if let Some(d) = s("to").rsplit('@').next().filter(|d| d.contains('.')) {
+                put("domain", Value::String(d.trim().to_ascii_lowercase()));
+            }
+            "message.send".into()
+        }
+        // A link on their own Stripe moves no money until a client pays it, so it's not
+        // `money.pay` (which would ask before every link).
+        "create_payment_link" => "payment.link".into(),
         "create_widget" | "remove_widget" => "os.widget".into(),
         "create_app" => "os.app".into(),
         "set_appearance" => "os.appearance".into(),

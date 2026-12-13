@@ -1496,6 +1496,37 @@ impl UserOs {
                 to_value(blocking(move || kestrel_core::mail::disconnect(&v, &st)).await??)
             }
 
+            // ── Email sending and Stripe (secrets stay in the vault) ─────
+            "mail_send_status" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || kestrel_core::smtp::status(&v)).await?)
+            }
+            "mail_send_connect" => {
+                let (address, password): (String, String) = (arg(&a, "address")?, arg(&a, "password")?);
+                let host: Option<String> = arg(&a, "host").unwrap_or(None);
+                let port: Option<u16> = arg(&a, "port").unwrap_or(None);
+                to_value(
+                    kestrel_core::smtp::connect(&self.vault, &address, &password, host.as_deref(), port)
+                        .await?,
+                )
+            }
+            "mail_send_disconnect" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || kestrel_core::smtp::disconnect(&v)).await??)
+            }
+            "stripe_status" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || kestrel_core::payments::status(&v)).await?)
+            }
+            "stripe_connect" => {
+                let key: String = arg(&a, "key")?;
+                to_value(kestrel_core::payments::connect(&self.vault, &key).await?)
+            }
+            "stripe_disconnect" => {
+                let v = self.vault.clone();
+                to_value(blocking(move || kestrel_core::payments::disconnect(&v)).await??)
+            }
+
             // ── Routines ─────────────────────────────────────────────────
             "routine_list" => {
                 let id: Option<String> = arg(&a, "realmId")?;

@@ -246,6 +246,23 @@ impl Vault {
             .map(Zeroizing::new)
             .collect();
         out.extend(self.wallet_secret_values());
+        // Connection secrets agents act with (sending mail, Stripe, the inbox): the model
+        // never sees them and no tool call may carry them anywhere.
+        if let Some(k) = crate::payments::key(self) {
+            out.push(k);
+        }
+        if let Some(a) = crate::smtp::account(self).filter(|a| a.password.len() >= 4) {
+            out.push(Zeroizing::new(a.password));
+        }
+        if let Some(a) = self
+            .named_secret(crate::mail::VAULT_NAME)
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_str::<crate::mail::MailAccount>(&v).ok())
+            .filter(|a| a.password.len() >= 4)
+        {
+            out.push(Zeroizing::new(a.password));
+        }
         out
     }
 

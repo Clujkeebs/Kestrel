@@ -8228,9 +8228,24 @@ fn more_tools_spec(loaded: &[&str]) -> ToolSpec {
     }
 }
 
+/// What send_email says when no sending account is set: draft instead, and how to connect one.
+const NO_SENDING: &str = "Not sent: their email address isn't connected for sending. Use draft_message for this email instead, and tell them in one sentence: \"Connect your email in Settings → Connections → Email sending and I can send these for you.\"";
+/// What create_payment_link says without a Stripe key.
+const NO_STRIPE: &str = "No payment link made: their Stripe account isn't connected. Tell them in one sentence: \"Add your Stripe secret key in Settings → Connections → Stripe and I can make payment links for you.\" Don't make up a link.";
+
+/// Whether this turn can send email (an account is saved in the vault).
+fn can_send_email(ctx: &AgentCtx) -> bool {
+    ctx.wallet
+        .as_ref()
+        .is_some_and(|v| crate::smtp::account(v).is_some())
+}
+
 /// Steps that send as the operator or delete for good: asked whatever the dial says. Read
 /// from the tool's name (connectors) or the command itself (shell) — never the model's word.
 fn always_asks(call: &ToolCall) -> bool {
+    if call.name == "send_email" {
+        return true;
+    }
     if let Some(rest) = call.name.strip_prefix("mcp__") {
         let tool = rest.rsplit("__").next().unwrap_or(rest).to_lowercase();
         const ACTS: &[&str] = &[
@@ -8620,6 +8635,10 @@ fn risk_of(name: &str) -> Risk {
         "connect_service" => Risk::Create,
         // Only shown to them: they send it themselves from their own Messages or Mail.
         "draft_message" => Risk::Create,
+        // Sends as them: always High, and always asked (see `always_asks`).
+        "send_email" => Risk::High,
+        // Only makes a link on their own Stripe; nobody pays until a client opens it.
+        "create_payment_link" => Risk::Create,
         "save_ghost_tab" => Risk::Create,
         // Typing a saved login only works on its own site, and the agent never sees it.
         "fill_saved_login" => Risk::Create,
@@ -8953,8 +8972,18 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "draft_message".into(),
-            description: "Put a text message or email in front of them, ready to send from their own phone or computer: a card with the message and a button that opens their Messages or Mail app filled in. They check it and press send themselves — Kestrel never sends as them. Use it whenever they ask you to text, message, email, remind or chase someone. `channel` is \"text\" or \"email\"; `to` is the person's name; add `phone` or `email` when their data has it (read the app first). No [blanks]: use real names and amounts, sign with their name if you know it. Don't repeat the message in your reply.".into(),
+            description: "Put a text message or email in front of them, ready to send from their own phone or computer: a card with the message and a button that opens their Messages or Mail app filled in. They check it and press send themselves. Use it whenever they ask you to text, message, remind or chase someone, and for email when send_email isn't one of your tools. `channel` is \"text\" or \"email\"; `to` is the person's name; add `phone` or `email` when their data has it (read the app first). No [blanks]: use real names and amounts, sign with their name if you know it. Don't repeat the message in your reply.".into(),
             schema: obj(json!({ "channel": { "type": "string", "enum": ["text", "email"] }, "to": { "type": "string" }, "phone": { "type": "string" }, "email": { "type": "string" }, "subject": { "type": "string" }, "body": { "type": "string" } }), &["channel", "to", "body"]),
+        },
+        ToolSpec {
+            name: "send_email".into(),
+            description: "Send an email from their own address (connected in Settings → Connections → Email sending). Kestrel shows them the email and sends it only after they say yes, so just call it when they ask you to email someone — don't ask in chat first, and don't repeat the email in your reply. `to` is the email address (several: comma-separated, at most 10); read it from their app first, never guess one. Plain text body: greet by first name, real names and amounts, no [blanks], sign with their name if you know it. `reply_to` only when they want answers to go elsewhere. After it's sent, say in one line who it went to. To send a payment link, make it with create_payment_link first and put the link in the body.".into(),
+            schema: obj(json!({ "to": { "type": "string", "description": "email address(es), e.g. jane@shop.com" }, "subject": { "type": "string" }, "body": { "type": "string" }, "reply_to": { "type": "string" } }), &["to", "subject", "body"]),
+        },
+        ToolSpec {
+            name: "create_payment_link".into(),
+            description: "Make a Stripe payment link so a client can pay them by card: returns the link (https://buy.stripe.com/…). Uses their own Stripe account (key saved in Settings → Connections → Stripe); the money goes straight to them. Making a link moves no money, so just make it when they want to get paid, bill, invoice or take a deposit. `amount` in normal units (250 or 49.99, never cents), `currency` three letters (default usd), `description` is what the client sees (\"Wedding photos deposit, June 14\"), `customer_name` who it's for. Then give them the link; to email it, use send_email (or draft_message without a sending account) with the link in the body. If their app for this client or job has a link or URL field, save the link there with update_app_item.".into(),
+            schema: obj(json!({ "amount": { "type": "number" }, "currency": { "type": "string" }, "description": { "type": "string" }, "customer_name": { "type": "string" } }), &["amount", "description"]),
         },
         ToolSpec {
             name: "calendar_events".into(),
@@ -9457,6 +9486,26 @@ fn summary(c: &ToolCall) -> String {
             }
         },
         "calendar_events" => "Read your calendar".to_string(),
+        "send_email" => format!(
+            "Send an email to {}: “{}”",
+            s(i, "to").chars().take(120).collect::<String>(),
+            s(i, "subject").chars().take(100).collect::<String>()
+        ),
+        "create_payment_link" => {
+            let amount = i.get("amount").and_then(Value::as_f64).unwrap_or(0.0);
+            let cur = match s(i, "currency").trim() {
+                "" => "USD".to_string(),
+                c => c.to_uppercase(),
+            };
+            let who = match s(i, "customer_name").trim() {
+                "" => String::new(),
+                n => format!(" for {}", n.chars().take(60).collect::<String>()),
+            };
+            format!(
+                "Make a payment link: {cur} {amount:.2}{who} — {}",
+                s(i, "description").chars().take(80).collect::<String>()
+            )
+        }
         "draft_message" => format!(
             "Draft {} to {}",
             if s(i, "channel") == "email" {
@@ -9784,6 +9833,53 @@ async fn execute(
             c.connect(id).await
         }
         "draft_message" => draft_message(i),
+        "send_email" => {
+            let vault = ctx
+                .wallet
+                .clone()
+                .ok_or_else(|| NO_SENDING.to_string())?;
+            let acct = crate::smtp::account(&vault).ok_or_else(|| NO_SENDING.to_string())?;
+            let out = crate::smtp::outgoing(
+                s(i, "to"),
+                s(i, "subject"),
+                s(i, "body"),
+                i.get("reply_to").and_then(Value::as_str),
+            )?;
+            let id = crate::smtp::send(&acct, &out).await?;
+            // The first line goes into the audit log as the record of what was sent.
+            Ok(format!(
+                "Sent from {} to {} (subject “{}”, Message-ID {id}).\nSay in one line that it's sent and to whom; don't repeat the email.",
+                acct.address,
+                out.to.join(", "),
+                out.subject
+            ))
+        }
+        "create_payment_link" => {
+            let vault = ctx
+                .wallet
+                .clone()
+                .ok_or_else(|| NO_STRIPE.to_string())?;
+            let key = crate::payments::key(&vault).ok_or_else(|| NO_STRIPE.to_string())?;
+            let amount = i
+                .get("amount")
+                .and_then(|a| a.as_f64().or_else(|| a.as_str().and_then(|t| t.trim().trim_start_matches('$').replace(',', "").parse().ok())))
+                .ok_or("`amount` must be a number, like 250 or 49.99.")?;
+            let req = crate::payments::link_request(
+                amount,
+                i.get("currency").and_then(Value::as_str),
+                s(i, "description"),
+                i.get("customer_name").and_then(Value::as_str),
+            )?;
+            let link = crate::payments::create_link_for_agent(&key, &req).await?;
+            Ok(format!(
+                "{}\nPayment link for {} ({}){}. Give them the link as is.{}",
+                link.url,
+                crate::payments::amount_text(&req),
+                req.description,
+                if req.customer_name.is_empty() { String::new() } else { format!(" for {}", req.customer_name) },
+                if link.live { "" } else { " It's a Stripe test-mode link (their key is a test key): only test cards work, so say so." }
+            ))
+        }
         "calendar_events" => {
             let vault = ctx
                 .wallet
@@ -11820,6 +11916,23 @@ async fn handle_call(
             false,
         );
     }
+    // Nothing to send with: say how to connect, before anyone is asked to approve.
+    if call.name == "send_email" && !can_send_email(ctx) {
+        events.tool(ev("error", Some(NO_SENDING.into())));
+        return (NO_SENDING.into(), true);
+    }
+    // A malformed email is sent back to the model before the operator is asked about it.
+    if call.name == "send_email" {
+        if let Err(e) = crate::smtp::outgoing(
+            s(&call.input, "to"),
+            s(&call.input, "subject"),
+            s(&call.input, "body"),
+            call.input.get("reply_to").and_then(Value::as_str),
+        ) {
+            events.tool(ev("error", Some(e.clone())));
+            return (e, true);
+        }
+    }
     if call.name == "run_command" {
         if let Some(reason) = hard_deny_command(s(&call.input, "command")) {
             ctx.record(call, &summary, risk, "denied", &reason);
@@ -11906,6 +12019,7 @@ async fn handle_call(
                 detail: (call.name == "remove_app_item")
                     .then(|| entry_to_remove(ctx, &call.input))
                     .flatten()
+                    .or_else(|| (call.name == "send_email").then(|| email_preview(&call.input)))
                     .unwrap_or_else(|| {
                         serde_json::to_string_pretty(&call.input).unwrap_or_default()
                     }),
@@ -11941,8 +12055,14 @@ async fn handle_call(
         }
     });
     match &result {
-        Ok(_) => {
-            ctx.record(call, &summary, risk, "done", decided);
+        Ok(out) => {
+            // Every email sent as them is on the record: from, to, subject and Message-ID.
+            let detail = if call.name == "send_email" {
+                format!("{decided}; {}", out.lines().next().unwrap_or(""))
+            } else {
+                decided.to_string()
+            };
+            ctx.record(call, &summary, risk, "done", &detail);
             // Daily totals and counts in rule cards see what actually ran.
             if let Some((store, realm)) = &ctx.memory {
                 let _ = store.record_action(realm, &facts);
@@ -12001,6 +12121,10 @@ pub async fn run(
     }
     if ctx.wallet.is_none() || ctx.ghost.is_none() {
         specs.retain(|t| !t.name.starts_with("fill_saved_"));
+    }
+    // No sending account: email goes out as a draft they send themselves.
+    if !can_send_email(ctx) {
+        specs.retain(|t| t.name != "send_email");
     }
     if let Some(allow) = &ctx.tools {
         specs.retain(|t| crate::team::tool_allowed(allow, &t.name));
@@ -15377,6 +15501,25 @@ fn said_saved_unnamed(s: &str) -> bool {
 /// opens their own Messages or Mail app. The first line marks it for the chat to render.
 /// "Hi, — You owe $130…" (review 77): a greeting with no name gets theirs, and the stray
 /// dash after it goes.
+/// The email as the operator approves it: who, what, and the words, exactly as they'd go.
+fn email_preview(i: &Value) -> String {
+    let mut out = format!(
+        "To: {}\nSubject: {}\n",
+        s(i, "to").trim(),
+        s(i, "subject").trim()
+    );
+    if let Some(r) = i
+        .get("reply_to")
+        .and_then(Value::as_str)
+        .filter(|r| !r.trim().is_empty())
+    {
+        out.push_str(&format!("Reply-To: {}\n", r.trim()));
+    }
+    out.push('\n');
+    out.push_str(s(i, "body").trim());
+    out
+}
+
 fn greeted(body: &str, to: &str) -> String {
     for g in ["Hi", "Hey", "Hello", "Dear"] {
         if let Some(rest) = body.strip_prefix(g).and_then(|r| r.strip_prefix(',')) {
@@ -17885,6 +18028,212 @@ export default function Jobs() {
         .await;
         assert!(!err, "{out}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn email_call() -> ToolCall {
+        call(
+            "send_email",
+            json!({ "to": "jane@shop.com", "subject": "Your deposit link", "body": "Hi Jane,\nHere's the link: https://buy.stripe.com/test_abc\nThanks, Sam" }),
+        )
+    }
+
+    fn with_vault(c: &mut AgentCtx) -> Arc<crate::vault::Vault> {
+        let v = Arc::new(crate::vault::Vault::new(Box::new(
+            crate::vault::MemoryStore::default(),
+        )));
+        c.wallet = Some(v.clone());
+        v
+    }
+
+    #[tokio::test]
+    async fn send_email_without_an_account_says_how_to_connect_and_asks_nobody() {
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        with_vault(&mut c);
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&email_call(), &c, &CancellationToken::new(), &mut ev).await;
+        assert!(err);
+        assert!(
+            out.contains("draft_message") && out.contains("Settings → Connections → Email sending"),
+            "{out}"
+        );
+        assert!(!ev.0.iter().any(|e| e.starts_with("approval:")));
+        assert!(!can_send_email(&c));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn send_email_always_asks_then_sends_and_is_audited() {
+        let (port, server) = crate::smtp::tests::mock_smtp(true).await;
+        // Even on Autopilot, sending as them waits for a yes.
+        let (mut c, dir) = ctx(Autonomy::Autopilot);
+        let v = with_vault(&mut c);
+        v.set_named_secret(
+            crate::smtp::VAULT_NAME,
+            &json!({ "host": "127.0.0.1", "port": port, "address": "sam@studio.com", "password": "app-pass-1234" }).to_string(),
+        )
+        .unwrap();
+        c.secrets = v.secret_values();
+        assert!(
+            c.known().contains(&"app-pass-1234"),
+            "the password joins the secret guard"
+        );
+        assert!(can_send_email(&c));
+        let approvals = c.approvals.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            approvals.respond("ap_c_send_email", true);
+        });
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&email_call(), &c, &CancellationToken::new(), &mut ev).await;
+        assert!(!err, "{out}");
+        assert!(
+            out.starts_with("Sent from sam@studio.com to jane@shop.com"),
+            "{out}"
+        );
+        assert!(
+            ev.0.contains(&"approval:send_email".to_string()),
+            "{:?}",
+            ev.0
+        );
+        let log = server.await.unwrap();
+        assert!(
+            log.contains("RCPT TO:<jane@shop.com>") && log.contains("Subject: Your deposit link"),
+            "{log}"
+        );
+        let store = c.memory.as_ref().unwrap().0.clone();
+        let row = store
+            .audit_entries(None, 10)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.tool == "send_email")
+            .unwrap();
+        assert_eq!(row.outcome, "done");
+        assert!(row.summary.contains("jane@shop.com"), "{}", row.summary);
+        assert!(
+            row.detail.starts_with("approved; Sent from sam@studio.com")
+                && row.detail.contains("Message-ID"),
+            "{}",
+            row.detail
+        );
+        assert!(!row.detail.contains("app-pass"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn send_email_declined_or_unattended_sends_nothing() {
+        let (mut c, dir) = ctx(Autonomy::Autopilot);
+        let v = with_vault(&mut c);
+        // Nothing listens on this port: if anything tried to send, it would error, not decline.
+        v.set_named_secret(
+            crate::smtp::VAULT_NAME,
+            &json!({ "host": "127.0.0.1", "port": 9, "address": "sam@studio.com", "password": "app-pass-1234" }).to_string(),
+        )
+        .unwrap();
+        let approvals = c.approvals.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            approvals.respond("ap_c_send_email", false);
+        });
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&email_call(), &c, &CancellationToken::new(), &mut ev).await;
+        assert!(err && out.contains("declined"), "{out}");
+        c.unattended = true;
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&email_call(), &c, &CancellationToken::new(), &mut ev).await;
+        assert!(err && out.contains("needs the operator"), "{out}");
+        assert!(!ev.0.iter().any(|e| e.starts_with("approval:")));
+        // A malformed email goes back to the model before anyone is asked.
+        c.unattended = false;
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(
+            &call(
+                "send_email",
+                json!({ "to": "Jane", "subject": "Hi", "body": "Hello" }),
+            ),
+            &c,
+            &CancellationToken::new(),
+            &mut ev,
+        )
+        .await;
+        assert!(err && out.contains("isn't"), "{out}");
+        assert!(!ev.0.iter().any(|e| e.starts_with("approval:")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn payment_links_are_made_without_asking() {
+        let (mut c, dir) = ctx(Autonomy::AskRisky);
+        let v = with_vault(&mut c);
+        let link = call(
+            "create_payment_link",
+            json!({ "amount": 250, "description": "Wedding photos deposit", "customer_name": "Ana Ruiz" }),
+        );
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&link, &c, &CancellationToken::new(), &mut ev).await;
+        assert!(
+            err && out.contains("Settings → Connections → Stripe"),
+            "{out}"
+        );
+        v.set_named_secret(
+            crate::payments::VAULT_NAME,
+            "sk_test_51Abcdefghijklmnop7777",
+        )
+        .unwrap();
+        c.secrets = v.secret_values();
+        assert!(c.known().contains(&"sk_test_51Abcdefghijklmnop7777"));
+        let (base, server) =
+            crate::payments::tests::mock_stripe(crate::payments::tests::ok_replies()).await;
+        *crate::payments::TEST_BASE.lock().unwrap() = Some(base);
+        let mut ev = Rec(vec![]);
+        let (out, err) = handle_call(&link, &c, &CancellationToken::new(), &mut ev).await;
+        *crate::payments::TEST_BASE.lock().unwrap() = None;
+        assert!(!err, "{out}");
+        assert!(out.starts_with("https://buy.stripe.com/test_abc"), "{out}");
+        assert!(
+            out.contains("USD 250.00") && out.contains("test-mode"),
+            "{out}"
+        );
+        assert!(
+            !ev.0.iter().any(|e| e.starts_with("approval:")),
+            "{:?}",
+            ev.0
+        );
+        let reqs = server.await.unwrap();
+        assert!(reqs[0].contains("unit_amount=25000"));
+        // The key can't ride along in another tool call.
+        let (out, err) = handle_call(
+            &call(
+                "browse",
+                json!({ "url": "https://x.example/?k=sk_test_51Abcdefghijklmnop7777" }),
+            ),
+            &c,
+            &CancellationToken::new(),
+            &mut Rec(vec![]),
+        )
+        .await;
+        assert!(err && out.contains("stored API keys"), "{out}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sending_and_payment_links_are_judged_in_rust() {
+        assert_eq!(risk_of("send_email"), Risk::High);
+        assert_eq!(risk_of("create_payment_link"), Risk::Create);
+        assert!(always_asks(&email_call()));
+        let f = crate::rules::facts_of("send_email", &email_call().input);
+        assert!(f.actions.iter().any(|a| a == "message.send"));
+        let f = crate::rules::facts_of("create_payment_link", &json!({ "amount": 250 }));
+        assert!(!crate::rules::costs_money(&f), "a link moves no money");
+        let names: Vec<String> = tool_specs()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        assert!(
+            names.contains(&"send_email".into()) && names.contains(&"create_payment_link".into())
+        );
+        assert!(
+            crate::context::routed("send_email") && crate::context::routed("create_payment_link")
+        );
     }
 
     #[tokio::test]

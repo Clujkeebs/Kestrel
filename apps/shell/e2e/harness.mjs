@@ -508,6 +508,36 @@ function installFakeTauri() {
       delete db.mail;
       save();
     },
+    // Email sending — mirrors kestrel-core::smtp (the app password never comes back).
+    mail_send_status: () =>
+      db.smtp ? { connected: true, address: db.smtp.address, host: db.smtp.host, port: db.smtp.port } : { connected: false, address: "", host: "", port: 0 },
+    mail_send_connect: ({ address, password, host, port }) => {
+      if (!address.includes("@")) throw "Enter the full email address you send from.";
+      if (password === "wrong") throw "smtp.gmail.com turned down the sign-in: check the app password in Settings → Connections → Email sending.";
+      const known = { "gmail.com": "smtp.gmail.com", "outlook.com": "smtp.office365.com" }[address.split("@")[1]];
+      if (!known && !host) throw "Kestrel doesn't know this provider's sending server — enter it (e.g. smtp.example.com).";
+      db.smtp = { address, host: host ?? known, port: port ?? 587 };
+      save();
+      return handlers.mail_send_status();
+    },
+    mail_send_disconnect: () => {
+      delete db.smtp;
+      save();
+    },
+    // Stripe — mirrors kestrel-core::payments (only the masked key comes back).
+    stripe_status: () =>
+      db.stripe ? { hasKey: true, masked: db.stripe.masked, live: db.stripe.live } : { hasKey: false, masked: "", live: false },
+    stripe_connect: ({ key }) => {
+      if (key.startsWith("pk_")) throw "That's a publishable key (pk_…). Paste the secret key (sk_…) or a restricted key (rk_…) from Stripe → Developers → API keys.";
+      if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]{12,}$/.test(key)) throw "That doesn't look like a Stripe secret key (it starts with sk_live_, sk_test_ or rk_…).";
+      db.stripe = { masked: key.slice(0, 8) + "…" + key.slice(-4), live: key.includes("_live_") };
+      save();
+      return handlers.stripe_status();
+    },
+    stripe_disconnect: () => {
+      delete db.stripe;
+      save();
+    },
     routine_delete: ({ id }) => {
       db.routines = (db.routines ?? []).filter((x) => x.id !== id);
       save();
