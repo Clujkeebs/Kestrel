@@ -54,6 +54,7 @@ describe("deposits and balances on their own days (review 154)", () => {
   });
   it("reads { inThisMonth: true } in a where as this month", () => {
     expect(isPeriodWord({ inThisMonth: true })).toBe(true);
+    expect(isPeriodWord({ $inThisMonth: true })).toBe(true);
     expect(periodOfTotal({ label: "Spent", where: { date: { inThisMonth: true } } })).toBe(inThisMonth);
     expect(isPeriodWord({ status: "Paid" })).toBe(false);
   });

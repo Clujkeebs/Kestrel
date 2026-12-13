@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "No false 'Not saved' note on a setup description"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Refuse self-adding worked-out fields, catch wrong-case field names in widgets"
    },
    {

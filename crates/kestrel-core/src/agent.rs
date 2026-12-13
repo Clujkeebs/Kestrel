@@ -6506,7 +6506,12 @@ fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
         ]
         .iter()
         .any(|w| lower.contains(w));
-    if !records {
+    // A change to the plan ("add a status field (Inquiry/Booked/Shot/Delivered)", review 173)
+    // names choices, not things to save.
+    let plan_change = [" field", "the plan", "a column", "dropdown", "options"]
+        .iter()
+        .any(|w| lower.contains(w));
+    if !records || plan_change {
         return None;
     }
     const SKIP: [&str; 40] = [
@@ -10336,6 +10341,7 @@ async fn execute(
                 .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
                 .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
                 .or_else(|| crate::appcalc::compute_reads_itself(s(i, "source")))
+                .or_else(|| crate::appcalc::paid_calc_adds_price(s(i, "source")))
                 .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
                 .or_else(|| crate::appcalc::profit_total_never_filled(s(i, "source")))
                 .or_else(|| crate::appcalc::money_in_adds_profit(s(i, "source")))
@@ -10553,6 +10559,9 @@ async fn execute(
                                     !t.is_empty() && t.parse::<f64>().is_ok()
                                 })
                         });
+                        if let Some(why) = crate::appcalc::due_after_event(&app.source, &whole) {
+                            return Err(why);
+                        }
                         let judged = if touches_paid { &whole } else { &*row };
                         if let Some(why) = crate::appcalc::part_paid_ticked(&app.source, judged) {
                             return Err(why);
@@ -17255,6 +17264,13 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             None
         );
         assert_eq!(latest_ask_missed("What's my week look like?", priya), None);
+        assert_eq!(
+            latest_ask_missed(
+                "Looks good, but add a status field (Inquiry/Booked/Shot/Delivered).",
+                ""
+            ),
+            None
+        );
         // A setup description isn't a record (review 172).
         assert_eq!(
             latest_ask_missed("I'm Theo, a photographer. Prices: Wedding $3,000. I use Lightroom and Photoshop. I want Bookings and Expenses, and deposits paid up front.", ""),

@@ -279,7 +279,8 @@ export function isPeriodWord(v: unknown): boolean {
 function periodText(v: object): string {
   const on = Object.entries(v as Record<string, unknown>)
     .filter(([, x]) => x === true)
-    .map(([k]) => k.toLowerCase());
+    // `{ $inThisMonth: true }` (review 173: the Expenses "This month" total read $0.00).
+    .map(([k]) => k.toLowerCase().replace(/^\$/, ""));
   if (on.some((k) => /^(in)?this_?week$/.test(k))) return "this week";
   if (on.some((k) => /^(in)?this_?month$/.test(k))) return "this month";
   if (on.some((k) => /^(in)?today$/.test(k))) return "today";

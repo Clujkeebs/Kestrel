@@ -2810,6 +2810,79 @@ pub fn compute_reads_itself(source: &str) -> Option<String> {
     None
 }
 
+/// A worked-out "taken in" / "total paid" field that adds the price to the payments (review
+/// 173: `takenIn = price + deposit + paid` showed "Taken in $4,800" on a booking with $1,000
+/// paid, and $350 for a client who hadn't paid). `Some(reason)` to send back.
+pub fn paid_calc_adds_price(source: &str) -> Option<String> {
+    for c in calcs(source) {
+        let k = c.key.to_lowercase();
+        let paid_like = ["taken", "received", "collected", "paid", "income"]
+            .iter()
+            .any(|w| k.contains(w));
+        let owed_like = ["owed", "balance", "due", "left", "remaining", "unpaid"]
+            .iter()
+            .any(|w| k.contains(w));
+        if !paid_like || owed_like {
+            continue;
+        }
+        let price = ["price", "fee", "rate", "package", "quote", "cost"]
+            .iter()
+            .any(|p| {
+                let dotted = format!("{}.{p}", c.arg);
+                c.body.match_indices(&dotted).any(|(at, _)| {
+                    !c.body[at + dotted.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+                })
+            });
+        if price && c.body.contains('+') {
+            return Some(format!(
+                "Not saved: the worked-out field \"{}\" adds the price to the payments, so a booking shows money taken in before anyone pays. Money taken in is only what was paid: add up the payment fields (e.g. compute:(r)=>Number(r.deposit||0)+Number(r.balancePaid||0)) and leave the price out. Keep every other field and total as it was.",
+                c.key
+            ));
+        }
+    }
+    None
+}
+
+/// A balance due date after the event it's for (review 173: the Nguyens' Jan 9 wedding got a
+/// balance due Jan 26, so the 14-day list and the routine never showed it). The reason, or None.
+pub fn due_after_event(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    let dates: Vec<String> = field_types(source)
+        .into_iter()
+        .filter(|(_, t)| t == "date")
+        .map(|(k, _)| k)
+        .collect();
+    let day = |k: &str| {
+        row.get(k)
+            .and_then(Value::as_str)
+            .and_then(|v| chrono::NaiveDate::parse_from_str(v.get(..10)?, "%Y-%m-%d").ok())
+    };
+    let due = dates.iter().find(|k| k.to_lowercase().contains("due"))?;
+    let due_day = day(due)?;
+    let event = dates.iter().find(|k| {
+        let l = k.to_lowercase();
+        !l.contains("due")
+            && !l.contains("paid")
+            && !l.contains("deposit")
+            && !l.contains("book")
+            && !l.ends_with("on")
+            && [
+                "shoot", "event", "wedding", "session", "date", "when", "day",
+            ]
+            .iter()
+            .any(|w| l.contains(w))
+    })?;
+    let event_day = day(event)?;
+    (due_day > event_day).then(|| {
+        format!(
+            "Not saved: {due} {due_day} is after {event} {event_day}, so the balance would come due after the event and never show as due before it. Work the due date back from {event} using their rule (e.g. 14 days before is {}), and save the entry again. Nothing was changed.",
+            event_day - chrono::Duration::days(14)
+        )
+    })
+}
+
 pub fn total_filtered_wrongly(source: &str) -> Option<String> {
     for t in objects_after(source, "totals") {
         let label = quoted_after(&t, "label").unwrap_or_default().to_lowercase();
@@ -5360,6 +5433,27 @@ mod fee_rule_tests {
             "Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.amountPaid||0))",
         );
         assert!(owed_zero_when_unpaid(&good).is_none());
+    }
+}
+
+#[cfg(test)]
+mod review173_tests {
+    #[test]
+    fn taken_in_that_adds_the_price_is_refused() {
+        let bad = r#"fields:[{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"paid",type:"money"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=>Number(r.price||0)+(r.deposit||0)+(r.paid||0)}]"#;
+        assert!(super::paid_calc_adds_price(bad).is_some());
+        let good = r#"fields:[{key:"price",type:"money"},{key:"deposit",type:"money"},{key:"paid",type:"money"},{key:"takenIn",label:"Taken in",type:"money",compute:(r)=>Number(r.deposit||0)+Number(r.paid||0)},{key:"owed",type:"money",compute:(r)=>Math.max(0,Number(r.price||0)-Number(r.deposit||0)-Number(r.paid||0))}]"#;
+        assert_eq!(super::paid_calc_adds_price(good), None);
+    }
+
+    #[test]
+    fn a_balance_due_after_the_event_is_refused() {
+        let src = r#"fields:[{key:"client"},{key:"shootDate",label:"Shoot date",type:"date"},{key:"dueDate",label:"Balance due",type:"date"},{key:"depositOn",type:"date"}]"#;
+        let row = serde_json::json!({"client":"The Nguyens","shootDate":"2027-01-09","dueDate":"2027-01-26"});
+        let why = super::due_after_event(src, row.as_object().unwrap()).unwrap();
+        assert!(why.contains("2026-12-26"), "{why}");
+        let ok = serde_json::json!({"client":"The Nguyens","shootDate":"2027-01-09","dueDate":"2026-12-26"});
+        assert_eq!(super::due_after_event(src, ok.as_object().unwrap()), None);
     }
 }
 
