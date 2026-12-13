@@ -789,7 +789,7 @@ function stampFor(
  *  or blank (a lesson a monthly plan already covers). */
 /** A row with an Owed field at $0 that isn't an inquiry or quote: its price came in. Its row says
  *  "paid in full", not just "price" (review 170: a $2,400 booking paid off read "$2,400.00 price"). */
-export function paidInFull(row: Record<string, unknown>, owed: number): boolean {
+export function settledRow(row: Record<string, unknown>, owed: number): boolean {
   if (owed > 0) return false;
   return !Object.values(row).some((v) => typeof v === "string" && /^(inquiry|enquiry|quote|quoted|lead|cancell?ed)$/i.test(v.trim()));
 }
@@ -1725,7 +1725,7 @@ export function Tracker({
     if (totalField && x[totalField.key] !== "" && x[totalField.key] != null && num(x[totalField.key]) > 0)
       return {
         value: num(x[totalField.key]),
-        label: owedField && !isCancelled(x) && paidInFull(x, owed) ? "paid in full" : rowLabel(totalField).toLowerCase(),
+        label: owedField && !isCancelled(x) && settledRow(x, owed) ? "paid in full" : rowLabel(totalField).toLowerCase(),
         owed: false,
       };
     return null;

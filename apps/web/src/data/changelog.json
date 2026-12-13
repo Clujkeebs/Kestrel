@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Home leads with the ask box and quick asks; the list sizes to what's on it"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "A booking saved with no status (shown as the first choice, Inquiry) is refused"
    },
    {

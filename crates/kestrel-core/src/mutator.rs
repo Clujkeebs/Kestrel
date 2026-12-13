@@ -183,6 +183,7 @@ const SDK_NAMES: &[&str] = &[
     "Empty",
     "offLabel",
     "owesNothingShown",
+    "settledRow",
     "billedField",
     "unbilled",
     "paidFields",
