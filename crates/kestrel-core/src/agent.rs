@@ -10395,35 +10395,39 @@ async fn execute(
                     return Err(why);
                 }
             }
-            if let Some(why) = crate::appcalc::total_on_missing_field(s(i, "source"))
-                .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(s(i, "source")))
-                .or_else(|| crate::appcalc::uncomputable(s(i, "source")))
-                .or_else(|| crate::appcalc::compute_reads_itself(s(i, "source")))
-                .or_else(|| crate::appcalc::paid_calc_adds_price(s(i, "source")))
-                .or_else(|| crate::appcalc::sums_a_tick_box(s(i, "source")))
-                .or_else(|| crate::appcalc::profit_total_never_filled(s(i, "source")))
-                .or_else(|| crate::appcalc::money_in_adds_profit(s(i, "source")))
-                .or_else(|| crate::appcalc::balance_formula_problem(s(i, "source")))
-                .or_else(|| crate::appcalc::profit_formula_problem(s(i, "source")))
-                .or_else(|| crate::appcalc::no_name_field(s(i, "source")))
-                .or_else(|| crate::appcalc::two_person_fields(s(i, "source")))
-                .or_else(|| crate::appcalc::no_owed_field(s(i, "source")))
-                .or_else(|| crate::appcalc::payment_without_day(s(i, "source")))
-                .or_else(|| crate::appcalc::paid_total_sums_owed(s(i, "source")))
-                .or_else(|| crate::appcalc::period_money_in_total(s(i, "source")))
-                .or_else(|| crate::appcalc::no_date_field(s(i, "source")))
-                .or_else(|| crate::appcalc::count_as_money(s(i, "source")))
-                .or_else(|| crate::appcalc::no_paid_field(s(i, "source")))
-                .or_else(|| crate::appcalc::fee_rule_problem(s(i, "source")))
-                .or_else(|| crate::appcalc::fixed_amount_by_choice(s(i, "source")))
-                .or_else(|| crate::appcalc::owed_total_skips_payments(s(i, "source")))
-                .or_else(|| crate::appcalc::owed_calc_skips_payments(s(i, "source")))
-                .or_else(|| crate::appcalc::owed_skips_deposit(s(i, "source")))
-                .or_else(|| crate::appcalc::no_status_field(s(i, "source")))
-                .or_else(|| crate::appcalc::total_filtered_wrongly(s(i, "source")))
-                .or_else(|| crate::appcalc::owed_zero_when_unpaid(s(i, "source")))
-                .or_else(|| crate::appcalc::money_in_total_sums_price(s(i, "source")))
-                .or_else(|| crate::appcalc::money_in_total_misses_payments(s(i, "source")))
+            // The source as it will be saved: checked raw, escaped quotes hid every field from
+            // the checks (review 175: a Bookings app with no date of its own went through).
+            let checked = plain_escapes(s(i, "source"));
+            if let Some(why) = crate::appcalc::total_on_missing_field(&checked)
+                .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(&checked))
+                .or_else(|| crate::appcalc::uncomputable(&checked))
+                .or_else(|| crate::appcalc::compute_reads_itself(&checked))
+                .or_else(|| crate::appcalc::paid_calc_adds_price(&checked))
+                .or_else(|| crate::appcalc::same_date_twice(&checked))
+                .or_else(|| crate::appcalc::sums_a_tick_box(&checked))
+                .or_else(|| crate::appcalc::profit_total_never_filled(&checked))
+                .or_else(|| crate::appcalc::money_in_adds_profit(&checked))
+                .or_else(|| crate::appcalc::balance_formula_problem(&checked))
+                .or_else(|| crate::appcalc::profit_formula_problem(&checked))
+                .or_else(|| crate::appcalc::no_name_field(&checked))
+                .or_else(|| crate::appcalc::two_person_fields(&checked))
+                .or_else(|| crate::appcalc::no_owed_field(&checked))
+                .or_else(|| crate::appcalc::payment_without_day(&checked))
+                .or_else(|| crate::appcalc::paid_total_sums_owed(&checked))
+                .or_else(|| crate::appcalc::period_money_in_total(&checked))
+                .or_else(|| crate::appcalc::no_date_field(&checked))
+                .or_else(|| crate::appcalc::count_as_money(&checked))
+                .or_else(|| crate::appcalc::no_paid_field(&checked))
+                .or_else(|| crate::appcalc::fee_rule_problem(&checked))
+                .or_else(|| crate::appcalc::fixed_amount_by_choice(&checked))
+                .or_else(|| crate::appcalc::owed_total_skips_payments(&checked))
+                .or_else(|| crate::appcalc::owed_calc_skips_payments(&checked))
+                .or_else(|| crate::appcalc::owed_skips_deposit(&checked))
+                .or_else(|| crate::appcalc::no_status_field(&checked))
+                .or_else(|| crate::appcalc::total_filtered_wrongly(&checked))
+                .or_else(|| crate::appcalc::owed_zero_when_unpaid(&checked))
+                .or_else(|| crate::appcalc::money_in_total_sums_price(&checked))
+                .or_else(|| crate::appcalc::money_in_total_misses_payments(&checked))
             {
                 return Err(why);
             }
@@ -10617,6 +10621,9 @@ async fn execute(
                                     !t.is_empty() && t.parse::<f64>().is_ok()
                                 })
                         });
+                        if let Some(why) = crate::appcalc::not_a_date(&app.source, row) {
+                            return Err(why);
+                        }
                         if let Some(why) = crate::appcalc::due_after_event(&app.source, &whole) {
                             return Err(why);
                         }

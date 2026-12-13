@@ -2893,6 +2893,71 @@ pub fn due_after_event(source: &str, row: &serde_json::Map<String, Value>) -> Op
     })
 }
 
+/// Two date fields for the same day (review 175: "Balance Due" and "Balance Due Date"): rows
+/// put it in one, the widget reads the other, and the Nguyens' $2,800 never showed as due.
+pub fn same_date_twice(source: &str) -> Option<String> {
+    let norm = |t: &str| {
+        let mut l: String = t
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
+        for end in ["date", "day", "on"] {
+            if l.len() > end.len() + 2 && l.ends_with(end) {
+                l.truncate(l.len() - end.len());
+                break;
+            }
+        }
+        l
+    };
+    let dates: Vec<(String, String)> = objects_after(source, "fields")
+        .iter()
+        .filter(|f| quoted_after(f, "type").as_deref() == Some("date"))
+        .filter_map(|f| {
+            let k = quoted_after(f, "key")?;
+            let l = quoted_after(f, "label").unwrap_or_else(|| k.clone());
+            Some((k, l))
+        })
+        .collect();
+    for (i, (k1, l1)) in dates.iter().enumerate() {
+        for (k2, l2) in &dates[i + 1..] {
+            if norm(k1) == norm(k2) || norm(l1) == norm(l2) {
+                return Some(format!(
+                    "Not saved: \"{l1}\" ({k1}) and \"{l2}\" ({k2}) are the same date twice, so entries fill one and widgets read the other. Keep one of them ({k2}) and drop the other, and keep every other field and total as it was."
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// A number or a word saved into a date field (review 175: `balanceDue: 350` showed as
+/// "Dec 31, 1969"). The reason, or None.
+pub fn not_a_date(source: &str, row: &serde_json::Map<String, Value>) -> Option<String> {
+    for (k, t) in field_types(source) {
+        if t != "date" {
+            continue;
+        }
+        let Some(v) = row.get(&k) else { continue };
+        let ok = match v {
+            Value::Null => true,
+            Value::String(s) => {
+                s.trim().is_empty()
+                    || s.get(..10)
+                        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                        .is_some()
+            }
+            _ => false,
+        };
+        if !ok {
+            return Some(format!(
+                "Not saved: {k} is a date field, and {v} isn't a date. Write it as YYYY-MM-DD (e.g. 2026-12-26), and put amounts in a money field. Nothing was changed."
+            ));
+        }
+    }
+    None
+}
+
 pub fn total_filtered_wrongly(source: &str) -> Option<String> {
     for t in objects_after(source, "totals") {
         let label = quoted_after(&t, "label").unwrap_or_default().to_lowercase();
@@ -5443,6 +5508,72 @@ mod fee_rule_tests {
             "Math.max(0, Number(r.price||0) - Number(r.deposit||0) - Number(r.amountPaid||0))",
         );
         assert!(owed_zero_when_unpaid(&good).is_none());
+    }
+}
+
+#[cfg(test)]
+mod review175_tests {
+    const BOOKINGS: &str = r##"import { Tracker } from "@kestrel/widget-sdk";
+export default function Bookings() {
+  return (
+    <Tracker
+      storageKey="bookings"
+      title="Bookings"
+      itemName="booking"
+      filterBy="status"
+      fields={[
+        { key: "client", label: "Client", required: true },
+        { key: "type", label: "Type", type: "select", options: ["Portrait", "Wedding"] },
+        { key: "price", label: "Price", type: "money" },
+        { key: "deposit", label: "Deposit", type: "money" },
+        { key: "depositOn", label: "Deposit paid on", type: "date" },
+        { key: "balancePaid", label: "Balance paid", type: "money" },
+        { key: "balancePaidOn", label: "Balance paid on", type: "date" },
+        { key: "balanceDue", label: "Balance Due", type: "date" },
+        { key: "balanceDueDate", label: "Balance Due Date", type: "date" },
+        { key: "status", label: "Status", type: "select", options: ["Inquiry", "Booked", "Shot", "Delivered"] },
+        { key: "notes", label: "Notes", type: "note" },
+        {
+          key: "balanceOwed",
+          label: "Owed",
+          type: "money",
+          compute: (r) =>
+            Number(r.price) - Number(r.deposit || 0) - Number(r.balancePaid || 0)
+        }
+      ]}
+      totals={[{ label: "Owed", sum: "balanceOwed", tone: "accent"}]}
+    />
+  );
+}
+
+"##;
+
+    #[test]
+    fn the_review_175_bookings_app_needs_a_date() {
+        assert!(super::no_date_field(BOOKINGS).is_some());
+        let why = super::same_date_twice(BOOKINGS).unwrap();
+        assert!(why.contains("balanceDueDate"), "{why}");
+        let one = BOOKINGS.replace(
+            r#"        { key: "balanceDueDate", label: "Balance Due Date", type: "date" },
+"#,
+            "",
+        );
+        assert_eq!(super::same_date_twice(&one), None);
+        // Paid on / due on are different days.
+        assert_eq!(
+            super::same_date_twice(
+                r#"fields:[{key:"depositOn",label:"Deposit paid on",type:"date"},{key:"balancePaidOn",label:"Balance paid on",type:"date"}]"#
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_number_in_a_date_field_is_refused() {
+        let row = serde_json::json!({"client":"Sam","balanceDue":350});
+        assert!(super::not_a_date(BOOKINGS, row.as_object().unwrap()).is_some());
+        let ok = serde_json::json!({"client":"Sam","balanceDue":"2026-12-14"});
+        assert_eq!(super::not_a_date(BOOKINGS, ok.as_object().unwrap()), None);
     }
 }
 

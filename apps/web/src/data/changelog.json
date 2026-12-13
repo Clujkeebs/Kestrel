@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Note unsaved amounts from a two-item message; refuse an Owed widget that drops overdue balances and slug titles"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "A booking list dated only by its due date must get its own date field"
    },
    {
