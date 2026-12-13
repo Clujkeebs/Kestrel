@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Payments must save their amount; unsaved claims are flagged under the reply; money(rows), category-filtered Spent and status-filtered Owed are refused"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Widgets print money formatted; balance routines skip $0 entries and date by when it's due"
    },
    {

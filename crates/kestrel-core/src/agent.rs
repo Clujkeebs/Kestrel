@@ -11861,8 +11861,7 @@ pub async fn run(
         let last_user = it.next().filter(|m| m.role == Role::User);
         match (last_user, it.find(|m| m.role != Role::User)) {
             (Some(u), Some(a))
-                if crate::context::is_go_ahead(&u.content)
-                    && a.content.trim_end().ends_with('?') =>
+                if crate::context::is_go_ahead(&u.content) && asks_to_go_ahead(&a.content) =>
             {
                 a.content.clone()
             }
@@ -12161,7 +12160,25 @@ pub async fn run(
     let mut failed_steps = 0usize;
     // A build of the plan they approved (apps, widgets, routines, samples) runs to the end:
     // 30 steps paused review 153's setup halfway, and the routine was never made.
-    let max_steps = if approved_plan.is_empty() {
+    // So does picking it back up: "continue" after a pause, or "finish the plan" (review 171:
+    // three Keep going presses, each stopped again at 30 steps, and the routine skipped).
+    let resumes_build = {
+        let l = latest_ask.to_lowercase();
+        let paused_before = history
+            .iter()
+            .rev()
+            .find(|m| m.role != Role::User)
+            .is_some_and(|m| m.content.contains("_Paused after"));
+        (paused_before
+            && (crate::context::is_go_ahead(&latest_ask)
+                || l.contains("continue")
+                || l.contains("keep going")))
+            || (l.contains("plan")
+                && ["finish", "rest of", "continue", "keep going", "build"]
+                    .iter()
+                    .any(|w| l.contains(w)))
+    };
+    let max_steps = if approved_plan.is_empty() && !resumes_build {
         MAX_STEPS
     } else {
         MAX_STEPS * 2
@@ -13718,6 +13735,24 @@ pub async fn run(
     events.text(&note);
     text.push_str(&note);
     Ok((text, total))
+}
+
+/// A reply that ends by asking whether to go ahead: its last lines hold the question even when
+/// a short note follows it ("Want me to build this?\n\nYou can change anything later.").
+fn asks_to_go_ahead(reply: &str) -> bool {
+    let t = reply.trim_end();
+    if t.ends_with('?') {
+        return true;
+    }
+    let tail: String = t
+        .chars()
+        .rev()
+        .take(240)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    tail.contains('?')
 }
 
 /// Exact ages of the dates in app data ("2026-09-15: 77 days, 11 weeks ago"), so drafts and
@@ -17017,6 +17052,10 @@ mod tests {
         assert!(!says_it_saved("That hasn't been added yet."));
         assert!(says_it_saved("Lens — €449 — “Sony” added."));
         // Review 171: "$1,800 balance" saved as a status change only.
+        assert!(super::asks_to_go_ahead(
+            "Plan: Bookings, Expenses.\n\nWant me to build this?\n\nYou can change anything later."
+        ));
+        assert!(!super::asks_to_go_ahead("Built Bookings and Expenses."));
         assert!(super::amounts_unwritten(
             "Priya & Leo just paid their $1,800 balance.",
             r#"{"app":"Bookings","id":"p1","changes":{"status":"Shot"}}"#
