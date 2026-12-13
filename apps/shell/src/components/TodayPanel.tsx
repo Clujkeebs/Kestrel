@@ -369,6 +369,8 @@ export function TodayPanel() {
   };
 
   const ask = (text = "") => useShell.getState().askDrawer(text, !!text);
+  // With the chat open its own box is the one to type in; Today keeps the room for what they track.
+  const chatOpen = useShell((st) => st.drawerOpen);
 
   const dateText = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -382,11 +384,11 @@ export function TodayPanel() {
       }`}
       style={hasWidgets ? { width: todayWidth(vw) } : undefined}
     >
-      <header className="shrink-0 px-1 pt-3 pb-4 max-sm:pt-1 max-sm:pb-3">
+      <header className="shrink-0 px-1 pt-[clamp(12px,6vh,64px)] pb-5 max-sm:pt-1 max-sm:pb-3">
         <p className="text-[13px] font-medium text-mute">
           {dateText} · {time}
         </p>
-        <h1 className="mt-1.5 text-[30px] leading-[1.1] max-sm:mt-1 max-sm:text-[24px] font-semibold tracking-[-0.02em] text-ink">
+        <h1 className="mt-1.5 text-[34px] leading-[1.1] max-sm:mt-1 max-sm:text-[26px] font-semibold tracking-[-0.02em] text-ink">
           {greeting(now.getHours())}.
         </h1>
         <p className="mt-1 text-[14px] text-mute">
@@ -430,7 +432,43 @@ export function TodayPanel() {
         </p>
       </header>
 
-      <div className="k-glass-strong flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
+      {/* Asking comes first: the one box that does anything, then the list it feeds. */}
+      {!chatOpen && (
+        <div className="shrink-0 pb-3">
+          <div className="k-glass-strong flex items-center gap-2 rounded-[16px] p-2 pl-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.09),0_8px_30px_-12px_rgb(0_0_0/0.6)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--k-accent)] hover:shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.16),0_8px_30px_-12px_rgb(0_0_0/0.6)]">
+            <button
+              className="min-w-0 flex-1 truncate py-2 text-left text-[15px] text-faint [@media(pointer:coarse)]:h-11"
+              onClick={() => ask()}
+              aria-label="Ask Kestrel"
+            >
+              Ask Kestrel anything…
+            </button>
+            <MicButton size={36} onText={() => {}} onDone={(t) => ask(t)} />
+            <button
+              className="k-btn k-btn-accent !h-9 !w-9 !rounded-[11px] !px-0 [@media(pointer:coarse)]:!size-11"
+              aria-label="Open chat"
+              onClick={() => ask()}
+            >
+              <ArrowUp className="size-4" />
+            </button>
+          </div>
+          {host && (
+            <div className="mt-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none]" aria-label="Quick asks">
+              {QUICK_ASKS.map((q) => (
+                <button
+                  key={q.label}
+                  className="shrink-0 rounded-full bg-white/[0.045] px-3 py-1.5 text-[12.5px] text-mute shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.06)] transition-colors hover:bg-white/[0.08] hover:text-ink [@media(pointer:coarse)]:py-2.5"
+                  onClick={() => useShell.getState().askDrawer(q.text, q.send)}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="k-glass-strong flex min-h-0 flex-col overflow-hidden rounded-[18px] shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]">
         <form
           className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5"
           onSubmit={(e) => {
@@ -480,7 +518,7 @@ export function TodayPanel() {
         )}
 
         {/* The list fades out at the bottom instead of cutting a row in half. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-6 max-sm:pb-16 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
+        <div className="min-h-0 overflow-y-auto px-2 pt-2 pb-4 max-sm:pb-16 [mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]">
           <WaitingOnYou />
           <BudgetNotice />
           <RulesWaiting />
@@ -531,30 +569,18 @@ export function TodayPanel() {
           <ConnectorHealth />
           <InitiativeCard />
         </div>
-
-        <div className="shrink-0 border-t border-line p-2.5">
-          <div className="flex items-center gap-2 rounded-[12px] bg-white/[0.05] p-1.5 pl-3">
-            <button
-              className="min-w-0 flex-1 truncate py-1.5 text-left text-[14px] text-faint [@media(pointer:coarse)]:h-11"
-              onClick={() => ask()}
-              aria-label="Ask Kestrel"
-            >
-              Ask Kestrel anything…
-            </button>
-            <MicButton size={32} onText={() => {}} onDone={(t) => ask(t)} />
-            <button
-              className="k-btn k-btn-accent !h-8 !w-8 !px-0 [@media(pointer:coarse)]:!size-11"
-              aria-label="Open chat"
-              onClick={() => ask()}
-            >
-              <ArrowUp className="size-4" />
-            </button>
-          </div>
-        </div>
       </div>
     </section>
   );
 }
+
+/** One tap to the asks people make most; "make an app" waits for them to finish the sentence. */
+const QUICK_ASKS = [
+  { label: "Plan my day", text: "Plan my day from my tasks and calendar.", send: true },
+  { label: "What needs me?", text: "What needs me today? Keep it short.", send: true },
+  { label: "Make an app", text: "Make me an app that ", send: false },
+  { label: "Catch me up", text: "Catch me up on what happened since I was last here.", send: true },
+];
 
 /** The apps they built, one tap away (and what an empty list right after setup points at). */
 function BuiltForYou() {

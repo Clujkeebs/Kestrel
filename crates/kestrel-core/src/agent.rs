@@ -2807,7 +2807,9 @@ fn app_left_blank(store: &crate::realms::RealmStore, i: &Value) -> Option<String
             })
         };
         let found: Vec<&crate::forge::ForgedApp> = apps.iter().filter(|a| holds(a)).collect();
-        return (found.len() == 1).then(|| found[0].name.clone());
+        if found.len() == 1 {
+            return Some(found[0].name.clone());
+        }
     }
     let mut rows: Vec<&serde_json::Map<String, Value>> = Vec::new();
     if let Some(r) = i.get("item").and_then(Value::as_object) {
@@ -2815,6 +2817,11 @@ fn app_left_blank(store: &crate::realms::RealmStore, i: &Value) -> Option<String
     }
     if let Some(list) = i.get("items").and_then(Value::as_array) {
         rows.extend(list.iter().filter_map(Value::as_object));
+    }
+    // An update's changes say which app too (review 170: 14 blank-name `update_app_item` calls
+    // whose id matched nothing, and the $1,800 payment went unsaved).
+    if let Some(r) = i.get("changes").and_then(Value::as_object) {
+        rows.push(r);
     }
     if rows.is_empty() {
         return None;
@@ -2890,6 +2897,18 @@ fn app_data_tool_on(
             .into_iter()
             .map(|a| a.title)
             .collect();
+        if name.trim().is_empty() {
+            let named: Vec<String> = store
+                .apps()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| format!("{} (name {})", a.title, a.name))
+                .collect();
+            return format!(
+                "Nothing was saved: the call left `app` blank. Call it again with `app` set to one of: {}. Then read_app to check the entry before saying it's saved.",
+                if named.is_empty() { "none".into() } else { named.join(", ") }
+            );
+        }
         format!(
             "No app called \"{name}\". Apps: {}",
             if names.is_empty() {
@@ -12723,6 +12742,29 @@ pub async fn run(
                     text.push_str(note);
                 }
             }
+            // "A home-screen widget titled Money this month" when no widget was ever built
+            // (review 170): send it back once to build it or say it isn't there.
+            if !widget_saved
+                && widget_refused.is_none()
+                && !widget_checked
+                && step + 1 < max_steps
+                && claims_widget_exists(&turn.text)
+                // A plan only describes the widget; a reply that built things reports it.
+                && called
+                    .iter()
+                    .any(|c| matches!(c.as_str(), "create_app" | "schedule_routine" | "create_widget" | "add_to_app"))
+                && ctx
+                    .memory
+                    .as_ref()
+                    .is_some_and(|(store, _)| store.widgets().unwrap_or_default().is_empty())
+            {
+                widget_checked = true;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] Your reply says a widget exists, but no widget was saved: they have none. Build it now with create_widget (showing what you described), or say plainly in one line that it isn't built yet. Never describe a widget that doesn't exist.",
+                ));
+                continue;
+            }
             let stalled = kept_going > 0 && called.len() == calls_at_sendback;
             if unfinished && !stalled && kept_going < 3 && step + 1 < max_steps {
                 kept_going += 1;
@@ -15201,6 +15243,39 @@ fn schedule_mismatch(name: &str, target: &str, schedule: &str) -> Option<String>
 }
 
 /// A reply that says a widget was built, changed or fixed ("the widget now lists each session").
+/// The reply describes a widget as if it's there ("A home-screen widget titled Money this month",
+/// "Money widget (MoneySummary)"), or says one was built.
+fn claims_widget_exists(text: &str) -> bool {
+    if claims_widget_changed(text) {
+        return true;
+    }
+    let t = text
+        .to_lowercase()
+        .replace(['\u{2011}', '\u{2010}', '\u{2013}'], "-");
+    t.split(['.', '\n', '!']).any(|s| {
+        s.contains("widget")
+            && !s.contains('?')
+            && ![
+                "not ", "n't", "will ", "i'll", "want me", "shall i", "could ", "can add", "would ",
+            ]
+            .iter()
+            .any(|n| s.contains(n))
+            && [
+                "widget titled",
+                "widget called",
+                "widget named",
+                "widget (",
+                "home-screen widget",
+                "home screen widget",
+                "widget on your home",
+                "widget shows",
+                "widget that shows",
+            ]
+            .iter()
+            .any(|w| s.contains(w))
+    })
+}
+
 fn claims_widget_changed(text: &str) -> bool {
     let t = text.to_lowercase();
     if !t.contains("widget") {
@@ -15508,6 +15583,17 @@ mod widget_claim_tests {
         ));
         assert!(!claims_widget_changed("Want me to rebuild the widget?"));
         assert!(!claims_widget_changed("Added Jack to Students."));
+        // Review 170: a build summary described a widget that was never built.
+        assert!(super::claims_widget_exists(
+            "- Money\u{2011}this\u{2011}month widget (MoneySummary)\n- A home\u{2011}screen widget titled Money this month"
+        ));
+        assert!(!super::claims_widget_exists(
+            "I'll add a home-screen widget titled Money this month."
+        ));
+        assert!(!super::claims_widget_exists(
+            "Want a widget that shows what's owed?"
+        ));
+        assert!(!super::claims_widget_exists("Saved Priya & Leo's payment."));
     }
 }
 
@@ -17040,6 +17126,22 @@ export default function E() { return <Tracker storageKey="expenses" title="Expen
             named(json!({"app":"","item":{"what":"Lens","amount":449,"paidOn":"2026-12-08"}}))
                 .as_deref(),
             Some("Expenses")
+        );
+        // An id that matches nothing: the changes still name one app (review 170).
+        assert_eq!(
+            named(json!({"app":"","id":"priya-leo","changes":{"paid":1800,"owed":0}})).as_deref(),
+            Some("Bookings")
+        );
+        let blank = app_data_tool_on(
+            &store,
+            "update_app_item",
+            &json!({"app":"","id":"x","changes":{"zzz":1}}),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            blank.contains("left `app` blank") && blank.contains("Bookings (name"),
+            "{blank}"
         );
         // "paidOn" fits both apps: no guess.
         assert_eq!(

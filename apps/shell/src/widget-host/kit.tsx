@@ -787,6 +787,13 @@ function stampFor(
 
 /** A row that shows nothing owed: its owed field reads $0, or every money field on it is $0
  *  or blank (a lesson a monthly plan already covers). */
+/** A row with an Owed field at $0 that isn't an inquiry or quote: its price came in. Its row says
+ *  "paid in full", not just "price" (review 170: a $2,400 booking paid off read "$2,400.00 price"). */
+export function paidInFull(row: Record<string, unknown>, owed: number): boolean {
+  if (owed > 0) return false;
+  return !Object.values(row).some((v) => typeof v === "string" && /^(inquiry|enquiry|quote|quoted|lead|cancell?ed)$/i.test(v.trim()));
+}
+
 export function owesNothingShown(
   x: Record<string, unknown>,
   fields: { key: string; label?: string; type?: string; compute?: unknown }[],
@@ -1716,7 +1723,11 @@ export function Tracker({
     const owed = owedField ? num(x[owedField.key]) : 0;
     if (owedField && owed > 0 && !isCancelled(x)) return { value: owed, label: "owed", owed: true };
     if (totalField && x[totalField.key] !== "" && x[totalField.key] != null && num(x[totalField.key]) > 0)
-      return { value: num(x[totalField.key]), label: rowLabel(totalField).toLowerCase(), owed: false };
+      return {
+        value: num(x[totalField.key]),
+        label: owedField && !isCancelled(x) && paidInFull(x, owed) ? "paid in full" : rowLabel(totalField).toLowerCase(),
+        owed: false,
+      };
     return null;
   };
   // "Paid by" with nothing picked on a row not paid yet is not a missing value: it's hidden.
