@@ -40,7 +40,10 @@ const step = async (name, fn) => {
 
 await step("sign up", async () => {
   await p.goto(URL);
-  await p.getByRole("button", { name: "Create an account" }).click();
+  // A brand-new server (a local run) opens straight on the create form.
+  const create = p.getByRole("button", { name: "Create an account" });
+  await Promise.race([create.waitFor({ timeout: 15000 }), p.locator("#k-user").waitFor({ timeout: 15000 })]);
+  if (await create.isVisible()) await create.click();
   await p.fill("#k-user", USER);
   await p.fill("#k-pass", PASS);
   await p.getByRole("button", { name: "Create account" }).click();

@@ -14080,8 +14080,16 @@ pub async fn run(
                     built_now.push(name);
                 }
             }
+            // Which of Kestrel's own checks refused a build (its fixed opening words only, never
+            // what they typed): 25 refusals in a row were invisible in the logs (review 176).
+            let why: String = if err && matches!(call.name.as_str(), "create_widget" | "create_app")
+            {
+                out.chars().take(70).collect()
+            } else {
+                String::new()
+            };
             eprintln!(
-                "kestrel tool={} tool_ms={} err={err}",
+                "kestrel tool={} tool_ms={} err={err} {why}",
                 call.name,
                 tool_started.elapsed().as_millis()
             );

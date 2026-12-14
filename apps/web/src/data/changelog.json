@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A widget listed as built must exist; setup progress counts real steps"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Honest notes, no settled collect to-dos, widget and due-date checks"
    }
   ]
