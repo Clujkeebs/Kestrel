@@ -117,10 +117,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
   const progress = setupProgress(mine);
   // A service still waiting on their sign-in isn't "ready" either: the card says what's left.
-  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0 || progress.signIn !== null));
+  // Any plan step not built yet counts too (review 176: "6 of 8 done", then a reload marked
+  // setup finished and the "Build the rest" button was gone for good).
+  const signInSteps = progress.signIn !== null ? 1 : 0;
+  const stepsLeft = progress.left.length > signInSteps;
+  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0 || stepsLeft || progress.signIn !== null));
   // Everything built but a sign-in only they can do: setup still counts as done (a reload goes
   // to the desktop), and the card says what's left.
-  const onlySignIn = paused && !cut && gap.widgets === 0 && gap.routines === 0;
+  const onlySignIn = paused && !cut && gap.widgets === 0 && gap.routines === 0 && !stepsLeft;
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

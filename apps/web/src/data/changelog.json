@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "The server reports the commit it was built from; live checks refuse a stale server"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Send email and payment links"
    },
    {

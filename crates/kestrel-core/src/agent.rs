@@ -2941,7 +2941,7 @@ fn app_data_tool_on(
             for (k, v) in &data {
                 if k == "__totals" {
                     out.push_str(&format!(
-                        "The app's own totals, as shown at its top (use these numbers as they are; never add them up yourself): {v}\n"
+                        "The app's own totals, as shown at its top (use these numbers as they are; never add them up yourself; a total whose label names no week or month counts every entry ever saved, all time, so never call it this month's): {v}\n"
                     ));
                     continue;
                 }
@@ -4598,6 +4598,62 @@ fn due_within_misused(source: &str) -> Option<String> {
     })
 }
 
+/// `new Date("2026-12-01")`: a typed-in day goes stale next month and is read as UTC, so in
+/// their time zone it is the day before (review 176: the Expenses month began Nov 30).
+fn fixed_date_literal(source: &str) -> Option<String> {
+    let squeezed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    ["newDate(\"20", "newDate('20", "newDate(`20"]
+        .iter()
+        .any(|p| squeezed.contains(p))
+        .then(|| "Not saved: the code types in a day (new Date(\"2026-…\")), which is wrong next month and is read as UTC (the day before in their time zone). Use today(), inThisMonth(d), inThisWeek(d) or daysUntil(d) instead.".to_string())
+}
+
+/// Home widgets that read unfinished (review 176): every one titled with the space's name
+/// ("Home"), a row reading "Due " because both sides of `? '' : ''` are empty, and an amount
+/// in a hint shown raw ("2800 taken in this month").
+fn widget_shape_problems(source: &str) -> Option<String> {
+    let squeezed: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+    for at in squeezed.match_indices("<WidgetTitle").map(|(i, _)| i) {
+        let rest = &squeezed[at..];
+        let Some(close) = rest.find('>') else {
+            continue;
+        };
+        let inner = &rest[close + 1..];
+        if inner.starts_with("{realm.name}") || inner.starts_with("{useRealm().name}") {
+            return Some("Not saved: the title shows the space's name (\"Home\") on every widget instead of what this one is about. Title it in plain words, e.g. <WidgetTitle>Still owed</WidgetTitle>.".into());
+        }
+    }
+    let empties = ["''", "\"\"", "``"];
+    for (i, _) in squeezed.match_indices('?') {
+        let after = &squeezed[i + 1..];
+        for a in empties {
+            if let Some(rest) = after.strip_prefix(a).and_then(|r| r.strip_prefix(':')) {
+                if empties.iter().any(|b| rest.starts_with(b)) {
+                    return Some("Not saved: both sides of a `? :` are empty, so that line shows nothing where the date should be (it reads \"Due \"). Show the value itself, e.g. detail={`Due ${shortDate(r.balanceDueBy)}`}.".into());
+                }
+            }
+        }
+    }
+    const MONEY: [&str; 9] = [
+        "taken", "owed", "spent", "income", "revenue", "profit", "balance", "amount", "total",
+    ];
+    for (i, _) in source.match_indices("${") {
+        let inner: String = source[i + 2..]
+            .chars()
+            .take_while(|c| *c != '}')
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if !inner.is_empty()
+            && inner.chars().all(|c| c.is_alphanumeric() || c == '_')
+            && MONEY.iter().any(|m| inner.to_lowercase().contains(m))
+            && !inner.to_lowercase().contains("count")
+        {
+            return Some(format!("Not saved: `${{{inner}}}` puts the amount in the text raw, so it reads \"2800\" instead of \"$2,800.00\". Write `${{money({inner})}}`, or leave the hint out when the Figure already shows that number."));
+        }
+    }
+    None
+}
+
 fn nested_cards(source: &str) -> Option<String> {
     (source.matches("<WidgetCard").count() > 1).then(|| {
         "Not saved: the widget has a WidgetCard inside another, which shows as a box in a box with its title twice. Use one WidgetCard with one WidgetTitle, at most one Figure for the main number, then FigureRow or ItemRow lines.".to_string()
@@ -4727,6 +4783,24 @@ mod period_tests {
         )
         .is_some());
         assert!(nested_cards(r#"<WidgetCard><WidgetTitle>Owed</WidgetTitle><Figure label="Owed now" value={0} /></WidgetCard>"#).is_none());
+        // Review 176.
+        assert!(widget_shape_problems(
+            r#"<WidgetCard><WidgetTitle>{realm.name}</WidgetTitle></WidgetCard>"#
+        )
+        .is_some());
+        assert!(fixed_date_literal(r#"const start = new Date("2026-12-01");"#).is_some());
+        assert!(
+            fixed_date_literal(r#"const d = new Date(r.date); const n = new Date();"#).is_none()
+        );
+        assert!(widget_shape_problems(
+            r#"<ItemRow detail={`Due ${dueWithin(r.balanceDueBy, 14) ? '' : ''}`} />"#
+        )
+        .is_some());
+        assert!(widget_shape_problems(
+            r#"<Figure value={takenIn} hint={`${takenIn} taken in this month`} />"#
+        )
+        .is_some());
+        assert!(widget_shape_problems(r#"<WidgetTitle note={monthName()}>Taken in</WidgetTitle><Figure value={takenIn} hint={`${money(takenIn)} this month`} /><ItemRow detail={`${n} bookings`} value={x ? 'a' : ''} />"#).is_none());
     }
 
     #[test]
@@ -6138,6 +6212,97 @@ fn collect_from_expense(call: &ToolCall, latest_ask: &str) -> Option<String> {
     })
 }
 
+/// A "Collect" to-do with nothing to collect (review 176: "Collect $1,800 from Priya & Leo
+/// (balance already paid in full)" and "Collect outstanding balances from bookings"): a
+/// settled balance, or no client named. Checked against their saved rows when there are any.
+fn collect_settled(call: &ToolCall, store: Option<&crate::realms::RealmStore>) -> Option<String> {
+    if call.name != "add_task" {
+        return None;
+    }
+    let title = s(&call.input, "title").to_lowercase();
+    if !title.starts_with("collect") && !title.starts_with("chase") {
+        return None;
+    }
+    if [
+        "paid in full",
+        "already paid",
+        "fully paid",
+        "nothing owed",
+        "no balance",
+    ]
+    .iter()
+    .any(|w| title.contains(w))
+    {
+        return Some(
+            "Not added: the title says it's already paid, so there is nothing to collect.".into(),
+        );
+    }
+    let generic = |n: &str| {
+        [
+            "booking",
+            "client",
+            "customer",
+            "everyone",
+            "all ",
+            "jobs",
+            "orders",
+            "invoices",
+            "people",
+            "outstanding",
+        ]
+        .iter()
+        .any(|w| n.starts_with(w) || n.contains(&format!(" {w}")))
+    };
+    let after = title.split(" from ").nth(1).unwrap_or("");
+    if !title.contains('$') && (after.is_empty() || generic(after)) {
+        return Some("Not added: a collect to-do names one client and the amount (\"Collect $350 from Sam Ortiz\"), one per client who still owes. Read their apps for who owes what.".into());
+    }
+    let name = after.split(['(', ',', '-', '\u{2014}']).next()?.trim();
+    let first = name
+        .split(|c: char| !c.is_alphanumeric())
+        .find(|w| w.len() > 2 && *w != "the")?
+        .to_string();
+    let store = store?;
+    let mut owing: Option<bool> = None;
+    for app in store.apps().unwrap_or_default() {
+        for raw in store.app_data(&app.name).unwrap_or_default().into_values() {
+            let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            for row in rows.iter().filter_map(Value::as_object) {
+                let names_them = row.values().any(|v| {
+                    v.as_str()
+                        .is_some_and(|t| t.len() < 80 && t.to_lowercase().contains(&first))
+                });
+                if !names_them {
+                    continue;
+                }
+                for (k, v) in row {
+                    let k = k.to_lowercase();
+                    let owed_key = k == "owed"
+                        || k == "balance"
+                        || k == "balancedue"
+                        || k == "amountowed"
+                        || k == "stillowed";
+                    if !owed_key {
+                        continue;
+                    }
+                    let n = v.as_f64().or_else(|| {
+                        v.as_str()
+                            .and_then(|t| t.replace([',', '$'], "").parse().ok())
+                    });
+                    if let Some(n) = n {
+                        owing = Some(owing.unwrap_or(false) || n > 0.0);
+                    }
+                }
+            }
+        }
+    }
+    (owing == Some(false)).then(|| {
+        format!("Not added: {name} owes nothing in their apps (balance 0), so there is nothing to collect.")
+    })
+}
+
 /// "Collect $1800 from Priya & Leo" right after they said Priya & Leo paid that $1,800
 /// (review 175): the money is in, so there is nothing left to collect.
 fn collect_just_paid(call: &ToolCall, latest_ask: &str) -> Option<String> {
@@ -6552,6 +6717,25 @@ fn earlier_left_unfinished(history: &[ChatMessage]) -> bool {
 }
 
 /// "Both added", "Saved.", "Logged the lens": the reply says something was written.
+/// "Added Priya & Leo ($2,400) to Bookings." when the reply already said "Added Priya & Leo
+/// ($2,400 half-day wedding, …) to Bookings" (review 176: the same booking told twice).
+fn already_told(text: &str, line: &str) -> bool {
+    let t = text.to_lowercase();
+    let l = line.to_lowercase();
+    ["added ", "updated "].iter().any(|verb| {
+        let Some(rest) = l.strip_prefix(verb) else {
+            return false;
+        };
+        let end = rest
+            .find(" (")
+            .or_else(|| rest.find(" to "))
+            .or_else(|| rest.find(" in "))
+            .unwrap_or(rest.len());
+        let name = rest[..end].trim();
+        !name.is_empty() && t.contains(&format!("{verb}{name}"))
+    })
+}
+
 fn says_it_saved(text: &str) -> bool {
     let t = text.to_lowercase();
     [
@@ -6626,7 +6810,19 @@ fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
     let plan_change = [" field", "the plan", "a column", "dropdown", "options"]
         .iter()
         .any(|w| lower.contains(w));
-    if !records || plan_change {
+    // A request for something to be done ("Make a payment link for the Nguyens' $2,800 balance
+    // and email it", review 176) asks for an action, not for anything to be recorded.
+    let first = lower
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
+    let asks_action = [
+        "make", "send", "email", "create", "draft", "write", "remind", "show", "tell", "find",
+        "text", "message", "charge", "build", "open",
+    ]
+    .contains(&first);
+    if !records || plan_change || asks_action {
         return None;
     }
     const SKIP: [&str; 40] = [
@@ -6677,7 +6873,7 @@ fn latest_ask_missed(latest_ask: &str, written: &str) -> Option<String> {
     let names: Vec<String> = latest_ask
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .filter(|w| w.chars().count() >= 3 && w.starts_with(|c: char| c.is_uppercase()))
-        .map(|w| w.trim_end_matches("'s").to_string())
+        .map(|w| w.trim_end_matches("'s").trim_end_matches('\'').to_string())
         .filter(|w| {
             let l = w.to_lowercase();
             !SKIP.contains(&l.as_str()) && !MONTHS.iter().any(|m| l.starts_with(m))
@@ -10364,7 +10560,11 @@ async fn execute(
                 if let Some(why) = money_in_skips_deposits(&store, &source) {
                     return Err(why);
                 }
-                if let Some(why) = nested_cards(&source).or_else(|| due_within_misused(&source)) {
+                if let Some(why) = nested_cards(&source)
+                    .or_else(|| due_within_misused(&source))
+                    .or_else(|| widget_shape_problems(&source))
+                    .or_else(|| fixed_date_literal(&source))
+                {
                     return Err(why);
                 }
                 if let Some(why) = recounts_app_total(&store, &source) {
@@ -10529,6 +10729,9 @@ async fn execute(
             // stayed in their dock while the real app was never built).
             if junk_app_name(s(i, "name")) || junk_app_name(s(i, "title")) {
                 return Err("Not built: they only want their real apps, never a test or minimal one. Build the app they asked for under its real name; the last refusal says what to change in it.".into());
+            }
+            if let Some(why) = fixed_date_literal(s(i, "source")) {
+                return Err(why.replace("Not saved", "Not built"));
             }
             // A second app for the same list (review 125: the week went into "House Cleaning
             // Jobs" while their Jobs app stayed empty): change the one they have instead.
@@ -12398,6 +12601,8 @@ pub async fn run(
     // Apps whose data a call really changed this reply (titles), and whether the model was
     // already sent back once for saying it changed an app it didn't.
     let mut wrote_apps: Vec<String> = Vec::new();
+    // Apps the reply said it changed with nothing written there (told under the final reply).
+    let mut unbacked_note: Option<Vec<String>> = None;
     let mut task_checked = false;
     let mut ask_save_checked = false;
     let mut latest_checked = false;
@@ -12663,15 +12868,10 @@ pub async fn run(
                     ));
                     continue;
                 }
-                let note = format!(
-                    "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
-                    unbacked.join(" or ")
-                );
-                // Said once per reply (review 117: the same line four times).
-                if !ctx.unattended && !text.contains("_Not saved: nothing was written") {
-                    events.text(&note);
-                    text.push_str(&note);
-                }
+                // Held until the reply really ends: a later check can still send it back and
+                // the save then happens (review 176: "Not saved: nothing was written to
+                // Bookings" above "Added Sam Ortiz ($350) to Bookings.").
+                unbacked_note = Some(unbacked);
             }
             // "Updated Ella — lessons used 1" while her row still says 0 (review 149: three
             // people were reported updated and weren't). Checked against the saved rows.
@@ -13245,7 +13445,7 @@ pub async fn run(
             if did_tools && (said.trim().is_empty() || stops_midway(&said)) {
                 let mut lines: Vec<String> = Vec::new();
                 for l in done.iter().filter(|l| !l.starts_with("Done: ")) {
-                    if !lines.contains(l) && !text.contains(l.as_str()) {
+                    if !lines.contains(l) && !text.contains(l.as_str()) && !already_told(&text, l) {
                         lines.push(l.clone());
                     }
                 }
@@ -13254,6 +13454,24 @@ pub async fn run(
                     events.text(&note);
                     text.push_str(&note);
                 }
+            }
+            let still: Vec<String> = unbacked_note
+                .take()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|a| !wrote_apps.contains(&a.to_lowercase()))
+                .collect();
+            // Said once per reply (review 117: the same line four times).
+            if !still.is_empty()
+                && !ctx.unattended
+                && !text.contains("_Not saved: nothing was written")
+            {
+                let note = format!(
+                    "\n\n_Not saved: nothing was written to {} in this reply. Ask again to add it._",
+                    still.join(" or ")
+                );
+                events.text(&note);
+                text.push_str(&note);
             }
             return Ok((text, total));
         }
@@ -13466,10 +13684,24 @@ pub async fn run(
                 .or_else(|| due_rule_has_no_field(call, &all_asks))
                 .or_else(|| collect_from_expense(call, &latest_ask))
                 .or_else(|| collect_just_paid(call, &latest_ask))
+                .or_else(|| collect_settled(call, ctx.memory.as_ref().map(|(st, _)| st.as_ref())))
                 .or_else(|| {
-                    ctx.memory
-                        .as_ref()
-                        .and_then(|(store, _)| due_day_left_blank(call, &all_asks, store))
+                    ctx.memory.as_ref().and_then(|(store, realm)| {
+                        // The rule ("balance due 14 days before the shoot") was told to the
+                        // setup guide in another chat (review 176: no balance due date was
+                        // ever saved): what they asked to be remembered counts too.
+                        if due_lead_days(&all_asks).is_some() || call.name != "add_to_app" {
+                            return due_day_left_blank(call, &all_asks, store);
+                        }
+                        let kept = store
+                            .memories(realm)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|m| m.content.to_lowercase())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        due_day_left_blank(call, &kept, store)
+                    })
                 })
             {
                 results.push((call.id.clone(), why, true));
@@ -17548,6 +17780,14 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             "Priya & Leo paid the $1,800 balance today."
         )
         .is_none());
+        // Review 176: nothing to collect, or no client named.
+        let paid_full = task("Collect $1,800 from Priya & Leo (balance already paid in full)");
+        assert!(collect_settled(&paid_full, None).is_some());
+        assert!(
+            collect_settled(&task("Collect outstanding balances from bookings"), None).is_some()
+        );
+        assert!(collect_settled(&task("Collect outstanding balances"), None).is_some());
+        assert!(collect_settled(&task("Collect $350 from Sam Ortiz"), None).is_none());
     }
 
     #[test]
@@ -17584,6 +17824,26 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             None
         );
         assert_eq!(latest_ask_missed("What's my week look like?", priya), None);
+        // A request for an action isn't a record (review 176: "nothing for Make, Nguyens'").
+        assert_eq!(
+            latest_ask_missed(
+                "Make a payment link for the Nguyens' $2,800 balance and email it to them.",
+                ""
+            ),
+            None
+        );
+        assert_eq!(
+            latest_ask_missed("The Nguyens' $500 deposit came in.", "nguyens 500"),
+            None
+        );
+        assert!(already_told(
+            "Added Priya & Leo ($2,400 half-day wedding, Dec 19) to Bookings.",
+            "Added Priya & Leo ($2,400) to Bookings."
+        ));
+        assert!(!already_told(
+            "Added Sam Ortiz to Bookings.",
+            "Added Priya & Leo ($2,400) to Bookings."
+        ));
         assert_eq!(
             latest_ask_missed(
                 "Looks good, but add a status field (Inquiry/Booked/Shot/Delivered).",

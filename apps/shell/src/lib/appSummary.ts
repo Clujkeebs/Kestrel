@@ -70,11 +70,25 @@ export function summarize(app: Pick<ForgedApp, "source" | "updatedAt">, data: Re
     return Math.max(Number(o.updatedAt) || 0, Number(o.createdAt) || 0);
   };
   const newest = rows.reduce<number>((m, r) => Math.max(m, stamp(r)), 0);
+  // Entries from more than one month: a money-in total with no period in its label is all
+  // time, and says so (review 176: "Taken in $3,400" on Home beside a this-month $2,800).
+  const months = new Set<string>();
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    for (const v of Object.values(r as Record<string, unknown>)) {
+      const m = /^(\d{4}-\d{2})-\d{2}/.exec(String(v ?? ""));
+      if (m) months.add(m[1]!);
+    }
+  }
+  const allTime = (label: string) =>
+    months.size > 1 &&
+    /\b(taken|paid|income|revenue|received|collected|earned|sales|deposits?)\b/i.test(label) &&
+    !/\b(owed|owing|unpaid|outstanding|month|week|year|today|all.?time)\b|\d{4}/i.test(label);
   return {
     rows: rows.length,
     noun: rowNoun(app.source, rows.length),
     // With nothing saved, a "$0.00" is noise, not a number.
-    totals: rows.length ? orderedTotals(app.source, raw) : [],
+    totals: rows.length ? orderedTotals(app.source, raw).map((t) => (allTime(t.label) ? { ...t, label: `${t.label} · all time` } : t)) : [],
     updatedAt: Math.max(newest, app.updatedAt || 0),
   };
 }
