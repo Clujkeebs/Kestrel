@@ -3,6 +3,11 @@
   "date": "2026-12-14",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Server log says which check refused a build; live check runs on a fresh server"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "A widget listed as built must exist; setup progress counts real steps"

@@ -2150,9 +2150,12 @@ pub fn no_date_field(source: &str) -> Option<String> {
         .to_lowercase();
         // A balance-due or paid-on date isn't the booking's own date (review 173: a Bookings
         // app with only "dueDate" and "depositOn" left Sam's Dec 14 session undated).
+        // Nor is the day the booking was made (review 177: "Date booked" was the only date, so
+        // Jan 9, Dec 14 and Dec 19 were saved nowhere and every shoot read as today).
         let money_day = ["due", "paid", "deposit", "payment", "_on", "balance"]
             .iter()
             .any(|w| text.contains(w))
+            || (text.contains("booked") && !text.contains("booked for"))
             || quoted_after(f, "key").is_some_and(|k| k.ends_with("On"));
         !money_day
             && (ty == "date"
@@ -2161,7 +2164,7 @@ pub fn no_date_field(source: &str) -> Option<String> {
                 || text.contains("when"))
     });
     (booked && !dated).then(|| {
-        "Not saved: this list takes bookings but has no date, so \"who's booked tomorrow\" and this week's money can't be worked out. Add {key:\"date\", label:\"Date\", type:\"date\"} (and a plain {key:\"time\", label:\"Time\"} if they book by the hour) and keep every other field and total as it was.".to_string()
+        "Not saved: this list takes bookings but has no date for the day of the work itself (the day it was booked, paid or due isn't that), so \"who's booked tomorrow\" and this week's money can't be worked out. Add {key:\"date\", label:\"Date\", type:\"date\"} (and a plain {key:\"time\", label:\"Time\"} if they book by the hour) and keep every other field and total as it was.".to_string()
     })
 }
 
@@ -5596,6 +5599,12 @@ mod review173_tests {
             r#"{key:"client",label:"Client"},{key:"shootDate",label:"Shoot date",type:"date"}"#,
         );
         assert_eq!(super::no_date_field(&ok), None);
+        // The day it was booked isn't the day of the shoot (review 177).
+        let booked = src.replace(
+            r#"{key:"client",label:"Client"}"#,
+            r#"{key:"client",label:"Client"},{key:"dateBooked",label:"Date booked",type:"date"}"#,
+        );
+        assert!(super::no_date_field(&booked).is_some());
     }
 
     #[test]

@@ -4,7 +4,7 @@
  * storage, Tauri IPC or access to the shell's DOM. The shell sends the widget
  * source; we compile it with Sucrase and render it with our own React.
  */
-import { noDoubleDollar } from "./fixups";
+import { localDateOnly, noDoubleDollar } from "./fixups";
 import "@tailwindcss/browser";
 import * as React from "react";
 import * as JsxRuntime from "react/jsx-runtime";
@@ -14,6 +14,9 @@ import * as sdk from "./sdk";
 import { initStorage, post, receiveAppData, replaceStorage, setState } from "./sdk";
 import type { ToFrame } from "./protocol";
 import geistFont from "../assets/fonts/Geist-Variable.woff2?inline";
+
+// A day written as YYYY-MM-DD means that day here, not UTC midnight (the day before in the US).
+(window as unknown as { Date: DateConstructor }).Date = localDateOnly(Date);
 
 // Design tokens so generated Tailwind classes match the OS.
 const tokens = document.createElement("style");
@@ -29,7 +32,7 @@ tokens.textContent = `
   --color-danger: #ff453a; --color-ok: #3ddc97;
 }
 @theme inline { --color-accent: var(--k-accent); --color-accent-ink: #0a0a0c; }
-:root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; color: var(--color-ink); font: 13px/1.45 "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:root { color-scheme: dark; --k-accent: #ff5500; --k-hi: 255 255 255; --ink: var(--color-ink); --text: var(--color-ink); --fg: var(--color-ink); --mute: var(--color-mute); --muted: var(--color-mute); --faint: var(--color-faint); --accent: var(--k-accent); --surface: var(--color-surface); --line: var(--color-line); color: var(--color-ink); font: 13px/1.45 "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 /* A desktop widget is a card, not a column one word wide. */
 html:not(.k-app) #root > * { min-width: 220px; max-width: 340px; }
 html.k-fill:not(.k-app) #root > * { width: var(--k-fill); min-width: 0; max-width: none; box-sizing: border-box; }

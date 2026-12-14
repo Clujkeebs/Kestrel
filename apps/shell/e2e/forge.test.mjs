@@ -155,7 +155,8 @@ test("A built app keeps its Dock tile after it closes, with a menu like every ot
     );
     if (!opened) await page.keyboard.press("Escape");
   }
-  await showHome.waitFor({ timeout: 5000 });
+  // Seen once is enough: the reopened app taking focus can close the menu again.
+  assert.ok(opened, "Home's Dock menu opens");
   await page.keyboard.press("Escape");
   // Taken out of the Dock, it stays out once it's closed.
   await tile.click({ button: "right" });

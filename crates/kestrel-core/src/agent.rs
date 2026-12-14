@@ -1891,9 +1891,11 @@ pub(crate) fn add_collect_tasks(
             let has_work_date = row.keys().any(|k| {
                 let k = k.to_lowercase();
                 (k.contains("date") || k.contains("pickup") || k.contains("deliver"))
-                    && !["paid", "deposit", "due", "sent", "created", "ordered"]
-                        .iter()
-                        .any(|w| k.contains(w))
+                    && ![
+                        "paid", "deposit", "due", "sent", "created", "ordered", "booked",
+                    ]
+                    .iter()
+                    .any(|w| k.contains(w))
             });
             let day = work_day(&row).or((!has_work_date).then_some(today));
             if !just_added || !day.is_some_and(|d| d <= today) {
@@ -2168,7 +2170,7 @@ pub(crate) fn add_booked_tasks(
                     // The day it was paid, ordered or put down a deposit isn't the day of the
                     // work (review 81: a "Deposit date" Dec 2 hid a Dec 11 pickup).
                     && ![
-                        "paid", "sent", "created", "due", "deposit", "ordered", "placed", "booked on",
+                        "paid", "sent", "created", "due", "deposit", "ordered", "placed", "booked",
                     ]
                     .iter()
                     .any(|w| k.contains(w))
@@ -2500,7 +2502,7 @@ fn work_day_of(o: &serde_json::Map<String, Value>) -> Option<String> {
         .filter(|(k, _)| {
             let k = k.to_lowercase();
             k.contains("date")
-                && !["paid", "due", "created", "sent"]
+                && !["paid", "due", "created", "sent", "booked", "deposit"]
                     .iter()
                     .any(|w| k.contains(w))
         })
@@ -2563,7 +2565,26 @@ fn already_saved(store: &crate::realms::RealmStore, input: &Value) -> Option<Str
                         *d == e && (called_off(a) || called_off(r) || money(a) == money(r))
                     }
                     (None, None) => money(a).is_some() && money(a) == money(r),
-                    _ => false,
+                    // One has a day and the other none, and everything else they both hold is
+                    // the same (review 177: the Nguyens and Sam Ortiz were each saved twice).
+                    _ => {
+                        money(a).is_some()
+                            && money(a) == money(r)
+                            && a.iter().all(|(k, v)| {
+                                let l = k.to_lowercase();
+                                l.contains("date")
+                                    || l == "id"
+                                    || l.contains("created")
+                                    || v.is_null()
+                                    || v.as_str().is_some_and(|t| t.trim().is_empty())
+                                    || r.get(k).is_none_or(|w| {
+                                        w == v
+                                            || crate::appcalc::number_of(w)
+                                                .zip(crate::appcalc::number_of(v))
+                                                .is_some_and(|(x, y)| (x - y).abs() < 0.005)
+                                    })
+                            })
+                    }
                 }
         }) else {
             continue;
@@ -2688,6 +2709,211 @@ fn a_clean_saved_again_by_a_second_call_is_refused() {
     let twice =
         serde_json::json!({"app":"Invoices","item":{"office":"Brightway Dental","amount":180}});
     assert!(already_saved(&s, &twice).unwrap().contains("i1"));
+    // Review 177: the Nguyens saved again with today's "date booked" filled in.
+    let bk = r#"export default function B() { return <Tracker storageKey="bookings" title="Bookings" fields={[{key:"client",label:"Client"},{key:"dateBooked",label:"Date booked",type:"date"},{key:"price",type:"money"},{key:"deposit",type:"money"}]} />; }"#;
+    s.save_app("Bookings", "Bookings", "", bk, "b").unwrap();
+    s.set_app_data(
+        "Bookings",
+        "bookings",
+        Some(r#"[{"id":"n1","client":"Nguyens","price":3800,"deposit":1000,"depositOn":"2026-12-13","sessionType":"Wedding full-day"}]"#),
+    )
+    .unwrap();
+    let dup = serde_json::json!({"app":"Bookings","item":{"client":"Nguyens","dateBooked":"2026-12-13","price":3800,"deposit":1000,"sessionType":"Wedding full-day"}});
+    assert!(already_saved(&s, &dup).unwrap().contains("n1"));
+    // A dated second booking of another kind is its own entry; the same one dated is not.
+    let other = serde_json::json!({"app":"Bookings","item":{"client":"Nguyens","date":"2027-01-09","price":3800,"deposit":1000,"sessionType":"Portrait"}});
+    assert!(already_saved(&s, &other).is_none());
+    let dated = serde_json::json!({"app":"Bookings","item":{"client":"Nguyens","date":"2027-01-09","price":3800,"deposit":1000,"sessionType":"Wedding full-day"}});
+    assert!(already_saved(&s, &dated).unwrap().contains("n1"));
+    // Their message is about someone else, and the Nguyens are already there.
+    let call = ToolCall {
+        id: "1".into(),
+        name: "add_to_app".into(),
+        input: serde_json::json!({"app":"Bookings","item":{"client":"Nguyens","price":4200}}),
+    };
+    let priya = "Priya & Leo, half-day wedding Dec 19. They paid their $600 deposit back on Oct 2.";
+    let why = readd_unasked(&call, priya, &s, false).unwrap();
+    assert!(why.contains("Nguyens") && why.contains("Priya"), "{why}");
+    assert!(readd_unasked(&call, "The Nguyens added a second day, $4,200.", &s, false).is_none());
+    assert!(readd_unasked(&call, "yes", &s, false).is_none());
+    // A routine that only lists doesn't save anyone again; one told to add may.
+    let list = "List every booking with a balance due in the next 14 days.";
+    assert!(readd_unasked(&call, list, &s, true).is_some());
+    assert!(readd_unasked(
+        &call,
+        "Every Monday add this week's recurring sessions.",
+        &s,
+        true
+    )
+    .is_none());
+    // What the reply says it added but the app doesn't hold.
+    let said = "Added Priya & Leo to Bookings: half-day wedding Dec 19, $2,400 price. Also added task \"Priya & Leo wedding\" due Dec 19.\n\nAdded Nguyens ($3,800) to Bookings.";
+    assert_eq!(
+        claimed_adds_unsaved(said, &s, ""),
+        ["Priya & Leo isn't in Bookings"]
+    );
+    assert!(claimed_adds_unsaved(said, &s, r#"{"client":"Priya and Leo"}"#).is_empty());
+    assert!(
+        claimed_adds_unsaved("I haven't added Priya & Leo to Bookings yet.", &s, "").is_empty()
+    );
+}
+
+/// An add for someone the app already has, when their message is about someone else (review
+/// 177: "Priya & Leo, half-day wedding Dec 19" saved a second Nguyens row; a Friday routine
+/// asked only to list balances saved Sam Ortiz again).
+fn readd_unasked(
+    call: &ToolCall,
+    latest_ask: &str,
+    store: &crate::realms::RealmStore,
+    unattended: bool,
+) -> Option<String> {
+    if call.name != "add_to_app" {
+        return None;
+    }
+    let low = latest_ask.to_lowercase();
+    if unattended {
+        let writes = [
+            "add",
+            "log",
+            "save",
+            "record",
+            "create",
+            "enter",
+            "book",
+            "copy",
+            "repeat",
+            "recurring",
+            "import",
+        ];
+        if low
+            .split(|c: char| !c.is_alphabetic())
+            .any(|w| writes.contains(&w))
+        {
+            return None;
+        }
+    }
+    let app = find_app(store, s(&call.input, "app"))?;
+    let rows = named_rows(store);
+    let items = call.input.get("item").into_iter().chain(
+        call.input
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten(),
+    );
+    for item in items {
+        let Some(name) = item.as_object().and_then(entry_name) else {
+            continue;
+        };
+        let words: Vec<String> = name
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| w.chars().count() >= 3)
+            .map(str::to_lowercase)
+            .collect();
+        if words.is_empty() || words.iter().any(|w| low.contains(w.as_str())) {
+            continue;
+        }
+        let there = rows
+            .iter()
+            .any(|(a, n)| *a == app.name.to_lowercase() && n.eq_ignore_ascii_case(&name));
+        if !there {
+            continue;
+        }
+        if unattended {
+            return Some(format!(
+                "Not saved: {name} is already in {} and this routine wasn't asked to add anyone. Report from what is saved; change nothing.",
+                app.title
+            ));
+        }
+        if let Some(about) = latest_ask_missed(latest_ask, &call.input.to_string()) {
+            return Some(format!(
+                "Not saved: {name} is already in {}, and their last message is about {about}, not {name}. Save what that message says (a new entry for {about} if they aren't there yet) and leave {name} as it is. Nothing was changed.",
+                app.title
+            ));
+        }
+    }
+    None
+}
+
+/// "Added Priya & Leo to Bookings: …" when Bookings holds no Priya & Leo and nothing this reply
+/// wrote names them (review 177: the reply said so over a second Nguyens row).
+fn claimed_adds_unsaved(
+    text: &str,
+    store: &crate::realms::RealmStore,
+    written: &str,
+) -> Vec<String> {
+    let written = written.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for (at, _) in text.match_indices("Added ") {
+        let before = text[..at].trim_end();
+        if !(before.is_empty() || before.ends_with(['.', ':', '!', '\n', '*', '_'])) {
+            continue;
+        }
+        let rest = text[at + 6..].lines().next().unwrap_or("");
+        let Some(to) = rest.find(" to ") else {
+            continue;
+        };
+        let name = rest[..to].split(" (").next().unwrap_or("").trim();
+        if name.is_empty()
+            || name.chars().count() > 40
+            || !name.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
+            || [
+                "Both",
+                "It",
+                "This",
+                "That",
+                "All",
+                "Them",
+                "Everything",
+                "The",
+            ]
+            .contains(&name)
+        {
+            continue;
+        }
+        let target: String = rest[to + 4..]
+            .chars()
+            .take_while(|c| !matches!(c, ':' | '.' | ',' | ';' | '(' | '!'))
+            .collect();
+        let target = target.trim();
+        let target = target
+            .strip_prefix("the ")
+            .or_else(|| target.strip_prefix("your "))
+            .unwrap_or(target);
+        let target = target.strip_suffix(" app").unwrap_or(target).trim();
+        if target.is_empty() || target.split_whitespace().count() > 4 {
+            continue;
+        }
+        let Some(app) = find_app(store, target) else {
+            continue;
+        };
+        let held = store
+            .app_data(&app.name)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(k, _)| !k.starts_with("__"))
+            .map(|(_, v)| v)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        let words: Vec<String> = name
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 3)
+            .map(str::to_lowercase)
+            .collect();
+        if words.is_empty() {
+            continue;
+        }
+        let found = words.iter().any(|w| {
+            let single = w.strip_suffix('s').unwrap_or(w);
+            held.contains(single) || written.contains(single)
+        });
+        let line = format!("{name} isn't in {}", app.title);
+        if !found && !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
 }
 
 fn existing_row(
@@ -4634,6 +4860,29 @@ fn widget_shape_problems(source: &str) -> Option<String> {
             }
         }
     }
+    // `color: "var(--ink, #000)"`: a made-up token falls back to black, unreadable on the dark
+    // card (review 177: the balances-due line could not be seen).
+    for (i, _) in squeezed.match_indices("var(--") {
+        let name: String = squeezed[i + 6..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '-')
+            .collect();
+        if !(name.starts_with("color-") || name.starts_with("k-")) {
+            return Some(format!("Not saved: var(--{name}) isn't one of the OS colors, so that text falls back to a fixed color and can't be read in some looks. Style text with the classes text-ink, text-mute, text-faint or text-accent instead of an inline color."));
+        }
+    }
+    for p in [
+        "color:\"#",
+        "color:'#",
+        "Color:\"#",
+        "Color:'#",
+        "background:\"#",
+        "background:'#",
+    ] {
+        if squeezed.contains(p) {
+            return Some("Not saved: a color is typed in as a hex value, so it can't be read in some looks (black text on the dark card). Use the classes text-ink, text-mute, text-faint, text-accent, bg-surface instead of inline colors.".into());
+        }
+    }
     const MONEY: [&str; 9] = [
         "taken", "owed", "spent", "income", "revenue", "profit", "balance", "amount", "total",
     ];
@@ -4800,6 +5049,16 @@ mod period_tests {
             r#"<Figure value={takenIn} hint={`${takenIn} taken in this month`} />"#
         )
         .is_some());
+        // Review 177: a made-up token with a black fallback.
+        assert!(widget_shape_problems(
+            r#"<div style={{ fontSize: "12px", color: "var(--ink, #000)" }}>x</div>"#
+        )
+        .is_some());
+        assert!(widget_shape_problems(r##"<div style={{ color: "#000" }}>x</div>"##).is_some());
+        assert!(widget_shape_problems(
+            r#"<div style={{ color: "var(--color-mute)" }} className="text-ink">x</div>"#
+        )
+        .is_none());
         assert!(widget_shape_problems(r#"<WidgetTitle note={monthName()}>Taken in</WidgetTitle><Figure value={takenIn} hint={`${money(takenIn)} this month`} /><ItemRow detail={`${n} bookings`} value={x ? 'a' : ''} />"#).is_none());
     }
 
@@ -13543,6 +13802,42 @@ pub async fn run(
                     text.push_str(&note);
                 }
             }
+            // Last check before the reply stands, whatever happened on the way here (review
+            // 177: "Added Priya & Leo to Bookings" over a second Nguyens row, and the Halls'
+            // inquiry answered with someone else's booking, both with no note).
+            if !ctx.unattended && !text.contains("_Not saved") {
+                if let Some((store, _)) = ctx.memory.as_ref() {
+                    let mut gone = claimed_adds_unsaved(&turn.text, store, &written);
+                    if gone.is_empty()
+                        && ctx.tools.is_none()
+                        && !awaiting_yes
+                        && !latest_ask.contains('?')
+                        && !only_asks(&latest_ask)
+                        && (!wrote_apps.is_empty() || says_it_saved(&turn.text))
+                        && !store.apps().unwrap_or_default().is_empty()
+                    {
+                        let held_all = store
+                            .apps()
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(|a| store.app_data(&a.name).ok())
+                            .flat_map(|d| d.into_values())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if let Some(missed) = latest_ask_missed(&latest_ask, &held_all) {
+                            gone.push(format!("nothing for {missed} is in your apps yet"));
+                        }
+                    }
+                    if !gone.is_empty() {
+                        let note = format!(
+                            "\n\n_Not saved: {}. Say it again and Kestrel will save it._",
+                            gone.join("; ")
+                        );
+                        events.text(&note);
+                        text.push_str(&note);
+                    }
+                }
+            }
             let still: Vec<String> = unbacked_note
                 .take()
                 .unwrap_or_default()
@@ -13773,6 +14068,11 @@ pub async fn run(
                 .or_else(|| collect_from_expense(call, &latest_ask))
                 .or_else(|| collect_just_paid(call, &latest_ask))
                 .or_else(|| collect_settled(call, ctx.memory.as_ref().map(|(st, _)| st.as_ref())))
+                .or_else(|| {
+                    ctx.memory
+                        .as_ref()
+                        .and_then(|(st, _)| readd_unasked(call, &latest_ask, st, ctx.unattended))
+                })
                 .or_else(|| {
                     ctx.memory.as_ref().and_then(|(store, realm)| {
                         // The rule ("balance due 14 days before the shoot") was told to the
