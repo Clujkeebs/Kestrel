@@ -6212,6 +6212,63 @@ fn collect_from_expense(call: &ToolCall, latest_ask: &str) -> Option<String> {
     })
 }
 
+/// Widgets a build reply lists as built that aren't there (review 176: "Money Spent This
+/// Month widget — reads Expenses…" in the summary, never built). `have` is the widgets they
+/// really have. A line counts when it names a widget up front and doesn't say it's for later.
+fn widgets_claimed_missing(text: &str, have: &[String]) -> Vec<String> {
+    let norm = |t: &str| -> String {
+        t.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let have: Vec<String> = have.iter().map(|h| norm(h)).collect();
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line
+            .trim()
+            .trim_start_matches(|c: char| c.is_ascii_digit() || ".-*) •".contains(c))
+            .replace("**", "");
+        let lower = line.to_lowercase();
+        let Some(dash) = line
+            .find(" \u{2014} ")
+            .or_else(|| line.find(" - "))
+            .or_else(|| line.find(": "))
+        else {
+            continue;
+        };
+        let head = line[..dash].trim();
+        let head_l = head.to_lowercase();
+        let named = head_l.strip_suffix(" widget").is_some();
+        if !named
+            || [
+                " will ",
+                "later",
+                "not built",
+                "couldn't",
+                "to be built",
+                "come back",
+            ]
+            .iter()
+            .any(|w| lower.contains(w))
+        {
+            continue;
+        }
+        let title = head[..head.len() - " widget".len()].trim();
+        let n = norm(title);
+        if title.split_whitespace().count() < 2 || n.len() < 8 {
+            continue;
+        }
+        let there = have
+            .iter()
+            .any(|h| h.contains(&n) || n.contains(h.as_str()));
+        if !there && !out.iter().any(|o| o == title) {
+            out.push(title.to_string());
+        }
+    }
+    out
+}
+
 /// A "Collect" to-do with nothing to collect (review 176: "Collect $1,800 from Priya & Leo
 /// (balance already paid in full)" and "Collect outstanding balances from bookings"): a
 /// settled balance, or no client named. Checked against their saved rows when there are any.
@@ -8863,7 +8920,7 @@ A total the app already shows at its top (Owed, Late, Unpaid, Spent): use useApp
 Rules (violations are rejected):
 - A single TSX module that `export default`s a React function component.
 - Imports ONLY from \"react\" and \"@kestrel/widget-sdk\". No fetch/network, no storage, no eval, no window.parent, no innerHTML.
-- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), WidgetTitle{note} (the widget's one title, note e.g. weekRange()), Figure{label,value,hint,tone} (the one big number it's about), FigureRow{label,value,tone} (a line of figures under it, amount right-aligned), ItemRow{title,detail,value} (one thing in a list: the thing or pet first, then the person, its day in detail). Numbers given as value show as money. Lay every widget out as: one WidgetCard, one WidgetTitle, at most one Figure, then FigureRows or ItemRows; never a WidgetCard inside another and never the title twice. useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", moneyIn(rows, inThisMonth) -> money taken in that period, every deposit and payment counted on the day it came in (use it for every \"taken in\" or profit figure), moneyOut(rows, inThisMonth) -> money spent that period from a costs app (never moneyIn for costs), paidDay(row) -> the day a row's money came in, timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up.
+- SDK: WidgetCard (glass card container), WidgetLabel (small caps label), WidgetTitle{note} (the widget's one title, note e.g. weekRange()), Figure{label,value,hint,tone} (the one big number it's about), FigureRow{label,value,tone} (a line of figures under it, amount right-aligned), ItemRow{title,detail,value} (one thing in a list: the thing or pet first, then the person, its day in detail). Numbers given as value show as money. Lay every widget out as: one WidgetCard, one WidgetTitle, at most one Figure, then FigureRows or ItemRows; never a WidgetCard inside another and never the title twice. useRealm() -> {name, slug, color}, useAccent() -> hex, useClock(ms) -> Date, useClock24() -> bool, useAgentStats() -> {agents, ghostTabs}, useTokenRoi() -> {savedUsdMonth, efficiencyMultiplier, live}, useReducedMotion() -> bool, openApp(id) where id is terminal|files|docs|vault, askKestrel(text) to hand a question to the AI drawer, useAppData(appName, key, fallback) -> a value one of their apps saved (read-only, live). useAppTotals(appName) -> {label: shown value} of that app's own totals (live). Dates: daysUntil(d) -> whole days from today (0 today, negative past, null if not a date; takes 2026-12-07, Dec 7 or a timestamp), dueWithin(d, days) -> true from today through that many days ahead; money(n), shortDate(d), today(), inThisWeek(d) (Monday to Sunday, the days before today included; on a Saturday or Sunday it runs through next Sunday too), inThisMonth(d), weekRange() -> this week's dates (\"Dec 7–13\"; never type dates in), monthName() -> \"December\", moneyIn(rows, inThisMonth) -> money taken in that period, every deposit and payment counted on the day it came in (use it for every \"taken in\" or profit figure), moneyOut(rows, inThisMonth) -> money spent that period from a costs app (never moneyIn for costs), paidDay(row) -> the day a row's money came in, timeText(t) (\"17:00\" -> \"5:00 PM\": show every time with it). Always use these for \"this week\", \"this month\", \"due this week\", \"overdue\" and countdowns — never compare date strings yourself. \"Next 7 days\" or \"coming up\" is dueWithin(d, 6) (today and the six days after), never inThisWeek; a list of upcoming pickups or jobs leaves out inquiries, quotes, cancelled ones and ones already done or picked up. A list of balances due soon also keeps the ones already past due while money is still owed (daysUntil(d) !== null && daysUntil(d) <= 14 && Number(r.owed) > 0), each row showing its day (detail={`Due ${shortDate(r.balanceDueBy)}`}, or \"Overdue since …\").
 - Style with Tailwind classes. Design tokens: text-ink, text-mute, text-faint, text-accent, bg-surface, bg-accent, text-accent-ink, font-mono, tabular-nums; helpers k-glass, k-label, k-btn. Use the tokens so it reads right in light and dark looks (never hard-coded colors), one accent, no gradients or emoji clutter. Keep it compact (max ~420x320 px).
 - No <form> submissions (the sandbox blocks them): use buttons with onClick.
 - The widget has no network or file access. Bake data you gathered (e.g. via run_command or read_file) into constants, or show live OS data via the SDK hooks.";
@@ -12593,6 +12650,7 @@ pub async fn run(
     // Widgets built or changed in this reply, checked once more before it ends.
     let mut widgets_touched: Vec<String> = Vec::new();
     let mut blank_checked = false;
+    let mut claimed_widgets_checked = false;
     let mut stale_checked = false;
     // Every tool called this turn (to know when the request has been covered).
     let mut called: Vec<String> = Vec::new();
@@ -13042,6 +13100,36 @@ pub async fn run(
                             &format!("[Kestrel system] On their screen {} still shows nothing at all. Fix it now with create_widget: read_app for the real field keys, show \"$0.00\" or \"No entries yet\" when nothing matches, never an empty box. Then say in one line what it shows.", blank.join(" and ")),
                         ));
                         continue;
+                    }
+                }
+            }
+            // A summary listing a widget that was never built (review 176).
+            if !widgets_touched.is_empty() && !ctx.unattended {
+                if let Some((store, _)) = &ctx.memory {
+                    let have: Vec<String> = store
+                        .widgets()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|w| w.name)
+                        .collect();
+                    let missing = widgets_claimed_missing(&text, &have);
+                    if !missing.is_empty() {
+                        if !claimed_widgets_checked && step + 1 < max_steps {
+                            claimed_widgets_checked = true;
+                            messages.push(text_message(
+                                "user",
+                                &format!("[Kestrel system] Your reply lists {} as built, but no such widget is on their screen. Build it now with create_widget (read_app first for the field keys), then say in one line what it shows. Don't repeat the summary.", missing.iter().map(|m| format!("the {m} widget")).collect::<Vec<_>>().join(" and ")),
+                            ));
+                            continue;
+                        }
+                        if !text.contains("_Not built:") {
+                            let note = format!(
+                                "\n\n_Not built: {} isn't on your Home screen yet. Ask for it and Kestrel will build it._",
+                                missing.iter().map(|m| format!("the {m} widget")).collect::<Vec<_>>().join(" or ")
+                            );
+                            events.text(&note);
+                            text.push_str(&note);
+                        }
                     }
                 }
             }
@@ -17780,6 +17868,15 @@ export default function B() { return <Tracker storageKey="bookings" title="Booki
             "Priya & Leo paid the $1,800 balance today."
         )
         .is_none());
+        let have = vec![
+            "MoneyTakenInThisMonth".to_string(),
+            "MoneyStillOwed".to_string(),
+        ];
+        let said = "What's built:\nMoney Taken In This Month widget — reads Bookings.\nMoney Spent This Month widget — reads Expenses app's total.\nMoney Still Owed widget — reads Owed.\n5\nMiles widget — will show miles later.";
+        assert_eq!(
+            widgets_claimed_missing(said, &have),
+            vec!["Money Spent This Month"]
+        );
         // Review 176: nothing to collect, or no client named.
         let paid_full = task("Collect $1,800 from Priya & Leo (balance already paid in full)");
         assert!(collect_settled(&paid_full, None).is_some());

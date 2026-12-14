@@ -1,5 +1,15 @@
 [
  {
+  "date": "2026-12-14",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Honest notes, no settled collect to-dos, widget and due-date checks"
+   }
+  ]
+ },
+ {
   "date": "2026-12-13",
   "changes": [
    {

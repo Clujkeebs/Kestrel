@@ -106,6 +106,9 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   for (const line of plan) {
     const kind = KINDS.find(([re]) => re.test(line))?.[1];
     if (!kind) continue;
+    // "Appearance — keep current look" asks for nothing to be built (review 176: it sat in
+    // "still to do" for good).
+    if (kind === "set_appearance" && /\b(keep|stays?|unchanged|no change|as it is)\b/i.test(line)) continue;
     total++;
     const n = built.get(kind) ?? 0;
     // A sign-in still waiting means its connect step isn't done, whatever else ran.
