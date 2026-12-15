@@ -54,4 +54,23 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     ]);
     expect(p).toMatchObject({ total: 4, done: 4, left: [], signIn: null });
   });
+  it("counts a step named twice once, and skips optional and already-applied steps", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const twice = {
+      role: "assistant",
+      content: [
+        "1. Appearance: Dark theme with green accent (#008000) — already applied.",
+        "2. Optional: Connect eBay/Whatnot via Zapier later to import orders",
+        "3. Card Inventory app: track cards",
+        "4. To Ship widget: count of sold cards",
+        "5. Ship day routine: Mon, Wed, Fri at 9:00",
+        "6. Appearance: Dark theme with green accent (#008000)",
+        "7. Card Inventory app: Track Pokemon cards with fields",
+        "8. To Ship widget: Shows count of cards with status Sold",
+        "9. Optional: Connect eBay/Whatnot via Zapier later for order imports",
+      ].join("\n"),
+    };
+    const p = setupProgress([twice, did(["create_app", "create_widget", "schedule_routine"])]);
+    expect(p).toMatchObject({ total: 3, done: 3, left: [] });
+  });
 });

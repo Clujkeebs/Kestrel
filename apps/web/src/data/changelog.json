@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "fix",
+    "area": "Agents",
+    "text": "Rule cards aren't reminders; setup guide speaks to \"you\""
+   },
+   {
+    "kind": "fix",
     "area": "Kestrel",
     "text": "Setup guide builds Home widgets; no Ghost-Tab tools"
    },

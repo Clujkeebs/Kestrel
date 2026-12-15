@@ -53,6 +53,20 @@ export interface SetupProgress {
   signIn: { name: string; url: string } | null;
 }
 
+/** A plan line without its number or markdown. */
+function stepText(line: string): string {
+  return line
+    .replace(/^\s*\d+[.)]\s+/, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** One step's identity: what builds it and the name before its description. */
+function stepKey(kind: string, text: string): string {
+  return `${kind}:${(text.split(/[:\u2014(]/)[0] ?? text).trim().toLowerCase()}`;
+}
+
 /** "mcp.zapier.com" → "Zapier". */
 export function serviceName(host: string): string {
   const parts = host.replace(/^www\./, "").split(".");
@@ -103,12 +117,30 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   let total = 0;
   let done = 0;
   const left: string[] = [];
+  const seen = new Set<string>();
+  const ready = new Set<string>();
+  for (const line of plan) {
+    const kind = KINDS.find(([re]) => re.test(line))?.[1];
+    if (kind && /\balready (?:applied|set|done|built|in place)\b/i.test(line)) ready.add(stepKey(kind, stepText(line)));
+  }
   for (const line of plan) {
     const kind = KINDS.find(([re]) => re.test(line))?.[1];
     if (!kind) continue;
     // "Appearance — keep current look" asks for nothing to be built (review 176: it sat in
     // "still to do" for good).
     if (kind === "set_appearance" && /\b(keep|stays?|unchanged|no change|as it is)\b/i.test(line)) continue;
+    const text = stepText(line);
+    const key = stepKey(kind, text);
+    // "Appearance: dark theme — already applied" needs nothing built, and neither does the
+    // same step repeated elsewhere in the plan.
+    if (ready.has(key)) continue;
+    // "Optional: connect Zapier later" isn't part of this setup (live check: it sat in
+    // "still to do" next to everything that was built).
+    if (/^optional\b/i.test(text) || /\b(later|skip for now)\b/i.test(text)) continue;
+    // A plan that names a step twice ("Appearance: dark theme" in the plan and again in the
+    // recap) is one step, not two (live check: "4 of 10 done" with everything built).
+    if (seen.has(key)) continue;
+    seen.add(key);
     total++;
     const n = built.get(kind) ?? 0;
     // A sign-in still waiting means its connect step isn't done, whatever else ran.
@@ -117,13 +149,7 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
       built.set(kind, n - 1);
       done++;
     } else {
-      left.push(
-        line
-          .replace(/^\s*\d+[.)]\s+/, "")
-          .replace(/\*\*|__|`/g, "")
-          .replace(/\s+/g, " ")
-          .trim(),
-      );
+      left.push(text);
     }
   }
   return { total, done, left, signIn };

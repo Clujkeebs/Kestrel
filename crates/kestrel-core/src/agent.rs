@@ -15181,10 +15181,39 @@ fn schedule_days(schedule: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// "mon, wed, fri" → "monday, wednesday, friday", so a reply that names a routine by its
+/// days in short form still finds it.
+fn expand_days(s: &str) -> String {
+    let full = |w: &str| match w {
+        "mon" => Some("monday"),
+        "tue" | "tues" => Some("tuesday"),
+        "wed" => Some("wednesday"),
+        "thu" | "thur" | "thurs" => Some("thursday"),
+        "fri" => Some("friday"),
+        "sat" => Some("saturday"),
+        "sun" => Some("sunday"),
+        _ => None,
+    };
+    let mut out = String::with_capacity(s.len() + 16);
+    let mut word = String::new();
+    for c in s.chars().chain(std::iter::once('\0')) {
+        if c.is_alphanumeric() {
+            word.push(c);
+            continue;
+        }
+        out.push_str(full(&word).unwrap_or(&word));
+        word.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn unbacked_routines(text: &str, names: &[String]) -> Vec<String> {
     let names: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     let mut out = Vec::new();
-    for s in text.to_lowercase().split(['.', '\n', '!']) {
+    for s in expand_days(&text.to_lowercase()).split(['.', '\n', '!']) {
         let s = s.trim();
         if s.contains('?')
             || !s.contains("routine")
@@ -19960,6 +19989,17 @@ Updated Bella (Mon Dec 7) in Walks: Amount paid $25."#;
             schedule_days("days:mon:07:00").unwrap(),
         ];
         assert!(unbacked_routines("The Monday-7-AM routine is now scheduled.", &mon).is_empty());
+        // A live setup: "Ship day check" runs Mon/Wed/Fri; the reply called it by its days.
+        let ship = vec![
+            "Ship day check".to_string(),
+            schedule_days("days:mon,wed,fri:09:00").unwrap(),
+        ];
+        assert!(unbacked_routines(
+            "The Ship day routine is set up (Mon, Wed, Fri at 9:00 AM).",
+            &ship
+        )
+        .is_empty());
+        assert_eq!(expand_days("mon, wed & fri"), "monday, wednesday & friday");
         assert_eq!(
             unbacked_routines("The Friday invoices routine is now scheduled.", &mon).len(),
             1
