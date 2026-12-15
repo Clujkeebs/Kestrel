@@ -33,6 +33,13 @@ describe('counts aren\'t money (live check: "To ship · $0.00")', () => {
     const row = renderToStaticMarkup(createElement(FigureRow, { label: "How many listed", value: 12 }));
     expect(row).toContain(">12<");
   });
+  it('reads a to-do label as a count even without count (live check: "To ship this week · $0.00")', async () => {
+    const { Figure } = await import("../widget-host/kit");
+    const html = renderToStaticMarkup(createElement(Figure, { label: "To ship this week", value: 0 }));
+    expect(html).toContain(">0<");
+    expect(html).not.toContain("$");
+    expect(renderToStaticMarkup(createElement(Figure, { label: "To bill", value: 135 }))).toContain("$135.00");
+  });
   it("still shows money by default", async () => {
     const { Figure } = await import("../widget-host/kit");
     expect(renderToStaticMarkup(createElement(Figure, { label: "Profit", value: 111 }))).toContain("$111.00");

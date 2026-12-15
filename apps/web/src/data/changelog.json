@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A widget with only its title says \"Nothing here yet\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Passwords & cards shows filters only when there's something to filter"
    },
    {

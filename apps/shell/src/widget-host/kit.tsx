@@ -591,7 +591,8 @@ export function words(hint: ReactNode): boolean {
 
 /** A number is money unless it's a count (`count`, or a label like "How many to ship"):
  * live check, "Cards to ship · $0.00". */
-const COUNT_LABEL = /\b(count|how many|number of)\b/i;
+// "To ship", "To pack" are things to do (live check: "To ship this week · $0.00"); "To bill" stays money.
+const COUNT_LABEL = /\b(count|how many|number of|to (ship|pack|post|mail|send|deliver|print|make|bake|do|call|list|sort|grade))\b/i;
 const shown = (v: ReactNode, count = false): ReactNode =>
   typeof v === "number" ? (count ? Math.round(v).toLocaleString("en-US") : money(v)) : v;
 
