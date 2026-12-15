@@ -5,6 +5,7 @@
  */
 import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
+import { hasHost, initiative } from "./host";
 import { appAllowed, endSessions } from "./server";
 import { useChat } from "../stores/chatStore";
 import { useGhostTabs } from "../stores/ghostTabStore";
@@ -88,13 +89,24 @@ export async function triggerKillSwitch() {
 
 /**
  * Lock down: for "I think someone got in". Stops every agent reply and background tab
- * (same path as the Kill Switch), then signs out every other device on this account.
+ * (same path as the Kill Switch), pauses work on its own, then signs out every other
+ * device on this account.
  * This device stays signed in so they can change the password next.
  */
 export async function lockDown(): Promise<{ stopped: number; signedOut: number | null }> {
   useShell.getState().registerHalt();
   const tabs = useGhostTabs.getState().terminateAll();
   const streams = await useChat.getState().cancelAll();
+  // Nothing runs on its own until they turn it back on (Home → On its own).
+  let paused = false;
+  if (hasHost()) {
+    try {
+      await initiative.set(false);
+      paused = true;
+    } catch {
+      paused = false;
+    }
+  }
   let signedOut: number | null = null;
   try {
     signedOut = await endSessions();
@@ -107,7 +119,7 @@ export async function lockDown(): Promise<{ stopped: number; signedOut: number |
     body:
       signedOut === null
         ? "Everything stopped. Other devices couldn't be signed out — try again from Signed-in devices."
-        : `Everything stopped · ${signedOut} other ${signedOut === 1 ? "device" : "devices"} signed out. Change your password next.`,
+        : `Everything stopped${paused ? " · work on its own paused" : ""} · ${signedOut} other ${signedOut === 1 ? "device" : "devices"} signed out. Change your password next.`,
   });
   return { stopped: streams + tabs, signedOut };
 }

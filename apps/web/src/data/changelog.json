@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Lock down from Spotlight"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Lock down in Account security"
    },
    {

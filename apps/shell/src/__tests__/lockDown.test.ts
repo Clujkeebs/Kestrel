@@ -10,6 +10,16 @@ vi.mock("../lib/server", async (orig) => ({
   },
 }));
 
+const initiativeSet: boolean[] = [];
+vi.mock("../lib/host", async (orig) => {
+  const real = await orig<typeof import("../lib/host")>();
+  return {
+    ...real,
+    hasHost: () => true,
+    initiative: { ...real.initiative, set: async (on: boolean) => void initiativeSet.push(on) },
+  };
+});
+
 const { lockDown } = await import("../lib/actions");
 const { useShell } = await import("../stores/shellStore");
 
@@ -21,6 +31,8 @@ describe("Lock down", () => {
     expect(calls.at(-1)).toBeUndefined();
     expect(r.signedOut).toBe(2);
     expect(toast.mock.calls.at(-1)?.[0].body).toContain("2 other devices signed out");
+    expect(initiativeSet.at(-1)).toBe(false);
+    expect(toast.mock.calls.at(-1)?.[0].body).toContain("work on its own paused");
   });
 
   it("says plainly when other devices couldn't be signed out", async () => {

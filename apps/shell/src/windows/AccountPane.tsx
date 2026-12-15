@@ -917,7 +917,7 @@ function LockDown({ onDone }: { onDone: () => void }) {
     <div className="mt-4 border-t border-line pt-3" data-testid="lock-down">
       <div className="text-[13px] font-medium text-ink">Think someone got in?</div>
       <p className="mt-1 text-[12px] text-mute">
-        Lock down stops every agent and background tab, and signs out every device except this one.
+        Lock down stops every agent and background tab, pauses work on its own, and signs out every device except this one.
       </p>
       {sure ? (
         <div className="mt-2 flex gap-2">
