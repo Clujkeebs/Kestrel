@@ -53,6 +53,10 @@ describe("the plan speaks their words (live check: Realm, #008000, (compute))", 
     expect(out).toContain("9:00 AM");
     expect(out).not.toMatch(/#008000|Realm|\(compute\)|\(desktop\)/);
   });
+  it('drops "(applied)": nothing is built yet (live check)', async () => {
+    const { planForDisplay } = await import("../lib/plainText");
+    expect(planForDisplay("Appearance — Dark palette, green accent (applied)")).toBe("Appearance — Dark palette, green accent");
+  });
   it("drops one in code marks", async () => {
     const { planForDisplay } = await import("../lib/plainText");
     expect(planForDisplay("green accent (palette dark, accent `#008000` )")).toBe("green accent (palette dark, accent)");

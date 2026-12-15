@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Guide counts sold-not-sent as To ship, no Owed for marketplaces"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup plan uses their words, not Kestrel's"
    },
    {

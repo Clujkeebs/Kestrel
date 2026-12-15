@@ -117,6 +117,6 @@ export function planForDisplay(text: string): string {
       .replace(/\bRealm\b/g, "Space")
       .replace(/\brealms\b/g, "spaces")
       .replace(/\brealm\b/g, "space")
-      .replace(/[ \t]*\((?:compute|computed|desktop|kestrel font)\)/gi, "")
+      .replace(/[ \t]*\((?:compute|computed|desktop|kestrel font|applied|set|done|built)\)/gi, "")
   );
 }
