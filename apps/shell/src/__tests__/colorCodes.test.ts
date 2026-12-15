@@ -59,7 +59,7 @@ describe("the plan speaks their words (live check: Realm, #008000, (compute))", 
   });
   it("drops one in code marks", async () => {
     const { planForDisplay } = await import("../lib/plainText");
-    expect(planForDisplay("green accent (palette dark, accent `#008000` )")).toBe("green accent (palette dark, accent)");
+    expect(planForDisplay("green accent (palette dark, accent `#008000` )")).toBe("green accent");
   });
   it("leaves a word with # alone", async () => {
     const { planForDisplay } = await import("../lib/plainText");

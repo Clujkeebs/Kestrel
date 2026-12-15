@@ -172,6 +172,10 @@ export function planForDisplay(text: string): string {
       .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
       // "Price a card they're listing" (live check): their own stock, so "you're".
       .replace(/\b((?:cards?|items?|products?|things?) )they're (listing|selling|shipping|pricing)\b/gi, "$1you're $2")
+      // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
+      .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
+      // "prompts them to review", "reminds them to ship": the owner.
+      .replace(/\b(prompts|reminds|asks|tells|pings|nudges) them to\b/g, "$1 you to")
       // Only verbs that mean the owner, not their buyers ("when they pay" stays).
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
   );

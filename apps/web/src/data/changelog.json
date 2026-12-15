@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Step labels without a doubled kind; \"you're listing\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Only refuse truly nested WidgetCards"
    },
    {

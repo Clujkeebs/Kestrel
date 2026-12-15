@@ -77,4 +77,12 @@ describe("finished setup summary", () => {
   it("says 'you're listing' for their own cards", () => {
     expect(planForDisplay("All set.\n\n- Price a card they're listing")).toContain("a card you're listing");
   });
+
+  it("drops setting names in brackets and says 'prompts you'", () => {
+    const out = planForDisplay(
+      "All set.\n\n- Appearance: dark look with green accent (palette dark, accent)\n- Routine: prompts them to review Sold cards",
+    );
+    expect(out).toContain("dark look with green accent\n");
+    expect(out).toContain("prompts you to review");
+  });
 });

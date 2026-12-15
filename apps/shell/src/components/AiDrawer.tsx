@@ -95,7 +95,7 @@ export function plainStep(summary: string): string {
       )
       .replace(/\b(?:the )?operator(?:'s)?\b/gi, (w) => (w.toLowerCase().endsWith("'s") ? "your" : "you"))
       // A label inside the label (live check: "Change the look: Setup: dark look …").
-      .replace(/^([^:]+: )(?:setup|plan|step \d+|note):\s*/i, "$1")
+      .replace(/^([^:]+: )(?:(?:initial|first|onboarding) )?(?:setup|plan|step \d+|note):\s*/i, "$1")
       // Who it's for, which they know (live check: "… green accent for Pokemon card seller").
       .replace(/ for (?:a |the |your )?[\w' -]{0,30}?(?:seller|business|shop|store)$/i, "")
       // … or the space it's in ("Set dark look with green accent for TCG Shipper").
