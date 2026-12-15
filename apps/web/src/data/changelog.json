@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup retries by itself when the free models are busy at the start"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No stacked \"Now creating\" lines; no label inside a step"
    },
    {

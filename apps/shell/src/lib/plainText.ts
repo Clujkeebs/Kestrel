@@ -124,6 +124,9 @@ export function planForDisplay(text: string): string {
       .replace(/\brealms\b/g, "spaces")
       .replace(/\brealm\b/g, "space")
       .replace(/[ \t]*\((?:compute|computed|desktop|kestrel font|applied|set|done|built)\)/gi, "")
+      // Setting names, not theirs (live check: "green accent, kestrel font, chat drawer").
+      .replace(/,[ \t]*(?:kestrel|geist|system) font\b/gi, "")
+      .replace(/,?[ \t]*(?:and )?chat (?:drawer|side panel|window)\b/gi, "")
       // Two headings in a row (live check: "Here's your setup plan:" then "Your setup:"): one.
       .replace(
         /^([ \t]*\**here'?s your (?:setup|plan)[^\n]*:\**[ \t]*)\n+[ \t]*\**(?:your |the )?(?:setup|plan)(?: plan)?:?\**[ \t]*(?=\n)/gim,

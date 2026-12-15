@@ -19,6 +19,12 @@ describe("finished setup summary", () => {
     expect(out).toContain("Changed the look.");
   });
 
+  it("leaves out setting names in the look line", () => {
+    const out = planForDisplay("- **Appearance** — forest palette (dark look) with green accent, kestrel font, chat drawer.");
+    expect(out).toContain("with green accent.");
+    expect(out).not.toMatch(/kestrel font|chat drawer/);
+  });
+
   it("keeps a next-step line that has a list under it", () => {
     const text = "Now create these:\n\n- A widget\n- A routine";
     expect(planForDisplay(text)).toContain("Now create these:");
