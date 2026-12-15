@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Say \"free models are busy\" once, on the setup card"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Pass the week test itself when a widget calls it empty"
    },
    {

@@ -5525,12 +5525,40 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
     None
 }
 
+/// A shipping widget whose empty line talks about money (live check: the To Ship widget read
+/// "Nobody owes you" with no cards to ship). The empty line says what the list is of.
+fn empty_line_off_topic(source: &str) -> Option<String> {
+    let lower = source.to_lowercase();
+    if !(lower.contains("to ship") || lower.contains("toship")) {
+        return None;
+    }
+    let money_line = [
+        "nobody owes you",
+        "no one owes you",
+        "nothing owed",
+        "all paid up",
+    ]
+    .iter()
+    .find(|l| lower.contains(*l))?;
+    // A widget that also shows money can say so about its money part.
+    if lower.contains("owed") && lower.contains("money(") {
+        return None;
+    }
+    Some(format!(
+        "Not saved: it's a To ship widget, but its empty line reads \"{}\", which is about money. Say what's empty: \"Nothing to ship\" (or \"No cards to ship\"), and call create_widget again.",
+        money_line[..1].to_uppercase() + &money_line[1..]
+    ))
+}
+
 /// Widget shapes that read wrong on the desktop. The reason to send back, or None.
 /// - Titles with the space's slug ("home: Owed", review 174): the desktop already shows the
 ///   space; the slug just reads as a code word.
 /// - An "Owed" box whose total only counts balances due in the next N days (review 174: $3,150
 ///   shown while $4,950 was owed, because an overdue $1,800 had dropped out).
 fn widget_shape_problem(source: &str) -> Option<String> {
+    if let Some(why) = empty_line_off_topic(source) {
+        return Some(why);
+    }
     if source.contains("{realm.slug}") || source.contains("${realm.slug}") {
         return Some("Not saved: the widget puts the space's short name in its titles (\"home: Owed\"), which reads as a code word on their desktop. Use plain titles (\"Owed\", \"Taken this month\") and call create_widget again.".to_string());
     }
@@ -17614,6 +17642,18 @@ mod tests {
             ..call
         };
         assert!(fix_period_call(&fine).is_none());
+    }
+
+    #[test]
+    fn a_to_ship_widget_never_says_nobody_owes_you() {
+        let bad = r#"const toShip = rows.filter(r => r.status === "Sold"); return <WidgetCard><WidgetTitle>To ship</WidgetTitle>{toShip.length ? <Figure label="To ship" value={toShip.length} /> : <div>Nobody owes you</div>}</WidgetCard>"#;
+        assert!(empty_line_off_topic(bad)
+            .unwrap()
+            .contains("Nothing to ship"));
+        let good = bad.replace("Nobody owes you", "Nothing to ship");
+        assert!(empty_line_off_topic(&good).is_none());
+        let owed = r#"<WidgetTitle>Owed</WidgetTitle><div>Nobody owes you</div>"#;
+        assert!(empty_line_off_topic(owed).is_none());
     }
 
     #[test]
