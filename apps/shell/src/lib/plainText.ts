@@ -113,9 +113,20 @@ export function lastPlanOnly(text: string): string {
 
 /** The setup screen's plan text: no color codes, and no "already set" on a step, since
  * nothing is built until they press Build it (live check: "green accent, already set"). */
+/** A finished summary followed by a second, shorter recap of the same build (live check:
+ *  "All set." with the list, then "Here's your setup:" with it again): the recap goes. */
+function withoutSecondRecap(text: string): string {
+  const head = /\n+[ \t]*\**here'?s your setup:?\**[ \t]*\n+((?:[ \t]*(?:\d+[.)]|[-*\u2022])[^\n]*(?:\n|$))+)/i.exec(text);
+  if (!head) return text;
+  const before = text.slice(0, head.index);
+  if (!/\b(?:all set|all built|all done|setup complete|build complete|here'?s what(?:'s| i| is| was) (?:built|set up))\b/i.test(before))
+    return text;
+  return before + (text.slice(head.index + head[0].length).trim() ? "\n\n" + text.slice(head.index + head[0].length).trimStart() : "");
+}
+
 export function planForDisplay(text: string): string {
   return (
-    withoutColorCodes(lastPlanOnly(text))
+    withoutColorCodes(withoutSecondRecap(lastPlanOnly(text)))
       .replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "")
       // Words from inside Kestrel, not theirs (live check: "Realm — Card Seller", "profit (compute)",
       // "9:00 AM (desktop)"): the app calls a realm a space.

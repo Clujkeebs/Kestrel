@@ -29,6 +29,20 @@ describe("finished setup summary", () => {
     expect(planForDisplay("buyer, profit (compute: price minus cost).")).toContain("profit (price minus cost).");
   });
 
+  it("drops a second recap after the finished summary", () => {
+    const text =
+      'All set.\n\n- Created **Card Inventory** app\n- Created **To ship** widget\n\n**Here\'s your setup:**\n\n1. Card Inventory app\n2. To ship widget\n\nAsk me for: "Add a card".';
+    const out = planForDisplay(text);
+    expect(out).not.toContain("Here's your setup");
+    expect(out).toContain("Ask me for");
+    expect(out).toContain("All set.");
+  });
+
+  it("keeps a plan that is only a plan", () => {
+    const text = "Here's your setup:\n\n1. App\n2. Widget\n\nBuild it?";
+    expect(planForDisplay(text)).toContain("Here's your setup");
+  });
+
   it("keeps a next-step line that has a list under it", () => {
     const text = "Now create these:\n\n- A widget\n- A routine";
     expect(planForDisplay(text)).toContain("Now create these:");

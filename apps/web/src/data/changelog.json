@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No false \"no routine like that\" check after making one"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A routine keeps every day it was asked for"
    },
    {
