@@ -595,6 +595,7 @@ export function words(hint: ReactNode): boolean {
 const COUNT_LABEL = /\b(count|how many|number of|to (ship|pack|post|mail|send|deliver|print|make|bake|do|call|list|sort|grade))\b/i;
 /** "No cards to ship", "Nothing due", "Nobody owes you": an empty-list line. A zero beside it
  * says nothing (live check: "No cards to ship · $0.00"). */
+const COST_LABEL = /\b(fees?|costs?|spent|spending|expenses?|postage|shipping cost|supplies)\b/i;
 const EMPTY_LINE = /^\s*(no|nothing|nobody|none)\b/i;
 const zeroBesideEmpty = (label: ReactNode, value: ReactNode) =>
   typeof label === "string" && EMPTY_LINE.test(label) && (value === 0 || value === "0" || value === "$0.00");
@@ -677,14 +678,18 @@ export function Figure({
   const title = useTitleWords();
   const repeatsTitle = typeof label === "string" && title !== "" && sameWords(label) === title;
   const negative = typeof v === "string" && /^[-−]/.test(v.trim());
+  // Money going out is never shown as good news (live check: "Fees $0.00" in green).
+  const cost = typeof label === "string" && COST_LABEL.test(label);
   const color =
-    tone === "bad" || (tone === "good" && negative)
-      ? "text-danger"
-      : tone === "good"
-        ? "text-ok"
-        : tone === "accent"
-          ? "text-accent"
-          : "text-ink";
+    cost && tone !== "bad"
+      ? "text-ink"
+      : tone === "bad" || (tone === "good" && negative)
+        ? "text-danger"
+        : tone === "good"
+          ? "text-ok"
+          : tone === "accent"
+            ? "text-accent"
+            : "text-ink";
   // "No cards to ship" over a big 0 says the same thing twice (live check): the line alone.
   if (zeroBesideEmpty(label, value)) {
     return <div className="mb-2 text-[13px] text-mute">{label}</div>;

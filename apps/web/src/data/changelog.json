@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Ask for the week's dates on any \"this week\" widget"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "One heading on the setup plan, not two in a row"
    },
    {
