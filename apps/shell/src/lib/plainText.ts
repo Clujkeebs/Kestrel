@@ -87,5 +87,8 @@ export function withoutColorCodes(text: string): string {
 /** The setup screen's plan text: no color codes, and no "already set" on a step, since
  * nothing is built until they press Build it (live check: "green accent, already set"). */
 export function planForDisplay(text: string): string {
-  return withoutColorCodes(text).replace(/,?[ \t]*\(?\b(?:already|is already) (?:set|applied|done|built|in place)\b\)?/gi, "");
+  return withoutColorCodes(text).replace(
+    /[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi,
+    "",
+  );
 }

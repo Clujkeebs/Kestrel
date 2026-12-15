@@ -17,6 +17,7 @@ describe("setup plan never says a step is already done before Build it", () => {
       "1. **Appearance** — Dark palette with green accent",
     );
     expect(planForDisplay("Look: dark (#111111) (already applied).")).toBe("Look: dark.");
+    expect(planForDisplay("**Look**: Dark palette with green accent — already set.")).toBe("**Look**: Dark palette with green accent.");
   });
   it("leaves other words alone", () => {
     expect(planForDisplay("Ship-day routine — runs on Mon, Wed, Fri")).toBe("Ship-day routine — runs on Mon, Wed, Fri");
