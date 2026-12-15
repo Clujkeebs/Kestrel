@@ -145,14 +145,23 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export function withoutFalseNotBuilt(text: string, tools: { name: string; summary: string; status: string }[] = []): string {
   const built = tools.filter((t) => t.status === "done" && /^create_(widget|app)$/.test(t.name)).map((t) => squash(t.summary));
   if (!built.length) return text;
-  return text.replace(
-    /(^|(?<=[.!?]) +)[^.!?\n]*?\b(?:the )?([A-Z][\w' -]{1,40}?) (widget|app) (?:isn't|is not|wasn't|was not|hasn't been|has not been|couldn't be|could not be) (?:built|saved|made)\b[^.!?\n]*[.!?]?/g,
-    (whole, _lead: string, name: string, kind: string) => {
-      const key = squash(name.replace(/^the\s+/i, ""));
-      const kindKey = kind === "widget" ? "widget" : "app";
-      return built.some((b) => b.includes(kindKey) && key.length > 2 && b.includes(key)) ? "" : whole;
-    },
-  );
+  return text
+    .replace(
+      /(^|(?<=[.!?]) +)[^.!?\n]*?\b(?:the )?([A-Z][\w' -]{1,40}?) (widget|app) (?:isn't|is not|wasn't|was not|hasn't been|has not been|couldn't be|could not be) (?:built|saved|made)\b[^.!?\n]*[.!?]?/g,
+      (whole, _lead: string, name: string, kind: string) => {
+        const key = squash(name.replace(/^the\s+/i, ""));
+        const kindKey = kind === "widget" ? "widget" : "app";
+        return built.some((b) => b.includes(kindKey) && key.length > 2 && b.includes(key)) ? "" : whole;
+      },
+    )
+    .replace(
+      // A list line (live check: "Card Inventory app — Not yet built (the totals keep being refused…)").
+      /^[ \t]*(?:[-*\u2022][ \t]+)?\**(?:the )?([A-Z][\w' -]{1,40}?) (widget|app)\**[ \t]*[\u2014\u2013:-][ \t]*\**not (?:yet )?(?:built|saved|made)\b[^\n]*(?:\n|$)/gim,
+      (whole, name: string, kind: string) => {
+        const key = squash(name.replace(/^the\s+/i, ""));
+        return built.some((b) => b.includes(kind.toLowerCase()) && key.length > 2 && b.includes(key)) ? "" : whole;
+      },
+    );
 }
 
 export function planForDisplay(text: string): string {
@@ -185,7 +194,10 @@ export function planForDisplay(text: string): string {
       )
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").
       .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
-      .replace(/\b([Tt])hey can (ask|say|add|try|open)\b/g, (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`)
+      .replace(
+        /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect)\b/g,
+        (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`,
+      )
       // "if they take payments", "when they're ready" (live check).
       .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
       // "Price a card they're listing" (live check): their own stock, so "you're".

@@ -96,6 +96,16 @@ describe("finished setup summary", () => {
     const other = [{ name: "create_widget", summary: "Build desktop widget Profit", status: "done" }];
     expect(withoutFalseNotBuilt(text, other)).toBe(text);
   });
+  it("drops a 'Name app — Not yet built' line once that app saved", async () => {
+    const { withoutFalseNotBuilt } = await import("../lib/plainText");
+    const text = "Done:\n- **Card Inventory app** — Not yet built (the totals keep being refused)\n- Routine set\n";
+    const done = [{ name: "create_app", summary: "Build app CardInventory", status: "done" }];
+    expect(withoutFalseNotBuilt(text, done)).toBe("Done:\n- Routine set\n");
+    expect(withoutFalseNotBuilt(text, [])).toBe(text);
+  });
+  it("says you can finish sign-in", () => {
+    expect(planForDisplay("They can finish sign-in later.")).toContain("You can finish sign-in");
+  });
   it("drops a setting name after a dash", () => {
     expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");
   });

@@ -11487,7 +11487,7 @@ async fn execute(
             if let Some(old) = store.app(s(i, "name")).ok().flatten() {
                 let data = store.app_data(s(i, "name")).unwrap_or_default();
                 if let Some(why) = rebuild_hides_rows(&old, &data, &plain_escapes(s(i, "source"))) {
-                    return Err(why);
+                    return Err(format!("{why}{}", still_saved(&old.title)));
                 }
             }
             // The source as it will be saved: checked raw, escaped quotes hid every field from
@@ -11516,7 +11516,10 @@ async fn execute(
                 }
             };
             if let Some(why) = why {
-                return Err(why);
+                return Err(match store.app(s(i, "name")).ok().flatten() {
+                    Some(old) => format!("{why}{}", still_saved(&old.title)),
+                    None => why,
+                });
             }
             // What the app's totals said before, so a rebuild meant to fix a number can't be
             // called a fix when the number didn't move.
@@ -12187,6 +12190,13 @@ async fn execute(
 /// Policy gate + execution for one call. Returns (output, is_error).
 /// Run one tool for an outside client (the Claude connector) through the same gate as
 /// Kestrel's own agents. Returns (output, is_error).
+/// A rebuild of an app they already have was refused: say the saved app is still there, so the
+/// reply never calls it "not built yet" (live run 980304f: the app was saved, then two refused
+/// rebuilds made the summary say "Card Inventory app — Not yet built").
+fn still_saved(title: &str) -> String {
+    format!("\n(Their {title} app is already saved and working as it was; only this change wasn't saved. Don't call the app not built: say it's built and what it doesn't do yet.)")
+}
+
 pub async fn run_tool(name: &str, input: Value, ctx: &AgentCtx) -> (String, bool) {
     struct Quiet;
     impl AgentEvents for Quiet {
@@ -17795,6 +17805,15 @@ mod tests {
         assert!(title_figure_missing(good).is_none());
         let computed = r#"const profit = takenIn - fees; <WidgetTitle>Profit</WidgetTitle><Figure label="This week" value={profit} />"#;
         assert!(title_figure_missing(computed).is_none());
+    }
+
+    #[test]
+    fn a_refused_rebuild_says_the_app_is_still_saved() {
+        let note = still_saved("Card Inventory");
+        assert!(note.contains("Card Inventory app is already saved"));
+        assert!(note.contains("Don't call the app not built"));
+        let why = format!("Not saved: the \"Taken in\" total adds up \"price\"{note}");
+        assert_eq!(total_named(&why).as_deref(), Some("Taken in"));
     }
 
     #[test]

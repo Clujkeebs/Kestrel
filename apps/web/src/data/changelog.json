@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Sorting by a day isn't a sum with a date"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No false \"isn't built yet\" in the setup summary"
    },
    {
