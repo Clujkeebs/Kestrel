@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Optional plan steps don't hold setup open"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Finished setup ends without an idle question"
    },
    {

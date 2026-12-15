@@ -162,7 +162,7 @@ export function planForDisplay(text: string): string {
       // ship-day widget:" right before "All built."): a line ending in ":" with no list under it.
       .replace(
         // Also "Now creating the Card Inventory app:" twice in a row with nothing under either.
-        /^[ \t]*\**(?:now|next),? (?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
+        /^[ \t]*\**(?:now|next),? (?:(?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b|(?:for )?(?:the|a|an|your) )[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
         "",
       )
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").

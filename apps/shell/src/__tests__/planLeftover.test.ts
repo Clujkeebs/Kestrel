@@ -65,4 +65,12 @@ describe("finished setup summary", () => {
     const plan = "Here's the plan:\n\n1. App\n\nWhat else would you like me to add?";
     expect(withoutIdleAsk(plan)).toContain("What else");
   });
+
+  it("drops 'Now the X — …:' lines with nothing under them", () => {
+    const out = planForDisplay(
+      "Now the To ship widget — shows Sold cards:\n\nNow the ship-day routine — runs each ship morning:\n\n**All set. Here's what's built:**\n\n- App",
+    );
+    expect(out).not.toContain("Now the");
+    expect(out).toContain("All set");
+  });
 });
