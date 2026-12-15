@@ -23,3 +23,18 @@ describe("FigureRow with rows inside (review 162)", () => {
     expect(html).not.toContain("pl-2");
   });
 });
+
+describe('counts aren\'t money (live check: "To ship · $0.00")', () => {
+  it("shows a count as a plain number", async () => {
+    const { Figure } = await import("../widget-host/kit");
+    const html = renderToStaticMarkup(createElement(Figure, { label: "To ship", value: 3, count: true }));
+    expect(html).toContain(">3<");
+    expect(html).not.toContain("$");
+    const row = renderToStaticMarkup(createElement(FigureRow, { label: "How many listed", value: 12 }));
+    expect(row).toContain(">12<");
+  });
+  it("still shows money by default", async () => {
+    const { Figure } = await import("../widget-host/kit");
+    expect(renderToStaticMarkup(createElement(Figure, { label: "Profit", value: 111 }))).toContain("$111.00");
+  });
+});

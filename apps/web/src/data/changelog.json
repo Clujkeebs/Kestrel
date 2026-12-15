@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "fix",
+    "area": "Kestrel",
+    "text": "Setup progress counts what was built, routine note reads day names"
+   },
+   {
+    "kind": "fix",
     "area": "Agents",
     "text": "Rule cards aren't reminders; setup guide speaks to \"you\""
    },

@@ -589,7 +589,11 @@ export function words(hint: ReactNode): boolean {
   return !(typeof hint === "string" && /^\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|var\(--[^)]*\))\s*$/i.test(hint));
 }
 
-const shown = (v: ReactNode): ReactNode => (typeof v === "number" ? money(v) : v);
+/** A number is money unless it's a count (`count`, or a label like "How many to ship"):
+ * live check, "Cards to ship · $0.00". */
+const COUNT_LABEL = /\b(count|how many|number of)\b/i;
+const shown = (v: ReactNode, count = false): ReactNode =>
+  typeof v === "number" ? (count ? Math.round(v).toLocaleString("en-US") : money(v)) : v;
 
 /** "Home's Money This Week" → "Money This Week": the space's name isn't part of a title
  * (review 122). */
@@ -624,13 +628,16 @@ export function Figure({
   value,
   hint,
   tone,
+  count,
 }: {
   label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
   tone?: "accent" | "good" | "bad";
+  /** Show a number as a plain count ("3"), not money. */
+  count?: boolean;
 }) {
-  const v = shown(value);
+  const v = shown(value, count || (typeof label === "string" && COUNT_LABEL.test(label)));
   const negative = typeof v === "string" && /^[-−]/.test(v.trim());
   const color =
     tone === "bad" || (tone === "good" && negative)
@@ -654,18 +661,24 @@ export function FigureRow({
   label,
   value,
   tone,
+  count,
   children,
 }: {
   label: ReactNode;
   value?: ReactNode;
   tone?: "good" | "bad" | "mute";
+  /** Show a number as a plain count ("3"), not money. */
+  count?: boolean;
   children?: ReactNode;
 }) {
+  const asCount = count || (typeof label === "string" && COUNT_LABEL.test(label));
   const color = tone === "bad" ? "text-danger" : tone === "good" ? "text-ok" : tone === "mute" ? "text-mute" : "text-ink";
   const line = (
     <div className="flex items-baseline justify-between gap-3 border-t border-line/60 py-1.5 text-[12.5px] first:border-t-0">
       <span className="truncate text-mute">{label}</span>
-      {value !== undefined && value !== "" && <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value)}</span>}
+      {value !== undefined && value !== "" && (
+        <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value, asCount)}</span>
+      )}
     </div>
   );
   // Rows put inside it are a list under its label: shown, not dropped (review 162: "Due in 14
