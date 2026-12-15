@@ -85,4 +85,18 @@ describe("finished setup summary", () => {
     expect(out).toContain("dark look with green accent\n");
     expect(out).toContain("prompts you to review");
   });
+
+  it("drops 'isn't built yet' for a widget whose step finished, keeps it for one that failed", async () => {
+    const { withoutFalseNotBuilt } = await import("../lib/plainText");
+    const text = "All set. The To ship widget isn't built yet — you can ask for it again. Enjoy.";
+    const done = [{ name: "create_widget", summary: "Build desktop widget ToShip", status: "done" }];
+    expect(withoutFalseNotBuilt(text, done)).toBe("All set. Enjoy.");
+    const failed = [{ name: "create_widget", summary: "Build desktop widget ToShip", status: "error" }];
+    expect(withoutFalseNotBuilt(text, failed)).toBe(text);
+    const other = [{ name: "create_widget", summary: "Build desktop widget Profit", status: "done" }];
+    expect(withoutFalseNotBuilt(text, other)).toBe(text);
+  });
+  it("drops a setting name after a dash", () => {
+    expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");
+  });
 });

@@ -137,6 +137,24 @@ export function withoutIdleAsk(text: string): string {
   return text.trimEnd().slice(0, m.index);
 }
 
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** "The To ship widget isn't built yet" when that widget's build step finished (live check: a
+ * checked "Build desktop widget To Ship" step above a sentence saying it wasn't built). The
+ * sentence goes; one about a widget that really failed stays. */
+export function withoutFalseNotBuilt(text: string, tools: { name: string; summary: string; status: string }[] = []): string {
+  const built = tools.filter((t) => t.status === "done" && /^create_(widget|app)$/.test(t.name)).map((t) => squash(t.summary));
+  if (!built.length) return text;
+  return text.replace(
+    /(^|(?<=[.!?]) +)[^.!?\n]*?\b(?:the )?([A-Z][\w' -]{1,40}?) (widget|app) (?:isn't|is not|wasn't|was not|hasn't been|has not been|couldn't be|could not be) (?:built|saved|made)\b[^.!?\n]*[.!?]?/g,
+    (whole, _lead: string, name: string, kind: string) => {
+      const key = squash(name.replace(/^the\s+/i, ""));
+      const kindKey = kind === "widget" ? "widget" : "app";
+      return built.some((b) => b.includes(kindKey) && key.length > 2 && b.includes(key)) ? "" : whole;
+    },
+  );
+}
+
 export function planForDisplay(text: string): string {
   return (
     withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text))))
@@ -172,6 +190,8 @@ export function planForDisplay(text: string): string {
       .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
       // "Price a card they're listing" (live check): their own stock, so "you're".
       .replace(/\b((?:cards?|items?|products?|things?) )they're (listing|selling|shipping|pricing)\b/gi, "$1you're $2")
+      // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
+      .replace(/[ \t]*[\u2014\u2013][ \t]*palette \w+[^\n.;]*/gi, "")
       // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
       .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
       // "prompts them to review", "reminds them to ship": the owner.

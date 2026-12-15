@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No setting names or \"them\" in setup text"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Step labels without a doubled kind; \"you're listing\""
    },
    {

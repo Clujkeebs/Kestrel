@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { planGap, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
-import { planForDisplay, withoutCutNote, withoutDoneNote, withoutIdleAsk } from "../lib/plainText";
+import { planForDisplay, withoutCutNote, withoutDoneNote, withoutFalseNotBuilt, withoutIdleAsk } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
@@ -284,8 +284,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 m={{
                   ...m,
                   content: planForDisplay(
-                    // The card below says it stopped and what's left: the note isn't said twice.
-                    m === last && paused && !streaming ? withoutCutNote(m.content ?? "") : (m.content ?? ""),
+                    withoutFalseNotBuilt(
+                      // The card below says it stopped and what's left: the note isn't said twice.
+                      m === last && paused && !streaming ? withoutCutNote(m.content ?? "") : (m.content ?? ""),
+                      m.tools,
+                    ),
                   ),
                 }}
                 quietMemory
