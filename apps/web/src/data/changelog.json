@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A To ship widget's empty line never reads \"Nobody\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A routine asked for as a recipe that doesn't exist runs as a prompt"
    },
    {

@@ -14812,7 +14812,7 @@ pub async fn run(
             let why: String = if err
                 && matches!(
                     call.name.as_str(),
-                    "create_widget" | "create_app" | "schedule_routine"
+                    "create_widget" | "create_app" | "schedule_routine" | "set_appearance"
                 ) {
                 out.chars().take(70).collect()
             } else {

@@ -129,5 +129,14 @@ export function planForDisplay(text: string): string {
         /^([ \t]*\**here'?s your (?:setup|plan)[^\n]*:\**[ \t]*)\n+[ \t]*\**(?:your |the )?(?:setup|plan)(?: plan)?:?\**[ \t]*(?=\n)/gim,
         "$1",
       )
+      // A step it was about to take, left above the finished summary (live check: "Now create the
+      // ship-day widget:" right before "All built."): a line ending in ":" with no list under it.
+      .replace(
+        /^[ \t]*\**(?:now|next),? (?:i'?ll |let me )?(?:create|build|add|make|set up|schedule)\b[^\n]*:\**[ \t]*\n+(?=[ \t]*\**(?:all (?:built|set|done)|done|here'?s what)\b)/gim,
+        "",
+      )
+      // It talks to them, not about them (live check: "now on their Home", "They can ask next").
+      .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
+      .replace(/\bThey can (ask|say|add|try|open)\b/g, "You can $1")
   );
 }
