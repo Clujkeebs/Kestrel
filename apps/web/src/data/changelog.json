@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Mark leaked logins in Passwords & cards"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Check saved passwords against known data breaches"
    },
    {

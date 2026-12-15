@@ -112,6 +112,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // A busy model cutting the build off is just as unfinished (review 145: "reply was cut off",
   // then "Your setup is ready" with 1 of 6 steps built).
   const cut = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
+  // Cut off because the shared free models were busy: the card tries again by itself, waiting
+  // longer each time, so a new person isn't left to come back and press a button.
+  const freeBusy = cut && /free models are busy/i.test(last?.content ?? "");
+  const busyTries = mine.filter((m) => m.role === "assistant" && /free models are busy/i.test(m.content ?? "")).length;
   // Widgets or routines from the plan not built yet: still partway (review 164).
   const gap = planGap(mine);
   // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
@@ -276,7 +280,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
-          {paused && !streaming && <SetupProgressCard progress={progress} onContinue={(t) => send(t)} />}
+          {paused && !streaming && (
+            <SetupProgressCard
+              progress={progress}
+              onContinue={(t) => send(t)}
+              retryIn={freeBusy && busyTries <= MAX_BUSY_TRIES ? RETRY_SECONDS * busyTries : null}
+            />
+          )}
           {built && !streaming && !asking && !paused && (
             <div
               className="flex animate-k-fade flex-wrap items-center gap-3 rounded-[14px] bg-accent/[0.08] px-4 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--k-accent)_30%,transparent)]"
@@ -387,15 +397,37 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   );
 }
 
+const RETRY_SECONDS = 60;
+const MAX_BUSY_TRIES = 4;
+
 /** A setup that isn't finished yet, as progress: how much is built, what's left, and the one
  *  thing that waits on them (a sign-in), never "stopped partway". */
-function SetupProgressCard({
+export function SetupProgressCard({
   progress: p,
   onContinue,
+  retryIn,
 }: {
   progress: ReturnType<typeof setupProgress>;
   onContinue: (text: string) => void;
+  /** Seconds until it tries again by itself (the free models were busy), or null. */
+  retryIn: number | null;
 }) {
+  const [left, setLeft] = useState(retryIn);
+  useEffect(() => {
+    if (retryIn === null) return;
+    const started = Date.now();
+    const t = window.setInterval(() => {
+      const rest = retryIn - Math.floor((Date.now() - started) / 1000);
+      setLeft(rest);
+      if (rest <= 0) {
+        window.clearInterval(t);
+        onContinue("Continue building the rest of the plan.");
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+    // Once per card: a new card (after the next reply) starts its own countdown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const counted = p.total > 0;
   const head = counted
     ? `${p.done} of ${p.total} done${p.signIn ? ` — ${p.signIn.name} needs you to sign in` : ""}`
@@ -408,7 +440,9 @@ function SetupProgressCard({
     ? buildable.length
       ? "Sign in, then Kestrel builds the rest."
       : "Everything else is built and on your Home screen."
-    : "Kestrel can build the rest now.";
+    : retryIn !== null && left !== null && left > 0
+      ? `The free models are busy. Trying again in ${left < 60 ? `${left}s` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}.`
+      : "Kestrel can build the rest now.";
   return (
     <div
       className="animate-k-fade rounded-[14px] bg-white/[0.04] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
