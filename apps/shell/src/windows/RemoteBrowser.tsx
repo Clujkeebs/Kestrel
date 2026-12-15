@@ -22,6 +22,9 @@ const KEYS: Record<string, Key> = {
   PageDown: "PageDown",
 };
 
+/** Windows' content zoom (Settings → text size; 1.14 on touch): layout px → on-screen px. */
+const contentZoom = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--k-content-zoom")) || 1;
+
 const TOOL =
   "grid size-8 shrink-0 place-items-center rounded-[7px] text-mute transition-colors hover:bg-white/[0.07] hover:text-ink disabled:opacity-30 [@media(pointer:coarse)]:size-10";
 
@@ -79,10 +82,11 @@ export function RemoteBrowser({
       // A page laid out at another width than this window (a new tab, a site that opened its
       // own window) comes out small and soft: size it to the window again, at this screen's
       // sharpness.
-      const w = wrap.current?.offsetWidth ?? 0;
+      const zoom = contentZoom();
+      const w = Math.round((wrap.current?.offsetWidth ?? 0) * zoom);
       if (f.width && w >= 200 && Math.abs(f.width - w) > 16 && Date.now() - refit > 3000) {
         refit = Date.now();
-        const h = wrap.current?.offsetHeight ?? 0;
+        const h = Math.round((wrap.current?.offsetHeight ?? 0) * zoom);
         if (h >= 150) send({ kind: "resize", width: w, height: h, scale: Math.min(2, window.devicePixelRatio || 1) });
       }
       if (img.current) img.current.src = `data:image/jpeg;base64,${f.frame}`;
@@ -91,9 +95,13 @@ export function RemoteBrowser({
       setWall(BOT_WALL.test(f.title ?? ""));
       onUrlRef.current?.(f.url);
     };
+    let polling = false;
+    let retry = 0;
     const snapshots = () => {
+      if (polling) return;
+      polling = true;
       const tick = async () => {
-        if (!alive) return;
+        if (!alive || !polling) return;
         try {
           show(await ghost.remoteFrame(realmId));
           setError(null);
@@ -121,6 +129,9 @@ export function RemoteBrowser({
       es.addEventListener("frame", (e) => {
         failures = 0;
         setError(null);
+        // Live again: stop the pictures.
+        polling = false;
+        window.clearTimeout(poll);
         try {
           show(JSON.parse((e as MessageEvent).data) as Live);
         } catch {
@@ -128,8 +139,11 @@ export function RemoteBrowser({
         }
       });
       es.addEventListener("closed", () => {
+        // The window closed, or another screen took the live view over: keep showing the page
+        // with pictures (they say so if it's really gone).
         es?.close();
-        if (alive) setError("The page was closed. Type an address above to open one.");
+        es = null;
+        if (alive) snapshots();
       });
       es.onerror = () => {
         failures += 1;
@@ -138,7 +152,14 @@ export function RemoteBrowser({
         if (failures >= 3 || es?.readyState === EventSource.CLOSED) {
           es?.close();
           es = null;
-          if (alive) snapshots();
+          if (!alive) return;
+          snapshots();
+          // Try the live view again in a while (it locked out for good before: audit).
+          window.clearTimeout(retry);
+          retry = window.setTimeout(() => {
+            failures = 0;
+            if (alive && !es) connect();
+          }, 8000);
         }
       };
     };
@@ -147,6 +168,7 @@ export function RemoteBrowser({
       alive = false;
       es?.close();
       window.clearTimeout(poll);
+      window.clearTimeout(retry);
     };
   }, [realmId]);
 
@@ -240,7 +262,7 @@ export function RemoteBrowser({
       // Layout size, not the on-screen box: the window's opening animation scales it. Times
       // the windows' content zoom (Settings → text size, 1.14 on touch), or the picture was
       // drawn small and stretched — soft text (audit).
-      const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--k-content-zoom")) || 1;
+      const zoom = contentZoom();
       const width = Math.round(el.offsetWidth * zoom);
       const height = Math.round(el.offsetHeight * zoom);
       if (width < 200 || height < 150) return;
@@ -386,7 +408,11 @@ export function RemoteBrowser({
             const t = e.target.value;
             if (t) send({ kind: "type", text: t });
           }}
-          onKeyDown={onKey}
+          onKeyDown={(e) => {
+            // Handled here only: bubbling to the page area sent every special key twice (audit).
+            e.stopPropagation();
+            onKey(e);
+          }}
           onBlur={() => setKeyboard(false)}
         />
       </div>

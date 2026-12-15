@@ -1168,7 +1168,7 @@ impl Bridge {
                     if !ok {
                         tokio::time::sleep(Duration::from_millis(400)).await;
                         return Reply::json(
-                            401,
+                            403,
                             json!({ "error": "That's not your Kestrel password." }),
                         );
                     }
@@ -1260,7 +1260,7 @@ impl Bridge {
                 if !ok {
                     tokio::time::sleep(Duration::from_millis(400)).await;
                     return Reply::json(
-                        401,
+                        403,
                         json!({ "error": "That's not your Kestrel password." }),
                     );
                 }

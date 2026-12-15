@@ -199,6 +199,7 @@ fn csv_rows(text: &str) -> Vec<Vec<String>> {
 /// Logins from a password export: Chrome / Edge / Brave (`name,url,username,password`),
 /// 1Password (`Title,Url,Username,Password`), Bitwarden (`login_uri,login_username,
 /// login_password`), Firefox (`url,username,password`) and most others with similar headers.
+/// Rows without a website or password come back empty, for the caller to count as skipped.
 pub fn parse_export(text: &str) -> Result<Vec<ImportRow>, String> {
     let rows = csv_rows(text);
     let Some((head, body)) = rows.split_first() else {
@@ -258,9 +259,6 @@ pub fn parse_export(text: &str) -> Result<Vec<ImportRow>, String> {
                 .find(|s| !s.is_empty())
                 .unwrap_or("")
                 .to_string();
-            if password.is_empty() || site.is_empty() {
-                return None;
-            }
             Some(ImportRow {
                 label: cell(r, name),
                 site,
@@ -314,7 +312,11 @@ mod tests {
     fn reads_chrome_1password_and_bitwarden_exports() {
         let chrome = "name,url,username,password,note\ngithub.com,https://github.com/login,sam,\"pa,ss\"\"word\",\nexample.com,https://example.com/,,,\n";
         let r = parse_export(chrome).unwrap();
-        assert_eq!(r.len(), 1, "rows without a password are skipped");
+        assert_eq!(r.len(), 2);
+        assert!(
+            r[1].password.is_empty(),
+            "a row without a password comes back empty"
+        );
         assert_eq!(r[0].site, "https://github.com/login");
         assert_eq!(r[0].username, "sam");
         assert_eq!(&*r[0].password, "pa,ss\"word");

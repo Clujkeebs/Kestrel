@@ -330,6 +330,10 @@ impl Vault {
         let rows = crate::passwords::parse_export(csv).map_err(|e| bad(&e))?;
         let (mut added, mut updated, mut skipped) = (0, 0, 0);
         for r in rows {
+            if r.password.is_empty() {
+                skipped += 1;
+                continue;
+            }
             let Ok(site) = normalize_site(&r.site) else {
                 skipped += 1;
                 continue;
@@ -702,13 +706,13 @@ mod tests {
         let id = get("https://github.com").id.clone();
         assert_eq!(&*v.wallet_reveal(&id).unwrap(), "password123");
 
-        let csv = "name,url,username,password\nGitHub,https://github.com/login,sam,N3w-Pass-2026!x\nNetflix,https://netflix.com,me,abc12345xyz\nBad,not a site,x,y\n";
+        let csv = "name,url,username,password\nGitHub,https://github.com/login,sam,N3w-Pass-2026!x\nNetflix,https://netflix.com,me,abc12345xyz\nBad,not a site,x,y\nNo site,,x,y\n";
         assert_eq!(
             v.wallet_import(csv).unwrap(),
             ImportResult {
                 added: 1,
                 updated: 1,
-                skipped: 1
+                skipped: 2
             }
         );
         assert_eq!(&*v.wallet_reveal(&id).unwrap(), "N3w-Pass-2026!x");

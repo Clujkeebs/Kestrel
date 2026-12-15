@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Two-step sign-in and signed-in devices"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "A real password manager — show, copy, generate, import, weak and reused warnings"
    },
    {

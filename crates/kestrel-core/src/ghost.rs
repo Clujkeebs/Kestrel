@@ -1142,8 +1142,12 @@ impl GhostManager {
                 .ok_or("No sign-in or recording window is open for this realm.")?;
             (r.page.clone(), r.viewers.clone())
         };
+        // A new viewer (a reload, a second device) takes over: the earlier stream stops at its
+        // next event. Chrome runs one screencast per page, so restart it rather than fail with
+        // "already active" — that locked the live view out for good (audit).
         let me = viewers.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let mut events = page.subscribe();
+        let _ = page.cmd("Page.stopScreencast", json!({})).await;
         page.cmd(
             "Page.startScreencast",
             json!({ "format": "jpeg", "quality": 80, "maxWidth": 2560, "maxHeight": 2560, "everyNthFrame": 1 }),
@@ -1166,6 +1170,12 @@ impl GhostManager {
             // full-density picture; the last frame of a burst (skipped by the rate limit) is
             // never lost either. `(css width, css height)` of the newest frame.
             let mut settle: Option<(tokio::time::Instant, u32, u32)> = None;
+            // A page that never stops changing (an animation, a blinking cursor) would only
+            // ever get 1× frames: after 1.5 s of steady change, send full-density pictures
+            // (~6 a second) instead. Scrolling and typing are shorter and stay at full speed.
+            let mut burst_start = tokio::time::Instant::now();
+            let mut last_frame = tokio::time::Instant::now() - Duration::from_secs(10);
+            let mut last_sharp = tokio::time::Instant::now() - Duration::from_secs(10);
             loop {
                 let wait = settle
                     .map(|(at, _, _)| at.saturating_duration_since(tokio::time::Instant::now()))
@@ -1184,10 +1194,12 @@ impl GhostManager {
                                     height,
                                     title: title.clone(),
                                 };
-                                if let Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) =
-                                    tx.try_send(f)
+                                // The resting picture must arrive: wait for room, briefly.
+                                match tokio::time::timeout(Duration::from_millis(500), tx.send(f))
+                                    .await
                                 {
-                                    break;
+                                    Ok(Err(_)) => break, // viewer gone
+                                    _ => last_sharp = tokio::time::Instant::now(),
                                 }
                             }
                             continue;
@@ -1199,6 +1211,9 @@ impl GhostManager {
                         continue;
                     }
                 };
+                if viewers.load(std::sync::atomic::Ordering::SeqCst) != me {
+                    return; // a newer viewer owns the screencast now
+                }
                 if ev.session.as_deref() != Some(page.session()) {
                     continue;
                 }
@@ -1236,7 +1251,15 @@ impl GhostManager {
                     width,
                     height,
                 ));
+                if last_frame.elapsed() > Duration::from_millis(300) {
+                    burst_start = tokio::time::Instant::now();
+                }
+                last_frame = tokio::time::Instant::now();
                 if last.elapsed() < gap {
+                    continue;
+                }
+                let steady = burst_start.elapsed() > Duration::from_millis(1500);
+                if steady && last_sharp.elapsed() < Duration::from_millis(160) {
                     continue;
                 }
                 last = tokio::time::Instant::now();
@@ -1257,12 +1280,21 @@ impl GhostManager {
                             .collect();
                     }
                 }
+                let sharp = if steady {
+                    page.screenshot_sharp().await.ok()
+                } else {
+                    None
+                };
+                if sharp.is_some() {
+                    last_sharp = tokio::time::Instant::now();
+                }
                 let frame = LiveFrame {
-                    frame: p
-                        .get("data")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
+                    frame: sharp.unwrap_or_else(|| {
+                        p.get("data")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string()
+                    }),
                     url: url.clone(),
                     width,
                     height,
@@ -2002,6 +2034,55 @@ mod live_tests {
     }
 
     /// Needs Chrome: `cargo test -p kestrel-core live_control_in_a_real_browser -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs Chromium"]
+    async fn a_second_viewer_takes_over_the_live_view() {
+        let dir = std::env::temp_dir().join(format!("kestrel-cast-{}", std::process::id()));
+        let g = GhostManager::new(dir.clone(), Arc::new(|_| {}));
+        g.open_window_unchecked(
+            "r1",
+            "data:text/html,<title>t</title><h1 id=h>0</h1>",
+            false,
+            true,
+        )
+        .await
+        .unwrap();
+        let page = g.live_page("r1").await.unwrap();
+        let tick = |n: u32| {
+            let page = page.clone();
+            async move {
+                let _ = page
+                    .eval(&format!("document.getElementById('h').textContent='{n}'"))
+                    .await;
+            }
+        };
+        let mut first = g.screencast("r1", 30).await.unwrap();
+        tick(1).await;
+        assert!(tokio::time::timeout(Duration::from_secs(5), first.recv())
+            .await
+            .unwrap()
+            .is_some());
+        // A reload / second device: used to fail with "already active" forever.
+        let mut second = g
+            .screencast("r1", 30)
+            .await
+            .expect("second viewer gets the live view");
+        tick(2).await;
+        let f = tokio::time::timeout(Duration::from_secs(5), second.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!f.frame.is_empty());
+        // The first stream ends rather than fighting over it.
+        tick(3).await;
+        let ended = tokio::time::timeout(Duration::from_secs(5), async {
+            while first.recv().await.is_some() {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the old viewer's stream stops");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     #[ignore]
     async fn live_control_in_a_real_browser() {
