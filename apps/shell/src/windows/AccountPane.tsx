@@ -28,6 +28,7 @@ import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
 import { claudeHistory, connector, wallet, type ClaudeImportSummary } from "../lib/host";
 import { lockDown, openApp } from "../lib/actions";
+import { setBreached } from "../lib/breaches";
 import { CircleAlert, CircleCheck } from "lucide-react";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
@@ -622,7 +623,10 @@ function BreachCheck({ onReview }: { onReview: () => void }) {
     setError(null);
     void wallet
       .breached()
-      .then((ids) => setFound(ids.length))
+      .then((ids) => {
+        setBreached(ids);
+        setFound(ids.length);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };

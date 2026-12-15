@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Check saved passwords against known data breaches"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Lock down also pauses work on its own"
    },
    {

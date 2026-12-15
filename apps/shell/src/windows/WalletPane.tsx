@@ -3,6 +3,7 @@ import { Check, Copy, CreditCard, Eye, EyeOff, KeyRound, Search, ShieldAlert, Tr
 import type { WalletEntry } from "@kestrel/protocols";
 import { hasHost, inServer, wallet } from "../lib/host";
 import { relativeTime } from "../lib/time";
+import { useBreached } from "../lib/breaches";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -58,6 +59,8 @@ export function WalletPane() {
   }, []);
   useEffect(() => void load(), [load]);
 
+  const breachedIds = useBreached();
+  const breached = items.filter((e) => breachedIds.has(e.id)).length;
   const weak = items.filter(isWeak).length;
   const reused = items.filter(isReused).length;
   const shown = useMemo(() => {
@@ -294,12 +297,18 @@ export function WalletPane() {
             </div>
           )}
 
-          {items.length > 0 && (weak > 0 || reused > 0) && (
+          {items.length > 0 && (breached > 0 || weak > 0 || reused > 0) && (
             <div className="mb-4 flex max-w-[620px] flex-wrap items-center gap-2 rounded-[10px] bg-accent/[0.08] px-3 py-2 text-[12px] text-ink">
               <ShieldAlert className="size-4 shrink-0 text-accent" aria-hidden />
               <span className="min-w-0 flex-1">
-                {[weak && `${weak} weak`, reused && `${reused} used on more than one site`].filter(Boolean).join(" · ")}. Change those
-                first: open the site, change it there with Make one, then save it here.
+                {[
+                  breached && `${breached} in a known data breach`,
+                  weak && `${weak} weak`,
+                  reused && `${reused} used on more than one site`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                . Change those first: open the site, change it there with Make one, then save it here.
               </span>
             </div>
           )}
@@ -366,6 +375,7 @@ export function WalletPane() {
 
 /** One saved item: what it is, its warnings, and Show / Copy for a login's password. */
 function Row({ e, onEdit, onDelete, confirming }: { e: WalletEntry; onEdit: () => void; onDelete: () => void; confirming: boolean }) {
+  const inBreach = useBreached().has(e.id);
   const [secret, setSecret] = useState<string | null>(null);
   const [asking, setAsking] = useState<"show" | "copy" | null>(null);
   const [account, setAccount] = useState("");
@@ -413,6 +423,7 @@ function Row({ e, onEdit, onDelete, confirming }: { e: WalletEntry; onEdit: () =
         <button className="min-w-0 flex-1 text-left" onClick={onEdit} aria-label={`Edit ${e.label}`}>
           <div className="flex items-center gap-2 text-[13px] text-ink">
             <span className="truncate">{e.label}</span>
+            {inBreach && <span className="rounded-[5px] bg-danger/15 px-1.5 py-px text-[10.5px] text-danger">In a data breach</span>}
             {isWeak(e) && <span className="rounded-[5px] bg-danger/15 px-1.5 py-px text-[10.5px] text-danger">Weak</span>}
             {isReused(e) && (
               <span className="rounded-[5px] bg-accent/15 px-1.5 py-px text-[10.5px] text-accent">
