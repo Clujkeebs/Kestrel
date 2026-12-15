@@ -186,6 +186,11 @@ await step("breach check finds a known-leaked saved password", async () => {
   const check = p.getByTestId("breach-check");
   await check.getByRole("button", { name: "Check now" }).click();
   await check.getByText(/1 saved password is in a known breach/).waitFor({ timeout: 20000 });
+  // Passwords & cards marks that login.
+  const win = p.locator('[role=dialog][aria-label="Settings"]');
+  await win.getByRole("button", { name: "Passwords & cards" }).click();
+  await win.getByTestId("wallet-pane").getByText("In a data breach").waitFor({ timeout: 10000 });
+  await win.getByRole("button", { name: "Account", exact: true }).click();
   // Remove it again so the rest of the checkup reads as before.
   await p.evaluate(async (id) => {
     await fetch("/v1/ipc/wallet_delete", {

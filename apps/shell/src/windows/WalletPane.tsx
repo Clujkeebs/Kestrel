@@ -3,7 +3,7 @@ import { Check, Copy, CreditCard, Eye, EyeOff, KeyRound, Search, ShieldAlert, Tr
 import type { WalletEntry } from "@kestrel/protocols";
 import { hasHost, inServer, wallet } from "../lib/host";
 import { relativeTime } from "../lib/time";
-import { useBreached } from "../lib/breaches";
+import { setBreached, useBreached } from "../lib/breaches";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -60,6 +60,24 @@ export function WalletPane() {
   useEffect(() => void load(), [load]);
 
   const breachedIds = useBreached();
+  const [checking, setChecking] = useState(false);
+  // Have I Been Pwned, asked from Rust with a 5-character hash prefix per password; on request only.
+  const checkBreaches = () => {
+    setChecking(true);
+    setError(null);
+    void wallet
+      .breached()
+      .then((ids) => {
+        setBreached(ids);
+        setNote(
+          ids.length
+            ? `${ids.length} saved password${ids.length === 1 ? " is" : "s are"} in a known data breach. They're marked below; change them on their sites.`
+            : "None of your saved passwords showed up in a known data breach.",
+        );
+      })
+      .catch((e) => setError(msg(e)))
+      .finally(() => setChecking(false));
+  };
   const breached = items.filter((e) => breachedIds.has(e.id)).length;
   const weak = items.filter(isWeak).length;
   const reused = items.filter(isReused).length;
@@ -325,6 +343,11 @@ export function WalletPane() {
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </label>
+              {items.some((e) => e.kind === "login") && (
+                <button className="k-btn !h-8 !px-2.5 !text-[12px]" disabled={checking} onClick={checkBreaches}>
+                  {checking ? "Checking…" : "Check for breaches"}
+                </button>
+              )}
               <div className="flex gap-1" role="group" aria-label="Show">
                 {(["all", "weak", "reused"] as const).map((f) => (
                   <button
