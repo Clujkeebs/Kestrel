@@ -8,6 +8,7 @@ import { MicButton } from "./MicButton";
 import { useMutations } from "../stores/mutationStore";
 import { InitiativeCard } from "./InitiativeCard";
 import { CalendarToday } from "./CalendarToday";
+import { RecentStrip } from "./RecentStrip";
 import { InlineWidgets } from "./WidgetLayer";
 import { useForge } from "../stores/forgeStore";
 import { HomeApps } from "./HomeApps";
@@ -607,6 +608,7 @@ export function TodayPanel() {
           <div className="flex min-h-0 flex-col">
             {askBox}
             {taskList}
+            <RecentStrip />
           </div>
           <aside
             aria-label="Apps and today"

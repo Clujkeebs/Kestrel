@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Two-step codes for saved logins"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "The Browser offers to save a password after you sign in"
    },
    {

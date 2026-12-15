@@ -194,3 +194,12 @@ test("Setup: a build waiting on a sign-in reads as progress, with the sign-in as
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Home: files you touched lately sit under the list, one tap from where they are", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  const recent = page.getByRole("region", { name: "Pick up where you left off" });
+  await recent.getByRole("button", { name: /notes\.txt/ }).click();
+  await page.locator('[role=dialog][aria-label*="Files"]').getByText("notes.txt").first().waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
