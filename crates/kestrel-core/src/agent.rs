@@ -2676,6 +2676,21 @@ fn cut_off_reason(e: &str) -> String {
 }
 
 #[cfg(test)]
+mod self_undo_tests {
+    use super::asked_undo;
+
+    #[test]
+    fn a_setup_build_is_not_an_undo_request() {
+        // Live check: during "Build it." the guide undid its own widget, then was told it
+        // couldn't rebuild it. The no-rebuild guard only stands when they asked to undo.
+        assert!(!asked_undo(
+            "Build it.\n\n(A file about me in Context: prices.txt)"
+        ));
+        assert!(asked_undo("undo that widget"));
+    }
+}
+
+#[cfg(test)]
 mod cut_off_reason_tests {
     use super::cut_off_reason;
 
@@ -14191,7 +14206,10 @@ pub async fn run(
             // "Done — both apps are back… Now I'll rename the field" redid what they had just
             // asked to undo. An undo in this reply ends changes to the app for this reply.
             // The same for a widget they asked to put back (review 76 rebuilt it instead).
+            // Only when they asked: an undo the agent chose itself mid-setup (live check: "a
+            // previous undo in this reply blocked the rebuild") doesn't stop it building.
             if call.name == "create_widget"
+                && asked_undo(&latest_ask)
                 && (called.iter().any(|c| c == "undo_widget")
                     || turn
                         .calls
@@ -14207,6 +14225,7 @@ pub async fn run(
                 continue;
             }
             if call.name == "create_app"
+                && asked_undo(&latest_ask)
                 && (called.iter().any(|c| c == "undo_app")
                     || turn
                         .calls

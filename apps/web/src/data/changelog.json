@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Agents",
+    "text": "A cut-off reply states its reason as a plain sentence"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "The security checkup sits at the top of Account"
