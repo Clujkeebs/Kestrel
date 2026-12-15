@@ -49,6 +49,16 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     const p = setupProgress([plan, did(["create_realm", "create_app", "create_widget", "schedule_routine"])]);
     expect(p).toMatchObject({ total: 4, done: 4, left: [] });
   });
+  it("leaves an optional step out, but not a step with an optional field", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content:
+        "1. **Card Inventory app** — fields: name, notes (optional)\n2. **Stats widget** — counts\n3. **Zapier connector** — optional; connects eBay\n4. Slack (optional) for alerts\n\nBuild it?",
+    };
+    expect(setupProgress([plan, did(["create_app", "create_widget"])])).toMatchObject({ total: 2, done: 2, left: [] });
+    expect(setupProgress([plan, did(["create_widget"])])).toMatchObject({ total: 2, done: 1 });
+  });
   it("lists every step not built yet, in plan order", async () => {
     const { setupProgress } = await import("../lib/planGap");
     const p = setupProgress([plan4, did(["create_app"])]);

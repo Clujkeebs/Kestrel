@@ -147,7 +147,9 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
     if (ready.has(key)) continue;
     // "Optional: connect Zapier later" isn't part of this setup (live check: it sat in
     // "still to do" next to everything that was built).
-    if (/^optional\b/i.test(text) || /\b(later|skip for now)\b/i.test(text)) continue;
+    // Also "Zapier connector — optional; …" and "Zapier (optional)" (live check: "2 of 3 done"
+    // with everything but the optional sign-in built).
+    if (/^optional\b|^[^\u2014:(]*(?:[\u2014:-]\s*|\(\s*)optional\b/i.test(text) || /\b(later|skip for now)\b/i.test(text)) continue;
     // A plan that names a step twice ("Appearance: dark theme" in the plan and again in the
     // recap) is one step, not two (live check: "4 of 10 done" with everything built).
     if (seen.has(key)) continue;

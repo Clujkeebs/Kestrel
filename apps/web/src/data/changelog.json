@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Finished setup ends without an idle question"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup card reads steps by name; dark/light looks"
    },
    {
