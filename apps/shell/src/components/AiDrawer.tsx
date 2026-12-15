@@ -95,6 +95,8 @@ export function plainStep(summary: string): string {
       .replace(/^([^:]+: )(?:setup|plan|step \d+|note):\s*/i, "$1")
       // Who it's for, which they know (live check: "… green accent for Pokemon card seller").
       .replace(/ for (?:a |the |your )?[\w' -]{0,30}?(?:seller|business|shop|store)$/i, "")
+      // … or the space it's in ("Set dark look with green accent for TCG Shipper").
+      .replace(/^(Change the look: .+?) for (?:[A-Z][\w'&-]*\s?){1,4}$/, "$1")
   );
 }
 

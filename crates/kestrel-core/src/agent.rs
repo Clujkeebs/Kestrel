@@ -13647,7 +13647,14 @@ pub async fn run(
                 .unwrap_or_default();
             // A plan asking "Build it?" lists routines to make, not ones it made (review 153:
             // the plan showed twice, each copy ending "Not set up").
-            if !no_routine.is_empty() && !ends_asking_build(&turn.text) {
+            // Routines this reply did make: a summary naming them its own way ("Routine:
+            // \"Ship day reminder\" — runs daily") isn't a false claim (live check: the check
+            // fired anyway and the reply ended "You're right to check … What would you like?").
+            let made_now = done
+                .iter()
+                .filter(|d| d.starts_with("Scheduled ") || d.starts_with("Changed your routine"))
+                .count();
+            if no_routine.len() > made_now && !ends_asking_build(&turn.text) {
                 if !routine_checked && step + 1 < max_steps {
                     routine_checked = true;
                     messages.push(text_message(

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A routine keeps every day it was asked for"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Plainer setup steps and plan lines"
    },
    {
