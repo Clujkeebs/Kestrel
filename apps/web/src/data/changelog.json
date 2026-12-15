@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "fix",
+    "area": "Kestrel",
+    "text": "An empty list names what's missing"
+   },
+   {
+    "kind": "fix",
     "area": "Agents",
     "text": "An undo the agent chose itself doesn't stop it rebuilding"
    },

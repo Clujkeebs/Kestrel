@@ -70,7 +70,16 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
         "9. Optional: Connect eBay/Whatnot via Zapier later for order imports",
       ].join("\n"),
     };
-    const p = setupProgress([twice, did(["create_app", "create_widget", "schedule_routine"])]);
+    const p = setupProgress([twice, did(["set_appearance", "create_app", "create_widget", "schedule_routine"])]);
     expect(p).toMatchObject({ total: 3, done: 3, left: [] });
+  });
+  it("still lists a look the plan calls already set when nothing set it", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content: "1. Inventory app: track cards\n2. Dark look with green accent — Already set.",
+    };
+    const p = setupProgress([plan, did(["create_app"])]);
+    expect(p).toMatchObject({ total: 2, done: 1, left: ["Dark look with green accent — Already set."] });
   });
 });

@@ -121,7 +121,10 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   const ready = new Set<string>();
   for (const line of plan) {
     const kind = KINDS.find(([re]) => re.test(line))?.[1];
-    if (kind && /\balready (?:applied|set|done|built|in place)\b/i.test(line)) ready.add(stepKey(kind, stepText(line)));
+    // Only when a step of that kind really ran: a plan can say "Dark look — already set"
+    // while the screen is still orange (live check).
+    if (kind && (built.get(kind) ?? 0) > 0 && /\balready (?:applied|set|done|built|in place)\b/i.test(line))
+      ready.add(stepKey(kind, stepText(line)));
   }
   for (const line of plan) {
     const kind = KINDS.find(([re]) => re.test(line))?.[1];
