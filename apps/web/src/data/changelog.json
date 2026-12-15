@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "One heading on the setup plan, not two in a row"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "An empty-list line shows alone, without a big 0 under it"
    },
    {
