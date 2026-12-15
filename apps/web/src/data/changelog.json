@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Fees and costs on a widget aren't coloured like a gain"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Ask for the week's dates on any \"this week\" widget"
    },
    {

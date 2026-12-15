@@ -5525,6 +5525,26 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
     None
 }
 
+/// A widget titled for a figure it never shows (live check: "Profit this week Dec 14–20" with
+/// only a Taken in line under it). Its title is a promise: the figure it names is on it.
+fn title_figure_missing(source: &str) -> Option<String> {
+    let start = source.find("<WidgetTitle")?;
+    let rest = &source[start..];
+    let open = rest.find('>')? + 1;
+    let close = rest.find("</WidgetTitle>")?;
+    let title = rest.get(open..close)?.to_lowercase();
+    let body = format!("{}{}", &source[..start], &rest[close..]).to_lowercase();
+    for word in ["profit", "owed", "spent"] {
+        if title.contains(word) && !body.contains(word) {
+            return Some(format!(
+                "Not saved: it's titled \"{}\" but never shows {word}. Show the {word} figure it's named for (with what makes it up in small text), or title it for what it shows, and call create_widget again.",
+                title.trim()
+            ));
+        }
+    }
+    None
+}
+
 /// A shipping widget whose empty line talks about money (live check: the To Ship widget read
 /// "Nobody owes you" with no cards to ship). The empty line says what the list is of.
 fn empty_line_off_topic(source: &str) -> Option<String> {
@@ -5556,7 +5576,7 @@ fn empty_line_off_topic(source: &str) -> Option<String> {
 /// - An "Owed" box whose total only counts balances due in the next N days (review 174: $3,150
 ///   shown while $4,950 was owed, because an overdue $1,800 had dropped out).
 fn widget_shape_problem(source: &str) -> Option<String> {
-    if let Some(why) = empty_line_off_topic(source) {
+    if let Some(why) = empty_line_off_topic(source).or_else(|| title_figure_missing(source)) {
         return Some(why);
     }
     if source.contains("{realm.slug}") || source.contains("${realm.slug}") {
@@ -17654,6 +17674,16 @@ mod tests {
         assert!(empty_line_off_topic(&good).is_none());
         let owed = r#"<WidgetTitle>Owed</WidgetTitle><div>Nobody owes you</div>"#;
         assert!(empty_line_off_topic(owed).is_none());
+    }
+
+    #[test]
+    fn a_profit_widget_shows_profit() {
+        let bad = r#"<WidgetCard><WidgetTitle>Profit this week {weekRange()}</WidgetTitle><Figure label="Taken in" value={takenIn} /></WidgetCard>"#;
+        assert!(title_figure_missing(bad).unwrap().contains("profit"));
+        let good = r#"<WidgetCard><WidgetTitle>Profit this week</WidgetTitle><Figure label="Profit" value={takenIn - fees} hint="in minus fees" /></WidgetCard>"#;
+        assert!(title_figure_missing(good).is_none());
+        let computed = r#"const profit = takenIn - fees; <WidgetTitle>Profit</WidgetTitle><Figure label="This week" value={profit} />"#;
+        assert!(title_figure_missing(computed).is_none());
     }
 
     #[test]
