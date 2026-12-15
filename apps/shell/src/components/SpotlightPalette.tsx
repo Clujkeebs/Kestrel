@@ -24,10 +24,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
-import { openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/actions";
+import { lockDown, openApp, resetDesktop, switchRealm, triggerKillSwitch } from "../lib/actions";
 import { ACCENT_PRESETS } from "../lib/color";
 import { fuzzyScore } from "../lib/fuzzy";
-import { appAllowed } from "../lib/server";
+import { appAllowed, serverMe } from "../lib/server";
 import { hasHost, MOD, tasksApi } from "../lib/host";
 import { useWindows } from "../stores/windowStore";
 import { useDocs } from "../stores/docsStore";
@@ -314,6 +314,20 @@ function buildResults(query: string, tasks: Task[] = []): Result[] {
       keywords: "stop halt emergency abort",
       run: triggerKillSwitch,
     },
+    // Signed in to a Kestrel server: one step for "I think someone got in".
+    ...(serverMe()
+      ? [
+          {
+            id: "act-lockdown",
+            group: "Actions",
+            title: "Lock down",
+            sub: "Stop everything and sign out every other device",
+            icon: Power,
+            keywords: "hacked breach someone got in sign out devices security",
+            run: () => void lockDown(),
+          } satisfies Result,
+        ]
+      : []),
     ...useDocs.getState().docs.map(
       (d): Result => ({
         id: `doc-${d.id}`,

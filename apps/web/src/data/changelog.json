@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Lock down in Account security"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "Drop a dash left before \"already set\" in the plan"
