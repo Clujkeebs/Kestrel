@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Plan never calls a step done before Build it"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup plan leaves out color codes"
    },
    {
