@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "new",
+    "area": "Desktop",
+    "text": "Home shows what you were working on"
+   },
+   {
+    "kind": "new",
     "area": "Kestrel",
     "text": "Two-step codes for saved logins"
    },

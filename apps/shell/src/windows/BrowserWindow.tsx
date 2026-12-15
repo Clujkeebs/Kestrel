@@ -304,19 +304,75 @@ export function BrowserWindow({ props }: AppProps) {
           The page is open in its own browser window. Type a new address above to go somewhere else.
         </div>
       ) : (
-        <div className="grid flex-1 place-items-center text-center">
-          <div className="max-w-[420px] text-[12.5px] text-mute">
+        <div className="grid flex-1 place-items-center overflow-y-auto p-4 text-center">
+          <div className="max-w-[520px] text-[12.5px] text-mute">
             {available === null ? (
               <LoaderCircle className="mx-auto size-5 animate-spin text-faint" />
             ) : (
               <>
-                A real browser with its own profile for <span className="text-ink">{realm.name}</span>. Sign in to your sites here once —
-                your agents and background tabs in this realm use the same sessions.
+                <SavedSites onOpen={(site) => void go(site)} />A real browser with its own profile for{" "}
+                <span className="text-ink">{realm.name}</span>. Sign in to your sites here once — your agents and background tabs in this
+                realm use the same sessions.
               </>
             )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The start page: one tile per site they keep a login for, so the usual places are one tap. */
+function SavedSites({ onOpen }: { onOpen: (site: string) => void }) {
+  const [sites, setSites] = useState<{ site: string; host: string; username?: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    void wallet
+      .list()
+      .then((all) => {
+        const seen = new Set<string>();
+        const out: { site: string; host: string; username?: string }[] = [];
+        for (const e of all) {
+          if (e.kind !== "login" || !e.site) continue;
+          let host = e.site;
+          try {
+            host = new URL(e.site.includes("://") ? e.site : `https://${e.site}`).hostname.replace(/^www\./, "");
+          } catch {
+            /* keep what they saved */
+          }
+          if (seen.has(host)) continue;
+          seen.add(host);
+          out.push({ site: e.site, host, username: e.username });
+        }
+        if (live) setSites(out.slice(0, 12));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (sites.length === 0) return null;
+  return (
+    <div className="mb-6 text-left">
+      <h3 className="mb-2 font-mono text-[10.5px] tracking-[0.12em] text-faint uppercase">Your sites</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {sites.map((s) => (
+          <button
+            key={s.host}
+            type="button"
+            onClick={() => onOpen(s.site)}
+            className="flex min-w-0 items-center gap-2.5 rounded-[10px] border border-line bg-white/[0.03] px-3 py-2.5 text-left hover:bg-white/[0.07]"
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-accent/15 text-[12px] font-semibold text-accent uppercase">
+              {s.host.charAt(0)}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[12.5px] text-ink">{s.host}</span>
+              {s.username && <span className="block truncate text-[11px] text-faint">{s.username}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

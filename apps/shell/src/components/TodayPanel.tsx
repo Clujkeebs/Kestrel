@@ -535,6 +535,7 @@ export function TodayPanel() {
         {/* On a phone their widgets follow the list: wrapped to the screen, under their tasks. */}
         <InlineWidgets place="bottom" listEmpty={loaded && tasks.length === 0} />
         {/* Their list comes first on a small screen; what agents did sits below it. */}
+        {!wide && <RecentStrip />}
         {!wide && <ConnectorHealth />}
         {!wide && <InitiativeCard />}
       </div>

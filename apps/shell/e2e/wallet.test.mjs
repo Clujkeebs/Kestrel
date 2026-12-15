@@ -134,3 +134,29 @@ test("Passwords & cards: a login's two-step key shows its current code, never th
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Browser: the start page shows a tile for each site with a saved login, and a tap opens it", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("vault");
+  await page.keyboard.press("Enter");
+  const win = page.locator('[role=dialog][aria-label="Settings"]');
+  await win.getByRole("button", { name: "Passwords & cards" }).click();
+  const pane = win.getByTestId("wallet-pane");
+  await pane.getByRole("button", { name: "Add a login" }).click();
+  await pane.getByLabel("Website").fill("github.com");
+  await pane.getByLabel("Username or email").fill("sam");
+  await pane.getByLabel("Password", { exact: true }).fill("Long-and-unique-2026");
+  await pane.getByRole("button", { name: "Save" }).click();
+  await pane.getByRole("button", { name: "Edit github.com" }).waitFor();
+
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("browser");
+  await page.keyboard.press("Enter");
+  const app = page.getByTestId("browser-app");
+  await app.getByText("Your sites").waitFor();
+  await app.getByRole("button", { name: /github\.com\s*sam/ }).click();
+  await app.getByText("The page is open in its own browser window.").waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
