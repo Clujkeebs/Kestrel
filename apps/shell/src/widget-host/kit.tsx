@@ -593,6 +593,11 @@ export function words(hint: ReactNode): boolean {
  * live check, "Cards to ship · $0.00". */
 // "To ship", "To pack" are things to do (live check: "To ship this week · $0.00"); "To bill" stays money.
 const COUNT_LABEL = /\b(count|how many|number of|to (ship|pack|post|mail|send|deliver|print|make|bake|do|call|list|sort|grade))\b/i;
+/** "No cards to ship", "Nothing due", "Nobody owes you": an empty-list line. A zero beside it
+ * says nothing (live check: "No cards to ship · $0.00"). */
+const EMPTY_LINE = /^\s*(no|nothing|nobody|none)\b/i;
+const zeroBesideEmpty = (label: ReactNode, value: ReactNode) =>
+  typeof label === "string" && EMPTY_LINE.test(label) && (value === 0 || value === "0" || value === "$0.00");
 const shown = (v: ReactNode, count = false): ReactNode =>
   typeof v === "number" ? (count ? Math.round(v).toLocaleString("en-US") : money(v)) : v;
 
@@ -709,7 +714,7 @@ export function FigureRow({
   const line = (
     <div className="flex items-baseline justify-between gap-3 border-t border-line/60 py-1.5 text-[12.5px] first:border-t-0">
       <span className="truncate text-mute">{label}</span>
-      {value !== undefined && value !== "" && (
+      {value !== undefined && value !== "" && !zeroBesideEmpty(label, value) && (
         <span className={cx("shrink-0 font-medium tabular-nums", color)}>{shown(value, asCount)}</span>
       )}
     </div>
@@ -745,7 +750,9 @@ export function ItemRow({
         <div className="truncate text-[12.5px] text-ink">{title}</div>
         {detail != null && <div className="truncate text-[12px] text-faint">{detail}</div>}
       </div>
-      {value != null && <span className={cx("shrink-0 text-[12.5px] font-medium tabular-nums", color)}>{shown(value)}</span>}
+      {value != null && !zeroBesideEmpty(title, value) && (
+        <span className={cx("shrink-0 text-[12.5px] font-medium tabular-nums", color)}>{shown(value)}</span>
+      )}
     </div>
   );
 }
