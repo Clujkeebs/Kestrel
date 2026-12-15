@@ -109,7 +109,7 @@ const MAX_EVENT_BYTES: usize = 8 * 1024;
 pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     let bad = || {
         RealmError::Invalid(
-            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:mon,fri:HH:MM\" (once a week: \"days:sun:18:00\"), \"biweekly:fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
+            "Schedules are \"every:<minutes>\" (15 or more), \"daily:HH:MM\", \"days:<every day they named, comma-separated>:HH:MM\" (Tuesdays and Thursdays at 9: \"days:tue,thu:09:00\"; once a week: \"days:sun:18:00\"), \"biweekly:fri:HH:MM\", \"monthly:<day 1-31>:HH:MM\", \"on:email\" or \"on:webhook\".".into(),
         )
     };
     match s.trim() {
@@ -141,16 +141,17 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
     };
     if let Some(t) = t {
         let (days, time) = t.split_once(':').ok_or_else(bad)?;
-        let (h, m) = time.split_once(':').ok_or_else(bad)?;
-        let (h, m): (u32, u32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
-        if h > 23 || m > 59 {
-            return Err(bad());
-        }
+        let (h, m) = clock_time(time).ok_or_else(bad)?;
         let mut mask = 0u8;
-        for d in days.split(',') {
+        // "mon,wed,fri", "mon/wed/fri", "Mon Wed & Fri" (live check: the model copied the
+        // example's "mon,fri" after its own spelling was refused, and Wednesday was lost).
+        for d in days
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|d| !d.is_empty() && !d.eq_ignore_ascii_case("and"))
+        {
             let i = DAYS
                 .iter()
-                .position(|x| d.trim().to_ascii_lowercase().starts_with(x))
+                .position(|x| d.to_ascii_lowercase().starts_with(x))
                 .ok_or_else(bad)?;
             mask |= 1 << i;
         }
@@ -187,6 +188,27 @@ pub fn parse_schedule(s: &str) -> Result<Schedule, RealmError> {
 }
 
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// "09:00", "9:00", "9:00 am", "5:30pm", "9am": hour and minute on a 24-hour clock.
+fn clock_time(t: &str) -> Option<(u32, u32)> {
+    let t = t.trim().to_ascii_lowercase();
+    let (t, pm) = match (t.strip_suffix("pm"), t.strip_suffix("am")) {
+        (Some(r), _) => (r.trim().to_string(), Some(true)),
+        (_, Some(r)) => (r.trim().to_string(), Some(false)),
+        _ => (t, None),
+    };
+    let (h, m) = match t.split_once(':') {
+        Some((h, m)) => (h.trim().parse::<u32>().ok()?, m.trim().parse::<u32>().ok()?),
+        None => (t.parse::<u32>().ok()?, 0),
+    };
+    let h = match pm {
+        Some(_) if !(1..=12).contains(&h) => return None,
+        Some(true) if h != 12 => h + 12,
+        Some(false) if h == 12 => 0,
+        _ => h,
+    };
+    (h <= 23 && m <= 59).then_some((h, m))
+}
 
 /// Next run strictly after `after` (ms), in the machine's time zone.
 pub fn next_after(s: Schedule, after: i64) -> i64 {
@@ -1622,5 +1644,24 @@ mod tests {
             runs[0].output
         );
         assert_eq!(s.routine(&p.id).unwrap().unwrap().last_status, "error");
+    }
+
+    #[test]
+    fn days_can_be_written_the_way_people_write_them() {
+        let want = Schedule::Days(0b10101, 9, 0);
+        for s in [
+            "days:mon,wed,fri:09:00",
+            "days:mon/wed/fri:9:00",
+            "days:Mon, Wed & Fri:9:00 am",
+            "days:monday wednesday and friday:9am",
+        ] {
+            assert_eq!(parse_schedule(s).unwrap(), want, "{s}");
+        }
+        assert_eq!(
+            parse_schedule("days:tue,thu:5:30pm").unwrap(),
+            Schedule::Days(0b1010, 17, 30)
+        );
+        assert!(parse_schedule("days:mon:25:00").is_err());
+        assert!(parse_schedule("days:funday:09:00").is_err());
     }
 }

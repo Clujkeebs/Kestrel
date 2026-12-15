@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Plainer setup steps and plan lines"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup summary leaves out setting names in the look line"
    },
    {
