@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Pass the week test itself when a widget calls it empty"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Save an app without the one total it keeps getting wrong"
    },
    {

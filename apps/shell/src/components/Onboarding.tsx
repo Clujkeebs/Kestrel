@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { planGap, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
-import { planForDisplay, withoutDoneNote } from "../lib/plainText";
+import { planForDisplay, withoutCutNote, withoutDoneNote } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
@@ -274,7 +274,17 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 </div>
               </div>
             ) : m.role === "assistant" ? (
-              <AssistantBubble key={m.id} m={{ ...m, content: planForDisplay(m.content ?? "") }} quietMemory />
+              <AssistantBubble
+                key={m.id}
+                m={{
+                  ...m,
+                  content: planForDisplay(
+                    // The card below says it stopped and what's left: the note isn't said twice.
+                    m === last && paused && !streaming ? withoutCutNote(m.content ?? "") : (m.content ?? ""),
+                  ),
+                }}
+                quietMemory
+              />
             ) : null,
           )}
           {approvals.map((a) => (
@@ -451,6 +461,9 @@ export function SetupProgressCard({
     >
       <div className="text-[14px] font-medium text-ink">{head}</div>
       <div className="mt-0.5 text-[12.5px] text-mute">{sub}</div>
+      {retryIn !== null && !p.signIn && (
+        <div className="mt-0.5 text-[12px] text-faint">Your own free key from kilo.ai (Settings → AI models) skips the wait.</div>
+      )}
       {counted && (
         <div
           className="mt-3 h-1 overflow-hidden rounded-full bg-white/[0.08]"

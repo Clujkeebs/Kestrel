@@ -30,6 +30,12 @@ export function isMetaNote(sentence: string): boolean {
   return /^(save|saving|saved|i've saved|i saved|noted|noting)\b/i.test(s) && /\b(lasting fact|to memory|in memory|as a fact)\b/i.test(s);
 }
 
+/** The reply without Kestrel's italic "reply was cut off" note, for where the setup card already
+ *  says the build stopped and what's left (it said so twice, once in italics, once on the card). */
+export function withoutCutNote(text: string): string {
+  return text.replace(/\n*_The model's reply was cut off\.[^\n]*_\s*$/, "");
+}
+
 export function withoutDoneNote(text: string): string {
   const cleaned = text.replace(/\n*\[Done in this reply:[^\]\n]*\]?\s*$/gm, "");
   // A paragraph said again word for word (a summary written twice) shows once.
