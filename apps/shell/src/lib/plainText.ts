@@ -170,6 +170,8 @@ export function planForDisplay(text: string): string {
       .replace(/\b([Tt])hey can (ask|say|add|try|open)\b/g, (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`)
       // "if they take payments", "when they're ready" (live check).
       .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
+      // "Price a card they're listing" (live check): their own stock, so "you're".
+      .replace(/\b((?:cards?|items?|products?|things?) )they're (listing|selling|shipping|pricing)\b/gi, "$1you're $2")
       // Only verbs that mean the owner, not their buyers ("when they pay" stays).
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
   );

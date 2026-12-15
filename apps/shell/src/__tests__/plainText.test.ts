@@ -30,6 +30,8 @@ describe("plainStep", () => {
     expect(plainStep("Open https://www.pricecharting.com/search/products?q=x")).toBe("Open pricecharting.com");
     expect(plainStep("Build desktop widget ReadyToShip")).toBe("Build desktop widget Ready To Ship");
     expect(plainStep("Build desktop widget TodaysBookings")).toBe("Build desktop widget Today's Bookings");
+    expect(plainStep("Build desktop widget To Ship Widget")).toBe("Build desktop widget To Ship");
+    expect(plainStep("Build desktop widget ToShipWidget")).toBe("Build desktop widget To Ship");
     expect(plainStep("Change the look: Warm cream background per operator request")).toBe("Change the look: Warm cream background");
     expect(plainStep("Change the look: Operator wants a cream-colored screen")).toBe("Change the look: you want a cream-colored screen");
     expect(plainStep("Change the look: Setup: dark look with green accent for card seller")).toBe(

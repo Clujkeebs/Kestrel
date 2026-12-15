@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Only refuse truly nested WidgetCards"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Drop \"Now the X —:\" leftovers above the summary"
    },
    {

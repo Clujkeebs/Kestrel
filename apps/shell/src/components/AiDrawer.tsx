@@ -81,6 +81,9 @@ export function plainStep(summary: string): string {
         [a, b, c].filter(Boolean).join(" "),
       )
       .replace(/\b(zapier|stripe|notion|todoist|shopify|github|slack)\b/g, (w) => w[0]!.toUpperCase() + w.slice(1))
+      // "Build desktop widget To Ship Widget": the kind is already said once.
+      .replace(/^(Build (?:desktop )?widget .+?) Widget$/i, "$1")
+      .replace(/^(Build app .+?) App$/i, "$1")
       // Names built from code identifiers lose their apostrophes ("TodaysBookings").
       .replace(/\b(Today|Tomorrow|Client|Customer|Owner|Week|Month)s\b(?= [A-Z])/g, "$1's")
       // The agent's notes call the person "the operator"; nobody should read that.

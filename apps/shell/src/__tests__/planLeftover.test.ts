@@ -73,4 +73,8 @@ describe("finished setup summary", () => {
     expect(out).not.toContain("Now the");
     expect(out).toContain("All set");
   });
+
+  it("says 'you're listing' for their own cards", () => {
+    expect(planForDisplay("All set.\n\n- Price a card they're listing")).toContain("a card you're listing");
+  });
 });
