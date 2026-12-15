@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The setup plan builds the look and the reminder they asked for"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "An empty list names what's missing"
    },
    {
