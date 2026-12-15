@@ -6,7 +6,10 @@ const USER = `live-check-${Date.now()}@example.com`;
 let PASS = "live check pass " + Math.random().toString(36).slice(2);
 const shot = (p, n) => p.screenshot({ path: `/tmp/kestrel-live-live-${n}.png` });
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
-writeFileSync("/tmp/kestrel-live-prices.txt", "Sam's Cards price list\nPokemon singles $2-$40\nSealed booster boxes $140\nSell on eBay and Whatnot, ship Mon/Wed/Fri\n");
+writeFileSync(
+  "/tmp/kestrel-live-prices.txt",
+  "Sam's Cards price list\nPokemon singles $2-$40\nSealed booster boxes $140\nSell on eBay and Whatnot, ship Mon/Wed/Fri\n",
+);
 
 // A stale server passes every step while testing old code (Railway once followed the wrong branch for
 // a day): refuse to run unless the server was built from the commit we expect.
@@ -32,7 +35,11 @@ const step = async (name, fn) => {
     results[name] = "PASS";
     log("PASS", name);
   } catch (e) {
-    results[name] = "FAIL: " + String(e.message || e).split("\n")[0].slice(0, 200);
+    results[name] =
+      "FAIL: " +
+      String(e.message || e)
+        .split("\n")[0]
+        .slice(0, 200);
     log("FAIL", name, results[name]);
     await shot(p, "fail-" + name.replace(/\W+/g, "_"));
   }
@@ -75,7 +82,11 @@ await step("upload a file", async () => {
   if (await ob.locator(".bg-danger\\/15").count()) throw new Error(await ob.locator(".bg-danger\\/15").innerText());
 });
 await step("guide replies (real free model)", async () => {
-  await ob.getByLabel("Message").fill("I sell Pokemon cards on eBay and Whatnot. Pricing and listing eats my nights. I want inventory tracked and a reminder on ship days. Dark look, green accent.");
+  await ob
+    .getByLabel("Message")
+    .fill(
+      "I sell Pokemon cards on eBay and Whatnot. Pricing and listing eats my nights. I want inventory tracked and a reminder on ship days. Dark look, green accent.",
+    );
   await ob.getByRole("button", { name: "Send" }).click();
   await idle(180000);
   const t = await ob.innerText();
@@ -93,7 +104,12 @@ await step("guide builds the setup", async () => {
 await step("server really has what the guide said", async () => {
   const got = await p.evaluate(async () => {
     const ipc = async (cmd, args = {}) => {
-      const r = await fetch("/v1/ipc/" + cmd, { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify(args) });
+      const r = await fetch("/v1/ipc/" + cmd, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify(args),
+      });
       return (await r.json()).ok;
     };
     const realms = await ipc("realm_list");
@@ -147,6 +163,40 @@ await step("passwords & cards", async () => {
   await win.getByTestId("plans").waitFor({ timeout: 15000 });
   await shot(p, "5-account");
 });
+await step("breach check finds a known-leaked saved password", async () => {
+  // A login whose password is in every breach list; only a 5-character hash prefix leaves the server.
+  const status = await p.evaluate(async () => {
+    const res = await fetch("/v1/ipc/wallet_save_login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: null,
+        label: "Old forum",
+        site: "https://example.com",
+        username: "me",
+        password: "password123",
+        totp: null,
+      }),
+    });
+    window.dispatchEvent(new Event("kestrel:security-changed"));
+    return { status: res.status, id: (await res.json()).ok?.id };
+  });
+  if (status.status !== 200 || !status.id) throw new Error("save login: HTTP " + status.status);
+  const check = p.getByTestId("breach-check");
+  await check.getByRole("button", { name: "Check now" }).click();
+  await check.getByText(/1 saved password is in a known breach/).waitFor({ timeout: 20000 });
+  // Remove it again so the rest of the checkup reads as before.
+  await p.evaluate(async (id) => {
+    await fetch("/v1/ipc/wallet_delete", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    window.dispatchEvent(new Event("kestrel:security-changed"));
+  }, status.id);
+});
 await step("gallery: starters listed and one installs", async () => {
   const win = p.locator('[role=dialog][aria-label="Settings"]');
   await win.getByRole("button", { name: "Gallery" }).click();
@@ -154,18 +204,38 @@ await step("gallery: starters listed and one installs", async () => {
   await g.getByText("Student OS").waitFor({ timeout: 15000 });
   await g.getByRole("button", { name: "Add Student OS" }).click();
   await g.getByText(/Added Student OS/).waitFor({ timeout: 20000 });
-  const realms = await p.evaluate(async () => (await (await fetch("/v1/ipc/realm_list", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: "{}" })).json()).ok.map((r) => r.name));
+  const realms = await p.evaluate(async () =>
+    (
+      await (
+        await fetch("/v1/ipc/realm_list", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+          body: "{}",
+        })
+      ).json()
+    ).ok.map((r) => r.name),
+  );
   if (!realms.includes("School")) throw new Error("no School space: " + realms.join(", "));
 });
 await step("works on its own: switch, schedule and server status", async () => {
   const st = await p.evaluate(async () => {
-    const r = await fetch("/v1/ipc/initiative_status", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: "{}" });
+    const r = await fetch("/v1/ipc/initiative_status", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+      body: "{}",
+    });
     return (await r.json()).ok;
   });
   if (!st || st.enabled !== true) throw new Error("initiative not on: " + JSON.stringify(st));
   const card = p.getByTestId("initiative");
   if (!(await card.count())) {
-    await p.getByRole("button", { name: "Home" }).first().click().catch(() => {});
+    await p
+      .getByRole("button", { name: "Home" })
+      .first()
+      .click()
+      .catch(() => {});
   }
   await card.getByTestId("initiative-status").waitFor({ timeout: 10000 });
   const text = await card.innerText();
@@ -186,7 +256,14 @@ await step("passkey: add one, sign out, sign back in with it", async () => {
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
   });
   try {
     await p.keyboard.press("Escape");
@@ -212,7 +289,12 @@ await step("passkey: add one, sign out, sign back in with it", async () => {
     await p.evaluate(
       async ([user, pass]) => {
         if ((await fetch("/v1/me", { headers: { "X-Kestrel": "1" } })).status === 200) return;
-        await fetch("/v1/login", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ username: user, password: pass }) });
+        await fetch("/v1/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({ username: user, password: pass }),
+        });
       },
       [USER, PASS],
     );
@@ -232,7 +314,12 @@ await step("forgot password: the recovery code sets a new one", async () => {
   const next = PASS + " reset";
   const r = await p.evaluate(
     async ([user, code, pass]) => {
-      const res = await fetch("/v1/recover", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ username: user, code, password: pass }) });
+      const res = await fetch("/v1/recover", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ username: user, code, password: pass }),
+      });
       return res.status;
     },
     [USER, RECOVERY, next],
@@ -242,7 +329,12 @@ await step("forgot password: the recovery code sets a new one", async () => {
 });
 await step("delete the test account", async () => {
   const r = await p.evaluate(async (pass) => {
-    const res = await fetch("/v1/account/delete", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ password: pass }) });
+    const res = await fetch("/v1/account/delete", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Kestrel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pass }),
+    });
     return res.status;
   }, PASS);
   if (r !== 200) throw new Error("status " + r);
