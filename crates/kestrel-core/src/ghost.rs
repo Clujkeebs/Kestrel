@@ -549,6 +549,46 @@ pub const RECORDER_JS: &str = r#"(() => {
   }, true);
 })()"#;
 
+/// Injected into every Browser window page: reports a login the operator submits (the
+/// page's origin, the username and password) so Kestrel can offer to save it. Top frame only.
+pub const LOGIN_JS: &str = r#"(() => {
+  if (window.__kestrelLoginHook || window.top !== window) return;
+  window.__kestrelLoginHook = true;
+  const K = '__kestrel_user';
+  const userish = (el) => el && el.matches && el.matches('input[type=email],input[type=text],input[type=tel],input:not([type])') && el.value;
+  const remember = (el) => { try { if (userish(el)) sessionStorage.setItem(K, el.value); } catch (e) {} };
+  let lastSent = '';
+  const report = (scope) => {
+    const root = scope || document;
+    const pws = [...root.querySelectorAll('input[type=password]')].filter((p) => p.value);
+    if (!pws.length) return;
+    const pw = pws[pws.length - 1];
+    const all = [...(pw.form || document).querySelectorAll('input')];
+    let user = '';
+    const named = all.find((i) => /username|email/i.test(i.autocomplete || '') && i.value);
+    if (named) user = named.value;
+    else {
+      const before = all.slice(0, all.indexOf(pw)).filter(userish);
+      if (before.length) user = before[before.length - 1].value;
+    }
+    if (!user) { try { user = sessionStorage.getItem(K) || ''; } catch (e) {} }
+    const key = location.origin + '|' + user + '|' + pw.value.length;
+    if (key === lastSent) return;
+    lastSent = key;
+    try { window.__kestrelLogin(JSON.stringify({ url: location.href, username: user, password: pw.value })); } catch (e) {}
+  };
+  document.addEventListener('change', (e) => remember(e.target), true);
+  document.addEventListener('submit', (e) => report(e.target), true);
+  document.addEventListener('keydown', (e) => {
+    remember(e.target);
+    if (e.key === 'Enter' && e.target.matches && e.target.matches('input')) report(e.target.form);
+  }, true);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button,input[type=submit],[role=button]');
+    if (b) report(b.form);
+  }, true);
+})()"#;
+
 /// Parse one recorder message into a step (extract names are numbered later).
 pub fn parse_recorded(payload: &str) -> Option<Step> {
     let v: Value = serde_json::from_str(payload).ok()?;
@@ -850,6 +890,41 @@ pub struct GhostManager {
     /// What the agent last saw in each realm's Browser window (number → label), so a click
     /// on "Place order" is judged by its label before it runs.
     live_labels: std::sync::Mutex<HashMap<String, HashMap<u32, String>>>,
+    /// A login the operator just typed into a realm's Browser window, waiting for
+    /// "Save password?" — kept here, never sent to the UI.
+    offers: Arc<Mutex<HashMap<String, LoginOffer>>>,
+}
+
+/// A sign-in the operator typed into the Browser, held until they answer "Save password?".
+#[derive(Clone)]
+pub struct LoginOffer {
+    /// The page's origin, e.g. `https://github.com`.
+    pub site: String,
+    pub username: String,
+    pub password: zeroize::Zeroizing<String>,
+}
+
+/// Parse what the page's login hook reported. Only http(s) pages, sane sizes.
+pub fn parse_login(payload: &str) -> Option<LoginOffer> {
+    let v: Value = serde_json::from_str(payload).ok()?;
+    let url = reqwest::Url::parse(v.get("url")?.as_str()?).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
+    }
+    let password = v.get("password")?.as_str()?;
+    let username = v
+        .get("username")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if password.is_empty() || password.len() > 512 || username.len() > 256 {
+        return None;
+    }
+    Some(LoginOffer {
+        site: url.origin().ascii_serialization(),
+        username: username.to_string(),
+        password: zeroize::Zeroizing::new(password.to_string()),
+    })
 }
 
 impl GhostManager {
@@ -864,7 +939,25 @@ impl GhostManager {
             shared: false,
             last_used: Default::default(),
             live_labels: Default::default(),
+            offers: Default::default(),
         }
+    }
+
+    /// The login waiting for "Save password?" in this realm's Browser window.
+    pub fn login_offer(&self, realm_id: &str) -> Option<LoginOffer> {
+        self.offers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(realm_id)
+            .cloned()
+    }
+
+    /// Forget it (saved or dismissed).
+    pub fn take_login_offer(&self, realm_id: &str) -> Option<LoginOffer> {
+        self.offers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(realm_id)
     }
 
     /// For an account that doesn't own the server (see `Browser::launch_as`).
@@ -1003,10 +1096,21 @@ impl GhostManager {
             )
             .await?;
         }
+        // Every window notices logins the operator types, to offer "Save password?".
+        page.cmd("Runtime.enable", json!({})).await?;
+        page.cmd("Runtime.addBinding", json!({ "name": "__kestrelLogin" }))
+            .await?;
+        page.cmd(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": LOGIN_JS }),
+        )
+        .await?;
         let mut events = browser.subscribe();
         page.navigate(url).await?;
         let session = page.session().to_string();
         let (emit, realm, steps2) = (self.emit.clone(), realm_id.to_string(), steps.clone());
+        let offers = self.offers.clone();
+        let realm_key = realm_id.to_string();
         let label = if record {
             "Recording"
         } else {
@@ -1031,6 +1135,38 @@ impl GhostManager {
         let task = tokio::spawn(async move {
             loop {
                 match events.recv().await {
+                    Ok(e)
+                        if e.method == "Runtime.bindingCalled"
+                            && e.session.as_deref() == Some(session.as_str())
+                            && e.params.get("name").and_then(Value::as_str)
+                                == Some("__kestrelLogin") =>
+                    {
+                        let Some(offer) = e
+                            .params
+                            .get("payload")
+                            .and_then(Value::as_str)
+                            .and_then(parse_login)
+                        else {
+                            continue;
+                        };
+                        let (site, user) = (offer.site.clone(), offer.username.clone());
+                        offers
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .insert(realm_key.clone(), offer);
+                        emit(GhostEvent {
+                            id: format!("login_{realm_key}"),
+                            realm_id: realm_key.clone(),
+                            label: "Save password".into(),
+                            status: "offer",
+                            step: 0,
+                            total: 0,
+                            url: Some(site),
+                            title: Some(user),
+                            frame: None,
+                            detail: None,
+                        });
+                    }
                     Ok(e)
                         if e.method == "Runtime.bindingCalled"
                             && e.session.as_deref() == Some(session.as_str()) =>
@@ -1083,6 +1219,7 @@ impl GhostManager {
             .remove(realm_id)
             .ok_or("No sign-in or recording window is open for this realm.")?;
         rec.task.abort();
+        self.take_login_offer(realm_id);
         rec.page.close().await;
         rec.browser.shutdown().await;
         let steps = rec.steps.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -2007,6 +2144,25 @@ mod live_tests {
     use super::*;
 
     #[test]
+    fn typed_logins_are_offered_for_their_own_origin_only() {
+        let o = parse_login(
+            r#"{"url":"https://github.com/session?x=1","username":" sam ","password":"pw1"}"#,
+        )
+        .unwrap();
+        assert_eq!(o.site, "https://github.com");
+        assert_eq!(o.username, "sam");
+        assert_eq!(&*o.password, "pw1");
+        for bad in [
+            r#"{"url":"file:///etc/passwd","username":"a","password":"b"}"#,
+            r#"{"url":"https://x.com","username":"a","password":""}"#,
+            r#"{"url":"javascript:alert(1)","username":"a","password":"b"}"#,
+            "not json",
+        ] {
+            assert!(parse_login(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
     fn risky_controls_are_known_by_their_label() {
         for l in [
             "Place order",
@@ -2031,6 +2187,73 @@ mod live_tests {
         ] {
             assert!(!live_label_is_risky(l), "{l}");
         }
+    }
+
+    /// Needs Chrome: `cargo test -p kestrel-core a_typed_login_is_offered -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs Chromium"]
+    async fn a_typed_login_is_offered_for_saving() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = c.read(&mut buf).await;
+                    let body = "<title>Sign in</title><form action=/done><input id=u name=user type=email><input id=p name=pw type=password><button id=go>Sign in</button></form>";
+                    let _ = c
+                        .write_all(
+                            format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                                .as_bytes(),
+                        )
+                        .await;
+                });
+            }
+        });
+        let seen = Arc::new(Mutex::new(Vec::<GhostEvent>::new()));
+        let seen2 = seen.clone();
+        let dir = std::env::temp_dir().join(format!("kestrel-login-{}", std::process::id()));
+        let g = GhostManager::new(
+            dir.clone(),
+            Arc::new(move |e| seen2.lock().unwrap().push(e)),
+        );
+        g.open_window_unchecked("r1", &format!("http://127.0.0.1:{port}/login"), false, true)
+            .await
+            .unwrap();
+        let page = g.live_page("r1").await.unwrap();
+        page.wait_ready(Duration::from_secs(10)).await.unwrap();
+        page.eval("document.getElementById('u').value='sam@example.com'; document.getElementById('p').value='S3cret-pass!'; document.getElementById('go').click(); true")
+            .await
+            .unwrap();
+        let mut offer = None;
+        for _ in 0..50 {
+            offer = g.login_offer("r1");
+            if offer.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let offer = offer.expect("the typed login is waiting to be saved");
+        assert_eq!(offer.site, format!("http://127.0.0.1:{port}"));
+        assert_eq!(offer.username, "sam@example.com");
+        assert_eq!(&*offer.password, "S3cret-pass!");
+        let ev = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e.status == "offer")
+            .cloned()
+            .expect("the UI hears about it");
+        assert_eq!(ev.title.as_deref(), Some("sam@example.com"));
+        let wire = serde_json::to_string(&ev).unwrap();
+        assert!(
+            !wire.contains("S3cret"),
+            "the password never goes to the UI"
+        );
+        g.close_window("r1").await.unwrap();
+        assert!(g.login_offer("r1").is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Needs Chrome: `cargo test -p kestrel-core live_control_in_a_real_browser -- --ignored`.

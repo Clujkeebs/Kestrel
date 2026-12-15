@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Re-audit fixes — live view survives a reload, sharp while pages move, keys once"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "Two-step sign-in and signed-in devices"

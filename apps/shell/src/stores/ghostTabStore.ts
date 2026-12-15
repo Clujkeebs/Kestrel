@@ -11,6 +11,8 @@ interface GhostTabState {
   all: Record<string, GhostTabSession>;
   /** Running sessions only (drives the menu-bar dot and widgets). */
   sessions: GhostTabSession[];
+  /** Realm → when a login was last typed into its Browser (asks "Save password?"). */
+  offers: Record<string, number>;
   handle: (e: GhostEvent) => void;
   terminateAll: () => number;
 }
@@ -20,8 +22,10 @@ const running = (all: Record<string, GhostTabSession>) => Object.values(all).fil
 export const useGhostTabs = create<GhostTabState>()((set, get) => ({
   all: {},
   sessions: [],
+  offers: {},
   handle: (e) =>
     set((s) => {
+      if (e.status === "offer") return { offers: { ...s.offers, [e.realmId]: Date.now() } };
       const prev = s.all[e.id];
       // Keep the last good Peek frame when an update carries none.
       const next: GhostTabSession = { ...prev, ...e, frame: e.frame ?? prev?.frame ?? null, updatedAt: Date.now() };

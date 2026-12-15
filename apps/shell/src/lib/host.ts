@@ -24,6 +24,7 @@ import {
   type ToolGroup,
   type WalletEntry,
   type WalletImportResult,
+  type WalletLoginOffer,
   type CloudStatus,
   type BootInfo,
   type ChatStartArgs,
@@ -410,6 +411,9 @@ export const wallet = {
   importCsv: (csv: string): Promise<WalletImportResult> => call(Commands.walletImport, { csv }),
   /** A new random password (made in Rust). */
   generate: (length = 20): Promise<string> => call(Commands.walletGenerate, { length }),
+  /** A login just typed into this realm's Browser, waiting for "Save password?" (null: none, or already saved). */
+  loginOffer: (realmId: string): Promise<WalletLoginOffer | null> => call(Commands.walletLoginOffer, { realmId }),
+  answerLoginOffer: (realmId: string, save: boolean): Promise<string> => call(Commands.walletAnswerLoginOffer, { realmId, save }),
 };
 
 export const approvalRespond = (approvalId: string, allow: boolean): Promise<boolean> =>

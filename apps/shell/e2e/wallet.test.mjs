@@ -79,3 +79,31 @@ test("Passwords & cards: save a login and a card; the screen only ever shows mas
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Browser: after you sign in to a site it asks to save the password, and Save keeps it masked", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("browser");
+  await page.keyboard.press("Enter");
+  const app = page.getByTestId("browser-app");
+  await app.getByLabel("Address").fill("github.com/login");
+  await app.getByLabel("Address").press("Enter");
+  await app.getByText("The page is open in its own browser window.").waitFor();
+
+  await page.evaluate(() => window.__fakeLogin("https://github.com", "sam@example.com", "Gh-pass-2026!long"));
+  const bar = app.getByRole("dialog", { name: "Save password" });
+  await bar.getByText(/Save the password for sam@example.com on github.com\?/).waitFor();
+  assert.ok(!(await app.innerText()).includes("Gh-pass-2026"), "the password is never on screen");
+  await bar.getByRole("button", { name: "Save" }).click();
+  await app.getByText("Saved the password for github.com.").waitFor();
+  await bar.waitFor({ state: "detached" });
+
+  // Dismissing a second one saves nothing.
+  await page.evaluate(() => window.__fakeLogin("https://ebay.com", "sam", "other-pass-123"));
+  await bar.getByRole("button", { name: "Not now" }).click();
+  await bar.waitFor({ state: "detached" });
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__fakeRealmDb") ?? "{}").wallet ?? null);
+  assert.equal(saved.filter((w) => w.kind === "login").length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

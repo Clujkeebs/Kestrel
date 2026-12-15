@@ -63,6 +63,10 @@ export const Commands = {
   walletImport: "wallet_import",
   /** A new random password, made in Rust. */
   walletGenerate: "wallet_generate",
+  /** A login just typed into the Browser, waiting for "Save password?" → {@link WalletLoginOffer} | null. */
+  walletLoginOffer: "wallet_login_offer",
+  /** Save or dismiss that login. */
+  walletAnswerLoginOffer: "wallet_answer_login_offer",
   /** Desktop ⇄ Kestrel Cloud: sign in to your server and trade encrypted sync snapshots. */
   cloudStatus: "cloud_status",
   cloudConnect: "cloud_connect",
@@ -460,7 +464,8 @@ export interface GhostEvent {
   id: string;
   realmId: string;
   label: string;
-  status: "running" | "done" | "error" | "stopped";
+  /** "offer": a login was typed into a realm's Browser (url = site, title = username). */
+  status: "running" | "done" | "error" | "stopped" | "offer";
   step: number;
   total: number;
   url: string | null;
@@ -923,6 +928,12 @@ export interface WalletEntry {
   strength?: "weak" | "fair" | "strong";
   /** Logins: how many other saved logins use the same password. */
   reused?: number;
+}
+
+export interface WalletLoginOffer {
+  site: string;
+  username: string;
+  state: "new" | "changed";
 }
 
 export interface WalletImportResult {

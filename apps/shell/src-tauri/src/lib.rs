@@ -1478,6 +1478,23 @@ async fn wallet_fill(
 }
 
 #[tauri::command]
+async fn wallet_login_offer(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> Result<Option<kestrel_core::wallet::LoginOfferInfo>, String> {
+    kestrel_core::wallet::login_offer(&state.vault, &state.ghost, &realm_id)
+}
+
+#[tauri::command]
+async fn wallet_answer_login_offer(
+    state: State<'_, AppState>,
+    realm_id: String,
+    save: bool,
+) -> Result<String, String> {
+    kestrel_core::wallet::answer_login_offer(&state.vault, &state.ghost, &realm_id, save)
+}
+
+#[tauri::command]
 async fn files_mkdir(
     state: State<'_, AppState>,
     parent: String,
@@ -2528,6 +2545,8 @@ pub fn run() {
             wallet_delete,
             wallet_for_page,
             wallet_fill,
+            wallet_login_offer,
+            wallet_answer_login_offer,
             wallet_reveal,
             wallet_import,
             wallet_generate,

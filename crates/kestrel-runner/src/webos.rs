@@ -1159,6 +1159,21 @@ impl UserOs {
                         .await?,
                 )
             }
+            "wallet_login_offer" => {
+                let Some(g) = self.ghost.clone() else {
+                    return Ok(Value::Null);
+                };
+                to_value(kestrel_core::wallet::login_offer(&self.vault, &g, &arg::<String>(&a, "realmId")?)?)
+            }
+            "wallet_answer_login_offer" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                to_value(kestrel_core::wallet::answer_login_offer(
+                    &self.vault,
+                    &g,
+                    &arg::<String>(&a, "realmId")?,
+                    arg::<bool>(&a, "save")?,
+                )?)
+            }
             "files_rename" => {
                 let (f, p, n): (_, String, String) = (self.files()?, arg(&a, "path")?, arg(&a, "newName")?);
                 to_value(blocking(move || f.rename(&p, &n)).await?.map_err(s)?)

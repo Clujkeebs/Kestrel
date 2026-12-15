@@ -238,6 +238,18 @@ function installFakeTauri() {
       return db.wallet.length < before;
     },
     wallet_for_page: () => [],
+    // "Save password?" — mirrors kestrel-core::wallet::login_offer: the UI gets site + username only.
+    wallet_login_offer: () => (db.loginOffer ? { site: db.loginOffer.site, username: db.loginOffer.username, state: "new" } : null),
+    wallet_answer_login_offer: ({ save: keep }) => {
+      const o = db.loginOffer;
+      if (!o) throw "That sign-in is no longer waiting to be saved.";
+      db.loginOffer = null;
+      if (!keep) return "Not saved.";
+      const host = o.site.replace(/^https?:\/\/(www\.)?/, "");
+      db.wallet = [...(db.wallet ?? []), { id: "w_" + ++db.seq, kind: "login", label: host, site: o.site, username: o.username, updatedAt: Date.now(), secret: { password: o.password } }];
+      save();
+      return `Saved the password for ${host}.`;
+    },
     wallet_fill: () => {
       throw "Open the site in the Browser first, then fill.";
     },
@@ -322,6 +334,10 @@ function installFakeTauri() {
       const ev = (status) =>
         emit("kestrel:ghost", { id: "rec_" + realmId, realmId, label: record ? "Recording" : "Sign-in window", status, step: steps.length, total: 0, url: null, title: null, frame: null, detail: JSON.stringify(steps) });
       window.__fakeRec = { steps, ev };
+      window.__fakeLogin = (site, username, password) => {
+        db.loginOffer = { site, username, password };
+        emit("kestrel:ghost", { id: "login_" + realmId, realmId, label: "Save password", status: "offer", step: 0, total: 0, url: site, title: username, frame: null, detail: null });
+      };
       ev("running");
       if (record) {
         setTimeout(() => {

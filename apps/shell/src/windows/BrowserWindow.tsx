@@ -8,6 +8,7 @@ import type { AppProps } from "../apps/types";
 import { ghost, hasHost, inServer, wallet } from "../lib/host";
 import { useActiveRealm } from "../stores/realmStore";
 import { RemoteBrowser } from "./RemoteBrowser";
+import { SavePasswordBar } from "./SavePasswordBar";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -275,6 +276,7 @@ export function BrowserWindow({ props }: AppProps) {
           ))}
         </div>
       )}
+      <SavePasswordBar realmId={realm.id} remote={remote} onDone={setNote} />
       {note && <div className={`bg-accent/10 px-3 py-2 text-[12px] text-ink ${remote ? "order-1" : "rounded-[8px]"}`}>{note}</div>}
       {error && <div className={`bg-danger/15 px-3 py-2 text-[12px] text-ink ${remote ? "order-1" : "rounded-[8px]"}`}>{error}</div>}
       {remote ? (

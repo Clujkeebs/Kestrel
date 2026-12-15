@@ -623,6 +623,106 @@ pub async fn for_page(
         .collect())
 }
 
+/// What the Browser shows for a login the operator just typed: `new` (not saved yet),
+/// `changed` (saved with another password) or `same` (already saved — no prompt).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginOfferInfo {
+    pub site: String,
+    pub username: String,
+    pub state: &'static str,
+}
+
+fn offer_match(
+    vault: &Vault,
+    offer: &crate::ghost::LoginOffer,
+) -> Result<Option<(String, String, bool)>, String> {
+    for e in vault.wallet_list().map_err(|e| e.to_string())? {
+        if e.kind != "login"
+            || !e
+                .site
+                .as_deref()
+                .is_some_and(|s| site_matches(s, &offer.site))
+        {
+            continue;
+        }
+        let secret = vault.wallet_secret(&e.id);
+        if let Ok(Some(WalletSecret::Login { username, password })) = secret.as_ref() {
+            if username.eq_ignore_ascii_case(&offer.username) {
+                let same = *password == *offer.password;
+                return Ok(Some((e.id, e.label, same)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The login waiting for "Save password?" in this realm's Browser, if any. A login that is
+/// already saved, unchanged, is forgotten here and never prompts.
+pub fn login_offer(
+    vault: &Vault,
+    ghost: &crate::ghost::GhostManager,
+    realm_id: &str,
+) -> Result<Option<LoginOfferInfo>, String> {
+    let Some(offer) = ghost.login_offer(realm_id) else {
+        return Ok(None);
+    };
+    let state = match offer_match(vault, &offer)? {
+        Some((_, _, true)) => {
+            ghost.take_login_offer(realm_id);
+            return Ok(None);
+        }
+        Some((_, _, false)) => "changed",
+        None => "new",
+    };
+    Ok(Some(LoginOfferInfo {
+        site: offer.site.clone(),
+        username: offer.username.clone(),
+        state,
+    }))
+}
+
+/// The operator's answer to "Save password?". Saving updates the saved login for that
+/// site and username, or adds one. Returns a sentence for the UI.
+pub fn answer_login_offer(
+    vault: &Vault,
+    ghost: &crate::ghost::GhostManager,
+    realm_id: &str,
+    save: bool,
+) -> Result<String, String> {
+    let offer = ghost
+        .take_login_offer(realm_id)
+        .ok_or("That sign-in is no longer waiting to be saved.")?;
+    if !save {
+        return Ok("Not saved.".into());
+    }
+    let (id, label) = match offer_match(vault, &offer)? {
+        Some((id, label, _)) => (Some(id), label),
+        None => (None, String::new()),
+    };
+    let host = reqwest::Url::parse(&offer.site)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_string())
+        })
+        .unwrap_or_default();
+    vault
+        .wallet_save_login(LoginInput {
+            id: id.as_deref(),
+            label: &label,
+            site: &offer.site,
+            username: &offer.username,
+            password: &offer.password,
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(if id.is_some() {
+        format!("Updated the password for {host}.")
+    } else {
+        format!("Saved the password for {host}.")
+    })
+}
+
 /// Fill one saved item into the open Browser page. The operator tapped it (that's the
 /// consent); agents go through their own approval first. Returns a sentence for the UI.
 pub async fn fill(
