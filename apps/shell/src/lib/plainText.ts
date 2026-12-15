@@ -132,7 +132,8 @@ export function planForDisplay(text: string): string {
       // A step it was about to take, left above the finished summary (live check: "Now create the
       // ship-day widget:" right before "All built."): a line ending in ":" with no list under it.
       .replace(
-        /^[ \t]*\**(?:now|next),? (?:i'?ll |let me )?(?:create|build|add|make|set up|schedule)\b[^\n]*:\**[ \t]*\n+(?=[ \t]*\**(?:all (?:built|set|done)|done|here'?s what)\b)/gim,
+        // Also "Now creating the Card Inventory app:" twice in a row with nothing under either.
+        /^[ \t]*\**(?:now|next),? (?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
         "",
       )
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").

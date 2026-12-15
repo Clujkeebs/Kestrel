@@ -32,6 +32,9 @@ describe("plainStep", () => {
     expect(plainStep("Build desktop widget TodaysBookings")).toBe("Build desktop widget Today's Bookings");
     expect(plainStep("Change the look: Warm cream background per operator request")).toBe("Change the look: Warm cream background");
     expect(plainStep("Change the look: Operator wants a cream-colored screen")).toBe("Change the look: you want a cream-colored screen");
+    expect(plainStep("Change the look: Setup: dark look with green accent for card seller")).toBe(
+      "Change the look: dark look with green accent",
+    );
     expect(plainStep("Connect zapier")).toBe("Connect Zapier");
   });
 });

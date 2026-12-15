@@ -11,6 +11,14 @@ describe("finished setup summary", () => {
     expect(out).toContain("You can ask next");
   });
 
+  it("drops stacked 'Now creating' lines above plain sentences", () => {
+    const text =
+      '**Now creating the Card Inventory app:**\n\n**Now creating the "To ship" widget:**\n\nChanged the look.\nBuilt Card Inventory.';
+    const out = planForDisplay(text);
+    expect(out).not.toContain("Now creating");
+    expect(out).toContain("Changed the look.");
+  });
+
   it("keeps a next-step line that has a list under it", () => {
     const text = "Now create these:\n\n- A widget\n- A routine";
     expect(planForDisplay(text)).toContain("Now create these:");

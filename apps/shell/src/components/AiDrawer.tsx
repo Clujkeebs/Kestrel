@@ -91,6 +91,9 @@ export function plainStep(summary: string): string {
           `you ${{ wants: "want", needs: "need", prefers: "prefer", asked: "asked", likes: "like" }[v.toLowerCase() as "wants"]}`,
       )
       .replace(/\b(?:the )?operator(?:'s)?\b/gi, (w) => (w.toLowerCase().endsWith("'s") ? "your" : "you"))
+      // A label inside the label (live check: "Change the look: Setup: dark look …").
+      .replace(/^([^:]+: )(?:setup|plan|step \d+|note):\s*/i, "$1")
+      .replace(/ for (?:a |the )?card seller$/i, "")
   );
 }
 

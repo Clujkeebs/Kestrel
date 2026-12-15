@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup summary talks to you, no leftover step line"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A To ship widget's empty line never reads \"Nobody\""
    },
    {
