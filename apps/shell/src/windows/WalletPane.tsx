@@ -348,18 +348,21 @@ export function WalletPane() {
                   {checking ? "Checking…" : "Check for breaches"}
                 </button>
               )}
-              <div className="flex gap-1" role="group" aria-label="Show">
-                {(["all", "weak", "reused"] as const).map((f) => (
-                  <button
-                    key={f}
-                    aria-pressed={filter === f}
-                    className={`k-btn !h-8 !px-2.5 !text-[12px] ${filter === f ? "!bg-white/[0.12] !text-ink" : ""}`}
-                    onClick={() => setFilter(f)}
-                  >
-                    {f === "all" ? `All ${items.length}` : f === "weak" ? `Weak ${weak}` : `Reused ${reused}`}
-                  </button>
-                ))}
-              </div>
+              {/* Filters only when there's something to filter: "Weak 0 · Reused 0" is noise. */}
+              {(weak > 0 || reused > 0 || filter !== "all") && (
+                <div className="flex gap-1" role="group" aria-label="Show">
+                  {(["all", "weak", "reused"] as const).map((f) => (
+                    <button
+                      key={f}
+                      aria-pressed={filter === f}
+                      className={`k-btn !h-8 !px-2.5 !text-[12px] ${filter === f ? "!bg-white/[0.12] !text-ink" : ""}`}
+                      onClick={() => setFilter(f)}
+                    >
+                      {f === "all" ? `All ${items.length}` : f === "weak" ? `Weak ${weak}` : `Reused ${reused}`}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

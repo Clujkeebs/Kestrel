@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Check for breaches in Passwords & cards"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Setup tries again by itself when free models are busy"
    },
    {
