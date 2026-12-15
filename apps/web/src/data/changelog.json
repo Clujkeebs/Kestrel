@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "new",
+    "area": "Kestrel",
+    "text": "Passkeys — sign in with Face ID, Touch ID, Windows Hello"
+   },
+   {
+    "kind": "new",
     "area": "Desktop",
     "text": "Browser start page with your sites; Pick up row on phones"
    },

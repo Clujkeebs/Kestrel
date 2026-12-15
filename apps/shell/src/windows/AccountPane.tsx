@@ -17,6 +17,8 @@ import {
   listPasskeys,
   passkeysSupported,
   removePasskey,
+  securityChanged,
+  securityStatus,
   type Passkey,
   type SignedIn,
 } from "../lib/server";
@@ -24,7 +26,9 @@ import { relativeTime } from "../lib/time";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
-import { claudeHistory, connector, type ClaudeImportSummary } from "../lib/host";
+import { claudeHistory, connector, wallet, type ClaudeImportSummary } from "../lib/host";
+import { openApp } from "../lib/actions";
+import { CircleAlert, CircleCheck } from "lucide-react";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
 export function ConnectClaude({ bare = false }: { bare?: boolean } = {}) {
@@ -491,6 +495,111 @@ function Qr({ text }: { text: string }) {
 }
 
 /** Two-step sign-in: a code from an authenticator app after the password. */
+/** One look at how safe the account is, each gap with the button that closes it. */
+function SecurityCheckup() {
+  const [state, setState] = useState<{ twoStep: boolean; recovery: boolean; passkeys: number; weak: number; reused: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      void Promise.all([securityStatus(), wallet.list().catch(() => [])])
+        .then(([s, items]) => {
+          const logins = items.filter((i) => i.kind === "login");
+          if (live)
+            setState({
+              ...s,
+              weak: logins.filter((l) => l.strength === "weak").length,
+              reused: logins.filter((l) => (l.reused ?? 0) > 0).length,
+            });
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("kestrel:security-changed", load);
+    return () => {
+      live = false;
+      window.removeEventListener("kestrel:security-changed", load);
+    };
+  }, []);
+  if (!state) return null;
+  const goTo = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const passwords = () => openApp("vault", { section: "wallet" });
+  const rows: { ok: boolean; title: string; detail: string; fix: string; act: () => void }[] = [
+    {
+      ok: state.passkeys > 0 || state.twoStep,
+      title: "More than a password to sign in",
+      detail:
+        state.passkeys > 0
+          ? `${state.passkeys} passkey${state.passkeys === 1 ? "" : "s"} saved${state.twoStep ? ", two-step sign-in on" : ""}.`
+          : state.twoStep
+            ? "Two-step sign-in is on."
+            : "Someone with only your password could get in. Add a passkey or turn on two-step sign-in.",
+      fix: "Add a passkey",
+      act: () => goTo("passkeys"),
+    },
+    {
+      ok: state.recovery,
+      title: "A recovery code is saved",
+      detail: state.recovery ? "You can get back in without email." : "Without one, a forgotten password can lock you out for good.",
+      fix: "Make one",
+      act: () => goTo("recovery"),
+    },
+    {
+      ok: state.weak === 0,
+      title: "Saved passwords are strong",
+      detail: state.weak
+        ? `${state.weak} saved password${state.weak === 1 ? " is" : "s are"} weak.`
+        : "None of your saved passwords are weak.",
+      fix: "Review",
+      act: passwords,
+    },
+    {
+      ok: state.reused === 0,
+      title: "No password used twice",
+      detail: state.reused ? `${state.reused} saved logins share a password with another site.` : "Every saved login has its own password.",
+      fix: "Review",
+      act: passwords,
+    },
+  ];
+  const done = rows.filter((r) => r.ok).length;
+  return (
+    <div className="mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]" data-testid="security-checkup">
+      <div className="flex items-center gap-2">
+        <div className="text-[13px] font-medium text-ink">Security checkup</div>
+        <span
+          className={`rounded-[5px] px-1.5 py-px text-[10.5px] ${done === rows.length ? "bg-ok/15 text-ok" : "bg-accent/15 text-accent"}`}
+        >
+          {done} of {rows.length} done
+        </span>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+        <div
+          className={`h-full rounded-full ${done === rows.length ? "bg-ok" : "bg-accent"}`}
+          style={{ width: `${(done / rows.length) * 100}%` }}
+        />
+      </div>
+      <ul className="mt-3 space-y-1">
+        {rows.map((r) => (
+          <li key={r.title} className="flex items-start gap-3 rounded-[8px] px-2 py-1.5">
+            {r.ok ? (
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" />
+            ) : (
+              <CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] text-ink">{r.title}</div>
+              <div className="text-[11.5px] text-faint">{r.detail}</div>
+            </div>
+            {!r.ok && (
+              <button className="k-btn !h-7 shrink-0 !text-[11.5px]" onClick={r.act}>
+                {r.fix}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing a password. */
 function Passkeys() {
   const [list, setList] = useState<Passkey[] | null>(null);
@@ -533,6 +642,7 @@ function Passkeys() {
                   void removePasskey(k.id).then((err) => {
                     setError(err);
                     load();
+                    securityChanged();
                   })
                 }
               >
@@ -560,6 +670,7 @@ function Passkeys() {
                   setPass("");
                   setNote("Passkey added. Next time, choose Sign in with a passkey.");
                   load();
+                  securityChanged();
                 } else if (err) setError(err);
               })
               .finally(() => setBusy(false));
@@ -669,6 +780,7 @@ function TwoStep() {
                 const err = await twoStepOff(pass);
                 if (err) return setError(err);
                 setOn(false);
+                securityChanged();
                 return reset();
               }
               const r = await twoStepStart(pass);
@@ -708,6 +820,7 @@ function TwoStep() {
                 const err = await twoStepConfirm(code);
                 if (err) return setError(err);
                 setOn(true);
+                securityChanged();
                 reset();
               });
             }}
@@ -823,7 +936,10 @@ function Recovery() {
           onClick={() => {
             setBusy(true);
             void newRecoveryCode()
-              .then(setCode)
+              .then((c) => {
+                setCode(c);
+                securityChanged();
+              })
               .finally(() => setBusy(false));
           }}
         >
@@ -942,6 +1058,8 @@ export function AccountPane() {
           Taken from the device you sign in on. Routines, reminders and what counts as today follow it.
         </p>
       </div>
+
+      <SecurityCheckup />
 
       <Invite />
 

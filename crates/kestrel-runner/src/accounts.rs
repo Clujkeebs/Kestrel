@@ -447,6 +447,17 @@ impl Accounts {
         );
     }
 
+    /// This account has a recovery code saved (unused).
+    pub fn has_recovery(&self, id: &str) -> bool {
+        self.db()
+            .query_row(
+                "SELECT recovery_hash IS NOT NULL FROM accounts WHERE id=?1",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap_or(false)
+    }
+
     /// This account's passkeys: id, name, created, last used.
     pub fn passkeys(&self, account: &str) -> Vec<serde_json::Value> {
         let db = self.db();

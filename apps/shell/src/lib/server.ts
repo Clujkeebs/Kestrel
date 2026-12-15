@@ -302,3 +302,12 @@ export async function removePasskey(id: string): Promise<string | null> {
   const r = await api<{ ok?: boolean }>("/v1/account/passkeys/remove", { id });
   return r.status === 200 ? null : (r.body.error ?? "Couldn't remove it.");
 }
+
+/** What the security checkup needs from the server. */
+export async function securityStatus(): Promise<{ twoStep: boolean; recovery: boolean; passkeys: number }> {
+  const r = await api<{ twoStep?: boolean; recovery?: boolean; passkeys?: number }>("/v1/me");
+  return { twoStep: !!r.body.twoStep, recovery: !!r.body.recovery, passkeys: r.body.passkeys ?? 0 };
+}
+
+/** Settings cards fire this after changing sign-in security, so the checkup redraws. */
+export const securityChanged = () => window.dispatchEvent(new Event("kestrel:security-changed"));

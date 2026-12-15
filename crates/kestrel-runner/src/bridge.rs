@@ -1971,7 +1971,7 @@ impl Bridge {
                             .map_or(true, |v| v.trim() != "0"));
                 (
                     200,
-                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": owner, "browser": browser, "twoStep": self.accounts.totp_on(&acct.id) }),
+                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": owner, "browser": browser, "twoStep": self.accounts.totp_on(&acct.id), "recovery": self.accounts.has_recovery(&acct.id), "passkeys": self.accounts.passkeys(&acct.id).len() }),
                 )
             }
             ("POST", "/v1/keys") => {
