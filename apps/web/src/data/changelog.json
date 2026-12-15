@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A count shows as a number, not money"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup progress counts what was built, routine note reads day names"
    },
    {

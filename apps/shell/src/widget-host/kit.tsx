@@ -3,7 +3,7 @@
  * of assembly instead of hand-styled markup — fewer tokens, fewer mistakes, one look.
  * Everything here works at any width (an iPad, a phone, a resized window).
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useAppStorage, useRealm } from "./sdk";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -610,10 +610,40 @@ export function notRealmOwned(title: string, realm: string | undefined): string 
   return title;
 }
 
+/** The widget's title as words, so the big number's label can leave out a repeat of it
+ * (live check: "To ship" over "To ship · 0"). One widget runs per frame. */
+let titleWords = "";
+const titleListeners = new Set<() => void>();
+const sameWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+function setTitleWords(t: string) {
+  if (t === titleWords) return;
+  titleWords = t;
+  titleListeners.forEach((f) => f());
+}
+function useTitleWords(): string {
+  return useSyncExternalStore(
+    (f) => {
+      titleListeners.add(f);
+      return () => titleListeners.delete(f);
+    },
+    () => titleWords,
+    () => titleWords,
+  );
+}
+
 /** A widget's one title, with an optional quiet note beside it ("Dec 7–13", "December"). */
 export function WidgetTitle({ children, note }: { children: ReactNode; note?: ReactNode }) {
   const realm = useRealm();
   children = typeof children === "string" ? notRealmOwned(children, realm?.name) : children;
+  const words = typeof children === "string" ? sameWords(children) : "";
+  useEffect(() => {
+    setTitleWords(words);
+    return () => setTitleWords("");
+  }, [words]);
   return (
     <div className="mb-2 flex items-baseline justify-between gap-3">
       <div className="truncate text-[13px] font-semibold text-ink">{children}</div>
@@ -638,6 +668,8 @@ export function Figure({
   count?: boolean;
 }) {
   const v = shown(value, count || (typeof label === "string" && COUNT_LABEL.test(label)));
+  const title = useTitleWords();
+  const repeatsTitle = typeof label === "string" && title !== "" && sameWords(label) === title;
   const negative = typeof v === "string" && /^[-−]/.test(v.trim());
   const color =
     tone === "bad" || (tone === "good" && negative)
@@ -649,7 +681,7 @@ export function Figure({
           : "text-ink";
   return (
     <div className="mb-2">
-      <div className="k-label">{label}</div>
+      {!repeatsTitle && <div className="k-label">{label}</div>}
       <div className={cx("text-[26px] leading-[1.15] font-semibold tracking-[-0.01em] tabular-nums", color)}>{v}</div>
       {words(hint) && <div className="mt-0.5 text-[11.5px] text-faint">{hint}</div>}
     </div>

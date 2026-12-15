@@ -38,3 +38,37 @@ describe('counts aren\'t money (live check: "To ship · $0.00")', () => {
     expect(renderToStaticMarkup(createElement(Figure, { label: "Profit", value: 111 }))).toContain("$111.00");
   });
 });
+
+describe("the big number's label doesn't repeat the title (live check: \"To ship\" twice)", () => {
+  it("leaves out a label that says the same as the title", async () => {
+    const { act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { Figure, WidgetTitle } = await import("../widget-host/kit");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const el = document.createElement("div");
+    const root = createRoot(el);
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(WidgetTitle, null, "To ship"),
+          createElement(Figure, { label: "To ship", value: 0, count: true }),
+        ),
+      );
+    });
+    expect(el.textContent?.match(/To ship/g)?.length).toBe(1);
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(WidgetTitle, null, "To ship"),
+          createElement(Figure, { label: "Sold, not sent", value: 2, count: true }),
+        ),
+      );
+    });
+    expect(el.textContent).toContain("Sold, not sent");
+    root.unmount();
+  });
+});
