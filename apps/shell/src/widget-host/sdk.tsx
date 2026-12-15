@@ -2,8 +2,9 @@
  * The widget SDK as seen from inside the sandbox. Same API as
  * `src/widget-sdk`, but backed by postMessage snapshots from the shell.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { FromFrame, WidgetState } from "./protocol";
+import { onlyTitle } from "./bare";
 
 let state: WidgetState = {
   realm: { name: "", slug: "", color: "#FF5500" },
@@ -191,7 +192,27 @@ export function useAppStorage<T>(key: string, initial: T): [T, (next: T | ((prev
 }
 
 export function WidgetCard({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`k-glass rounded-[16px] p-3.5 ${className}`}>{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  const [bare, setBare] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setBare(onlyTitle(el));
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`k-glass rounded-[16px] p-3.5 ${className}`}>
+      {children}
+      {bare && (
+        <div data-k-empty className="text-[12.5px] text-faint">
+          Nothing here yet
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** A small label. Its className is kept (review 103: widgets styled their numbers through it, and

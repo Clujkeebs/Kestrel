@@ -645,7 +645,7 @@ export function WidgetTitle({ children, note }: { children: ReactNode; note?: Re
     return () => setTitleWords("");
   }, [words]);
   return (
-    <div className="mb-2 flex items-baseline justify-between gap-3">
+    <div data-k-title className="mb-2 flex items-baseline justify-between gap-3">
       <div className="truncate text-[13px] font-semibold text-ink">{children}</div>
       {note != null && <div className="shrink-0 text-[11.5px] text-faint tabular-nums">{note}</div>}
     </div>

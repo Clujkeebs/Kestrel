@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Passwords & cards shows filters only when there's something to filter"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "Check for breaches in Passwords & cards"
