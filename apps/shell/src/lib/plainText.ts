@@ -77,3 +77,9 @@ export function withoutDoneNote(text: string): string {
       .trimEnd()
   );
 }
+
+/** "a green accent (#008000)" → "a green accent": a color code in brackets says nothing
+ * to someone setting up (live check), so the setup screen leaves it out. */
+export function withoutColorCodes(text: string): string {
+  return text.replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "");
+}

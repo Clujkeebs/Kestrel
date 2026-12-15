@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { planGap, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
-import { withoutDoneNote } from "../lib/plainText";
+import { withoutColorCodes, withoutDoneNote } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
@@ -270,7 +270,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 </div>
               </div>
             ) : m.role === "assistant" ? (
-              <AssistantBubble key={m.id} m={m} quietMemory />
+              <AssistantBubble key={m.id} m={{ ...m, content: withoutColorCodes(m.content ?? "") }} quietMemory />
             ) : null,
           )}
           {approvals.map((a) => (
