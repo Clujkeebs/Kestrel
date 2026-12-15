@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A routine asked for as a recipe that doesn't exist runs as a prompt"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A widget titled Profit, Owed or Spent shows that figure"
    },
    {

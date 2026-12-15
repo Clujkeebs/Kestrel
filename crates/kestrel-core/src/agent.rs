@@ -5552,6 +5552,14 @@ fn empty_line_off_topic(source: &str) -> Option<String> {
     if !(lower.contains("to ship") || lower.contains("toship")) {
         return None;
     }
+    // "Nobody" on its own (live check: an ItemRow titled "Nobody" over "No cards to ship"):
+    // a list of cards is empty of cards, not of people.
+    if ["\"nobody\"", ">nobody<", "'nobody'"]
+        .iter()
+        .any(|l| lower.contains(l))
+    {
+        return Some("Not saved: it's a To ship widget, but its empty line reads \"Nobody\", and the list is of cards, not people. Show one line saying what's empty (\"No cards to ship\"), and call create_widget again.".into());
+    }
     let money_line = [
         "nobody owes you",
         "no one owes you",
@@ -17689,6 +17697,12 @@ mod tests {
         assert!(empty_line_off_topic(&good).is_none());
         let owed = r#"<WidgetTitle>Owed</WidgetTitle><div>Nobody owes you</div>"#;
         assert!(empty_line_off_topic(owed).is_none());
+        let bare = r#"<WidgetTitle>To ship</WidgetTitle><ItemRow title="Nobody" detail="No cards to ship" />"#;
+        assert!(empty_line_off_topic(bare)
+            .unwrap()
+            .contains("No cards to ship"));
+        let plain = r#"<WidgetTitle>To ship</WidgetTitle><ItemRow title="No cards to ship" />"#;
+        assert!(empty_line_off_topic(plain).is_none());
     }
 
     #[test]
