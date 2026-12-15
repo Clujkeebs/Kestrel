@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A widget titled Profit, Owed or Spent shows that figure"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Fees and costs on a widget aren't coloured like a gain"
    },
    {

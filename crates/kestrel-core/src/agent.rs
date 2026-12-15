@@ -11325,12 +11325,27 @@ async fn execute(
                             && crate::tasks::same_task(&r.target, s(i, "target")))
                 });
             let updated = existing.is_some();
+            // A "recipe" with no recipe by that name is instructions (live check: "There's no
+            // Ghost-Tab recipe called Remind me to ship cards due today", twice, and no routine).
+            let kind = match s(i, "kind") {
+                "recipe"
+                    if store
+                        .recipe(&realm, s(i, "target"))
+                        .ok()
+                        .flatten()
+                        .is_none() =>
+                {
+                    "prompt"
+                }
+                "" => "prompt",
+                k => k,
+            };
             store
                 .save_routine(&crate::routines::RoutineDraft {
                     id: existing.map(|r| r.id),
                     realm_id: realm,
                     name: routine_name(s(i, "name")),
-                    kind: s(i, "kind").into(),
+                    kind: kind.into(),
                     target: s(i, "target").into(),
                     inputs,
                     schedule: s(i, "schedule").into(),
