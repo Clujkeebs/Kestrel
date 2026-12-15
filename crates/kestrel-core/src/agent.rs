@@ -4708,7 +4708,7 @@ fn widget_shows_fixed_text(source: &str) -> Option<String> {
                 .count();
             if used <= 1 {
                 return Some(format!(
-                    "Not saved: it works out `{name}` and never shows it, so the box shows typed-in text instead. Show `{name}` itself (its total, or each row with its name and amount)."
+                    "Not saved: it works out `{name}` and never shows it, so the box shows typed-in text instead. Show `{name}` itself (its total, or each row with its name and amount), e.g. <Figure label=\"Taken in\" value={{{name}}} />."
                 ));
             }
         }
@@ -4831,8 +4831,18 @@ fn money_in_by_job_day(source: &str) -> Option<String> {
     .iter()
     .any(|w| lower.contains(w));
     (money_in && sums_paid).then(|| {
-        "Not saved: money taken in counts on the day it came in, not the day of the job (a deposit paid last week for a job this week is last week's money). Add it up with moneyIn(rows, inThisWeek) (or inThisMonth): it counts every deposit and payment on the day it came in.".to_string()
+        "Not saved: money taken in counts on the day it came in, not the day of the job (a deposit paid last week for a job this week is last week's money). Add it up with moneyIn(rows, inThisWeek) (or inThisMonth): it counts every deposit and payment on the day it came in. Show what it returns: const takenIn = moneyIn(rows, inThisWeek); … <Figure label=\"Taken in\" value={takenIn} />.".to_string()
     })
+}
+
+/// After a few refusals of the same widget or app in one reply: stop on it and build the rest.
+pub(crate) fn stop_retrying_note(name: &str, refusals: usize) -> String {
+    if refusals < 4 {
+        return String::new();
+    }
+    format!(
+        "\nThat is refusal {refusals} for \"{name}\". Stop retrying it now: build everything else in the plan first, then say in one plain line that \"{name}\" isn't built yet and they can ask for it again."
+    )
 }
 
 /// A "taken in" or profit figure that reads payments but leaves out the deposits an app it reads
@@ -13169,6 +13179,8 @@ pub async fn run(
     let mut saved_items: Vec<(String, Value)> = Vec::new();
     // Widgets first built in this reply.
     let mut built_now: Vec<String> = Vec::new();
+    // How many times Kestrel's checks refused each widget or app in this reply.
+    let mut refused: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     // Every write sent in this reply, and how often: the same failing update sent again and
     // again ran a reply into its 30-step limit with nothing saved (review 95).
     let mut tries: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -14665,6 +14677,15 @@ pub async fn run(
                 call.name,
                 tool_started.elapsed().as_millis()
             );
+            // A free model can bounce between two refusals for one widget until the step budget
+            // is gone and nothing else gets built (live check: 25 refusals of one money widget,
+            // the routine and the other widget never built). After a few, move on.
+            if err && matches!(call.name.as_str(), "create_widget" | "create_app") {
+                let name = s(&call.input, "name").to_string();
+                let n = refused.entry(name.clone()).or_insert(0);
+                *n += 1;
+                out.push_str(&stop_retrying_note(&name, *n));
+            }
             // A widget it just built: wait (briefly) for their screen to draw it, and hand the
             // agent what it really shows, so it can't quote a fix it never saw.
             if !err && call.name == "create_widget" && !ctx.unattended {
@@ -17500,6 +17521,16 @@ fn promises_action(t: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_widget_refused_again_and_again_is_set_aside() {
+        assert_eq!(stop_retrying_note("Money this week", 3), "");
+        let note = stop_retrying_note("Money this week", 4);
+        assert!(note.contains("refusal 4"));
+        assert!(note.contains("build everything else"));
+        assert!(note.contains("\"Money this week\" isn't built yet"));
+    }
+
     use super::*;
 
     #[test]

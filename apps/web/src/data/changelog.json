@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "An empty-list line on a widget has no $0.00 beside it"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup plan doesn't say \"(applied)\" before anything is built"
    },
    {
