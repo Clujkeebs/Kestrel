@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Security checkup in Settings → Account"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Passkeys — sign in with Face ID, Touch ID, Windows Hello"
    },
    {
