@@ -50,6 +50,8 @@ export const Commands = {
   filesUpload: "files_upload",
   /** Passwords and cards: masked entries only ({@link WalletEntry}). */
   walletList: "wallet_list",
+  /** Ids of saved logins whose password is in a known data breach (only a 5-character hash prefix leaves the device). */
+  walletBreached: "wallet_breached",
   walletSaveLogin: "wallet_save_login",
   walletSaveCard: "wallet_save_card",
   walletDelete: "wallet_delete",

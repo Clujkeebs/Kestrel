@@ -392,6 +392,8 @@ export function fileToBase64(file: Blob): Promise<string> {
 /** Passwords and cards. The UI only ever gets masked entries back. */
 export const wallet = {
   list: (): Promise<WalletEntry[]> => (hasHost() ? call(Commands.walletList) : Promise.resolve([])),
+  /** Ids of saved logins found in a known data breach. Asks a public service, so only on request. */
+  breached: (): Promise<string[]> => call(Commands.walletBreached),
   /** `totp`: the site's two-step key; leave it out to keep the saved one, "" to remove it. */
   saveLogin: (v: { id?: string; label: string; site: string; username: string; password: string; totp?: string }): Promise<WalletEntry> =>
     call(Commands.walletSaveLogin, { ...v, id: v.id ?? null, totp: v.totp ?? null }),

@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Lock down also pauses work on its own"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Lock down from Spotlight"
    },
    {

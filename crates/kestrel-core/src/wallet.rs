@@ -848,6 +848,88 @@ pub async fn fill(
     ))
 }
 
+// ── Breach check ────────────────────────────────────────────────────────────
+// Saved passwords that appear in known data breaches, via Have I Been Pwned's range
+// API (k-anonymity): only the first 5 hex characters of each password's SHA-1 leave
+// the device, with response padding on, so the service never learns a password or
+// which one matched. Runs only when the person asks (Security checkup → Check now).
+
+/// Uppercase hex SHA-1 of a password, the form the range API uses.
+pub fn breach_hash(password: &str) -> String {
+    use sha1::{Digest, Sha1};
+    Sha1::digest(password.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect()
+}
+
+/// How many breaches a range response lists for `suffix` (0 when absent or padding).
+pub fn breach_count(body: &str, suffix: &str) -> u64 {
+    body.lines()
+        .find_map(|l| {
+            let (s, c) = l.trim().split_once(':')?;
+            s.eq_ignore_ascii_case(suffix)
+                .then(|| c.trim().parse().unwrap_or(0))
+        })
+        .unwrap_or(0)
+}
+
+impl Vault {
+    /// (login id, SHA-1) for every saved login. Hashes never reach the UI.
+    pub fn wallet_breach_hashes(&self) -> Result<Vec<(String, String)>, VaultError> {
+        let mut out = Vec::new();
+        for e in self.wallet_index()? {
+            if e.kind != "login" {
+                continue;
+            }
+            if let Ok(Some(WalletSecret::Login { ref password, .. })) = self.wallet_secret(&e.id) {
+                out.push((e.id.clone(), breach_hash(password)));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The ids of saved logins whose password shows up in a known breach.
+pub async fn breached(hashes: Vec<(String, String)>) -> Result<Vec<String>, String> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Kestrel")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut by_prefix: std::collections::BTreeMap<String, Vec<(String, String)>> =
+        Default::default();
+    for (id, h) in hashes {
+        if h.len() == 40 {
+            by_prefix
+                .entry(h[..5].to_string())
+                .or_default()
+                .push((id, h[5..].to_string()));
+        }
+    }
+    let unreachable = |_| "Couldn't reach the breach check. Try again in a minute.".to_string();
+    let mut found = Vec::new();
+    for (prefix, items) in by_prefix {
+        let body = http
+            .get(format!("https://api.pwnedpasswords.com/range/{prefix}"))
+            .header("Add-Padding", "true")
+            .send()
+            .await
+            .map_err(unreachable)?
+            .error_for_status()
+            .map_err(unreachable)?
+            .text()
+            .await
+            .map_err(unreachable)?;
+        for (id, suffix) in items {
+            if breach_count(&body, &suffix) > 0 {
+                found.push(id);
+            }
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1100,5 +1182,19 @@ mod tests {
             .unwrap();
         }
         assert_eq!(v.wallet_list().unwrap().len(), 60);
+    }
+
+    #[test]
+    fn breach_check_sends_only_a_prefix_and_reads_counts() {
+        // SHA-1("password") is well known.
+        let h = super::breach_hash("password");
+        assert_eq!(h, "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8");
+        let body = "1E4C9B93F3F0682250B6CF8331B7EE68FD8:9659365\r\n0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n";
+        assert_eq!(super::breach_count(body, &h[5..]), 9659365);
+        assert_eq!(
+            super::breach_count(body, "0018A45C4D1DEF81644B54AB7F969B88D65"),
+            0
+        );
+        assert_eq!(super::breach_count(body, "FFFFF"), 0);
     }
 }

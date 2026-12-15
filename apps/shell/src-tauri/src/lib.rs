@@ -1360,6 +1360,15 @@ async fn files_upload(
 }
 
 #[tauri::command]
+async fn wallet_breached(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let v = state.vault.clone();
+    let hashes = blocking(move || v.wallet_breach_hashes())
+        .await?
+        .map_err(|e| e.to_string())?;
+    kestrel_core::wallet::breached(hashes).await
+}
+
+#[tauri::command]
 async fn wallet_list(
     state: State<'_, AppState>,
 ) -> Result<Vec<kestrel_core::wallet::WalletEntry>, String> {
@@ -2563,6 +2572,7 @@ pub fn run() {
             initiative_run_now,
             initiative_resolve,
             wallet_list,
+            wallet_breached,
             wallet_save_login,
             wallet_save_card,
             wallet_delete,

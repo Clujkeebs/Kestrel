@@ -1068,6 +1068,11 @@ impl UserOs {
                 let saved = blocking(move || f.upload_base64(&folder, &name, &data)).await?.map_err(s)?;
                 to_value(saved.strip_prefix(&root).map(|p| p.trim_start_matches(['/', '\\']).to_string()).unwrap_or(saved))
             }
+            "wallet_breached" => {
+                let v = self.vault.clone();
+                let hashes = blocking(move || v.wallet_breach_hashes()).await?.map_err(s)?;
+                to_value(kestrel_core::wallet::breached(hashes).await?)
+            }
             "wallet_list" => {
                 let v = self.vault.clone();
                 to_value(blocking(move || v.wallet_list()).await?.map_err(s)?)

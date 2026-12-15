@@ -497,7 +497,14 @@ function Qr({ text }: { text: string }) {
 /** Two-step sign-in: a code from an authenticator app after the password. */
 /** One look at how safe the account is, each gap with the button that closes it. */
 function SecurityCheckup() {
-  const [state, setState] = useState<{ twoStep: boolean; recovery: boolean; passkeys: number; weak: number; reused: number } | null>(null);
+  const [state, setState] = useState<{
+    twoStep: boolean;
+    recovery: boolean;
+    passkeys: number;
+    weak: number;
+    reused: number;
+    logins: number;
+  } | null>(null);
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -509,6 +516,7 @@ function SecurityCheckup() {
               ...s,
               weak: logins.filter((l) => l.strength === "weak").length,
               reused: logins.filter((l) => (l.reused ?? 0) > 0).length,
+              logins: logins.length,
             });
         })
         .catch(() => {});
@@ -596,6 +604,57 @@ function SecurityCheckup() {
           </li>
         ))}
       </ul>
+      {state.logins > 0 && <BreachCheck onReview={passwords} />}
+    </div>
+  );
+}
+
+/**
+ * Are any saved passwords in a known data breach? Asks Have I Been Pwned on request only;
+ * Rust sends the first 5 characters of each password's hash, never the password.
+ */
+function BreachCheck({ onReview }: { onReview: () => void }) {
+  const [found, setFound] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = () => {
+    setBusy(true);
+    setError(null);
+    void wallet
+      .breached()
+      .then((ids) => setFound(ids.length))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="mt-1 flex items-start gap-3 rounded-[8px] px-2 py-1.5" data-testid="breach-check">
+      {found === 0 ? (
+        <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" />
+      ) : (
+        <CircleAlert className={`mt-0.5 size-4 shrink-0 ${found ? "text-danger" : "text-faint"}`} />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] text-ink">Saved passwords aren't in a data breach</div>
+        <div className="text-[11.5px] text-faint">
+          {error ??
+            (found === null
+              ? "Checks known breaches. Only the first 5 characters of a scrambled copy of each password leave Kestrel."
+              : found === 0
+                ? "None of your saved passwords showed up in a known breach."
+                : `${found} saved password${found === 1 ? " is" : "s are"} in a known breach. Change ${found === 1 ? "it" : "them"} on that site.`)}
+        </div>
+      </div>
+      {found ? (
+        <button className="k-btn !h-7 shrink-0 !text-[11.5px]" onClick={onReview}>
+          Review
+        </button>
+      ) : (
+        found === null && (
+          <button className="k-btn !h-7 shrink-0 !text-[11.5px]" disabled={busy} onClick={run}>
+            {busy ? "Checking…" : "Check now"}
+          </button>
+        )
+      )}
     </div>
   );
 }
