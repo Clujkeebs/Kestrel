@@ -80,6 +80,8 @@ pub struct Request {
     /// A web page's fetch (browsers send `Sec-Fetch-Mode`; apps don't). Sign-in answers a
     /// browser with the cookie only, so no script on the page ever holds the session.
     pub from_browser: bool,
+    /// `User-Agent`, to name the device in Settings → Account → Signed-in devices.
+    pub user_agent: String,
     /// Cookies get `Secure` unless this is plain http on loopback/LAN.
     pub secure_context: bool,
     /// `Host` header and whether the client reached us over https (for the widget sandbox CSP).
@@ -174,6 +176,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
     let mut session = None;
     let mut csrf_header = false;
     let mut from_browser = false;
+    let mut user_agent = String::new();
     let mut stripe_signature = None;
     let (mut host, mut forwarded_https) = (String::new(), false);
     for l in lines {
@@ -197,6 +200,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
             }
             "x-kestrel" => csrf_header = v.trim() == "1",
             "sec-fetch-mode" => from_browser = true,
+            "user-agent" => user_agent = v.trim().chars().take(300).collect(),
             "host" => host = v.trim().to_ascii_lowercase(),
             "x-forwarded-proto" => forwarded_https = v.trim().eq_ignore_ascii_case("https"),
             "stripe-signature" => stripe_signature = Some(v.trim().to_string()),
@@ -248,6 +252,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
         stripe_signature,
         csrf_header,
         from_browser,
+        user_agent,
         secure_context,
         https: forwarded_https,
         host,
@@ -349,6 +354,18 @@ fn plain_wait(d: Duration) -> String {
         let m = s.div_ceil(60);
         format!("{m} minute{}", if m == 1 { "" } else { "s" })
     }
+}
+
+fn pct_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 fn pct_decode(s: &str) -> String {
@@ -696,7 +713,12 @@ impl Bridge {
     fn start_session(&self, req: &Request, acct: &Account) -> Reply {
         let sid = kestrel_core::realms::random_hex(32);
         let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
-        self.accounts.session_put(&sid, &acct.id, exp);
+        self.accounts.session_put(
+            &sid,
+            &acct.id,
+            exp,
+            &crate::accounts::device_label(&req.user_agent),
+        );
         let secure = if req.secure_context { "; Secure" } else { "" };
         // Apps keep the session as a bearer token; a browser gets only the HttpOnly cookie.
         let body = if req.from_browser {
@@ -1039,6 +1061,27 @@ impl Bridge {
                         .ok()
                         .flatten();
                     match r {
+                        // Two-step sign-in: the password was right; now the app's code.
+                        Some(acct) if self.accounts.totp_on(&acct.id) => {
+                            let code = field(&v, "code").to_string();
+                            if code.trim().is_empty() {
+                                return Reply::json(
+                                    401,
+                                    json!({ "error": "Enter the 6-digit code from your authenticator app.", "needCode": true }),
+                                );
+                            }
+                            if self.accounts.totp_check(&acct.id, &code) {
+                                login_result(&key, true);
+                                Ok(acct)
+                            } else {
+                                login_result(&key, false);
+                                tokio::time::sleep(Duration::from_millis(400)).await;
+                                return Reply::json(
+                                    401,
+                                    json!({ "error": "That code didn't work. Codes change every 30 seconds — use the one showing now.", "needCode": true }),
+                                );
+                            }
+                        }
                         Some(acct) => {
                             login_result(&key, true);
                             Ok(acct)
@@ -1173,6 +1216,81 @@ impl Bridge {
                         )
                         .await;
                     Reply::json(200, json!({ "ok": n > 0, "sent": n }))
+                }
+                _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+            };
+        }
+        // Settings → Account → Signed-in devices.
+        if route == "/v1/account/sessions" {
+            let current = req.auth.clone().or(req.session.clone()).unwrap_or_default();
+            if req.method == "POST" {
+                let v = body_json(&req);
+                let id = v.get("id").and_then(Value::as_str);
+                let n = self.accounts.sessions_end(&acct.id, id, &current);
+                return Reply::json(200, json!({ "ended": n }));
+            }
+            return Reply::json(
+                200,
+                json!({ "sessions": self.accounts.sessions_list(&acct.id, Some(&current)) }),
+            );
+        }
+        // Two-step sign-in with an authenticator app. Changing it takes the password again.
+        if req.method == "POST" && route.starts_with("/v1/account/2fa/") {
+            let v = body_json(&req);
+            let step = &route["/v1/account/2fa/".len()..];
+            if step == "start" || step == "off" {
+                let key = acct.username.to_ascii_lowercase();
+                if let Some(wait) = login_locked(&key) {
+                    return Reply::json(
+                        429,
+                        json!({ "error": format!("Too many wrong passwords. Try again in {}.", plain_wait(wait)) }),
+                    );
+                }
+                let (a, user, pass) = (
+                    self.accounts.clone(),
+                    acct.username.clone(),
+                    field(&v, "password").to_string(),
+                );
+                let ok = tokio::task::spawn_blocking(move || a.sign_in(&user, &pass))
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|a| a.id == acct.id);
+                login_result(&key, ok);
+                if !ok {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    return Reply::json(
+                        401,
+                        json!({ "error": "That's not your Kestrel password." }),
+                    );
+                }
+            }
+            return match step {
+                "start" => match self.accounts.totp_begin(&acct.id) {
+                    Ok(secret) => Reply::json(
+                        200,
+                        json!({
+                            "secret": secret,
+                            "uri": format!(
+                                "otpauth://totp/Kestrel:{}?secret={secret}&issuer=Kestrel&digits=6&period=30",
+                                pct_encode(&acct.username)
+                            ),
+                        }),
+                    ),
+                    Err(e) => Reply::json(500, json!({ "error": e })),
+                },
+                "confirm" => match self.accounts.totp_confirm(&acct.id, field(&v, "code")) {
+                    Ok(()) => {
+                        // Everyone else signed in has to sign in again, with a code.
+                        let current = req.auth.clone().or(req.session.clone()).unwrap_or_default();
+                        self.accounts.sessions_end(&acct.id, None, &current);
+                        Reply::json(200, json!({ "ok": true }))
+                    }
+                    Err(e) => Reply::json(400, json!({ "error": e })),
+                },
+                "off" => {
+                    self.accounts.totp_off(&acct.id);
+                    Reply::json(200, json!({ "ok": true }))
                 }
                 _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
             };
@@ -1722,7 +1840,7 @@ impl Bridge {
                             .map_or(true, |v| v.trim() != "0"));
                 (
                     200,
-                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": owner, "browser": browser }),
+                    json!({ "id": acct.id, "username": acct.username, "provider": acct.provider, "model": acct.model, "keys": keys, "owner": owner, "browser": browser, "twoStep": self.accounts.totp_on(&acct.id) }),
                 )
             }
             ("POST", "/v1/keys") => {

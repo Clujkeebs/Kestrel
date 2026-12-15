@@ -59,9 +59,18 @@ export async function serverInfo(): Promise<ServerInfo> {
   return (await api<ServerInfo>("/v1/server")).body;
 }
 
-/** Sign in, or create the account. Returns an error message, or null on success. */
-export async function signIn(username: string, password: string, create: boolean): Promise<string | null> {
-  const r = await api<{ ok?: boolean }>(create ? "/v1/signup" : "/v1/login", { username: username.trim(), password });
+/** Set when the last sign-in needs the 6-digit code from an authenticator app. */
+export let needsCode = false;
+
+/** Sign in, or create the account. Returns an error message, or null on success. With
+ * two-step sign-in on, the first try (no code) answers with `needsCode` set. */
+export async function signIn(username: string, password: string, create: boolean, code?: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean; needCode?: boolean }>(create ? "/v1/signup" : "/v1/login", {
+    username: username.trim(),
+    password,
+    ...(code ? { code } : {}),
+  });
+  needsCode = !!r.body.needCode;
   if (r.status !== 200) return r.body.error ?? "Couldn't sign in.";
   await loadMe();
   // Live events (Terminal output, chat, approvals) reconnect with the new session.
@@ -131,4 +140,47 @@ export async function recoverAccount(username: string, code: string, password: s
   if (r.status !== 200) return r.body.error ?? "Couldn't reset the password.";
   await loadMe();
   return null;
+}
+
+/** One place this account is signed in. */
+export interface SignedIn {
+  id: string;
+  device: string;
+  created: number;
+  seen: number;
+  current: boolean;
+}
+
+export async function listSessions(): Promise<SignedIn[]> {
+  const r = await api<{ sessions?: SignedIn[] }>("/v1/account/sessions");
+  return r.body.sessions ?? [];
+}
+
+/** Sign out one device, or every other one (no id). */
+export async function endSessions(id?: string): Promise<number> {
+  const r = await api<{ ended?: number }>("/v1/account/sessions", id ? { id } : {});
+  return r.body.ended ?? 0;
+}
+
+export async function twoStepOn(): Promise<boolean> {
+  const r = await api<{ twoStep?: boolean }>("/v1/me");
+  return !!r.body.twoStep;
+}
+
+/** Start two-step sign-in: the secret for the authenticator app. */
+export async function twoStepStart(password: string): Promise<{ secret: string; uri: string } | string> {
+  const r = await api<{ secret?: string; uri?: string }>("/v1/account/2fa/start", { password });
+  return r.status === 200 && r.body.secret && r.body.uri
+    ? { secret: r.body.secret, uri: r.body.uri }
+    : (r.body.error ?? "Couldn't start it.");
+}
+
+export async function twoStepConfirm(code: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/account/2fa/confirm", { code });
+  return r.status === 200 ? null : (r.body.error ?? "That code didn't work.");
+}
+
+export async function twoStepOff(password: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/account/2fa/off", { password });
+  return r.status === 200 ? null : (r.body.error ?? "Couldn't turn it off.");
 }

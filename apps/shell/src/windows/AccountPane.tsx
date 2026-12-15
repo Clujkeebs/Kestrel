@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
-import { deleteAccount, downloadMyData, newRecoveryCode, serverMe, signOut } from "../lib/server";
+import qrcode from "qrcode-generator";
+import {
+  deleteAccount,
+  downloadMyData,
+  endSessions,
+  listSessions,
+  newRecoveryCode,
+  serverMe,
+  signOut,
+  twoStepConfirm,
+  twoStepOff,
+  twoStepOn,
+  twoStepStart,
+  type SignedIn,
+} from "../lib/server";
+import { relativeTime } from "../lib/time";
 import { disablePush, enablePush, pushState, testPush, type PushState } from "../lib/notifications";
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
@@ -447,6 +462,217 @@ function Invite() {
 }
 
 /** A fresh recovery code (the way back in if the password is forgotten). Shown once. */
+const CARD = "mt-6 rounded-[12px] bg-white/[0.03] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.07)]";
+
+/** The authenticator app's QR code, drawn as an SVG path (no image leaves this page). */
+function Qr({ text }: { text: string }) {
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 2} ${y + 2}h1v1h-1z`;
+  return (
+    <svg
+      viewBox={`0 0 ${n + 4} ${n + 4}`}
+      className="size-[168px] rounded-[8px] bg-[#fff]"
+      role="img"
+      aria-label="QR code for your authenticator app"
+    >
+      <path d={d} fill="#000" shapeRendering="crispEdges" />
+    </svg>
+  );
+}
+
+/** Two-step sign-in: a code from an authenticator app after the password. */
+function TwoStep() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [stage, setStage] = useState<"idle" | "password" | "scan" | "off">("idle");
+  const [pass, setPass] = useState("");
+  const [code, setCode] = useState("");
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(
+    () =>
+      void twoStepOn()
+        .then(setOn)
+        .catch(() => setOn(false)),
+    [],
+  );
+  const reset = () => {
+    setStage("idle");
+    setPass("");
+    setCode("");
+    setSetup(null);
+    setError(null);
+  };
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={CARD} data-testid="two-step">
+      <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+        Two-step sign-in
+        {on && <span className="rounded-[5px] bg-ok/15 px-1.5 py-px text-[10.5px] text-ok">On</span>}
+      </div>
+      <p className="mt-1 text-[12px] text-mute">
+        After your password, Kestrel asks for a 6-digit code from an authenticator app on your phone (Apple Passwords, Google Authenticator,
+        1Password…). Someone with only your password can't get in.
+      </p>
+      {stage === "idle" &&
+        on !== null &&
+        (on ? (
+          <button className="k-btn mt-3" onClick={() => setStage("off")}>
+            Turn off…
+          </button>
+        ) : (
+          <button className="k-btn k-btn-accent mt-3" onClick={() => setStage("password")}>
+            Turn on…
+          </button>
+        ))}
+      {(stage === "password" || stage === "off") && (
+        <form
+          className="mt-3 flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              if (stage === "off") {
+                const err = await twoStepOff(pass);
+                if (err) return setError(err);
+                setOn(false);
+                return reset();
+              }
+              const r = await twoStepStart(pass);
+              if (typeof r === "string") return setError(r);
+              setSetup(r);
+              setPass("");
+              setStage("scan");
+            });
+          }}
+        >
+          <input
+            type="password"
+            autoFocus
+            className="k-input max-w-[240px]"
+            placeholder="Your Kestrel password"
+            aria-label="Your Kestrel password"
+            autoComplete="current-password"
+            value={pass}
+            onChange={(e) => setPass(e.target.value)}
+          />
+          <button className={`k-btn ${stage === "off" ? "!text-danger" : "k-btn-accent"}`} disabled={busy || !pass}>
+            {stage === "off" ? "Turn off" : "Next"}
+          </button>
+          <button type="button" className="k-btn" onClick={reset}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {stage === "scan" && setup && (
+        <div className="mt-3 flex flex-wrap items-start gap-4">
+          <Qr text={setup.uri} />
+          <form
+            className="min-w-[220px] flex-1 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                const err = await twoStepConfirm(code);
+                if (err) return setError(err);
+                setOn(true);
+                reset();
+              });
+            }}
+          >
+            <p className="text-[12px] text-mute">
+              Scan this with the authenticator app. On this phone?{" "}
+              <a className="text-accent underline" href={setup.uri}>
+                Add it to the app
+              </a>
+              . Or type this key:
+            </p>
+            <div className="rounded-[8px] bg-black/30 px-2.5 py-1.5 font-mono text-[12px] break-all text-ink select-all">
+              {setup.secret.replace(/(.{4})/g, "$1 ").trim()}
+            </div>
+            <label className="k-label block" htmlFor="k-2fa-code">
+              Then type the code it shows
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="k-2fa-code"
+                className="k-input max-w-[140px] font-mono tracking-[0.2em]"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="123 456"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))}
+              />
+              <button className="k-btn k-btn-accent" disabled={busy || code.replace(/\D/g, "").length !== 6}>
+                Turn on
+              </button>
+              <button type="button" className="k-btn" onClick={reset}>
+                Cancel
+              </button>
+            </div>
+            <p className="text-[11.5px] text-faint">
+              Turning it on signs out your other devices. Keep your recovery code: it's the way in without the phone.
+            </p>
+          </form>
+        </div>
+      )}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
+
+/** Where this account is signed in, and signing out any of them. */
+function Devices() {
+  const [list, setList] = useState<SignedIn[] | null>(null);
+  const load = () =>
+    void listSessions()
+      .then(setList)
+      .catch(() => setList([]));
+  useEffect(load, []);
+  const others = (list ?? []).filter((s) => !s.current);
+  return (
+    <div className={CARD} data-testid="devices">
+      <div className="text-[13px] font-medium text-ink">Signed-in devices</div>
+      <p className="mt-1 text-[12px] text-mute">Each place you're signed in. Don't recognize one? Sign it out and change your password.</p>
+      <ul className="mt-3 space-y-1" aria-label="Signed-in devices">
+        {(list ?? []).map((s) => (
+          <li key={s.id} className="flex items-center gap-3 rounded-[8px] px-2 py-1.5 hover:bg-white/[0.03]">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] text-ink">
+                {s.device || "Unknown device"}
+                {s.current && <span className="ml-2 text-[11px] text-accent">This device</span>}
+              </div>
+              <div className="text-[11px] text-faint">
+                Signed in {s.created ? relativeTime(s.created) : "earlier"} · last used {s.seen ? relativeTime(s.seen) : "—"}
+              </div>
+            </div>
+            {!s.current && (
+              <button className="k-btn !h-7 !text-[11.5px]" onClick={() => void endSessions(s.id).then(load)}>
+                Sign out
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others.length > 1 && (
+        <button className="k-btn mt-2 !text-danger" onClick={() => void endSessions().then(load)}>
+          Sign out all other devices
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Recovery() {
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -596,6 +822,10 @@ export function AccountPane() {
       </div>
 
       <Invite />
+
+      <TwoStep />
+
+      <Devices />
 
       <Recovery />
 

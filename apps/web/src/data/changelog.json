@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "A real password manager — show, copy, generate, import, weak and reused warnings"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Kestrel works in the Browser you're watching; sharper, faster Browser; sign-in hardening"
    }
   ]

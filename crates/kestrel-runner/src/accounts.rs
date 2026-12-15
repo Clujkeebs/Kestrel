@@ -182,6 +182,17 @@ impl Accounts {
                 id_hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL);",
         )
         .map_err(|e| e.to_string())?;
+        // Two-step sign-in (authenticator app codes) and which device each sign-in is.
+        for sql in [
+            "ALTER TABLE accounts ADD COLUMN totp_secret TEXT",
+            "ALTER TABLE accounts ADD COLUMN totp_pending TEXT",
+            "ALTER TABLE accounts ADD COLUMN totp_last INTEGER",
+            "ALTER TABLE sessions ADD COLUMN created INTEGER",
+            "ALTER TABLE sessions ADD COLUMN seen INTEGER",
+            "ALTER TABLE sessions ADD COLUMN device TEXT",
+        ] {
+            let _ = db.execute(sql, []);
+        }
         Ok(Self {
             identity: master_identity(dir)?,
             dir: dir.to_path_buf(),
@@ -221,11 +232,13 @@ impl Accounts {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Remember a signed-in session until `expires` (ms).
-    pub fn session_put(&self, sid: &str, account: &str, expires: i64) {
+    /// Remember a signed-in session until `expires` (ms), with the device it's on
+    /// ("Safari on iPad").
+    pub fn session_put(&self, sid: &str, account: &str, expires: i64, device: &str) {
+        let now = now_ms();
         let _ = self.db().execute(
-            "INSERT OR REPLACE INTO sessions (id_hash, account, expires) VALUES (?1, ?2, ?3)",
-            rusqlite::params![session_hash(sid), account, expires],
+            "INSERT OR REPLACE INTO sessions (id_hash, account, expires, created, seen, device) VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+            rusqlite::params![session_hash(sid), account, expires, now, device],
         );
     }
 
@@ -234,12 +247,150 @@ impl Accounts {
         let db = self.db();
         let now = kestrel_core::realms::now_ms();
         let _ = db.execute("DELETE FROM sessions WHERE expires <= ?1", [now]);
-        db.query_row(
-            "SELECT account FROM sessions WHERE id_hash = ?1",
-            [session_hash(sid)],
-            |r| r.get(0),
-        )
-        .ok()
+        let hash = session_hash(sid);
+        let account = db
+            .query_row(
+                "SELECT account FROM sessions WHERE id_hash = ?1",
+                [&hash],
+                |r| r.get(0),
+            )
+            .ok()?;
+        // Last seen, to the minute (one write a minute at most).
+        let _ = db.execute(
+            "UPDATE sessions SET seen=?1 WHERE id_hash=?2 AND (seen IS NULL OR seen < ?1 - 60000)",
+            rusqlite::params![now, hash],
+        );
+        Some(account)
+    }
+
+    /// This account's sign-ins, newest use first. `id` is a short handle (not the session).
+    pub fn sessions_list(&self, account: &str, current: Option<&str>) -> Vec<SessionInfo> {
+        let cur = current.map(session_hash);
+        let db = self.db();
+        let Ok(mut q) = db.prepare(
+            "SELECT id_hash, COALESCE(device,''), COALESCE(created,0), COALESCE(seen,0) FROM sessions WHERE account=?1 AND expires > ?2 ORDER BY seen DESC",
+        ) else {
+            return vec![];
+        };
+        q.query_map(rusqlite::params![account, now_ms()], |r| {
+            let h: String = r.get(0)?;
+            Ok(SessionInfo {
+                id: h[..12].to_string(),
+                current: cur.as_deref() == Some(h.as_str()),
+                device: r.get(1)?,
+                created: r.get(2)?,
+                seen: r.get(3)?,
+            })
+        })
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    /// Sign out one device (by its short handle), or every other one (`id` = None).
+    pub fn sessions_end(&self, account: &str, id: Option<&str>, keep: &str) -> usize {
+        let keep = session_hash(keep);
+        match id {
+            Some(id) if id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit()) => self
+                .db()
+                .execute(
+                    "DELETE FROM sessions WHERE account=?1 AND substr(id_hash,1,12)=?2 AND id_hash<>?3",
+                    rusqlite::params![account, id, keep],
+                )
+                .unwrap_or(0),
+            Some(_) => 0,
+            None => self
+                .db()
+                .execute(
+                    "DELETE FROM sessions WHERE account=?1 AND id_hash<>?2",
+                    rusqlite::params![account, keep],
+                )
+                .unwrap_or(0),
+        }
+    }
+
+    /// Two-step sign-in is on for this account.
+    pub fn totp_on(&self, id: &str) -> bool {
+        self.db()
+            .query_row("SELECT totp_secret FROM accounts WHERE id=?1", [id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    /// Start turning on two-step sign-in: a new secret for the authenticator app (base32),
+    /// kept aside until a code from it is confirmed.
+    pub fn totp_begin(&self, id: &str) -> Result<String, String> {
+        let mut raw = [0u8; 20];
+        {
+            use argon2::password_hash::rand_core::{OsRng, RngCore};
+            OsRng.fill_bytes(&mut raw);
+        }
+        let secret = base32(&raw);
+        self.db()
+            .execute(
+                "UPDATE accounts SET totp_pending=?2 WHERE id=?1",
+                params![id, secret],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(secret)
+    }
+
+    /// Finish turning it on with the first code the app shows.
+    pub fn totp_confirm(&self, id: &str, code: &str) -> Result<(), String> {
+        let pending: Option<String> = self
+            .db()
+            .query_row("SELECT totp_pending FROM accounts WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .ok()
+            .flatten();
+        let Some(secret) = pending else {
+            return Err("Start again: Turn on two-step sign-in.".into());
+        };
+        let Some(step) = totp_match(&secret, code, now_ms() / 1000) else {
+            return Err("That code doesn't match. Check the phone's clock, and type the 6 digits the app shows now.".into());
+        };
+        self.db()
+            .execute(
+                "UPDATE accounts SET totp_secret=totp_pending, totp_pending=NULL, totp_last=?2 WHERE id=?1",
+                params![id, step],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// A code from the authenticator app, each usable once.
+    pub fn totp_check(&self, id: &str, code: &str) -> bool {
+        let row: Option<(Option<String>, Option<i64>)> = self
+            .db()
+            .query_row(
+                "SELECT totp_secret, totp_last FROM accounts WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        let Some((Some(secret), last)) = row else {
+            return false;
+        };
+        match totp_match(&secret, code, now_ms() / 1000) {
+            Some(step) if Some(step) > last => {
+                let _ = self.db().execute(
+                    "UPDATE accounts SET totp_last=?2 WHERE id=?1",
+                    params![id, step],
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn totp_off(&self, id: &str) {
+        let _ = self.db().execute(
+            "UPDATE accounts SET totp_secret=NULL, totp_pending=NULL, totp_last=NULL WHERE id=?1",
+            [id],
+        );
     }
 
     pub fn session_drop(&self, sid: &str) {
@@ -520,7 +671,7 @@ impl Accounts {
                 let pass = hash_password(new_password)?;
                 self.db()
                     .execute(
-                        "UPDATE accounts SET pass_hash=?2, recovery_hash=NULL WHERE id=?1",
+                        "UPDATE accounts SET pass_hash=?2, recovery_hash=NULL, totp_secret=NULL, totp_pending=NULL WHERE id=?1",
                         rusqlite::params![id, pass],
                     )
                     .map_err(|e| e.to_string())?;
@@ -589,6 +740,118 @@ impl Accounts {
             .unwrap_or_else(|p| p.into_inner())
             .insert(id.to_string(), (host.clone(), vault.clone()));
         Ok((host, vault))
+    }
+}
+
+/// One sign-in as the account owner sees it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionInfo {
+    pub id: String,
+    pub device: String,
+    pub created: i64,
+    pub seen: i64,
+    pub current: bool,
+}
+
+/// RFC 4648 base32, no padding (what authenticator apps read).
+fn base32(bytes: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = String::new();
+    let (mut buf, mut bits) = (0u32, 0);
+    for b in bytes {
+        buf = (buf << 8) | u32::from(*b);
+        bits += 8;
+        while bits >= 5 {
+            out.push(A[((buf >> (bits - 5)) & 31) as usize] as char);
+            bits -= 5;
+        }
+    }
+    if bits > 0 {
+        out.push(A[((buf << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
+fn base32_decode(s: &str) -> Option<Vec<u8>> {
+    let (mut buf, mut bits, mut out) = (0u32, 0, vec![]);
+    for c in s.chars().filter(|c| !c.is_whitespace() && *c != '=') {
+        let v = match c.to_ascii_uppercase() {
+            c @ 'A'..='Z' => c as u32 - 'A' as u32,
+            c @ '2'..='7' => c as u32 - '2' as u32 + 26,
+            _ => return None,
+        };
+        buf = (buf << 5) | v;
+        bits += 5;
+        if bits >= 8 {
+            out.push((buf >> (bits - 8)) as u8);
+            bits -= 8;
+        }
+    }
+    Some(out)
+}
+
+/// RFC 6238: the 6-digit code for one 30-second step (HMAC-SHA1).
+fn totp_code(key: &[u8], step: i64) -> u32 {
+    use hmac::{Hmac, Mac};
+    let mut mac = <Hmac<sha1::Sha1> as Mac>::new_from_slice(key).expect("any key length");
+    mac.update(&step.to_be_bytes());
+    let h = mac.finalize().into_bytes();
+    let o = (h[19] & 0xf) as usize;
+    let n = (u32::from(h[o] & 0x7f) << 24)
+        | (u32::from(h[o + 1]) << 16)
+        | (u32::from(h[o + 2]) << 8)
+        | u32::from(h[o + 3]);
+    n % 1_000_000
+}
+
+/// The step a typed code belongs to, allowing a phone clock 30 s off either way.
+fn totp_match(secret: &str, code: &str, unix: i64) -> Option<i64> {
+    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
+    let typed: u32 = (digits.len() == 6).then(|| digits.parse().ok())??;
+    let key = base32_decode(secret)?;
+    let now = unix / 30;
+    (now - 1..=now + 1).find(|s| totp_code(&key, *s) == typed)
+}
+
+/// "Safari on iPad", "Chrome on Windows", "Kestrel app on Android" — from a User-Agent.
+pub fn device_label(ua: &str) -> String {
+    let has = |s: &str| ua.contains(s);
+    let os = if has("iPad") || (has("Macintosh") && has("Mobile/")) {
+        "iPad"
+    } else if has("iPhone") {
+        "iPhone"
+    } else if has("Android") {
+        "Android"
+    } else if has("Mac OS X") || has("Macintosh") {
+        "Mac"
+    } else if has("Windows") {
+        "Windows"
+    } else if has("CrOS") {
+        "Chromebook"
+    } else if has("Linux") {
+        "Linux"
+    } else {
+        ""
+    };
+    let app = if has("okhttp") || has("Kestrel") {
+        "Kestrel app"
+    } else if has("Edg/") {
+        "Edge"
+    } else if has("Firefox/") || has("FxiOS") {
+        "Firefox"
+    } else if has("CriOS") || has("Chrome/") {
+        "Chrome"
+    } else if has("Safari/") {
+        "Safari"
+    } else if ua.is_empty() {
+        "Unknown device"
+    } else {
+        "App"
+    };
+    if os.is_empty() {
+        app.to_string()
+    } else {
+        format!("{app} on {os}")
     }
 }
 
@@ -752,9 +1015,9 @@ mod tests {
         {
             let a =
                 Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
-            a.session_put("s1", "acct_a", far);
-            a.session_put("s2", "acct_a", far);
-            a.session_put("old", "acct_a", 1);
+            a.session_put("s1", "acct_a", far, "Safari on iPad");
+            a.session_put("s2", "acct_a", far, "Chrome on Mac");
+            a.session_put("old", "acct_a", 1, "");
         }
         let a = Accounts::open(&dir, Arc::new(Gateway::new()), CancellationToken::new()).unwrap();
         assert_eq!(a.session_account("s1").as_deref(), Some("acct_a"));
@@ -764,5 +1027,36 @@ mod tests {
         a.sessions_drop_for("acct_a");
         assert_eq!(a.session_account("s2"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod two_step_tests {
+    use super::*;
+
+    #[test]
+    fn codes_match_the_rfc_and_allow_a_little_clock_drift() {
+        // RFC 6238 test vector (SHA1, 8 digits there: the last 6 here).
+        let key = b"12345678901234567890";
+        assert_eq!(totp_code(key, 59 / 30), 287_082);
+        assert_eq!(totp_code(key, 1_111_111_109 / 30), 81_804);
+        let secret = base32(key);
+        assert_eq!(base32_decode(&secret).unwrap(), key);
+        assert_eq!(totp_match(&secret, "287 082", 59), Some(1));
+        assert_eq!(
+            totp_match(&secret, "287082", 59 + 30),
+            Some(1),
+            "30 s late is fine"
+        );
+        assert_eq!(totp_match(&secret, "287082", 59 + 90), None);
+        assert_eq!(totp_match(&secret, "12345", 59), None);
+    }
+
+    #[test]
+    fn devices_read_plainly() {
+        assert_eq!(device_label("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"), "Safari on iPad");
+        assert_eq!(device_label("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"), "Chrome on Windows");
+        assert_eq!(device_label("okhttp/4.12.0"), "Kestrel app");
+        assert_eq!(device_label(""), "Unknown device");
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KestrelGlyph } from "./KestrelGlyph";
 import { markHealthy } from "../lib/bootGuard";
-import { loadMe, newRecoveryCode, recoverAccount, serverInfo, signIn, type ServerInfo } from "../lib/server";
+import { loadMe, needsCode, newRecoveryCode, recoverAccount, serverInfo, signIn, type ServerInfo } from "../lib/server";
 
 /**
  * Kestrel on a server: sign in (or create your account) before the OS loads. Each account
@@ -34,6 +34,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [pass, setPass] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otp, setOtp] = useState<string | null>(null);
   const userRef = useRef<HTMLInputElement>(null);
   // Once the person picks "Create" or "Sign in", a slow server answer must not flip it back.
   const chose = useRef(fromStart);
@@ -55,11 +56,18 @@ function SignIn({ onDone }: { onDone: () => void }) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    const err = await signIn(user, pass, create).catch(() => "Can't reach this Kestrel server.");
+    const err = await signIn(user, pass, create, otp ?? undefined).catch(() => "Can't reach this Kestrel server.");
     if (err) {
       setBusy(false);
+      // Password right, code next: keep the password and ask for the code (no error on the first ask).
+      if (needsCode) {
+        if (otp !== null) setError(err);
+        setOtp("");
+        return;
+      }
       setError(err);
       setPass("");
+      setOtp(null);
       return;
     }
     // A new account gets its recovery code first: the only way back in without email.
@@ -129,12 +137,34 @@ function SignIn({ onDone }: { onDone: () => void }) {
           spellCheck={false}
         />
         {create && <p className="mt-1.5 text-[11.5px] text-faint">At least 8 characters. Any characters work.</p>}
+        {otp !== null && (
+          <>
+            <label className="k-label mt-3 mb-1.5 block" htmlFor="k-otp">
+              Code from your authenticator app
+            </label>
+            <input
+              id="k-otp"
+              autoFocus
+              className="k-input font-mono tracking-[0.2em]"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="123 456"
+            />
+            <p className="mt-1.5 text-[11.5px] text-faint">Lost the phone? Use Forgot your password with your recovery code.</p>
+          </>
+        )}
         {error && (
           <p role="alert" className="mt-3 text-[12px] text-danger">
             {error}
           </p>
         )}
-        <button type="submit" className="k-btn k-btn-accent mt-5 !h-9 w-full justify-center" disabled={busy || !user.trim() || !pass}>
+        <button
+          type="submit"
+          className="k-btn k-btn-accent mt-5 !h-9 w-full justify-center"
+          disabled={busy || !user.trim() || !pass || (otp !== null && otp.replace(/\D/g, "").length !== 6)}
+        >
           {busy ? "One moment…" : create ? "Create account" : "Sign in"}
         </button>
         {create && info?.site && (
