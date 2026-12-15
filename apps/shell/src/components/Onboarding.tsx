@@ -116,6 +116,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // longer each time, so a new person isn't left to come back and press a button.
   const freeBusy = cut && /free models are busy/i.test(last?.content ?? "");
   const busyTries = mine.filter((m) => m.role === "assistant" && /free models are busy/i.test(m.content ?? "")).length;
+  // The free models were busy before anything got going (live check: "Build it." then only the
+  // red busy note, twice): send the same message again by itself, waiting longer each time.
+  const busyFail = last?.role === "assistant" && last.status === "error" && /free models are busy/i.test(last.error ?? last.content ?? "");
+  const failedAsk = busyFail ? mine.at(-2) : undefined;
+  const busyRetries = useRef(0);
   // Widgets or routines from the plan not built yet: still partway (review 164).
   const gap = planGap(mine);
   // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
@@ -287,6 +292,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               />
             ) : null,
           )}
+          {busyFail && failedAsk?.role === "user" && !streaming && busyRetries.current < MAX_BUSY_TRIES && (
+            <BusyRetry
+              key={`${mine.length}-${busyRetries.current}`}
+              seconds={(RETRY_SECONDS * (busyRetries.current + 1)) / 2}
+              onRetry={() => {
+                busyRetries.current += 1;
+                send(failedAsk.content);
+              }}
+            />
+          )}
           {approvals.map((a) => (
             <ApprovalCard key={a.approvalId} a={a} />
           ))}
@@ -409,6 +424,30 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
 const RETRY_SECONDS = 60;
 const MAX_BUSY_TRIES = 4;
+
+/** The free models were busy: a countdown, then the same message goes again by itself. */
+function BusyRetry({ seconds, onRetry }: { seconds: number; onRetry: () => void }) {
+  const [left, setLeft] = useState(seconds);
+  useEffect(() => {
+    const started = Date.now();
+    const t = window.setInterval(() => {
+      const rest = seconds - Math.floor((Date.now() - started) / 1000);
+      setLeft(rest);
+      if (rest <= 0) {
+        window.clearInterval(t);
+        onRetry();
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+    // Once per failure: the next failure mounts a new countdown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="animate-k-fade text-[12.5px] text-mute" data-testid="onboarding-busy-retry" role="status">
+      Trying again by itself in {left}s.
+    </div>
+  );
+}
 
 /** A setup that isn't finished yet, as progress: how much is built, what's left, and the one
  *  thing that waits on them (a sign-in), never "stopped partway". */

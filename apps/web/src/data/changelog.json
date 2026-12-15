@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No stacked \"Now creating\" lines; no label inside a step"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup summary talks to you, no leftover step line"
    },
    {
