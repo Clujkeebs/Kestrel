@@ -1643,6 +1643,62 @@ fn objects_after(source: &str, word: &str) -> Vec<String> {
     out
 }
 
+/// The source with the total labelled `label` taken out of its `totals` list, or None when
+/// there's no such total. Used when a free model can't get one total right after several tries:
+/// the app is saved without it instead of not at all (live check: "Card Inventory" refused six
+/// times over its Profit total, so neither the app nor its widget was built).
+pub fn without_total(source: &str, label: &str) -> Option<String> {
+    let at = source.find("totals")?;
+    let rest = &source[at + 6..];
+    let open = rest.find('[')?;
+    if !rest[..open]
+        .chars()
+        .all(|c| c.is_whitespace() || matches!(c, '=' | ':' | '{'))
+    {
+        return None;
+    }
+    let base = at + 6 + open + 1;
+    let mut depth = 0i32;
+    let mut start = None;
+    for (i, c) in source[base..].char_indices() {
+        match c {
+            '{' => {
+                if depth == 0 {
+                    start = Some(base + i);
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(st) = start.take() {
+                        let end = base + i + 1;
+                        if quoted_after(&source[st..end], "label").as_deref() == Some(label) {
+                            let after = &source[end..];
+                            let gap = after.len() - after.trim_start().len();
+                            let (cut_from, cut_to) = if after[gap..].starts_with(',') {
+                                let next = &after[gap + 1..];
+                                (st, end + gap + 1 + next.len() - next.trim_start().len())
+                            } else {
+                                // The last total: take the comma before it instead.
+                                let before = source[..st].trim_end();
+                                match before.strip_suffix(',') {
+                                    Some(b) => (b.len(), end),
+                                    None => (st, end),
+                                }
+                            };
+                            return Some(format!("{}{}", &source[..cut_from], &source[cut_to..]));
+                        }
+                    }
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// `where: { status: "Unpaid", paid: false }` as pairs.
 fn where_pairs(obj: &str) -> Vec<(String, Value)> {
     let Some(at) = obj.find("where") else {
@@ -5648,5 +5704,17 @@ mod total_filter_tests {
         assert!(total_filtered_wrongly(owed).is_some());
         let fine = r#"<Tracker totals={[{label:"Spent this month",sum:"amount",where:{date:{inThisMonth:true}}},{label:"Owed",sum:"balanceDue"}]} />"#;
         assert!(total_filtered_wrongly(fine).is_none());
+    }
+
+    #[test]
+    fn a_total_can_be_taken_out_of_the_list() {
+        let src = r#"export default { fields: [{key:"price",label:"Price",type:"money"}], totals: [{label:"Profit", sum:"profit"}, {label:"Sold", count:true}] }"#;
+        use super::without_total;
+        let out = without_total(src, "Profit").unwrap();
+        assert!(!out.contains("Profit"));
+        assert!(out.contains(r#"totals: [{label:"Sold", count:true}]"#));
+        let last = without_total(src, "Sold").unwrap();
+        assert!(last.contains(r#"totals: [{label:"Profit", sum:"profit"}]"#));
+        assert!(without_total(src, "Owed").is_none());
     }
 }

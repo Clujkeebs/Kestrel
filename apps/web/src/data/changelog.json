@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Stop retrying a widget refused four times and build the rest"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "An empty-list line on a widget has no $0.00 beside it"
    },
    {

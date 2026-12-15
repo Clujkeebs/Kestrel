@@ -11346,38 +11346,30 @@ async fn execute(
             }
             // The source as it will be saved: checked raw, escaped quotes hid every field from
             // the checks (review 175: a Bookings app with no date of its own went through).
-            let checked = plain_escapes(s(i, "source"));
-            if let Some(why) = crate::appcalc::total_on_missing_field(&checked)
-                .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(&checked))
-                .or_else(|| crate::appcalc::uncomputable(&checked))
-                .or_else(|| crate::appcalc::compute_reads_itself(&checked))
-                .or_else(|| crate::appcalc::paid_calc_adds_price(&checked))
-                .or_else(|| crate::appcalc::same_date_twice(&checked))
-                .or_else(|| crate::appcalc::sums_a_tick_box(&checked))
-                .or_else(|| crate::appcalc::profit_total_never_filled(&checked))
-                .or_else(|| crate::appcalc::money_in_adds_profit(&checked))
-                .or_else(|| crate::appcalc::balance_formula_problem(&checked))
-                .or_else(|| crate::appcalc::profit_formula_problem(&checked))
-                .or_else(|| crate::appcalc::no_name_field(&checked))
-                .or_else(|| crate::appcalc::two_person_fields(&checked))
-                .or_else(|| crate::appcalc::no_owed_field(&checked))
-                .or_else(|| crate::appcalc::payment_without_day(&checked))
-                .or_else(|| crate::appcalc::paid_total_sums_owed(&checked))
-                .or_else(|| crate::appcalc::period_money_in_total(&checked))
-                .or_else(|| crate::appcalc::no_date_field(&checked))
-                .or_else(|| crate::appcalc::count_as_money(&checked))
-                .or_else(|| crate::appcalc::no_paid_field(&checked))
-                .or_else(|| crate::appcalc::fee_rule_problem(&checked))
-                .or_else(|| crate::appcalc::fixed_amount_by_choice(&checked))
-                .or_else(|| crate::appcalc::owed_total_skips_payments(&checked))
-                .or_else(|| crate::appcalc::owed_calc_skips_payments(&checked))
-                .or_else(|| crate::appcalc::owed_skips_deposit(&checked))
-                .or_else(|| crate::appcalc::no_status_field(&checked))
-                .or_else(|| crate::appcalc::total_filtered_wrongly(&checked))
-                .or_else(|| crate::appcalc::owed_zero_when_unpaid(&checked))
-                .or_else(|| crate::appcalc::money_in_total_sums_price(&checked))
-                .or_else(|| crate::appcalc::money_in_total_misses_payments(&checked))
-            {
+            let mut checked = plain_escapes(s(i, "source"));
+            // After several refusals over its totals, save the app without the total it can't
+            // get right, rather than nothing at all.
+            let mut dropped: Vec<(String, String)> = Vec::new();
+            let why = loop {
+                let why = app_source_problem(&checked);
+                let label = why.as_deref().and_then(total_named);
+                match label {
+                    Some(label)
+                        if i.get("__drop_bad_totals").and_then(Value::as_bool) == Some(true)
+                            && dropped.len() < 4 =>
+                    {
+                        match crate::appcalc::without_total(&checked, &label) {
+                            Some(rest) => {
+                                dropped.push((label, why.unwrap_or_default()));
+                                checked = rest;
+                            }
+                            None => break why,
+                        }
+                    }
+                    _ => break why,
+                }
+            };
+            if let Some(why) = why {
                 return Err(why);
             }
             // What the app's totals said before, so a rebuild meant to fix a number can't be
@@ -11394,13 +11386,19 @@ async fn execute(
                     s(i, "name"),
                     s(i, "title"),
                     s(i, "blurb"),
-                    &plain_escapes(s(i, "source")),
+                    &checked,
                     &format!("agent: {}", s(i, "title")),
                 )
                 .map_err(|e| e.to_string())?;
             let mut out = format!("App {} (v{}) is ready and open in its own window. They can undo the last change or remove it in My Apps.", saved.title, saved.version);
             if let Some(line) = totals_change(before.as_deref(), totals(&store).as_deref()) {
                 out.push_str(&line);
+            }
+            for (label, why) in &dropped {
+                out.push_str(&format!(
+                    "\nSaved without its \"{label}\" total, which kept being refused ({}). Build everything else now; then in your report say in one plain line that \"{label}\" isn't on the app yet.",
+                    why.trim_start_matches("Not saved: ").chars().take(160).collect::<String>()
+                ));
             }
             Ok(out)
         }
@@ -12663,6 +12661,49 @@ pub(crate) fn ungrounded_memory(content: &str, heard: &str) -> bool {
     }
     let missing = words.iter().filter(|w| !heard.contains(&stem(w))).count();
     missing >= 3 && missing * 2 >= words.len()
+}
+
+/// What's wrong with an app's source, as the first of Kestrel's checks to refuse it says, or None.
+fn app_source_problem(checked: &str) -> Option<String> {
+    crate::appcalc::total_on_missing_field(checked)
+        .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(checked))
+        .or_else(|| crate::appcalc::uncomputable(checked))
+        .or_else(|| crate::appcalc::compute_reads_itself(checked))
+        .or_else(|| crate::appcalc::paid_calc_adds_price(checked))
+        .or_else(|| crate::appcalc::same_date_twice(checked))
+        .or_else(|| crate::appcalc::sums_a_tick_box(checked))
+        .or_else(|| crate::appcalc::profit_total_never_filled(checked))
+        .or_else(|| crate::appcalc::money_in_adds_profit(checked))
+        .or_else(|| crate::appcalc::balance_formula_problem(checked))
+        .or_else(|| crate::appcalc::profit_formula_problem(checked))
+        .or_else(|| crate::appcalc::no_name_field(checked))
+        .or_else(|| crate::appcalc::two_person_fields(checked))
+        .or_else(|| crate::appcalc::no_owed_field(checked))
+        .or_else(|| crate::appcalc::payment_without_day(checked))
+        .or_else(|| crate::appcalc::paid_total_sums_owed(checked))
+        .or_else(|| crate::appcalc::period_money_in_total(checked))
+        .or_else(|| crate::appcalc::no_date_field(checked))
+        .or_else(|| crate::appcalc::count_as_money(checked))
+        .or_else(|| crate::appcalc::no_paid_field(checked))
+        .or_else(|| crate::appcalc::fee_rule_problem(checked))
+        .or_else(|| crate::appcalc::fixed_amount_by_choice(checked))
+        .or_else(|| crate::appcalc::owed_total_skips_payments(checked))
+        .or_else(|| crate::appcalc::owed_calc_skips_payments(checked))
+        .or_else(|| crate::appcalc::owed_skips_deposit(checked))
+        .or_else(|| crate::appcalc::no_status_field(checked))
+        .or_else(|| crate::appcalc::total_filtered_wrongly(checked))
+        .or_else(|| crate::appcalc::owed_zero_when_unpaid(checked))
+        .or_else(|| crate::appcalc::money_in_total_sums_price(checked))
+        .or_else(|| crate::appcalc::money_in_total_misses_payments(checked))
+}
+
+/// The total a refusal is about (`the "Profit" total ...`), if it's about one.
+fn total_named(why: &str) -> Option<String> {
+    let rest = &why[why.find("the \"")? + 5..];
+    let end = rest.find('"')?;
+    rest[end..]
+        .starts_with("\" total")
+        .then(|| rest[..end].to_string())
 }
 
 async fn handle_call(
@@ -14641,7 +14682,15 @@ pub async fn run(
                 continue;
             }
             let mut pinned;
-            let call = if matches!(call.name.as_str(), "add_to_app" | "update_app_item")
+            let call = if call.name == "create_app" {
+                // Only Kestrel sets this, after a few refusals of the same app.
+                pinned = call.clone();
+                let tries = refused.get(s(&call.input, "name")).copied().unwrap_or(0);
+                if let Some(o) = pinned.input.as_object_mut() {
+                    o.insert("__drop_bad_totals".into(), Value::Bool(tries >= 3));
+                }
+                &pinned
+            } else if matches!(call.name.as_str(), "add_to_app" | "update_app_item")
                 && !latest_ask.is_empty()
             {
                 pinned = call.clone();
@@ -14666,8 +14715,11 @@ pub async fn run(
             }
             // Which of Kestrel's own checks refused a build (its fixed opening words only, never
             // what they typed): 25 refusals in a row were invisible in the logs (review 176).
-            let why: String = if err && matches!(call.name.as_str(), "create_widget" | "create_app")
-            {
+            let why: String = if err
+                && matches!(
+                    call.name.as_str(),
+                    "create_widget" | "create_app" | "schedule_routine"
+                ) {
                 out.chars().take(70).collect()
             } else {
                 String::new()
@@ -17521,6 +17573,25 @@ fn promises_action(t: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_refusal_names_the_total_it_is_about() {
+        assert_eq!(
+            total_named(
+                "Not saved: the \"Profit\" total adds up \"profit\", but the app has no such field"
+            )
+            .as_deref(),
+            Some("Profit")
+        );
+        assert_eq!(
+            total_named("Not saved: the \"Owed\" field reads itself"),
+            None
+        );
+        assert_eq!(
+            total_named("Not built: they only want their real apps"),
+            None
+        );
+    }
 
     #[test]
     fn a_widget_refused_again_and_again_is_set_aside() {
