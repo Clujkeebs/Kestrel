@@ -81,7 +81,12 @@ export function withoutDoneNote(text: string): string {
 /** "a green accent (#008000)" → "a green accent": a color code in brackets says nothing
  * to someone setting up (live check), so the setup screen leaves it out. */
 export function withoutColorCodes(text: string): string {
-  return text.replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "");
+  return (
+    text
+      .replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "")
+      // A bare one too: "green accent #008000" (live check).
+      .replace(/[ \t]+#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi, "")
+  );
 }
 
 /** A plan written twice in one reply, each ending "Build it?" (live check), shows once: the
@@ -100,8 +105,15 @@ export function lastPlanOnly(text: string): string {
 /** The setup screen's plan text: no color codes, and no "already set" on a step, since
  * nothing is built until they press Build it (live check: "green accent, already set"). */
 export function planForDisplay(text: string): string {
-  return withoutColorCodes(lastPlanOnly(text)).replace(
-    /[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi,
-    "",
+  return (
+    withoutColorCodes(lastPlanOnly(text))
+      .replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "")
+      // Words from inside Kestrel, not theirs (live check: "Realm — Card Seller", "profit (compute)",
+      // "9:00 AM (desktop)"): the app calls a realm a space.
+      .replace(/\bRealms\b/g, "Spaces")
+      .replace(/\bRealm\b/g, "Space")
+      .replace(/\brealms\b/g, "spaces")
+      .replace(/\brealm\b/g, "space")
+      .replace(/[ \t]*\((?:compute|computed|desktop|kestrel font)\)/gi, "")
   );
 }

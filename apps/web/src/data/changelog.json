@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A setup plan written twice in one reply shows once"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Free models down (503) reads as busy and retries, not a raw error"
    },
    {

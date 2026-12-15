@@ -41,3 +41,20 @@ describe('a plan written twice shows once (live check: two lists, two "Build it?
     expect(planForDisplay(once)).toBe(once);
   });
 });
+
+describe("the plan speaks their words (live check: Realm, #008000, (compute))", () => {
+  it("drops a bare color code and Kestrel's own words", async () => {
+    const { planForDisplay } = await import("../lib/plainText");
+    const out = planForDisplay(
+      '1. Realm — "Card Seller" (dark look, green accent #008000)\n2. Apps — Cost, profit (compute)\n3. Routines — Mon at 9:00 AM (desktop)',
+    );
+    expect(out).toContain('Space — "Card Seller" (dark look, green accent)');
+    expect(out).toContain("Cost, profit\n");
+    expect(out).toContain("9:00 AM");
+    expect(out).not.toMatch(/#008000|Realm|\(compute\)|\(desktop\)/);
+  });
+  it("leaves a word with # alone", async () => {
+    const { planForDisplay } = await import("../lib/plainText");
+    expect(planForDisplay("Order #1234 ships")).toBe("Order #1234 ships");
+  });
+});
