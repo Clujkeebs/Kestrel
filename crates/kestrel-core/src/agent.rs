@@ -5324,6 +5324,9 @@ mod period_tests {
         assert_eq!(widget_redoes_app_math(&store, good), None);
         let num_date = r#"const rows = useAppData("Bookings", "bookings", []); const v = Number(r.depositOn) - (Number(r.deposit) || 0);"#;
         assert!(widget_redoes_app_math(&store, num_date).is_some());
+        // Sorting by a day function's number is not a sum with a date (live check).
+        let sorted = r#"const rows = useAppData("Bookings", "bookings", []); const soon = rows.filter((r) => dueWithin(r.depositOn, 14)).sort((a, b) => daysUntil(a.depositOn) - daysUntil(b.depositOn)); const by = [...rows].sort((a, b) => new Date(a.depositOn) - new Date(b.depositOn));"#;
+        assert_eq!(widget_redoes_app_math(&store, sorted), None);
         let weekly = ToolCall {
             id: "c1".into(),
             name: "schedule_routine".into(),
@@ -5550,7 +5553,32 @@ fn widget_redoes_app_math(store: &crate::realms::RealmStore, source: &str) -> Op
                 format!(".{key})+"),
                 format!("Number(r.{key})"),
             ];
-            if hits.iter().any(|h| code.contains(h.as_str())) {
+            // `daysUntil(a.shipBy)-daysUntil(b.shipBy)` sorts by day, and `new Date(a.x)-new
+            // Date(b.x)` too: a day function's number, not the date (live check: the To ship
+            // widget refused five times for sorting by ship-by date).
+            let wrapped = |at: usize| {
+                let before = &code[..at];
+                let open = before.rfind('(').map(|i| &before[..i]).unwrap_or("");
+                let call: String = open
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                let call = call.rsplit('.').next().unwrap_or("");
+                // Whitespace is gone, so `new Date(` reads `newDate(`.
+                (matches!(call, "daysUntil" | "parse" | "getTime" | "paidDay")
+                    || call.ends_with("Date"))
+                    && !before[before.rfind('(').unwrap_or(0)..].contains(')')
+            };
+            let real = hits.iter().any(|h| {
+                code.match_indices(h.as_str()).any(|(at, _)| {
+                    !(h.contains(')') && !h.starts_with('-') && !h.starts_with('*') && wrapped(at))
+                })
+            });
+            if real {
                 return Some(format!(
                     "Not saved: the widget does sums with \"{key}\", which is a date. Use the kit's day tests for dates — dueWithin(r.{key}, 14), daysUntil(r.{key}) — and add up only money fields."
                 ));

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No false \"isn't built yet\" in the setup summary"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No setting names or \"them\" in setup text"
    },
    {
