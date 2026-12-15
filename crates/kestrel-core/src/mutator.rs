@@ -132,8 +132,25 @@ pub fn check_syntax(source: &str) -> Result<(), RealmError> {
     let line = source[..at].matches('\n').count() + 1;
     let text = source.lines().nth(line - 1).unwrap_or("").trim();
     let text: String = text.chars().take(80).collect();
+    // The line before too: the mistake is often there (live check: three tries at line 17
+    // `<ItemRow …` when the open bracket on line 16 was the problem).
+    let before = match line {
+        1 => String::new(),
+        n => {
+            let prev = source.lines().nth(n - 2).unwrap_or("").trim();
+            if prev.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", after line {}: `{}`",
+                    n - 1,
+                    prev.chars().take(80).collect::<String>()
+                )
+            }
+        }
+    };
     Err(RealmError::Invalid(format!(
-        "This code won't run: {} (line {line}: `{text}`). Fix it and try again.",
+        "This code won't run: {} (line {line}: `{text}`{before}). Check that every ( {{ [ opened on those lines is closed, and that a list is {{rows.map((r) => (<ItemRow … />))}}. Fix it and try again.",
         e.message
     )))
 }
@@ -884,6 +901,7 @@ mod tests {
         let dup = "import { useState } from \"react\";\nexport default function A() {\n  const [name, setName] = useState(\"\");\n  const setName = 1;\n  return <p>{name}</p>;\n}\n";
         let e = check_syntax(dup).unwrap_err().to_string();
         assert!(e.contains("setName") && e.contains("line 4"), "{e}");
+        assert!(e.contains("after line 3: `const [name, setName]"), "{e}");
         let broken = "export default function A() {\n  return <div>;\n}\n";
         assert!(check_syntax(broken)
             .unwrap_err()

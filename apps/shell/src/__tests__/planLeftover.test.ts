@@ -105,6 +105,7 @@ describe("finished setup summary", () => {
   });
   it("says you can finish sign-in", () => {
     expect(planForDisplay("They can finish sign-in later.")).toContain("You can finish sign-in");
+    expect(planForDisplay("After signing in they'll turn on eBay actions.")).toContain("you'll turn on");
   });
   it("drops a setting name after a dash", () => {
     expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");

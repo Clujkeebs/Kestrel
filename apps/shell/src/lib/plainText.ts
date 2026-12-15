@@ -206,6 +206,11 @@ export function planForDisplay(text: string): string {
       .replace(/[ \t]*[\u2014\u2013][ \t]*palette \w+[^\n.;]*/gi, "")
       // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
       .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
+      // "after signing in they'll turn on eBay actions" (live check): the owner.
+      .replace(
+        /\b([Tt])hey'll (turn on|finish|connect|sign in|add|see|choose)\b/g,
+        (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou'll ${v}`,
+      )
       // "prompts them to review", "reminds them to ship": the owner.
       .replace(/\b(prompts|reminds|asks|tells|pings|nudges) them to\b/g, "$1 you to")
       // Only verbs that mean the owner, not their buyers ("when they pay" stays).

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A refused rebuild never reads as \"app not built\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Sorting by a day isn't a sum with a date"
    },
    {
