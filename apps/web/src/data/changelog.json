@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "App names with spaces save; summary speaks to you"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup summary lists what was built once"
    },
    {

@@ -39,6 +39,16 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     expect(p.left).toEqual(["Connect Zapier for eBay orders"]);
     expect(p.signIn).toEqual({ name: "Zapier", url: zapier });
   });
+  it("reads a step by its name, not by an app mentioned in its description", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content:
+        "1. **TCG Shop space** — holds the app, widget and routine\n2. **Card Inventory app** — fields for name and status\n3. **To-ship widget** — count of Sold cards\n4. **Ship-day routine** — reads the Inventory app\n\nBuild it?",
+    };
+    const p = setupProgress([plan, did(["create_realm", "create_app", "create_widget", "schedule_routine"])]);
+    expect(p).toMatchObject({ total: 4, done: 4, left: [] });
+  });
   it("lists every step not built yet, in plan order", async () => {
     const { setupProgress } = await import("../lib/planGap");
     const p = setupProgress([plan4, did(["create_app"])]);

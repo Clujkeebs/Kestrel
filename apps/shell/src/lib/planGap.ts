@@ -62,6 +62,14 @@ function stepText(line: string): string {
     .trim();
 }
 
+/** What builds a plan line, read from its name first ("Card Inventory app — …"), then the whole
+ * line: "TCG space — holds the app and routine" is the space step, not a second app (live
+ * check: "5 of 6 done" with everything built, the app step left unchecked). */
+function kindOf(line: string): string | undefined {
+  const name = stepText(line).split(/\s[\u2014\u2013-]\s|:/)[0] ?? "";
+  return (KINDS.find(([re]) => re.test(name)) ?? KINDS.find(([re]) => re.test(line)))?.[1];
+}
+
 /** One step's identity: what builds it and the name before its description. */
 function stepKey(kind: string, text: string): string {
   return `${kind}:${(text.split(/[:\u2014(]/)[0] ?? text).trim().toLowerCase()}`;
@@ -120,14 +128,14 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   const seen = new Set<string>();
   const ready = new Set<string>();
   for (const line of plan) {
-    const kind = KINDS.find(([re]) => re.test(line))?.[1];
+    const kind = kindOf(line);
     // Only when a step of that kind really ran: a plan can say "Dark look — already set"
     // while the screen is still orange (live check).
     if (kind && (built.get(kind) ?? 0) > 0 && /\balready (?:applied|set|done|built|in place)\b/i.test(line))
       ready.add(stepKey(kind, stepText(line)));
   }
   for (const line of plan) {
-    const kind = KINDS.find(([re]) => re.test(line))?.[1];
+    const kind = kindOf(line);
     if (!kind) continue;
     // "Appearance — keep current look" asks for nothing to be built (review 176: it sat in
     // "still to do" for good).

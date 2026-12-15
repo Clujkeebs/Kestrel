@@ -330,6 +330,19 @@ impl Appearance {
     /// Merge a JSON patch (camelCase, any subset of fields) onto this look.
     /// `palette: "<preset>"` also loads that preset's colors (unless the patch sets colors too).
     pub fn patched(&self, patch: &Value) -> Result<Appearance, String> {
+        let mut patch = patch.clone();
+        // "dark" / "light" are what people ask for; they mean the default dark and light looks
+        // (live check: "Unknown palette \"dark\"" on most setups before a retry).
+        if let Some(p) = patch.get_mut("palette") {
+            let alias = match p.as_str().map(|s| s.trim().to_ascii_lowercase()) {
+                Some(s) if s == "dark" => Some("obsidian"),
+                Some(s) if s == "light" => Some("paper"),
+                _ => None,
+            };
+            if let Some(a) = alias {
+                *p = Value::String(a.into());
+            }
+        }
         let obj = patch
             .as_object()
             .ok_or("The change must be an object of appearance fields.")?;
@@ -485,6 +498,15 @@ mod tests {
             .unwrap_err()
             .contains("hard to read"));
         assert!(a.patched(&json!({ "accent": "red" })).is_err());
+        // "dark" and "light" are the plain names for the default looks, not unknown palettes.
+        assert_eq!(
+            a.patched(&json!({ "palette": "Dark" })).unwrap().palette,
+            "obsidian"
+        );
+        assert_eq!(
+            a.patched(&json!({ "palette": "light" })).unwrap().palette,
+            "paper"
+        );
         assert!(a
             .patched(&json!({ "colors": { "surface": "#ffffff", "ink": "#000000" } }))
             .unwrap_err()
