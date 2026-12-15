@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Agents",
+    "text": "An undo the agent chose itself doesn't stop it rebuilding"
+   },
+   {
+    "kind": "fix",
+    "area": "Agents",
     "text": "A cut-off reply states its reason as a plain sentence"
    },
    {
