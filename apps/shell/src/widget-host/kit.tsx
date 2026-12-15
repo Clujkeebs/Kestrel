@@ -685,6 +685,10 @@ export function Figure({
         : tone === "accent"
           ? "text-accent"
           : "text-ink";
+  // "No cards to ship" over a big 0 says the same thing twice (live check): the line alone.
+  if (zeroBesideEmpty(label, value)) {
+    return <div className="mb-2 text-[13px] text-mute">{label}</div>;
+  }
   return (
     <div className="mb-2">
       {!repeatsTitle && <div className="k-label">{label}</div>}

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "An empty To ship widget says \"Nothing to ship\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Say \"free models are busy\" once, on the setup card"
    },
    {
