@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Drop \"Now the X —:\" leftovers above the summary"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Optional plan steps don't hold setup open"
    },
    {

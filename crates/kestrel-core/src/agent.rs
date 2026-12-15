@@ -5044,7 +5044,32 @@ fn widget_shape_problems(source: &str) -> Option<String> {
 }
 
 fn nested_cards(source: &str) -> Option<String> {
-    (source.matches("<WidgetCard").count() > 1).then(|| {
+    // A card opened while another is still open. Two cards in separate returns (the empty
+    // state `if (!rows.length) return <WidgetCard>…`, then the list) are fine (live check: 12
+    // refusals in a row for a widget that was never nested).
+    let mut depth = 0usize;
+    let mut nested = false;
+    let mut rest = source;
+    while let Some(i) = rest.find("WidgetCard") {
+        let before = &rest[..i];
+        let after = &rest[i + "WidgetCard".len()..];
+        let next = after.chars().next();
+        if before.ends_with("</") {
+            depth = depth.saturating_sub(1);
+        } else if before.ends_with('<')
+            && matches!(next, Some(c) if c.is_whitespace() || c == '>' || c == '/')
+        {
+            let tag_end = after.find('>').unwrap_or(after.len());
+            if !after[..tag_end].trim_end().ends_with('/') {
+                if depth > 0 {
+                    nested = true;
+                }
+                depth += 1;
+            }
+        }
+        rest = after;
+    }
+    nested.then(|| {
         "Not saved: the widget has a WidgetCard inside another, which shows as a box in a box with its title twice. Use one WidgetCard with one WidgetTitle, at most one Figure for the main number, then FigureRow or ItemRow lines.".to_string()
     })
 }
@@ -5172,6 +5197,16 @@ mod period_tests {
         )
         .is_some());
         assert!(nested_cards(r#"<WidgetCard><WidgetTitle>Owed</WidgetTitle><Figure label="Owed now" value={0} /></WidgetCard>"#).is_none());
+        // An empty-state return and the main return each have their own card: not nested.
+        assert!(nested_cards(
+            r#"if (!rows.length) return <WidgetCard><WidgetTitle>To ship</WidgetTitle><p>No cards to ship</p></WidgetCard>;
+  return <WidgetCard><WidgetTitle>To ship</WidgetTitle><Figure label="To ship" value={rows.length} count /></WidgetCard>;"#
+        )
+        .is_none());
+        assert!(nested_cards(
+            r#"<WidgetCard className="p-2"><div><WidgetCard className="x">y</WidgetCard></div></WidgetCard>"#
+        )
+        .is_some());
         // Review 176.
         assert!(widget_shape_problems(
             r#"<WidgetCard><WidgetTitle>{realm.name}</WidgetTitle></WidgetCard>"#
