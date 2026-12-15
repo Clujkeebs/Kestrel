@@ -5,7 +5,7 @@
  */
 import { APPS } from "../apps/registry";
 import type { AppId } from "../apps/types";
-import { appAllowed } from "./server";
+import { appAllowed, endSessions } from "./server";
 import { useChat } from "../stores/chatStore";
 import { useGhostTabs } from "../stores/ghostTabStore";
 import { useRealms } from "../stores/realmStore";
@@ -84,6 +84,32 @@ export async function triggerKillSwitch() {
     title: "Stopped everything",
     body: `${streams} ${streams === 1 ? "reply" : "replies"} stopped · ${tabs} background ${tabs === 1 ? "tab" : "tabs"} closed`,
   });
+}
+
+/**
+ * Lock down: for "I think someone got in". Stops every agent reply and background tab
+ * (same path as the Kill Switch), then signs out every other device on this account.
+ * This device stays signed in so they can change the password next.
+ */
+export async function lockDown(): Promise<{ stopped: number; signedOut: number | null }> {
+  useShell.getState().registerHalt();
+  const tabs = useGhostTabs.getState().terminateAll();
+  const streams = await useChat.getState().cancelAll();
+  let signedOut: number | null = null;
+  try {
+    signedOut = await endSessions();
+  } catch {
+    signedOut = null;
+  }
+  useShell.getState().toast({
+    tone: "danger",
+    title: "Locked down",
+    body:
+      signedOut === null
+        ? "Everything stopped. Other devices couldn't be signed out — try again from Signed-in devices."
+        : `Everything stopped · ${signedOut} other ${signedOut === 1 ? "device" : "devices"} signed out. Change your password next.`,
+  });
+  return { stopped: streams + tabs, signedOut };
 }
 
 export function resetDesktop() {

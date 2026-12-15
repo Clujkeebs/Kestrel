@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Drop a dash left before \"already set\" in the plan"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Plan never calls a step done before Build it"
    },
    {

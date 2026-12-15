@@ -27,7 +27,7 @@ import { disablePush, enablePush, pushState, testPush, type PushState } from "..
 import { billing, type BillingInfo } from "../lib/billing";
 import { restartOnboarding } from "../components/Onboarding";
 import { claudeHistory, connector, wallet, type ClaudeImportSummary } from "../lib/host";
-import { openApp } from "../lib/actions";
+import { lockDown, openApp } from "../lib/actions";
 import { CircleAlert, CircleCheck } from "lucide-react";
 
 /** Kestrel inside Claude: a private connector address for claude.ai and Claude Code. */
@@ -902,6 +902,46 @@ function Devices() {
       {others.length > 1 && (
         <button className="k-btn mt-2 !text-danger" onClick={() => void endSessions().then(load)}>
           Sign out all other devices
+        </button>
+      )}
+      <LockDown onDone={load} />
+    </div>
+  );
+}
+
+/** One press for "I think someone got in": stop every agent, sign out every other device. */
+function LockDown({ onDone }: { onDone: () => void }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-4 border-t border-line pt-3" data-testid="lock-down">
+      <div className="text-[13px] font-medium text-ink">Think someone got in?</div>
+      <p className="mt-1 text-[12px] text-mute">
+        Lock down stops every agent and background tab, and signs out every device except this one.
+      </p>
+      {sure ? (
+        <div className="mt-2 flex gap-2">
+          <button
+            className="k-btn !text-danger"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void lockDown().finally(() => {
+                setBusy(false);
+                setSure(false);
+                onDone();
+              });
+            }}
+          >
+            {busy ? "Locking down…" : "Yes, lock down"}
+          </button>
+          <button className="k-btn" disabled={busy} onClick={() => setSure(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button className="k-btn mt-2 !text-danger" onClick={() => setSure(true)}>
+          Lock down
         </button>
       )}
     </div>
