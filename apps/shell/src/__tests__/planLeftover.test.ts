@@ -56,4 +56,13 @@ describe("finished setup summary", () => {
     expect(out).toContain("if you take payments");
     expect(out).toContain("when they pay");
   });
+
+  it("drops an idle 'what else' question after everything was built", async () => {
+    const { withoutIdleAsk } = await import("../lib/plainText");
+    const done = "Here's what's set up:\n\n- **App**: Card Inventory\n\nWhat else from the plan would you like built next?";
+    expect(planForDisplay(done)).not.toContain("What else");
+    expect(withoutIdleAsk(done)).not.toMatch(/\?/);
+    const plan = "Here's the plan:\n\n1. App\n\nWhat else would you like me to add?";
+    expect(withoutIdleAsk(plan)).toContain("What else");
+  });
 });

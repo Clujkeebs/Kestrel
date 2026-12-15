@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup card reads steps by name; dark/light looks"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "App names with spaces save; summary speaks to you"
    },
    {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { planGap, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
-import { planForDisplay, withoutCutNote, withoutDoneNote } from "../lib/plainText";
+import { planForDisplay, withoutCutNote, withoutDoneNote, withoutIdleAsk } from "../lib/plainText";
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
 import { fileToBase64, files, hasHost, inServer, onboarding } from "../lib/host";
 import { serverMe } from "../lib/server";
@@ -99,7 +99,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const asking =
     last?.role === "assistant" &&
     /\?/.test(
-      withoutDoneNote(last.content ?? "")
+      withoutIdleAsk(withoutDoneNote(last.content ?? ""))
         .trim()
         .split(/\n\s*\n/)
         .at(-1)

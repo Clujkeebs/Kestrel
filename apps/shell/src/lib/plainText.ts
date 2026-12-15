@@ -124,9 +124,22 @@ function withoutSecondRecap(text: string): string {
   return before + (text.slice(head.index + head[0].length).trim() ? "\n\n" + text.slice(head.index + head[0].length).trimStart() : "");
 }
 
+const DONE_RECAP = /\b(?:all set|all built|all done|setup complete|build complete|here'?s what(?:'s| i| is| was) (?:built|set up))\b/i;
+
+/** "What else from the plan would you like built next?" after a recap of everything built: an
+ * idle question that also kept the setup from counting as finished (live check). Dropped. */
+export function withoutIdleAsk(text: string): string {
+  const m =
+    /\n+[ \t]*\**(?:what else(?: from the plan)? (?:would you like|do you want|should i)(?: me)?(?: to)? (?:build|built|add|set up|make)(?: next)?|anything else(?: you'd like| to build)?(?: next)?)\??\**[ \t]*$/i.exec(
+      text.trimEnd(),
+    );
+  if (!m || !DONE_RECAP.test(text.slice(0, m.index))) return text;
+  return text.trimEnd().slice(0, m.index);
+}
+
 export function planForDisplay(text: string): string {
   return (
-    withoutColorCodes(withoutSecondRecap(lastPlanOnly(text)))
+    withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text))))
       .replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "")
       // Words from inside Kestrel, not theirs (live check: "Realm — Card Seller", "profit (compute)",
       // "9:00 AM (desktop)"): the app calls a realm a space.
