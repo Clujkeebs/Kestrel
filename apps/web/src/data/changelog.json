@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "\"To ship\" numbers on widgets are counts, not money"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A widget with only its title says \"Nothing here yet\""
    },
    {

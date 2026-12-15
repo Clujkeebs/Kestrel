@@ -344,11 +344,14 @@ impl Gateway {
         }
         let body = resp.text().await.unwrap_or_default();
         let message = redact(&provider_message(&body), cred);
-        let keyless = matches!(cred, Credential::ApiKey(k) if k.is_empty());
+        let keyless =
+            provider == Provider::Kilo && matches!(cred, Credential::ApiKey(k) if k.is_empty());
         Err(match status {
             401 | 403 => GatewayError::Auth { provider, status },
             // Everyone without a key shares Kilo's free allowance: say how to get your own.
-            429 if keyless => GatewayError::FreeBusy(
+            // A 503 there is the same crowding (live check: "Kilo Gateway returned 503" ended
+            // setup instead of the busy note that retries on its own).
+            429 | 502 | 503 | 504 if keyless => GatewayError::FreeBusy(
                 "Kilo's free models are busy right now (that allowance is shared by everyone without a key). Get your own free key at kilo.ai — it takes a minute — and paste it in Settings → AI models → Free models (Kilo). Or try again in a few minutes.".into(),
             ),
             429 => GatewayError::RateLimited {
@@ -1157,6 +1160,16 @@ mod tests {
         let models = srv.await.unwrap();
         assert_eq!(models[0], "kilo-auto/free");
         assert_eq!(&models[1..], &Provider::KILO_FREE_FALLBACKS[..2]);
+    }
+
+    #[tokio::test]
+    async fn every_free_model_unavailable_reads_as_busy_not_a_raw_503() {
+        let n = 1 + Provider::KILO_FREE_FALLBACKS.len();
+        let (base, _srv) = serve_seq(vec![(503, "{}"); n * 3]).await;
+        let (res, _) = collect(&gw(&base), &req(Provider::Kilo, "kilo-auto/free"), &anon()).await;
+        let e = res.unwrap_err();
+        assert!(matches!(e, GatewayError::FreeBusy(_)), "{e}");
+        assert!(e.to_string().contains("free models are busy"));
     }
 
     #[tokio::test]
