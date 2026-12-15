@@ -193,6 +193,13 @@ impl Accounts {
         ] {
             let _ = db.execute(sql, []);
         }
+        // Passkeys: the public key only (the private half never leaves the person's device).
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS passkeys (
+                id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, alg INTEGER NOT NULL,
+                spki BLOB NOT NULL, count INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, used INTEGER);",
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self {
             identity: master_identity(dir)?,
             dir: dir.to_path_buf(),
@@ -393,6 +400,83 @@ impl Accounts {
         );
     }
 
+    /// Keep a checked passkey. At most 20 per account.
+    pub fn passkey_add(&self, key: &crate::passkey::NewKey, name: &str) -> Result<(), String> {
+        let db = self.db();
+        let n: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM passkeys WHERE account=?1",
+                [&key.account],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if n >= 20 {
+            return Err("That's 20 passkeys already. Remove one you don't use first.".into());
+        }
+        let name: String = name.trim().chars().take(60).collect();
+        let name = if name.is_empty() {
+            "Passkey".to_string()
+        } else {
+            name
+        };
+        db.execute(
+            "INSERT INTO passkeys (id, account, name, alg, spki, count, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![key.id, key.account, name, key.alg, key.spki, key.count as i64, now_ms()],
+        )
+        .map_err(|_| "That passkey is already saved.".to_string())?;
+        Ok(())
+    }
+
+    /// (account, alg, spki, counter) for a passkey id.
+    pub fn passkey_get(&self, id: &str) -> Option<(String, i64, Vec<u8>, u32)> {
+        self.db()
+            .query_row(
+                "SELECT account, alg, spki, count FROM passkeys WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? as u32)),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn passkey_used(&self, id: &str, count: u32) {
+        let _ = self.db().execute(
+            "UPDATE passkeys SET count=?2, used=?3 WHERE id=?1",
+            rusqlite::params![id, count as i64, now_ms()],
+        );
+    }
+
+    /// This account's passkeys: id, name, created, last used.
+    pub fn passkeys(&self, account: &str) -> Vec<serde_json::Value> {
+        let db = self.db();
+        let Ok(mut st) = db.prepare(
+            "SELECT id, name, created, used FROM passkeys WHERE account=?1 ORDER BY created",
+        ) else {
+            return vec![];
+        };
+        st.query_map([account], |r| {
+            Ok(serde_json::json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "created": r.get::<_, i64>(2)?,
+                "used": r.get::<_, Option<i64>>(3)?,
+            }))
+        })
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    pub fn passkey_remove(&self, account: &str, id: &str) -> bool {
+        self.db()
+            .execute(
+                "DELETE FROM passkeys WHERE id=?1 AND account=?2",
+                [id, account],
+            )
+            .map(|n| n > 0)
+            .unwrap_or(false)
+    }
+
     pub fn session_drop(&self, sid: &str) {
         let _ = self.db().execute(
             "DELETE FROM sessions WHERE id_hash = ?1",
@@ -539,6 +623,9 @@ impl Accounts {
         self.db()
             .execute("DELETE FROM accounts WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
+        let _ = self
+            .db()
+            .execute("DELETE FROM passkeys WHERE account=?1", [id]);
         let _ = std::fs::remove_dir_all(self.dir.join("users").join(id));
         Ok(())
     }
@@ -567,6 +654,9 @@ impl Accounts {
         self.db()
             .execute("DELETE FROM accounts WHERE id=?1", [&id])
             .ok()?;
+        let _ = self
+            .db()
+            .execute("DELETE FROM passkeys WHERE account=?1", [&id]);
         let from = self.dir.join("users").join(&id);
         let to = dest.join(&id);
         let _ = std::fs::create_dir_all(dest);

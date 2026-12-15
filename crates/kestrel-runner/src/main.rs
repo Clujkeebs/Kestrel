@@ -19,6 +19,7 @@ mod accounts;
 mod billing;
 mod bridge;
 mod gallery;
+mod passkey;
 mod push;
 mod telegram;
 mod trial;

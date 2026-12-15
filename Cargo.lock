@@ -3102,6 +3102,7 @@ dependencies = [
  "kestrel-core",
  "p256",
  "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

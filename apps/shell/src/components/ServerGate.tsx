@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { KeyRound } from "lucide-react";
 import { KestrelGlyph } from "./KestrelGlyph";
 import { markHealthy } from "../lib/bootGuard";
-import { loadMe, needsCode, newRecoveryCode, recoverAccount, serverInfo, signIn, type ServerInfo } from "../lib/server";
+import {
+  loadMe,
+  needsCode,
+  newRecoveryCode,
+  passkeySignIn,
+  passkeysSupported,
+  recoverAccount,
+  serverInfo,
+  signIn,
+  type ServerInfo,
+} from "../lib/server";
 
 /**
  * Kestrel on a server: sign in (or create your account) before the OS loads. Each account
@@ -179,6 +190,27 @@ function SignIn({ onDone }: { onDone: () => void }) {
             </a>
             .
           </p>
+        )}
+        {!create && passkeysSupported() && (
+          <button
+            type="button"
+            className="k-btn mt-2 !h-9 w-full justify-center"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void passkeySignIn()
+                .catch(() => "Can't reach this Kestrel server.")
+                .then((err) => {
+                  setBusy(false);
+                  if (err === null) onDone();
+                  else if (err) setError(err);
+                });
+            }}
+          >
+            <KeyRound className="size-4" />
+            Sign in with a passkey
+          </button>
         )}
         {!create && (
           <p className="mt-3 text-center text-[12px]">

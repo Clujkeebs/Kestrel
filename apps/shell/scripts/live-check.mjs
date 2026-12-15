@@ -181,6 +181,43 @@ await step("realtime events stay connected", async () => {
   });
   if (!ok) throw new Error("event stream didn't open");
 });
+await step("passkey: add one, sign out, sign back in with it", async () => {
+  // Chromium's virtual authenticator stands in for Face ID / Touch ID.
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  try {
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Control+k");
+    await p.keyboard.type("vault");
+    await p.keyboard.press("Enter");
+    const win = p.locator('[role=dialog][aria-label="Settings"]');
+    await win.getByRole("button", { name: "Account", exact: true }).click();
+    const card = win.getByTestId("passkeys");
+    await card.getByRole("button", { name: "Add a passkey…" }).click();
+    await card.getByLabel("Your Kestrel password").fill(PASS);
+    await card.getByRole("button", { name: "Add" }).click();
+    await card.getByText("Passkey added").waitFor({ timeout: 15000 });
+    await p.evaluate(() => fetch("/v1/logout", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1" } }));
+    await p.goto(URL);
+    await p.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await p.getByTestId("server-signin").waitFor({ state: "detached", timeout: 15000 });
+    const me = await p.evaluate(async () => (await fetch("/v1/me", { headers: { "X-Kestrel": "1" } })).status);
+    if (me !== 200) throw new Error("not signed in after the passkey: " + me);
+  } finally {
+    // Whatever happened, the later steps need a session.
+    await p.evaluate(
+      async ([user, pass]) => {
+        if ((await fetch("/v1/me", { headers: { "X-Kestrel": "1" } })).status === 200) return;
+        await fetch("/v1/login", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1", "Content-Type": "application/json" }, body: JSON.stringify({ username: user, password: pass }) });
+      },
+      [USER, PASS],
+    );
+    await cdp.detach().catch(() => {});
+  }
+});
 await step("download all my data", async () => {
   const r = await p.evaluate(async () => {
     const res = await fetch("/v1/account/export", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1" } });

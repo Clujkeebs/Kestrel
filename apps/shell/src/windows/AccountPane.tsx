@@ -12,6 +12,12 @@ import {
   twoStepOff,
   twoStepOn,
   twoStepStart,
+  addPasskey,
+  deviceName,
+  listPasskeys,
+  passkeysSupported,
+  removePasskey,
+  type Passkey,
   type SignedIn,
 } from "../lib/server";
 import { relativeTime } from "../lib/time";
@@ -485,6 +491,122 @@ function Qr({ text }: { text: string }) {
 }
 
 /** Two-step sign-in: a code from an authenticator app after the password. */
+/** Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing a password. */
+function Passkeys() {
+  const [list, setList] = useState<Passkey[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [pass, setPass] = useState("");
+  const [name, setName] = useState(deviceName);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const supported = passkeysSupported();
+  const load = () =>
+    void listPasskeys()
+      .then(setList)
+      .catch(() => setList([]));
+  useEffect(load, []);
+  return (
+    <div className={CARD} data-testid="passkeys">
+      <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+        Passkeys
+        {!!list?.length && <span className="rounded-[5px] bg-ok/15 px-1.5 py-px text-[10.5px] text-ok">{list.length} saved</span>}
+      </div>
+      <p className="mt-1 text-[12px] text-mute">
+        Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing your password. The key stays on your device;
+        Kestrel keeps only a public half that can't be used to sign in anywhere.
+      </p>
+      {!!list?.length && (
+        <ul className="mt-3 space-y-1" aria-label="Your passkeys">
+          {list.map((k) => (
+            <li key={k.id} className="flex items-center gap-3 rounded-[8px] px-2 py-1.5 hover:bg-white/[0.03]">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] text-ink">{k.name}</div>
+                <div className="text-[11px] text-faint">
+                  Added {relativeTime(k.created)} · {k.used ? `last used ${relativeTime(k.used)}` : "not used yet"}
+                </div>
+              </div>
+              <button
+                className="k-btn !h-7 !text-[11.5px]"
+                aria-label={`Remove passkey ${k.name}`}
+                onClick={() =>
+                  void removePasskey(k.id).then((err) => {
+                    setError(err);
+                    load();
+                  })
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!supported ? (
+        <p className="mt-3 text-[12px] text-faint">
+          This browser can't make passkeys here. Open Kestrel in Safari, Chrome, Edge or Firefox.
+        </p>
+      ) : adding ? (
+        <form
+          className="mt-3 flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            void addPasskey(pass, name)
+              .then((err) => {
+                if (err === null) {
+                  setAdding(false);
+                  setPass("");
+                  setNote("Passkey added. Next time, choose Sign in with a passkey.");
+                  load();
+                } else if (err) setError(err);
+              })
+              .finally(() => setBusy(false));
+          }}
+        >
+          <input
+            type="password"
+            autoFocus
+            className="k-input max-w-[220px]"
+            placeholder="Your Kestrel password"
+            aria-label="Your Kestrel password"
+            autoComplete="current-password"
+            value={pass}
+            onChange={(e) => setPass(e.target.value)}
+          />
+          <input
+            className="k-input max-w-[160px]"
+            aria-label="Passkey name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={60}
+          />
+          <button className="k-btn k-btn-accent" disabled={busy || !pass}>
+            {busy ? "Waiting for your device…" : "Add"}
+          </button>
+          <button type="button" className="k-btn" onClick={() => setAdding(false)}>
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <button
+          className="k-btn k-btn-accent mt-3"
+          onClick={() => {
+            setNote(null);
+            setError(null);
+            setAdding(true);
+          }}
+        >
+          Add a passkey…
+        </button>
+      )}
+      {note && <p className="mt-2 text-[12px] text-ok">{note}</p>}
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+    </div>
+  );
+}
+
 function TwoStep() {
   const [on, setOn] = useState<boolean | null>(null);
   const [stage, setStage] = useState<"idle" | "password" | "scan" | "off">("idle");
@@ -822,6 +944,8 @@ export function AccountPane() {
       </div>
 
       <Invite />
+
+      <Passkeys />
 
       <TwoStep />
 

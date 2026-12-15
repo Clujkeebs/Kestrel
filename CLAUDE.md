@@ -16,7 +16,7 @@ Deep specs live in the Master Blueprint (chapters 17–20). Keep this file short
   **web_search** (`kestrel-core::websearch`, keyless) · **Calendars** (`kestrel-core::calendar`: private iCal links in the vault, read-only, public-https-only fetch; on Today + agent `calendar_events`) · **Claude history import** (`kestrel-core::chats_import`) + Claude connector (`kestrel-core::connector`) ·
   **Auto model switching** (`kestrel-core::router`: per-step job → best connected model; `turn::convert_messages` crosses Anthropic/OpenAI formats mid-reply; usage counted per model) ·
   per-account time zones (`kestrel-core::clock`) · instant plain to-dos (`tasks::quick_task`, no model call) · **`.seed` export/import** (`kestrel-core::seed`: scrubbed export, validated import) ·
-  **Passwords & cards** (`kestrel-core::wallet`: encrypted, masked to UI/agents, Rust types them into the Browser — logins only on their own site, cards only after a yes) ·
+  **Passwords & cards** (`kestrel-core::wallet`: encrypted, masked to UI/agents, Rust types them into the Browser — logins only on their own site, cards only after a yes) · **Passkeys** (`kestrel-runner::passkey`: WebAuthn sign-in, public keys only, signatures checked in Rust) ·
   **Browser app** (real Chromium; live on iPad via the server) · **onboarding** (built-in setup guide agent `kestrel-setup` interviews, reads `~/Context` uploads, builds the setup) ·
   persistent server computer (`deploy/railway-boot.py`: Node/npm/git/apt survive restarts) ·
   crash isolation · CI + release pipeline · verified installers · **verified updates** (`kestrel-core::update`: GitHub Releases + SHA256SUMS) · kestrel.sh · Android launcher + Car Mode.

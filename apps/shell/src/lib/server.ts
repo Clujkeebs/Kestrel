@@ -184,3 +184,121 @@ export async function twoStepOff(password: string): Promise<string | null> {
   const r = await api<{ ok?: boolean }>("/v1/account/2fa/off", { password });
   return r.status === 200 ? null : (r.body.error ?? "Couldn't turn it off.");
 }
+
+// ── Passkeys (Face ID, Touch ID, Windows Hello, a security key) ─────────────────────────
+// The browser holds the private key; the server keeps only the public half and checks
+// every signature in Rust (crates/kestrel-runner/src/passkey.rs).
+
+const toB64u = (buf: ArrayBuffer): string => {
+  let s = "";
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const fromB64u = (s: string): ArrayBuffer => {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+};
+
+/** This browser can make and use passkeys here (needs https or localhost). */
+export const passkeysSupported = (): boolean =>
+  typeof window !== "undefined" && window.isSecureContext && typeof window.PublicKeyCredential === "function";
+
+/** A plain name for the passkey made on this device ("iPhone", "Mac"…). */
+export function deviceName(ua = typeof navigator === "undefined" ? "" : navigator.userAgent): string {
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return "Android phone";
+  if (/Macintosh|Mac OS X/.test(ua)) return "Mac";
+  if (/Windows/.test(ua)) return "Windows PC";
+  if (/CrOS/.test(ua)) return "Chromebook";
+  if (/Linux/.test(ua)) return "Linux computer";
+  return "Passkey";
+}
+
+const cancelled = (e: unknown) => e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError");
+
+/** Sign in with a passkey. Null on success, "" if they cancelled, else an error message. */
+export async function passkeySignIn(): Promise<string | null> {
+  const s = await api<{ challenge?: string; rpId?: string }>("/v1/passkey/start", {});
+  if (s.status !== 200 || !s.body.challenge) return s.body.error ?? "Can't reach this Kestrel server.";
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.get({
+      publicKey: { challenge: fromB64u(s.body.challenge), rpId: s.body.rpId, userVerification: "required", timeout: 120_000 },
+    })) as PublicKeyCredential | null;
+  } catch (e) {
+    return cancelled(e) ? "" : "This device couldn't use a passkey here.";
+  }
+  if (!cred) return "";
+  const r = cred.response as AuthenticatorAssertionResponse;
+  const res = await api<{ ok?: boolean }>("/v1/passkey/login", {
+    id: cred.id,
+    clientDataJSON: toB64u(r.clientDataJSON),
+    authenticatorData: toB64u(r.authenticatorData),
+    signature: toB64u(r.signature),
+  });
+  if (res.status !== 200) return res.body.error ?? "That passkey didn't work.";
+  await loadMe();
+  window.dispatchEvent(new Event("kestrel:signed-in"));
+  return null;
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  created: number;
+  used: number | null;
+}
+
+export async function listPasskeys(): Promise<Passkey[]> {
+  const r = await api<{ passkeys?: Passkey[] }>("/v1/account/passkeys");
+  return r.body.passkeys ?? [];
+}
+
+/** Add a passkey on this device (takes the password again). Null on success, "" if cancelled. */
+export async function addPasskey(password: string, name: string): Promise<string | null> {
+  const s = await api<{ challenge?: string; rpId?: string; userId?: string; userName?: string; exclude?: string[] }>(
+    "/v1/account/passkeys/start",
+    { password },
+  );
+  if (s.status !== 200 || !s.body.challenge || !s.body.userId) return s.body.error ?? "Couldn't start.";
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge: fromB64u(s.body.challenge),
+        rp: { id: s.body.rpId, name: "Kestrel" },
+        user: { id: fromB64u(s.body.userId), name: s.body.userName ?? "", displayName: s.body.userName ?? "" },
+        pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key" as const, alg })),
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        excludeCredentials: (s.body.exclude ?? []).map((id) => ({ type: "public-key" as const, id: fromB64u(id) })),
+        attestation: "none",
+        timeout: 120_000,
+      },
+    })) as PublicKeyCredential | null;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "InvalidStateError") return "This device already has a passkey for your account.";
+    return cancelled(e) ? "" : "This device couldn't make a passkey.";
+  }
+  if (!cred) return "";
+  const r = cred.response as AuthenticatorAttestationResponse;
+  const pk = r.getPublicKey?.();
+  const ad = r.getAuthenticatorData?.();
+  if (!pk || !ad) return "This browser is too old for passkeys. Update it, then try again.";
+  const res = await api<{ ok?: boolean }>("/v1/account/passkeys/finish", {
+    id: cred.id,
+    clientDataJSON: toB64u(r.clientDataJSON),
+    authenticatorData: toB64u(ad),
+    publicKey: toB64u(pk),
+    alg: r.getPublicKeyAlgorithm(),
+    name,
+  });
+  return res.status === 200 ? null : (res.body.error ?? "Couldn't save the passkey.");
+}
+
+export async function removePasskey(id: string): Promise<string | null> {
+  const r = await api<{ ok?: boolean }>("/v1/account/passkeys/remove", { id });
+  return r.status === 200 ? null : (r.body.error ?? "Couldn't remove it.");
+}

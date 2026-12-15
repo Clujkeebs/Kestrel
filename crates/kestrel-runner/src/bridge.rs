@@ -1098,6 +1098,50 @@ impl Bridge {
                     Err(e) => Reply::json(401, json!({ "error": e })),
                 };
             }
+            // Sign in with a passkey: a challenge, then the signed answer.
+            ("POST", "/v1/passkey/start") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                let rp = crate::passkey::rp_id(&req.host);
+                let challenge = crate::passkey::challenge(crate::passkey::Purpose::Login, &rp);
+                return Reply::json(200, json!({ "challenge": challenge, "rpId": rp }));
+            }
+            ("POST", "/v1/passkey/login") => {
+                if !req.csrf_header {
+                    return Reply::json(403, json!({ "error": "missing X-Kestrel header" }));
+                }
+                let v = body_json(&req);
+                let res = (|| -> Result<Account, String> {
+                    let id = field(&v, "id");
+                    let (account, alg, spki, stored) = self
+                        .accounts
+                        .passkey_get(id)
+                        .ok_or("That passkey isn't saved on this Kestrel. Sign in with your password, then add it in Settings → Account.")?;
+                    let rp = crate::passkey::rp_id(&req.host);
+                    let count = crate::passkey::login(
+                        &rp,
+                        &crate::passkey::origin(&req.host, req.https),
+                        &crate::passkey::b64(field(&v, "clientDataJSON"))?,
+                        &crate::passkey::b64(field(&v, "authenticatorData"))?,
+                        &crate::passkey::b64(field(&v, "signature"))?,
+                        alg,
+                        &spki,
+                        stored,
+                    )?;
+                    self.accounts.passkey_used(id, count);
+                    self.accounts
+                        .get(&account)
+                        .ok_or_else(|| "That account is gone.".to_string())
+                })();
+                return match res {
+                    Ok(acct) => self.start_session(&req, &acct),
+                    Err(e) => {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        Reply::json(401, json!({ "error": e }))
+                    }
+                };
+            }
             ("POST", "/v1/logout") => {
                 for sid in [req.session.as_deref(), req.auth.as_deref()]
                     .into_iter()
@@ -1291,6 +1335,93 @@ impl Bridge {
                 "off" => {
                     self.accounts.totp_off(&acct.id);
                     Reply::json(200, json!({ "ok": true }))
+                }
+                _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
+            };
+        }
+        // Passkeys: list, add (takes the password again), remove.
+        if route == "/v1/account/passkeys" && req.method == "GET" {
+            return Reply::json(200, json!({ "passkeys": self.accounts.passkeys(&acct.id) }));
+        }
+        if req.method == "POST" && route.starts_with("/v1/account/passkeys/") {
+            let v = body_json(&req);
+            let step = &route["/v1/account/passkeys/".len()..];
+            let rp = crate::passkey::rp_id(&req.host);
+            return match step {
+                "start" => {
+                    let key = acct.username.to_ascii_lowercase();
+                    if let Some(wait) = login_locked(&key) {
+                        return Reply::json(
+                            429,
+                            json!({ "error": format!("Too many wrong passwords. Try again in {}.", plain_wait(wait)) }),
+                        );
+                    }
+                    let (a, user, pass) = (
+                        self.accounts.clone(),
+                        acct.username.clone(),
+                        field(&v, "password").to_string(),
+                    );
+                    let ok = tokio::task::spawn_blocking(move || a.sign_in(&user, &pass))
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some_and(|a| a.id == acct.id);
+                    login_result(&key, ok);
+                    if !ok {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        return Reply::json(
+                            403,
+                            json!({ "error": "That's not your Kestrel password." }),
+                        );
+                    }
+                    let challenge = crate::passkey::challenge(
+                        crate::passkey::Purpose::Register(acct.id.clone()),
+                        &rp,
+                    );
+                    let exclude: Vec<Value> = self
+                        .accounts
+                        .passkeys(&acct.id)
+                        .into_iter()
+                        .map(|p| p["id"].clone())
+                        .collect();
+                    Reply::json(
+                        200,
+                        json!({
+                            "challenge": challenge,
+                            "rpId": rp,
+                            "userId": base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, acct.id.as_bytes()),
+                            "userName": acct.username,
+                            "exclude": exclude,
+                        }),
+                    )
+                }
+                "finish" => {
+                    let res = (|| -> Result<(), String> {
+                        let key = crate::passkey::register(
+                            &rp,
+                            &crate::passkey::origin(&req.host, req.https),
+                            field(&v, "id"),
+                            &crate::passkey::b64(field(&v, "clientDataJSON"))?,
+                            &crate::passkey::b64(field(&v, "authenticatorData"))?,
+                            &crate::passkey::b64(field(&v, "publicKey"))?,
+                            v["alg"].as_i64().unwrap_or(0),
+                        )?;
+                        if key.account != acct.id {
+                            return Err("That passkey request was for another account.".into());
+                        }
+                        self.accounts.passkey_add(&key, field(&v, "name"))
+                    })();
+                    match res {
+                        Ok(()) => Reply::json(200, json!({ "ok": true })),
+                        Err(e) => Reply::json(400, json!({ "error": e })),
+                    }
+                }
+                "remove" => {
+                    if self.accounts.passkey_remove(&acct.id, field(&v, "id")) {
+                        Reply::json(200, json!({ "ok": true }))
+                    } else {
+                        Reply::json(404, json!({ "error": "That passkey is already gone." }))
+                    }
                 }
                 _ => Reply::json(404, json!({ "error": "Unknown endpoint." })),
             };

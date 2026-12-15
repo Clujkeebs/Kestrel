@@ -31,6 +31,7 @@ hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
 reqwest = "0.13"
+ring = "0.17"
 
 [dev-dependencies]
 serde_json.workspace = true
