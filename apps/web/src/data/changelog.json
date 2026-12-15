@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Setup guide builds Home widgets; no Ghost-Tab tools"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "Security checkup in Settings → Account"
