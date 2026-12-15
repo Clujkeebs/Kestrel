@@ -183,7 +183,35 @@ function installFakeTauri() {
       return `${dir}/${name}`;
     },
     // Passwords & cards — mirrors kestrel-core::wallet: the UI only ever gets masked entries.
-    wallet_list: () => (db.wallet ?? []).map(({ secret, ...e }) => e),
+    wallet_list: () =>
+      (db.wallet ?? []).map(({ secret, ...e }) => {
+        if (e.kind !== "login") return e;
+        const pw = secret.password;
+        const strength = pw.length < 10 || /^(password|qwerty|123)/i.test(pw) ? "weak" : pw.length >= 16 ? "strong" : "fair";
+        const reused = (db.wallet ?? []).filter((x) => x.id !== e.id && x.kind === "login" && x.secret.password === pw).length;
+        return { ...e, strength, reused };
+      }),
+    wallet_reveal: ({ id }) => {
+      const e = (db.wallet ?? []).find((x) => x.id === id);
+      if (!e || e.kind !== "login") throw "That item is gone.";
+      return e.secret.password;
+    },
+    wallet_generate: ({ length }) => "Gq7#" + "x".repeat(Math.max(12, length ?? 20) - 4),
+    wallet_import: ({ csv }) => {
+      const [head, ...rows] = csv.trim().split("\n").map((l) => l.split(","));
+      const col = (n) => head.findIndex((h) => n.includes(h.trim().toLowerCase()));
+      const [u, n, p, s] = [col(["username", "login_username"]), col(["name", "title"]), col(["password", "login_password"]), col(["url", "login_uri"])];
+      if (p < 0 || s < 0) throw "That doesn't look like a password export.";
+      let added = 0;
+      for (const r of rows) {
+        if (!r[p] || !r[s]) continue;
+        const origin = "https://" + r[s].replace(/^https?:\/\//, "").split("/")[0];
+        db.wallet = [...(db.wallet ?? []), { id: "w_" + ++db.seq, kind: "login", label: r[n] || origin.slice(8), site: origin, username: r[u], updatedAt: Date.now(), secret: { password: r[p] } }];
+        added++;
+      }
+      save();
+      return { added, updated: 0, skipped: rows.length - added };
+    },
     wallet_save_login: ({ id, label, site, username, password }) => {
       if (!site.trim()) throw "Add the website this login is for.";
       if (!id && !password) throw "Add the password.";

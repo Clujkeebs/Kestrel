@@ -57,6 +57,12 @@ export const Commands = {
   walletForPage: "wallet_for_page",
   /** Type one saved item into the Browser's open page (Rust does the typing). */
   walletFill: "wallet_fill",
+  /** A login's password for its owner (a server checks the account password first). */
+  walletReveal: "wallet_reveal",
+  /** Logins from a Chrome / 1Password / Bitwarden CSV export → {@link WalletImportResult}. */
+  walletImport: "wallet_import",
+  /** A new random password, made in Rust. */
+  walletGenerate: "wallet_generate",
   /** Desktop ⇄ Kestrel Cloud: sign in to your server and trade encrypted sync snapshots. */
   cloudStatus: "cloud_status",
   cloudConnect: "cloud_connect",
@@ -913,6 +919,16 @@ export interface WalletEntry {
   last4?: string;
   exp?: string;
   updatedAt: number;
+  /** Logins: how hard the password is to guess. */
+  strength?: "weak" | "fair" | "strong";
+  /** Logins: how many other saved logins use the same password. */
+  reused?: number;
+}
+
+export interface WalletImportResult {
+  added: number;
+  updated: number;
+  skipped: number;
 }
 
 /** Desktop ⇄ Kestrel Cloud link (no session or passphrase ever reaches the UI). */

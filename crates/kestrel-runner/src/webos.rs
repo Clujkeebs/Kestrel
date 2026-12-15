@@ -1124,6 +1124,24 @@ impl UserOs {
                     .map_err(s)?,
                 )
             }
+            // The bridge checks the account password before a reveal reaches here.
+            "wallet_reveal" => {
+                // Only after the bridge checked the account password (it sets `verified`).
+                if arg::<Option<bool>>(&a, "verified")? != Some(true) {
+                    return Err("Enter your Kestrel password to see a saved password.".into());
+                }
+                let (v, id): (_, String) = (self.vault.clone(), arg(&a, "id")?);
+                to_value(blocking(move || v.wallet_reveal(&id).map(|p| p.to_string())).await?.map_err(s)?)
+            }
+            "wallet_import" => {
+                let (v, csv): (_, String) = (self.vault.clone(), arg(&a, "csv")?);
+                let csv = zeroize::Zeroizing::new(csv);
+                to_value(blocking(move || v.wallet_import(&csv)).await?.map_err(s)?)
+            }
+            "wallet_generate" => {
+                let len: Option<usize> = arg(&a, "length")?;
+                to_value(kestrel_core::passwords::generate(len.unwrap_or(20)).to_string())
+            }
             "wallet_delete" => {
                 let (v, id): (_, String) = (self.vault.clone(), arg(&a, "id")?);
                 to_value(blocking(move || v.wallet_delete(&id)).await?.map_err(s)?)

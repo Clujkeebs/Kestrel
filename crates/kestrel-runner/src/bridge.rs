@@ -1104,6 +1104,35 @@ impl Bridge {
                         }
                     }
                 };
+                // Showing a saved password takes the account password again, whoever holds
+                // the session (an unlocked iPad, a stolen cookie).
+                let args = if cmd == "wallet_reveal" {
+                    let key = acct.username.to_ascii_lowercase();
+                    if let Some(wait) = login_locked(&key) {
+                        return Reply::json(
+                            429,
+                            json!({ "error": format!("Too many wrong passwords. Try again in {}.", plain_wait(wait)) }),
+                        );
+                    }
+                    let pass = field(&args, "password").to_string();
+                    let (a, user) = (self.accounts.clone(), acct.username.clone());
+                    let ok = tokio::task::spawn_blocking(move || a.sign_in(&user, &pass))
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some_and(|a| a.id == acct.id);
+                    login_result(&key, ok);
+                    if !ok {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        return Reply::json(
+                            401,
+                            json!({ "error": "That's not your Kestrel password." }),
+                        );
+                    }
+                    json!({ "id": field(&args, "id"), "verified": true })
+                } else {
+                    args
+                };
                 return match os.dispatch(cmd, args).await {
                     Ok(v) => Reply::json(200, json!({ "ok": v })),
                     Err(e) => Reply::json(400, json!({ "error": e })),

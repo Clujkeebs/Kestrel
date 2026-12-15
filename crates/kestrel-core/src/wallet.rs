@@ -42,6 +42,17 @@ pub struct WalletEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exp: Option<String>,
     pub updated_at: i64,
+    /// Logins: "weak", "fair" or "strong" ([`crate::passwords::strength`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<String>,
+    /// Logins: how many other saved logins use the same password (0 = none). Worked out
+    /// when listing; never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reused: Option<u32>,
+    /// Private salted fingerprint of the password, for spotting reuse. Stored in the
+    /// encrypted index, cleared before the list leaves this module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fp: Option<String>,
 }
 
 impl WalletEntry {
@@ -63,6 +74,14 @@ impl WalletEntry {
             ),
         }
     }
+}
+
+/// What a password import did.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct ImportResult {
+    pub added: usize,
+    pub updated: usize,
+    pub skipped: usize,
 }
 
 /// The secret part. Wiped from memory on drop.
@@ -238,8 +257,119 @@ fn parse_exp(raw: &str) -> Result<(u8, u16), VaultError> {
 }
 
 impl Vault {
-    /// Everything saved, as the UI may see it (newest first).
+    /// Everything saved, as the UI may see it (newest first), with weak and reused
+    /// passwords marked.
     pub fn wallet_list(&self) -> Result<Vec<WalletEntry>, VaultError> {
+        let mut items = self.wallet_index()?;
+        // Logins saved before strength checks: work it out once and keep it.
+        let mut changed = false;
+        for e in items.iter_mut() {
+            if e.kind == "login" && (e.fp.is_none() || e.strength.is_none()) {
+                if let Ok(Some(WalletSecret::Login { ref password, .. })) =
+                    self.wallet_secret(&e.id)
+                {
+                    self.wallet_mark(e, password)?;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.wallet_write_index(&items)?;
+        }
+        let mut uses: std::collections::HashMap<String, u32> = Default::default();
+        for fp in items.iter().filter_map(|e| e.fp.clone()) {
+            *uses.entry(fp).or_default() += 1;
+        }
+        for e in items.iter_mut() {
+            if let Some(fp) = e.fp.take() {
+                e.reused = Some(uses.get(&fp).copied().unwrap_or(1).saturating_sub(1));
+            }
+        }
+        Ok(items)
+    }
+
+    /// The per-vault salt for password fingerprints.
+    fn wallet_salt(&self) -> Result<String, VaultError> {
+        let store = self.store();
+        if let Some(s) = store.get("wallet.salt")? {
+            return Ok(s);
+        }
+        let s = crate::realms::random_hex(16);
+        store.set("wallet.salt", &s)?;
+        Ok(s)
+    }
+
+    fn wallet_mark(&self, e: &mut WalletEntry, password: &str) -> Result<(), VaultError> {
+        e.strength = Some(crate::passwords::strength(password).as_str().to_string());
+        e.fp = Some(crate::passwords::fingerprint(
+            &self.wallet_salt()?,
+            password,
+        ));
+        Ok(())
+    }
+
+    /// A saved login's password, for the person who owns it (the caller has checked it's
+    /// them: their account password on a server). Never for agents or pages.
+    pub fn wallet_reveal(&self, id: &str) -> Result<Zeroizing<String>, VaultError> {
+        match self.wallet_secret(id)? {
+            Some(WalletSecret::Login { ref password, .. }) => Ok(Zeroizing::new(password.clone())),
+            Some(_) => Err(bad(
+                "Card numbers aren't shown again; the Browser fills them in.",
+            )),
+            None => Err(bad("That item is gone.")),
+        }
+    }
+
+    /// Logins from a Chrome, 1Password or Bitwarden CSV export. A login already saved for
+    /// the same site and username gets the exported password. Returns (added, updated,
+    /// skipped).
+    pub fn wallet_import(&self, csv: &str) -> Result<ImportResult, VaultError> {
+        if csv.len() > 5_000_000 {
+            return Err(bad("That file is too big for a password export."));
+        }
+        let rows = crate::passwords::parse_export(csv).map_err(|e| bad(&e))?;
+        let (mut added, mut updated, mut skipped) = (0, 0, 0);
+        for r in rows {
+            let Ok(site) = normalize_site(&r.site) else {
+                skipped += 1;
+                continue;
+            };
+            let same = self.wallet_index()?.into_iter().find(|e| {
+                e.kind == "login"
+                    && e.site.as_deref() == Some(site.as_str())
+                    && e.username.as_deref().unwrap_or("") == r.username
+            });
+            let res = self.wallet_save_login(LoginInput {
+                id: same.as_ref().map(|e| e.id.as_str()),
+                label: if r.label.is_empty() {
+                    same.as_ref().map(|e| e.label.as_str()).unwrap_or("")
+                } else {
+                    &r.label
+                },
+                site: &site,
+                username: &r.username,
+                password: &r.password,
+            });
+            match (res, same.is_some()) {
+                (Ok(_), true) => updated += 1,
+                (Ok(_), false) => added += 1,
+                (Err(VaultError::Invalid(m)), _) if m.contains("full") => {
+                    return Err(VaultError::Invalid(format!(
+                        "{m} Saved {added} new and updated {updated} before it filled up."
+                    )))
+                }
+                (Err(_), _) => skipped += 1,
+            }
+        }
+        Ok(ImportResult {
+            added,
+            updated,
+            skipped,
+        })
+    }
+
+    /// The stored index, fingerprints and all (newest first).
+    fn wallet_index(&self) -> Result<Vec<WalletEntry>, VaultError> {
         let store = self.store();
         let Some(n) = store.get(INDEX)? else {
             return Ok(vec![]);
@@ -276,18 +406,22 @@ impl Vault {
 
     fn wallet_put(
         &self,
-        entry: WalletEntry,
+        mut entry: WalletEntry,
         secret: &WalletSecret,
     ) -> Result<WalletEntry, VaultError> {
-        let mut items = self.wallet_list()?;
+        let mut items = self.wallet_index()?;
         items.retain(|i| i.id != entry.id);
         if items.len() >= MAX_ITEMS {
             return Err(bad("The wallet is full (500 items). Remove some first."));
         }
         let raw = Zeroizing::new(serde_json::to_string(secret).map_err(|e| bad(&e.to_string()))?);
         self.store().set(&item_key(&entry.id), &raw)?;
+        if let WalletSecret::Login { password, .. } = secret {
+            self.wallet_mark(&mut entry, password)?;
+        }
         items.push(entry.clone());
         self.wallet_write_index(&items)?;
+        entry.fp = None;
         Ok(entry)
     }
 
@@ -339,6 +473,9 @@ impl Vault {
             last4: None,
             exp: None,
             updated_at: now(),
+            strength: None,
+            reused: None,
+            fp: None,
         };
         let secret = WalletSecret::Login {
             username: username.to_string(),
@@ -397,6 +534,9 @@ impl Vault {
             last4: Some(last4),
             exp: Some(format!("{exp_month:02}/{:02}", exp_year % 100)),
             updated_at: now(),
+            strength: None,
+            reused: None,
+            fp: None,
         };
         let secret = WalletSecret::Card {
             name: i.name.trim().chars().take(120).collect(),
@@ -410,7 +550,7 @@ impl Vault {
     }
 
     pub fn wallet_delete(&self, id: &str) -> Result<bool, VaultError> {
-        let mut items = self.wallet_list()?;
+        let mut items = self.wallet_index()?;
         let before = items.len();
         items.retain(|i| i.id != id);
         if items.len() == before {
@@ -524,6 +664,61 @@ mod tests {
 
     fn vault() -> Vault {
         Vault::new(Box::new(MemoryStore::default()))
+    }
+
+    #[test]
+    fn weak_and_reused_passwords_are_marked_and_exports_import() {
+        let v = vault();
+        let login = |site: &'static str, user: &'static str, pw: &'static str| LoginInput {
+            id: None,
+            label: "",
+            site,
+            username: user,
+            password: pw,
+        };
+        v.wallet_save_login(login("github.com", "sam", "password123"))
+            .unwrap();
+        v.wallet_save_login(login("ebay.com", "sam", "password123"))
+            .unwrap();
+        v.wallet_save_login(login("bank.com", "sam", "T7#kq9!vR2pzW"))
+            .unwrap();
+        let list = v.wallet_list().unwrap();
+        let get = |site: &str| {
+            list.iter()
+                .find(|e| e.site.as_deref() == Some(site))
+                .unwrap()
+        };
+        assert_eq!(get("https://github.com").strength.as_deref(), Some("weak"));
+        assert_eq!(get("https://github.com").reused, Some(1));
+        assert_eq!(get("https://bank.com").strength.as_deref(), Some("strong"));
+        assert_eq!(get("https://bank.com").reused, Some(0));
+        assert!(
+            list.iter().all(|e| e.fp.is_none()),
+            "fingerprints never leave"
+        );
+        let json = serde_json::to_string(&list).unwrap();
+        assert!(!json.contains("password123") && !json.contains("\"fp\""));
+
+        let id = get("https://github.com").id.clone();
+        assert_eq!(&*v.wallet_reveal(&id).unwrap(), "password123");
+
+        let csv = "name,url,username,password\nGitHub,https://github.com/login,sam,N3w-Pass-2026!x\nNetflix,https://netflix.com,me,abc12345xyz\nBad,not a site,x,y\n";
+        assert_eq!(
+            v.wallet_import(csv).unwrap(),
+            ImportResult {
+                added: 1,
+                updated: 1,
+                skipped: 1
+            }
+        );
+        assert_eq!(&*v.wallet_reveal(&id).unwrap(), "N3w-Pass-2026!x");
+        let list = v.wallet_list().unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(
+            list.iter().find(|e| e.id == id).unwrap().reused,
+            Some(0),
+            "github no longer shares eBay's password"
+        );
     }
 
     #[test]

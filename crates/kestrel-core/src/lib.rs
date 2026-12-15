@@ -40,6 +40,7 @@ pub mod mcp_http;
 pub mod mcp_oauth;
 pub mod memory;
 pub mod mutator;
+pub mod passwords;
 pub mod payments;
 pub mod persona;
 pub mod prices;

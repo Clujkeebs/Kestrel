@@ -23,6 +23,7 @@ import {
   type TeamAgent,
   type ToolGroup,
   type WalletEntry,
+  type WalletImportResult,
   type CloudStatus,
   type BootInfo,
   type ChatStartArgs,
@@ -403,6 +404,12 @@ export const wallet = {
   remove: (id: string): Promise<boolean> => call(Commands.walletDelete, { id }),
   forPage: (realmId: string): Promise<WalletEntry[]> => call(Commands.walletForPage, { realmId }),
   fill: (realmId: string, id: string): Promise<string> => call(Commands.walletFill, { realmId, id }),
+  /** A login's password, for its owner. A server checks the account password first. */
+  reveal: (id: string, password?: string): Promise<string> => call(Commands.walletReveal, { id, password: password ?? null }),
+  /** Logins from a Chrome, 1Password or Bitwarden CSV export. */
+  importCsv: (csv: string): Promise<WalletImportResult> => call(Commands.walletImport, { csv }),
+  /** A new random password (made in Rust). */
+  generate: (length = 20): Promise<string> => call(Commands.walletGenerate, { length }),
 };
 
 export const approvalRespond = (approvalId: string, allow: boolean): Promise<boolean> =>

@@ -1,7 +1,22 @@
 [
  {
+  "date": "2026-12-15",
+  "changes": [
+   {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "Kestrel works in the Browser you're watching; sharper, faster Browser; sign-in hardening"
+   }
+  ]
+ },
+ {
   "date": "2026-12-14",
   "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "No second copy of a client, no claim over a missing entry, widget days in local time"
+   },
    {
     "kind": "new",
     "area": "Kestrel",

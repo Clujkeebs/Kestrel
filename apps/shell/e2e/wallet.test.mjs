@@ -39,6 +39,38 @@ test("Passwords & cards: save a login and a card; the screen only ever shows mas
   const text = await pane.innerText();
   assert.ok(!text.includes("hunter2") && !text.includes("4242 4242 4242 4242"), "no secret is ever shown");
 
+  // Shown and copied only on request; then hidden again.
+  await pane.getByRole("button", { name: "Show ebay.com password" }).click();
+  await pane.getByLabel("Password", { exact: true }).getByText("hunter2-but-longer").waitFor();
+  await pane.getByRole("button", { name: "Hide ebay.com password" }).click();
+  assert.ok(!(await pane.innerText()).includes("hunter2"));
+
+  // The same weak password on a second site: both marked.
+  await pane.getByRole("button", { name: "Add a login" }).click();
+  await pane.getByLabel("Website").fill("github.com");
+  await pane.getByLabel("Password", { exact: true }).fill("hunter2-but-longer");
+  await pane.getByRole("button", { name: "Save" }).click();
+  await pane.getByText("Also used on 1 other site").first().waitFor();
+  await pane.getByText(/2 used on more than one site/).waitFor();
+
+  // Make one: a strong password straight into the field.
+  await pane.getByRole("button", { name: "Add a login" }).click();
+  await pane.getByRole("button", { name: /Make one/ }).click();
+  assert.match(await pane.getByLabel("Password", { exact: true }).inputValue(), /^Gq7#x{16}$/);
+  await pane.getByRole("button", { name: "Cancel" }).click();
+
+  // Import a Chrome export, then find it by search.
+  await pane.getByLabel("Password export (CSV)").setInputFiles({
+    name: "Chrome Passwords.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("name,url,username,password\nNetflix,https://netflix.com/login,me@example.com,Long-enough-pass-42\n"),
+  });
+  await pane.getByText(/Imported 1 new login/).waitFor();
+  await pane.getByLabel("Search passwords and cards").fill("netf");
+  await pane.getByText("me@example.com · netflix.com").waitFor();
+  assert.ok(!(await pane.innerText()).includes("ebay.com"), "search hides the rest");
+  await pane.getByLabel("Search passwords and cards").fill("");
+
   // Delete asks once.
   await pane.getByRole("button", { name: "Delete Visa 4242" }).click();
   await pane.getByRole("button", { name: "Really delete Visa 4242" }).click();

@@ -1433,6 +1433,33 @@ async fn wallet_delete(state: State<'_, AppState>, id: String) -> Result<bool, S
         .map_err(|e| e.to_string())
 }
 
+/// A saved login's password, to show or copy. On the desktop the person at the computer is
+/// the owner (the OS account guards the keychain); a server asks for the account password.
+#[tauri::command]
+async fn wallet_reveal(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    let v = state.vault.clone();
+    blocking(move || v.wallet_reveal(&id).map(|p| p.to_string()))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_import(
+    state: State<'_, AppState>,
+    csv: String,
+) -> Result<kestrel_core::wallet::ImportResult, String> {
+    let v = state.vault.clone();
+    let csv = zeroize::Zeroizing::new(csv);
+    blocking(move || v.wallet_import(&csv))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn wallet_generate(length: Option<usize>) -> String {
+    kestrel_core::passwords::generate(length.unwrap_or(20)).to_string()
+}
+
 #[tauri::command]
 async fn wallet_for_page(
     state: State<'_, AppState>,
@@ -2501,6 +2528,9 @@ pub fn run() {
             wallet_delete,
             wallet_for_page,
             wallet_fill,
+            wallet_reveal,
+            wallet_import,
+            wallet_generate,
             files_rename,
             files_trash,
             files_untrash,
