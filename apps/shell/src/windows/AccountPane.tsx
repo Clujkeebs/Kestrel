@@ -1036,6 +1036,9 @@ export function AccountPane() {
         </div>
       </div>
 
+      {/* Security first: what's done and what's left, before plans and settings. */}
+      <SecurityCheckup />
+
       <Plans />
 
       <Notifications />
@@ -1058,8 +1061,6 @@ export function AccountPane() {
           Taken from the device you sign in on. Routines, reminders and what counts as today follow it.
         </p>
       </div>
-
-      <SecurityCheckup />
 
       <Invite />
 

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The big number's label doesn't repeat the widget's title"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A count shows as a number, not money"
    },
    {
