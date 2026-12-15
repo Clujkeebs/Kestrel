@@ -2656,6 +2656,44 @@ fn same_day_clash(input: &Value) -> Option<String> {
     None
 }
 
+/// The reason a reply stopped, as its own sentence: "Kilo's free models are busy right now
+/// (…). Or try again in a few minutes." (live check: it read "cut off (Kilo's … (…).)").
+fn cut_off_reason(e: &str) -> String {
+    let mut r = e.trim().trim_end_matches(['.', ')']).trim().to_string();
+    // A trailing ")" belonged to the reason's own aside: put it back when one is open.
+    if r.matches('(').count() > r.matches(')').count() {
+        r.push(')');
+    }
+    if r.is_empty() {
+        return "The model stopped answering.".into();
+    }
+    let mut c = r.chars();
+    let first = c
+        .next()
+        .map(|f| f.to_uppercase().collect::<String>())
+        .unwrap_or_default();
+    format!("{first}{}.", c.as_str())
+}
+
+#[cfg(test)]
+mod cut_off_reason_tests {
+    use super::cut_off_reason;
+
+    #[test]
+    fn reads_as_its_own_sentence() {
+        assert_eq!(cut_off_reason("busy"), "Busy.");
+        assert_eq!(
+            cut_off_reason("Kilo's free models are busy right now (shared by everyone). Or try again in a few minutes."),
+            "Kilo's free models are busy right now (shared by everyone). Or try again in a few minutes."
+        );
+        assert_eq!(
+            cut_off_reason("timed out (after 60 s)"),
+            "Timed out (after 60 s)."
+        );
+        assert_eq!(cut_off_reason(""), "The model stopped answering.");
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_no_show_is_not_also_a_groom() {
@@ -13280,11 +13318,11 @@ pub async fn run(
         let turn = match turn {
             Ok(t) => t,
             Err(e) if !done.is_empty() && !matches!(e, GatewayError::Cancelled) => {
-                let note =
-                    format!(
-                    "{}{}\n\n_The model's reply was cut off ({e}). Only the steps listed above happened: anything else this reply mentions was not saved, so send that part again._",
+                let note = format!(
+                    "{}{}\n\n_The model's reply was cut off. {} Only the steps listed above happened: anything else this reply mentions was not saved, so send that part again._",
                     if text.is_empty() || text.ends_with("\n\n") { "" } else { "\n\n" },
-                    done.join("\n")
+                    done.join("\n"),
+                    cut_off_reason(&e.to_string())
                 );
                 events.text(&note);
                 text.push_str(&note);
