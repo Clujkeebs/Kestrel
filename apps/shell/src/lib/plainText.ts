@@ -85,7 +85,10 @@ export function withoutColorCodes(text: string): string {
     text
       .replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "")
       // A bare one too: "green accent #008000" (live check).
+      // In code marks too: "accent `#008000`" (live check).
+      .replace(/[ \t]*`#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})`/gi, "")
       .replace(/[ \t]+#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi, "")
+      .replace(/[ \t]+\)/g, ")")
   );
 }
 

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup plan uses their words, not Kestrel's"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A setup plan written twice in one reply shows once"
    },
    {
