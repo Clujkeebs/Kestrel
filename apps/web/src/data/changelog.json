@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup summary leaves out setting names in the look line"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup retries by itself when the free models are busy at the start"
    },
    {

@@ -35,6 +35,9 @@ describe("plainStep", () => {
     expect(plainStep("Change the look: Setup: dark look with green accent for card seller")).toBe(
       "Change the look: dark look with green accent",
     );
+    expect(plainStep("Change the look: Dark look with green accent for Pokemon card seller")).toBe(
+      "Change the look: Dark look with green accent",
+    );
     expect(plainStep("Connect zapier")).toBe("Connect Zapier");
   });
 });

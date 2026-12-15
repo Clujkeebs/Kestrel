@@ -93,7 +93,8 @@ export function plainStep(summary: string): string {
       .replace(/\b(?:the )?operator(?:'s)?\b/gi, (w) => (w.toLowerCase().endsWith("'s") ? "your" : "you"))
       // A label inside the label (live check: "Change the look: Setup: dark look …").
       .replace(/^([^:]+: )(?:setup|plan|step \d+|note):\s*/i, "$1")
-      .replace(/ for (?:a |the )?card seller$/i, "")
+      // Who it's for, which they know (live check: "… green accent for Pokemon card seller").
+      .replace(/ for (?:a |the |your )?[\w' -]{0,30}?(?:seller|business|shop|store)$/i, "")
   );
 }
 

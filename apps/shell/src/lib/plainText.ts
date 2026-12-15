@@ -123,6 +123,8 @@ export function planForDisplay(text: string): string {
       .replace(/\bRealm\b/g, "Space")
       .replace(/\brealms\b/g, "spaces")
       .replace(/\brealm\b/g, "space")
+      // "profit (compute: price minus cost)": the sum stays, the word from inside goes.
+      .replace(/\((?:compute|computed):\s*/gi, "(")
       .replace(/[ \t]*\((?:compute|computed|desktop|kestrel font|applied|set|done|built)\)/gi, "")
       // Setting names, not theirs (live check: "green accent, kestrel font, chat drawer").
       .replace(/,[ \t]*(?:kestrel|geist|system) font\b/gi, "")

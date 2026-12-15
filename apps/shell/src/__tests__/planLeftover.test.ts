@@ -25,6 +25,10 @@ describe("finished setup summary", () => {
     expect(out).not.toMatch(/kestrel font|chat drawer/);
   });
 
+  it("keeps a sum but not the word compute", () => {
+    expect(planForDisplay("buyer, profit (compute: price minus cost).")).toContain("profit (price minus cost).");
+  });
+
   it("keeps a next-step line that has a list under it", () => {
     const text = "Now create these:\n\n- A widget\n- A routine";
     expect(planForDisplay(text)).toContain("Now create these:");
