@@ -65,6 +65,9 @@ impl RealmStore {
         source: &str,
         prompt: &str,
     ) -> Result<ForgedApp, RealmError> {
+        // "TCG Inventory" is what they'd call it; save it as TCGInventory instead of refusing.
+        let fixed = crate::mutator::pascal_name(name);
+        let name = fixed.as_deref().unwrap_or(name);
         validate_name(name).map_err(|_| {
             RealmError::Invalid(
                 "App names are PascalCase letters and digits, up to 40 (e.g. HabitTracker).".into(),
@@ -1093,8 +1096,15 @@ mod tests {
             )
             .is_err());
         assert!(
-            s.save_app("evil", "Evil", "", APP, "").is_err(),
-            "names are PascalCase"
+            s.save_app("9 lives", "Evil", "", APP, "").is_err(),
+            "names start with a letter"
+        );
+        assert_eq!(
+            s.save_app("TCG Inventory", "TCG Inventory", "", APP, "")
+                .unwrap()
+                .name,
+            "TCGInventory",
+            "a name with spaces is made valid, not refused"
         );
         assert!(s.save_app("Ok", "", "", APP, "").is_err(), "needs a title");
         let err = s

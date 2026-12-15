@@ -11378,6 +11378,18 @@ async fn execute(
                 .memory
                 .clone()
                 .ok_or_else(|| "Apps aren't available here.".to_string())?;
+            // "TCG Inventory" as the name: use TCGInventory everywhere below, so a valid app is
+            // never reported to them as "couldn't save — names need PascalCase".
+            let renamed;
+            let i = match crate::mutator::pascal_name(s(i, "name")) {
+                Some(n) if n != s(i, "name") => {
+                    let mut v = i.clone();
+                    v["name"] = json!(n);
+                    renamed = v;
+                    &renamed
+                }
+                _ => i,
+            };
             // Nobody's watching: a new app is fine, but redesigning one of theirs (dropping a
             // field they asked for) waits for them.
             if ctx.unattended && store.app(s(i, "name")).ok().flatten().is_some() {

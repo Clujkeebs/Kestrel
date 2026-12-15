@@ -82,6 +82,24 @@ pub fn validate_name(name: &str) -> Result<(), RealmError> {
     }
 }
 
+/// The name people (and models) write, made into a valid one: "TCG Inventory" -> "TCGInventory",
+/// "habit tracker" -> "HabitTracker". `None` when nothing usable is left (no letters first).
+pub fn pascal_name(raw: &str) -> Option<String> {
+    if validate_name(raw).is_ok() {
+        return Some(raw.to_string());
+    }
+    let mut out = String::new();
+    for word in raw.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let mut cs = word.chars();
+        if let Some(first) = cs.next() {
+            out.push(first.to_ascii_uppercase());
+            out.extend(cs);
+        }
+    }
+    let out: String = out.chars().take(40).collect();
+    validate_name(&out).ok().map(|_| out)
+}
+
 /// Parse the source as TSX (what the sandbox runs) and check it the way a browser would:
 /// syntax errors and names declared twice. Catches the mistakes that would otherwise
 /// only show up as a blank window, and says where, so the agent can fix them in the
@@ -950,6 +968,24 @@ export default function ProfitToday() {
     fn accepts_a_well_behaved_widget() {
         validate_source(GOOD).unwrap();
         validate_name("ProfitToday").unwrap();
+        assert_eq!(
+            pascal_name("TCG Inventory").as_deref(),
+            Some("TCGInventory")
+        );
+        assert_eq!(
+            pascal_name("habit tracker").as_deref(),
+            Some("HabitTracker")
+        );
+        assert_eq!(
+            pascal_name("Card-Inventory 2").as_deref(),
+            Some("CardInventory2")
+        );
+        assert_eq!(
+            pascal_name("CardInventory").as_deref(),
+            Some("CardInventory")
+        );
+        assert_eq!(pascal_name("9 lives"), None);
+        assert_eq!(pascal_name("  "), None);
     }
 
     #[test]

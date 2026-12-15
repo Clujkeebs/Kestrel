@@ -154,6 +154,10 @@ export function planForDisplay(text: string): string {
       )
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").
       .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
-      .replace(/\bThey can (ask|say|add|try|open)\b/g, "You can $1")
+      .replace(/\b([Tt])hey can (ask|say|add|try|open)\b/g, (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`)
+      // "if they take payments", "when they're ready" (live check).
+      .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
+      // Only verbs that mean the owner, not their buyers ("when they pay" stays).
+      .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
   );
 }

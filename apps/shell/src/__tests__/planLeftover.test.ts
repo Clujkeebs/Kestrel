@@ -47,4 +47,13 @@ describe("finished setup summary", () => {
     const text = "Now create these:\n\n- A widget\n- A routine";
     expect(planForDisplay(text)).toContain("Now create these:");
   });
+
+  it("talks to them, not about them", () => {
+    const out = planForDisplay(
+      "All set.\n\nThree things they can ask for next:\n\n- Add a card\n\nA payments widget if they take payments; I'll email buyers when they pay.",
+    );
+    expect(out).toContain("Three things you can ask for next:");
+    expect(out).toContain("if you take payments");
+    expect(out).toContain("when they pay");
+  });
 });
