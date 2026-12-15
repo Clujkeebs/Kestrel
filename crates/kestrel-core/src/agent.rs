@@ -12664,6 +12664,28 @@ pub(crate) fn ungrounded_memory(content: &str, heard: &str) -> bool {
 }
 
 /// What's wrong with an app's source, as the first of Kestrel's checks to refuse it says, or None.
+/// `inThisWeek()` with nothing passed is always false, and a widget that hands it to
+/// `moneyIn(rows, inThisWeek())` counts every payment ever. It always means the test itself,
+/// so it's written that way instead of refused (live check: the "Taken in this week" widget
+/// was refused for it and never built).
+fn fix_period_call(call: &ToolCall) -> Option<ToolCall> {
+    if call.name != "create_widget" {
+        return None;
+    }
+    let src = s(&call.input, "source");
+    if !src.contains("inThisWeek()") && !src.contains("inThisMonth()") {
+        return None;
+    }
+    let mut c = call.clone();
+    let fixed = src
+        .replace("inThisWeek()", "inThisWeek")
+        .replace("inThisMonth()", "inThisMonth");
+    c.input
+        .as_object_mut()?
+        .insert("source".into(), Value::String(fixed));
+    Some(c)
+}
+
 fn app_source_problem(checked: &str) -> Option<String> {
     crate::appcalc::total_on_missing_field(checked)
         .or_else(|| crate::appcalc::price_counted_as_owed_or_paid(checked))
@@ -14226,6 +14248,7 @@ pub async fn run(
             // The operator named one day and the model's date disagrees: their words win.
             let fixed;
             let call = match fix_due(call, &latest_ask, ctx.today())
+                .or_else(|| fix_period_call(call))
                 .or_else(|| fix_schedule(call, &user_said))
                 .map(|c| fix_balance_target(&c).unwrap_or(c))
                 .or_else(|| fix_balance_target(call))
@@ -17573,6 +17596,25 @@ fn promises_action(t: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_called_period_test_is_passed_as_the_test() {
+        let call = ToolCall {
+            id: "1".into(),
+            name: "create_widget".into(),
+            input: serde_json::json!({"name": "TakenIn", "source": "const t = moneyIn(rows, inThisWeek());"}),
+        };
+        let fixed = fix_period_call(&call).expect("fixed");
+        assert_eq!(
+            s(&fixed.input, "source"),
+            "const t = moneyIn(rows, inThisWeek);"
+        );
+        let fine = ToolCall {
+            input: serde_json::json!({"source": "moneyIn(rows, inThisMonth)"}),
+            ..call
+        };
+        assert!(fix_period_call(&fine).is_none());
+    }
 
     #[test]
     fn a_refusal_names_the_total_it_is_about() {

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Save an app without the one total it keeps getting wrong"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Stop retrying a widget refused four times and build the rest"
    },
    {
