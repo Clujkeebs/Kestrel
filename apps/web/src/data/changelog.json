@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "An empty-list line shows alone, without a big 0 under it"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "An empty To ship widget says \"Nothing to ship\""
    },
    {
