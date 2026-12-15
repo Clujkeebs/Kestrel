@@ -196,6 +196,12 @@ function installFakeTauri() {
       if (!e || e.kind !== "login") throw "That item is gone.";
       return e.secret.password;
     },
+    // Mirrors kestrel-core::wallet::wallet_code: a code and how long it lasts, never the key.
+    wallet_code: ({ id }) => {
+      const e = (db.wallet ?? []).find((x) => x.id === id);
+      if (!e?.secret?.totp) throw "This login has no two-step key saved.";
+      return { code: "492039", secondsLeft: 30 - (Math.floor(Date.now() / 1000) % 30) };
+    },
     wallet_generate: ({ length }) => "Gq7#" + "x".repeat(Math.max(12, length ?? 20) - 4),
     wallet_import: ({ csv }) => {
       const [head, ...rows] = csv.trim().split("\n").map((l) => l.split(","));
@@ -212,11 +218,14 @@ function installFakeTauri() {
       save();
       return { added, updated: 0, skipped: rows.length - added };
     },
-    wallet_save_login: ({ id, label, site, username, password }) => {
+    wallet_save_login: ({ id, label, site, username, password, totp }) => {
       if (!site.trim()) throw "Add the website this login is for.";
       if (!id && !password) throw "Add the password.";
+      if (totp && !/^(otpauth:\/\/totp\/.*secret=)?[A-Z2-7 ]{16,}/i.test(totp)) throw "That isn't a two-step key.";
       const origin = "https://" + site.replace(/^https?:\/\//, "").split("/")[0];
-      const e = { id: id ?? "w_" + ++db.seq, kind: "login", label: label || origin.slice(8), site: origin, username, updatedAt: Date.now(), secret: { password } };
+      const old = (db.wallet ?? []).find((x) => x.id === id)?.secret ?? {};
+      const key = totp == null ? old.totp : totp || undefined;
+      const e = { id: id ?? "w_" + ++db.seq, kind: "login", label: label || origin.slice(8), site: origin, username, updatedAt: Date.now(), secret: { password: password || old.password, totp: key }, ...(key ? { totp: true } : {}) };
       db.wallet = [...(db.wallet ?? []).filter((x) => x.id !== e.id), e];
       save();
       const { secret, ...pub } = e;

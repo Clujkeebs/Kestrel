@@ -1377,9 +1377,11 @@ async fn wallet_save_login(
     site: String,
     username: String,
     password: String,
+    totp: Option<String>,
 ) -> Result<kestrel_core::wallet::WalletEntry, String> {
     let v = state.vault.clone();
     let password = zeroize::Zeroizing::new(password);
+    let totp = zeroize::Zeroizing::new(totp);
     blocking(move || {
         v.wallet_save_login(kestrel_core::wallet::LoginInput {
             id: id.as_deref(),
@@ -1387,6 +1389,7 @@ async fn wallet_save_login(
             site: &site,
             username: &username,
             password: &password,
+            totp: totp.as_deref(),
         })
     })
     .await?
@@ -1475,6 +1478,26 @@ async fn wallet_fill(
     id: String,
 ) -> Result<String, String> {
     kestrel_core::wallet::fill(&state.vault, &state.ghost, &realm_id, &id).await
+}
+
+#[tauri::command]
+async fn wallet_code(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<kestrel_core::wallet::TotpNow, String> {
+    let v = state.vault.clone();
+    blocking(move || v.wallet_code(&id))
+        .await?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn wallet_fill_code(
+    state: State<'_, AppState>,
+    realm_id: String,
+    id: String,
+) -> Result<String, String> {
+    kestrel_core::wallet::fill_code(&state.vault, &state.ghost, &realm_id, &id).await
 }
 
 #[tauri::command]
@@ -2546,6 +2569,8 @@ pub fn run() {
             wallet_for_page,
             wallet_fill,
             wallet_login_offer,
+            wallet_code,
+            wallet_fill_code,
             wallet_answer_login_offer,
             wallet_reveal,
             wallet_import,

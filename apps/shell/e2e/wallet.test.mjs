@@ -107,3 +107,30 @@ test("Browser: after you sign in to a site it asks to save the password, and Sav
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Passwords & cards: a login's two-step key shows its current code, never the key", async () => {
+  const { page, context, errors } = await openPage(browser, { fakeTauri: true });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("vault");
+  await page.keyboard.press("Enter");
+  const win = page.locator('[role=dialog][aria-label="Settings"]');
+  await win.getByRole("button", { name: "Passwords & cards" }).click();
+  const pane = win.getByTestId("wallet-pane");
+  await pane.getByRole("button", { name: "Add a login" }).click();
+  await pane.getByLabel("Website").fill("github.com");
+  await pane.getByLabel("Username or email").fill("sam");
+  await pane.getByLabel("Password", { exact: true }).fill("Long-and-unique-2026");
+  await pane.getByLabel("Two-step key (optional)").fill("JBSW Y3DP EHPK 3PXP JBSW Y3DP");
+  await pane.getByRole("button", { name: "Save" }).click();
+  await pane.getByLabel("github.com two-step code").getByText("492 039").waitFor();
+  assert.ok(!(await pane.innerText()).includes("JBSW"), "the key itself is never shown");
+
+  // Editing keeps the key unless you remove it.
+  await pane.getByRole("button", { name: "Edit github.com" }).click();
+  await pane.getByLabel("Two-step key (saved; paste a new one to replace it)").waitFor();
+  await pane.getByLabel("Remove the saved two-step key").check();
+  await pane.getByRole("button", { name: "Save" }).click();
+  await pane.getByLabel("github.com two-step code").waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

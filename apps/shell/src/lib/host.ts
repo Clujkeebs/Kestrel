@@ -25,6 +25,7 @@ import {
   type WalletEntry,
   type WalletImportResult,
   type WalletLoginOffer,
+  type WalletCode,
   type CloudStatus,
   type BootInfo,
   type ChatStartArgs,
@@ -391,8 +392,12 @@ export function fileToBase64(file: Blob): Promise<string> {
 /** Passwords and cards. The UI only ever gets masked entries back. */
 export const wallet = {
   list: (): Promise<WalletEntry[]> => (hasHost() ? call(Commands.walletList) : Promise.resolve([])),
-  saveLogin: (v: { id?: string; label: string; site: string; username: string; password: string }): Promise<WalletEntry> =>
-    call(Commands.walletSaveLogin, { id: v.id ?? null, ...v }),
+  /** `totp`: the site's two-step key; leave it out to keep the saved one, "" to remove it. */
+  saveLogin: (v: { id?: string; label: string; site: string; username: string; password: string; totp?: string }): Promise<WalletEntry> =>
+    call(Commands.walletSaveLogin, { ...v, id: v.id ?? null, totp: v.totp ?? null }),
+  /** A saved login's current two-step code. */
+  code: (id: string): Promise<WalletCode> => call(Commands.walletCode, { id }),
+  fillCode: (realmId: string, id: string): Promise<string> => call(Commands.walletFillCode, { realmId, id }),
   saveCard: (v: {
     id?: string;
     label: string;

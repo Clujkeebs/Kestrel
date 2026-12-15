@@ -1082,6 +1082,7 @@ impl UserOs {
                     arg(&a, "password")?,
                 );
                 let pass = zeroize::Zeroizing::new(pass);
+                let totp = zeroize::Zeroizing::new(arg::<Option<String>>(&a, "totp")?);
                 to_value(
                     blocking(move || {
                         v.wallet_save_login(kestrel_core::wallet::LoginInput {
@@ -1090,6 +1091,7 @@ impl UserOs {
                             site: &site,
                             username: &user,
                             password: &pass,
+                            totp: totp.as_deref(),
                         })
                     })
                     .await?
@@ -1156,6 +1158,17 @@ impl UserOs {
                 let g = self.ghost.clone().ok_or(NO_GHOST)?;
                 to_value(
                     kestrel_core::wallet::fill(&self.vault, &g, &arg::<String>(&a, "realmId")?, &arg::<String>(&a, "id")?)
+                        .await?,
+                )
+            }
+            "wallet_code" => {
+                let (v, id): (_, String) = (self.vault.clone(), arg(&a, "id")?);
+                to_value(blocking(move || v.wallet_code(&id)).await?.map_err(s)?)
+            }
+            "wallet_fill_code" => {
+                let g = self.ghost.clone().ok_or(NO_GHOST)?;
+                to_value(
+                    kestrel_core::wallet::fill_code(&self.vault, &g, &arg::<String>(&a, "realmId")?, &arg::<String>(&a, "id")?)
                         .await?,
                 )
             }

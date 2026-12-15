@@ -3,6 +3,11 @@
   "date": "2026-12-15",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The Browser offers to save a password after you sign in"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "Re-audit fixes — live view survives a reload, sharp while pages move, keys once"

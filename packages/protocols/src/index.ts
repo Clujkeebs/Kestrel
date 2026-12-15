@@ -65,6 +65,10 @@ export const Commands = {
   walletGenerate: "wallet_generate",
   /** A login just typed into the Browser, waiting for "Save password?" → {@link WalletLoginOffer} | null. */
   walletLoginOffer: "wallet_login_offer",
+  /** A saved login's current two-step code → {@link WalletCode}. */
+  walletCode: "wallet_code",
+  /** Type that code into the Browser page (its own site only). */
+  walletFillCode: "wallet_fill_code",
   /** Save or dismiss that login. */
   walletAnswerLoginOffer: "wallet_answer_login_offer",
   /** Desktop ⇄ Kestrel Cloud: sign in to your server and trade encrypted sync snapshots. */
@@ -928,6 +932,13 @@ export interface WalletEntry {
   strength?: "weak" | "fair" | "strong";
   /** Logins: how many other saved logins use the same password. */
   reused?: number;
+  /** Logins: a two-step key is saved with it (Kestrel shows its codes). */
+  totp?: boolean;
+}
+
+export interface WalletCode {
+  code: string;
+  secondsLeft: number;
 }
 
 export interface WalletLoginOffer {

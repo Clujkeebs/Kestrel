@@ -753,65 +753,7 @@ pub struct SessionInfo {
     pub current: bool,
 }
 
-/// RFC 4648 base32, no padding (what authenticator apps read).
-fn base32(bytes: &[u8]) -> String {
-    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let mut out = String::new();
-    let (mut buf, mut bits) = (0u32, 0);
-    for b in bytes {
-        buf = (buf << 8) | u32::from(*b);
-        bits += 8;
-        while bits >= 5 {
-            out.push(A[((buf >> (bits - 5)) & 31) as usize] as char);
-            bits -= 5;
-        }
-    }
-    if bits > 0 {
-        out.push(A[((buf << (5 - bits)) & 31) as usize] as char);
-    }
-    out
-}
-
-fn base32_decode(s: &str) -> Option<Vec<u8>> {
-    let (mut buf, mut bits, mut out) = (0u32, 0, vec![]);
-    for c in s.chars().filter(|c| !c.is_whitespace() && *c != '=') {
-        let v = match c.to_ascii_uppercase() {
-            c @ 'A'..='Z' => c as u32 - 'A' as u32,
-            c @ '2'..='7' => c as u32 - '2' as u32 + 26,
-            _ => return None,
-        };
-        buf = (buf << 5) | v;
-        bits += 5;
-        if bits >= 8 {
-            out.push((buf >> (bits - 8)) as u8);
-            bits -= 8;
-        }
-    }
-    Some(out)
-}
-
-/// RFC 6238: the 6-digit code for one 30-second step (HMAC-SHA1).
-fn totp_code(key: &[u8], step: i64) -> u32 {
-    use hmac::{Hmac, Mac};
-    let mut mac = <Hmac<sha1::Sha1> as Mac>::new_from_slice(key).expect("any key length");
-    mac.update(&step.to_be_bytes());
-    let h = mac.finalize().into_bytes();
-    let o = (h[19] & 0xf) as usize;
-    let n = (u32::from(h[o] & 0x7f) << 24)
-        | (u32::from(h[o + 1]) << 16)
-        | (u32::from(h[o + 2]) << 8)
-        | u32::from(h[o + 3]);
-    n % 1_000_000
-}
-
-/// The step a typed code belongs to, allowing a phone clock 30 s off either way.
-fn totp_match(secret: &str, code: &str, unix: i64) -> Option<i64> {
-    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
-    let typed: u32 = (digits.len() == 6).then(|| digits.parse().ok())??;
-    let key = base32_decode(secret)?;
-    let now = unix / 30;
-    (now - 1..=now + 1).find(|s| totp_code(&key, *s) == typed)
-}
+use kestrel_core::totp::{base32, matches as totp_match};
 
 /// "Safari on iPad", "Chrome on Windows", "Kestrel app on Android" — from a User-Agent.
 pub fn device_label(ua: &str) -> String {
@@ -1033,24 +975,6 @@ mod tests {
 #[cfg(test)]
 mod two_step_tests {
     use super::*;
-
-    #[test]
-    fn codes_match_the_rfc_and_allow_a_little_clock_drift() {
-        // RFC 6238 test vector (SHA1, 8 digits there: the last 6 here).
-        let key = b"12345678901234567890";
-        assert_eq!(totp_code(key, 59 / 30), 287_082);
-        assert_eq!(totp_code(key, 1_111_111_109 / 30), 81_804);
-        let secret = base32(key);
-        assert_eq!(base32_decode(&secret).unwrap(), key);
-        assert_eq!(totp_match(&secret, "287 082", 59), Some(1));
-        assert_eq!(
-            totp_match(&secret, "287082", 59 + 30),
-            Some(1),
-            "30 s late is fine"
-        );
-        assert_eq!(totp_match(&secret, "287082", 59 + 90), None);
-        assert_eq!(totp_match(&secret, "12345", 59), None);
-    }
 
     #[test]
     fn devices_read_plainly() {

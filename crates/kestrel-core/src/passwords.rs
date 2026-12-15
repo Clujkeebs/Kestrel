@@ -156,6 +156,8 @@ pub struct ImportRow {
     pub site: String,
     pub username: String,
     pub password: Zeroizing<String>,
+    /// Bitwarden's `login_totp` / 1Password's `OTPAuth`: the two-step key, if exported.
+    pub totp: Zeroizing<String>,
 }
 
 /// RFC 4180 CSV: quoted fields, doubled quotes, newlines inside quotes.
@@ -236,6 +238,7 @@ pub fn parse_export(text: &str) -> Result<Vec<ImportRow>, String> {
         "user_name",
     ]);
     let name = col(&["name", "title", "label"]);
+    let otp = col(&["login_totp", "totp", "otpauth", "otp", "one_time_password"]);
     let kind = col(&["type"]);
     let cell = |r: &Vec<String>, i: Option<usize>| -> String {
         i.and_then(|i| r.get(i))
@@ -264,6 +267,7 @@ pub fn parse_export(text: &str) -> Result<Vec<ImportRow>, String> {
                 site,
                 username: cell(r, user),
                 password,
+                totp: Zeroizing::new(cell(r, otp)),
             })
         })
         .collect())

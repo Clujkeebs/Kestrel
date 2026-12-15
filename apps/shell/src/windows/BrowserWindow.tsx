@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 /** Kestrel's "open this in the Browser" requests already carried out (each runs once). */
 const handledGotos = new Set<string>();
-import { ArrowRight, CreditCard, Globe, KeyRound, LoaderCircle, X } from "lucide-react";
+import { ArrowRight, CreditCard, Globe, KeyRound, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import type { WalletEntry } from "@kestrel/protocols";
 import type { AppProps } from "../apps/types";
 import { ghost, hasHost, inServer, wallet } from "../lib/host";
@@ -91,6 +91,16 @@ export function BrowserWindow({ props }: AppProps) {
     setNote(null);
     try {
       setNote(await wallet.fill(realm.id, e.id));
+    } catch (x) {
+      setError(msg(x));
+    }
+  };
+
+  const fillCode = async (e: WalletEntry) => {
+    setError(null);
+    setNote(null);
+    try {
+      setNote(await wallet.fillCode(realm.id, e.id));
     } catch (x) {
       setError(msg(x));
     }
@@ -274,6 +284,14 @@ export function BrowserWindow({ props }: AppProps) {
               Fill {f.kind === "card" ? `${f.brand ?? "card"} ${f.last4 ?? ""}` : f.username || f.label}
             </button>
           ))}
+          {fills
+            .filter((f) => f.kind === "login" && f.totp)
+            .map((f) => (
+              <button key={`code-${f.id}`} className="k-btn !h-7 !text-[11.5px]" onClick={() => void fillCode(f)}>
+                <ShieldCheck className="size-3.5" />
+                Fill code{fills.filter((x) => x.totp).length > 1 ? ` (${f.username || f.label})` : ""}
+              </button>
+            ))}
         </div>
       )}
       <SavePasswordBar realmId={realm.id} remote={remote} onDone={setNote} />

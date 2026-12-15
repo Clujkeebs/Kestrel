@@ -1512,6 +1512,48 @@ impl GhostManager {
         Ok((host, filled))
     }
 
+    /// Type a two-step code from a saved login into the page's code field (one box, or six
+    /// one-digit boxes). Only on the login's own site, like the password.
+    pub async fn fill_code(
+        &self,
+        realm_id: &str,
+        saved_site: &str,
+        code: &str,
+    ) -> Result<String, String> {
+        let recs = self.recordings.lock().await;
+        let rec = recs
+            .get(realm_id)
+            .ok_or("Open the site in the Browser first, then fill.")?;
+        if rec.record {
+            return Err("Stop recording before filling a code — the recipe would keep it.".into());
+        }
+        let href = rec
+            .page
+            .eval("location.href")
+            .await?
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if !crate::wallet::site_matches(saved_site, &href) {
+            return Err(format!(
+                "This code is for {saved_site}, but the page is {}. Kestrel only fills it on its own site.",
+                reqwest::Url::parse(&href).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(href)
+            ));
+        }
+        let call = format!(
+            "({FILL_CODE_JS})({})",
+            serde_json::to_string(code).unwrap_or_default()
+        );
+        let ok = rec.page.eval(&call).await?.as_bool().unwrap_or(false);
+        if !ok {
+            return Err("There's no code field on this page yet. Fill the password first; the site asks for the code next.".into());
+        }
+        Ok(reqwest::Url::parse(&href)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default())
+    }
+
     /// Type a saved card into the open window's checkout. The caller has the operator's
     /// yes (a tap in the Browser, or an approved agent request). Returns the page host and
     /// the fields filled.
@@ -2110,6 +2152,25 @@ const FILL_LOGIN_JS: &str = r#"function (user, pass) {
   return filled;
 }"#;
 
+/// Fills a two-step code: the `one-time-code` field, a field named like one, or a row of
+/// one-digit boxes. Returns whether it found somewhere to put it.
+const FILL_CODE_JS: &str = r#"function (code) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !el.disabled && !el.readOnly; };
+  const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus(); d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+  const inputs = [...document.querySelectorAll('input')].filter(vis).filter((i) => !/^(password|hidden|checkbox|radio|submit|button|email)$/.test(i.type));
+  const hint = (i) => [i.autocomplete, i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' ');
+  const boxes = inputs.filter((i) => i.maxLength === 1);
+  if (boxes.length >= code.length) { boxes.slice(0, code.length).forEach((b, n) => set(b, code[n])); return true; }
+  const one = inputs.find((i) => (i.autocomplete || '') === 'one-time-code')
+    || inputs.find((i) => /otp|one.?time|totp|2fa|mfa|two.?factor|verification|security.?code|auth.?code|\bcode\b|pin/i.test(hint(i)))
+    || (document.activeElement && inputs.includes(document.activeElement) ? document.activeElement : null);
+  if (!one) return false;
+  set(one, code);
+  return true;
+}"#;
+
 /// Fills a card form found by autocomplete hints (cc-number, cc-exp, …), falling back
 /// to field names. Returns `{filled, frames}`; `frames` counts cross-site iframes, where
 /// payment companies often keep the card fields.
@@ -2250,6 +2311,37 @@ mod live_tests {
         assert!(
             !wire.contains("S3cret"),
             "the password never goes to the UI"
+        );
+        // The next page asks for a two-step code: six one-digit boxes, then one field.
+        let site = format!("http://127.0.0.1:{port}");
+        // The form went on to /done: let that page load first.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        page.wait_ready(Duration::from_secs(10)).await.unwrap();
+        page.eval("document.body.innerHTML = [0,1,2,3,4,5].map(i => '<input maxlength=1 id=b'+i+'>').join(''); true")
+            .await
+            .unwrap();
+        g.fill_code("r1", &site, "123456").await.unwrap();
+        let boxes = page
+            .eval("[0,1,2,3,4,5].map(i => document.getElementById('b'+i).value).join('')")
+            .await
+            .unwrap();
+        assert_eq!(boxes.as_str(), Some("123456"));
+        page.eval("document.body.innerHTML = '<input id=c autocomplete=one-time-code>'; true")
+            .await
+            .unwrap();
+        g.fill_code("r1", &site, "654321").await.unwrap();
+        assert_eq!(
+            page.eval("document.getElementById('c').value")
+                .await
+                .unwrap()
+                .as_str(),
+            Some("654321")
+        );
+        assert!(
+            g.fill_code("r1", "https://github.com", "111111")
+                .await
+                .is_err(),
+            "only on its own site"
         );
         g.close_window("r1").await.unwrap();
         assert!(g.login_offer("r1").is_none());

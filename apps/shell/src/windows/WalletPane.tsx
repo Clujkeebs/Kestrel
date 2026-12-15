@@ -7,10 +7,22 @@ import { relativeTime } from "../lib/time";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type Draft =
-  | { kind: "login"; id?: string; label: string; site: string; username: string; password: string }
+  | {
+      kind: "login";
+      id?: string;
+      label: string;
+      site: string;
+      username: string;
+      password: string;
+      /** A new two-step key ("" = keep what's saved). */
+      totp: string;
+      /** Editing a login that has a key: what to do with it. */
+      hadTotp?: boolean;
+      removeTotp?: boolean;
+    }
   | { kind: "card"; id?: string; label: string; name: string; number: string; exp: string; cvc: string; zip: string };
 
-const NEW_LOGIN: Draft = { kind: "login", label: "", site: "", username: "", password: "" };
+const NEW_LOGIN: Draft = { kind: "login", label: "", site: "", username: "", password: "", totp: "" };
 const NEW_CARD: Draft = { kind: "card", label: "", name: "", number: "", exp: "", cvc: "", zip: "" };
 
 type Filter = "all" | "weak" | "reused";
@@ -62,8 +74,10 @@ export function WalletPane() {
     setBusy(true);
     setError(null);
     try {
-      if (draft.kind === "login") await wallet.saveLogin(draft);
-      else await wallet.saveCard(draft);
+      if (draft.kind === "login") {
+        const { totp, removeTotp, hadTotp: _had, kind: _kind, ...rest } = draft;
+        await wallet.saveLogin({ ...rest, totp: totp.trim() ? totp.trim() : removeTotp ? "" : undefined });
+      } else await wallet.saveCard(draft);
       setDraft(null);
       await load();
     } catch (e) {
@@ -95,7 +109,16 @@ export function WalletPane() {
     setShowDraftPassword(false);
     setDraft(
       e.kind === "login"
-        ? { kind: "login", id: e.id, label: e.label, site: e.site ?? "", username: e.username ?? "", password: "" }
+        ? {
+            kind: "login",
+            id: e.id,
+            label: e.label,
+            site: e.site ?? "",
+            username: e.username ?? "",
+            password: "",
+            totp: "",
+            hadTotp: !!e.totp,
+          }
         : { kind: "card", id: e.id, label: e.label, name: "", number: "", exp: e.exp ?? "", cvc: "", zip: "" },
     );
   };
@@ -215,6 +238,21 @@ export function WalletPane() {
                       </button>
                     </div>
                   </div>
+                  {field(
+                    "totp",
+                    draft.hadTotp && !draft.removeTotp ? "Two-step key (saved; paste a new one to replace it)" : "Two-step key (optional)",
+                    { placeholder: "The setup key or otpauth:// link the site shows" },
+                  )}
+                  {draft.hadTotp && (
+                    <label className="flex items-center gap-2 text-[12px] text-mute">
+                      <input
+                        type="checkbox"
+                        checked={!!draft.removeTotp}
+                        onChange={(ev) => setDraft((d) => (d?.kind === "login" ? { ...d, removeTotp: ev.target.checked } : d))}
+                      />
+                      Remove the saved two-step key
+                    </label>
+                  )}
                   {field("label", "Name (optional)", { placeholder: "eBay" })}
                 </>
               ) : (
@@ -416,6 +454,7 @@ function Row({ e, onEdit, onDelete, confirming }: { e: WalletEntry; onEdit: () =
           {confirming ? "Delete" : <Trash2 className="size-3.5" />}
         </button>
       </div>
+      {e.kind === "login" && e.totp && <TwoStepCode id={e.id} label={e.label} />}
       {secret && (
         <div
           className="mt-2 ml-11 rounded-[8px] bg-black/30 px-3 py-2 font-mono text-[13px] break-all text-ink select-all"
@@ -452,5 +491,69 @@ function Row({ e, onEdit, onDelete, confirming }: { e: WalletEntry; onEdit: () =
       )}
       {err && <div className="mt-1 ml-11 text-[11.5px] text-danger">{err}</div>}
     </li>
+  );
+}
+
+/** A login's current two-step code, like an authenticator app: refreshes as it runs out. */
+function TwoStepCode({ id, label }: { id: string; label: string }) {
+  const [now, setNow] = useState<{ code: string; until: number } | null>(null);
+  const [left, setLeft] = useState(0);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    let timer = 0;
+    const fetchCode = () =>
+      void wallet
+        .code(id)
+        .then((c) => {
+          if (!live) return;
+          setErr(null);
+          setNow({ code: c.code, until: Date.now() + c.secondsLeft * 1000 });
+          timer = window.setTimeout(fetchCode, c.secondsLeft * 1000 + 250);
+        })
+        .catch((x) => live && setErr(msg(x)));
+    fetchCode();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!now) return;
+    const tick = () => setLeft(Math.max(0, Math.ceil((now.until - Date.now()) / 1000)));
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => window.clearInterval(t);
+  }, [now]);
+
+  if (err) return <div className="mt-1 ml-11 text-[11.5px] text-danger">{err}</div>;
+  if (!now) return null;
+  const shown = now.code.length === 6 ? `${now.code.slice(0, 3)} ${now.code.slice(3)}` : now.code;
+  return (
+    <div className="mt-1.5 ml-11 flex items-center gap-2 text-[12px] text-mute">
+      <span className="k-label">Two-step code</span>
+      <span className="font-mono text-[14px] tracking-[0.08em] text-ink" aria-label={`${label} two-step code`}>
+        {shown}
+      </span>
+      <span className={`font-mono text-[11px] ${left <= 5 ? "text-danger" : "text-faint"}`}>{left}s</span>
+      <button
+        className="k-btn !h-6 !px-1.5"
+        aria-label={`Copy ${label} two-step code`}
+        onClick={() =>
+          void navigator.clipboard
+            .writeText(now.code)
+            .then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            })
+            .catch(() => {})
+        }
+      >
+        {copied ? <Check className="size-3 text-accent" /> : <Copy className="size-3" />}
+      </button>
+    </div>
   );
 }

@@ -60,6 +60,7 @@ pub mod sync;
 pub mod system;
 pub mod tasks;
 pub mod team;
+pub mod totp;
 pub mod turn;
 pub mod update;
 pub mod vault;

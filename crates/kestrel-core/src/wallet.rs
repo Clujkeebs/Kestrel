@@ -53,6 +53,9 @@ pub struct WalletEntry {
     /// encrypted index, cleared before the list leaves this module.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fp: Option<String>,
+    /// Logins: a two-step key is saved with it (the key itself never leaves Rust).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp: Option<bool>,
 }
 
 impl WalletEntry {
@@ -89,7 +92,13 @@ pub struct ImportResult {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum WalletSecret {
     #[serde(rename_all = "camelCase")]
-    Login { username: String, password: String },
+    Login {
+        username: String,
+        password: String,
+        /// The site's two-step key, stored as an otpauth link ("" = none).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        totp: String,
+    },
     #[serde(rename_all = "camelCase")]
     Card {
         name: String,
@@ -105,9 +114,14 @@ pub enum WalletSecret {
 impl Drop for WalletSecret {
     fn drop(&mut self) {
         match self {
-            WalletSecret::Login { username, password } => {
+            WalletSecret::Login {
+                username,
+                password,
+                totp,
+            } => {
                 username.zeroize();
                 password.zeroize();
+                totp.zeroize();
             }
             WalletSecret::Card {
                 name,
@@ -125,6 +139,14 @@ impl Drop for WalletSecret {
     }
 }
 
+/// A two-step code as the UI shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpNow {
+    pub code: String,
+    pub seconds_left: u64,
+}
+
 /// New or changed login, from the UI.
 pub struct LoginInput<'a> {
     pub id: Option<&'a str>,
@@ -133,6 +155,8 @@ pub struct LoginInput<'a> {
     pub username: &'a str,
     /// Empty when editing = keep the stored password.
     pub password: &'a str,
+    /// The site's two-step key (setup key or otpauth link). None = keep, "" = remove.
+    pub totp: Option<&'a str>,
 }
 
 /// New or changed card, from the UI.
@@ -308,6 +332,24 @@ impl Vault {
         Ok(())
     }
 
+    /// The current two-step code of a saved login, and the seconds it stays valid. Codes are
+    /// short-lived, like an authenticator app's; the key itself never leaves Rust.
+    pub fn wallet_code(&self, id: &str) -> Result<TotpNow, VaultError> {
+        match self.wallet_secret(id)? {
+            Some(WalletSecret::Login { ref totp, .. }) if !totp.is_empty() => {
+                let t = crate::totp::Totp::parse(totp).map_err(|m| bad(&m))?;
+                let unix = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let (code, seconds_left) = t.now(unix);
+                Ok(TotpNow { code, seconds_left })
+            }
+            Some(_) => Err(bad("This login has no two-step key saved.")),
+            None => Err(bad("That item is gone.")),
+        }
+    }
+
     /// A saved login's password, for the person who owns it (the caller has checked it's
     /// them: their account password on a server). Never for agents or pages.
     pub fn wallet_reveal(&self, id: &str) -> Result<Zeroizing<String>, VaultError> {
@@ -353,6 +395,10 @@ impl Vault {
                 site: &site,
                 username: &r.username,
                 password: &r.password,
+                // A key that doesn't parse is left out rather than losing the login.
+                totp: crate::totp::Totp::parse(&r.totp)
+                    .is_ok()
+                    .then_some(r.totp.as_str()),
             });
             match (res, same.is_some()) {
                 (Ok(_), true) => updated += 1,
@@ -455,6 +501,12 @@ impl Vault {
             (_, true) => return Err(bad("Add the password.")),
             (_, false) => i.password.to_string(),
         };
+        let totp = match (i.totp.map(str::trim), &existing) {
+            (Some(""), _) => String::new(),
+            (Some(k), _) => crate::totp::Totp::parse(k).map_err(|m| bad(&m))?.to_uri(),
+            (None, Some(WalletSecret::Login { totp, .. })) => totp.clone(),
+            (None, _) => String::new(),
+        };
         let host = reqwest::Url::parse(&site)
             .ok()
             .and_then(|u| {
@@ -480,10 +532,12 @@ impl Vault {
             strength: None,
             reused: None,
             fp: None,
+            totp: (!totp.is_empty()).then_some(true),
         };
         let secret = WalletSecret::Login {
             username: username.to_string(),
             password,
+            totp,
         };
         self.wallet_put(entry, &secret)
     }
@@ -541,6 +595,7 @@ impl Vault {
             strength: None,
             reused: None,
             fp: None,
+            totp: None,
         };
         let secret = WalletSecret::Card {
             name: i.name.trim().chars().take(120).collect(),
@@ -587,8 +642,13 @@ impl Vault {
                 continue;
             };
             match &secret {
-                WalletSecret::Login { password, .. } if password.len() >= 4 => {
-                    out.push(Zeroizing::new(password.clone()))
+                WalletSecret::Login { password, totp, .. } => {
+                    if password.len() >= 4 {
+                        out.push(Zeroizing::new(password.clone()));
+                    }
+                    if let Ok(t) = crate::totp::Totp::parse(totp) {
+                        out.push(Zeroizing::new(crate::totp::base32(&t.key)));
+                    }
                 }
                 WalletSecret::Card { number, cvc, .. } => {
                     out.push(Zeroizing::new(number.clone()));
@@ -596,7 +656,6 @@ impl Vault {
                         out.push(Zeroizing::new(cvc.clone()));
                     }
                 }
-                _ => {}
             }
         }
         out
@@ -647,7 +706,10 @@ fn offer_match(
             continue;
         }
         let secret = vault.wallet_secret(&e.id);
-        if let Ok(Some(WalletSecret::Login { username, password })) = secret.as_ref() {
+        if let Ok(Some(WalletSecret::Login {
+            username, password, ..
+        })) = secret.as_ref()
+        {
             if username.eq_ignore_ascii_case(&offer.username) {
                 let same = *password == *offer.password;
                 return Ok(Some((e.id, e.label, same)));
@@ -714,6 +776,7 @@ pub fn answer_login_offer(
             site: &offer.site,
             username: &offer.username,
             password: &offer.password,
+            totp: None,
         })
         .map_err(|e| e.to_string())?;
     Ok(if id.is_some() {
@@ -721,6 +784,28 @@ pub fn answer_login_offer(
     } else {
         format!("Saved the password for {host}.")
     })
+}
+
+/// Fill a saved login's current two-step code into the open Browser page (the operator
+/// tapped "Fill code"). Returns a sentence for the UI.
+pub async fn fill_code(
+    vault: &Vault,
+    ghost: &crate::ghost::GhostManager,
+    realm_id: &str,
+    id: &str,
+) -> Result<String, String> {
+    let entry = vault
+        .wallet_list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or("That saved item is gone.")?;
+    let now = vault.wallet_code(id).map_err(|e| e.to_string())?;
+    let code = Zeroizing::new(now.code);
+    let host = ghost
+        .fill_code(realm_id, entry.site.as_deref().unwrap_or(""), &code)
+        .await?;
+    Ok(format!("Filled the two-step code on {host}."))
 }
 
 /// Fill one saved item into the open Browser page. The operator tapped it (that's the
@@ -742,7 +827,9 @@ pub async fn fill(
         .map_err(|e| e.to_string())?
         .ok_or("That saved item is gone.")?;
     let (host, filled) = match &secret {
-        WalletSecret::Login { username, password } => {
+        WalletSecret::Login {
+            username, password, ..
+        } => {
             ghost
                 .fill_login(
                     realm_id,
@@ -771,6 +858,68 @@ mod tests {
     }
 
     #[test]
+    fn two_step_keys_are_kept_with_logins_and_never_listed() {
+        let v = vault();
+        let key = "JBSWY3DPEHPK3PXPJBSWY3DP";
+        let saved = v
+            .wallet_save_login(LoginInput {
+                id: None,
+                label: "",
+                site: "github.com",
+                username: "sam",
+                password: "Pass-word-2026!",
+                totp: Some(&format!(
+                    "otpauth://totp/GitHub:sam?secret={key}&issuer=GitHub"
+                )),
+            })
+            .unwrap();
+        assert_eq!(saved.totp, Some(true));
+        let json = serde_json::to_string(&v.wallet_list().unwrap()).unwrap();
+        assert!(
+            json.contains("\"totp\":true") && !json.contains(key),
+            "{json}"
+        );
+        let now = v.wallet_code(&saved.id).unwrap();
+        assert_eq!(now.code.len(), 6);
+        assert!((1..=30).contains(&now.seconds_left));
+        assert!(
+            v.wallet_secret_values().iter().any(|s| s.as_str() == key),
+            "agents' secret guard knows the key"
+        );
+        // Editing without a key keeps it; "" removes it; a bad key is refused.
+        let edit = |totp| {
+            v.wallet_save_login(LoginInput {
+                id: Some(&saved.id),
+                label: "GitHub",
+                site: "github.com",
+                username: "sam",
+                password: "",
+                totp,
+            })
+        };
+        assert_eq!(edit(None).unwrap().totp, Some(true));
+        assert!(edit(Some("not a key!")).is_err());
+        assert_eq!(edit(Some("")).unwrap().totp, None);
+        assert!(v.wallet_code(&saved.id).is_err());
+
+        let csv = format!("login_uri,login_username,login_password,login_totp\nhttps://ebay.com,sam,Ebay-pass-99!,{key}\nhttps://x.com,sam,Xpass-123456,garbage\n");
+        assert_eq!(v.wallet_import(&csv).unwrap().added, 2);
+        let list = v.wallet_list().unwrap();
+        let has = |site: &str| {
+            list.iter()
+                .find(|e| e.site.as_deref() == Some(site))
+                .unwrap()
+                .totp
+        };
+        assert_eq!(has("https://ebay.com"), Some(true));
+        assert_eq!(
+            has("https://x.com"),
+            None,
+            "a bad key is left out, the login kept"
+        );
+    }
+
+    #[test]
     fn weak_and_reused_passwords_are_marked_and_exports_import() {
         let v = vault();
         let login = |site: &'static str, user: &'static str, pw: &'static str| LoginInput {
@@ -779,6 +928,7 @@ mod tests {
             site,
             username: user,
             password: pw,
+            totp: None,
         };
         v.wallet_save_login(login("github.com", "sam", "password123"))
             .unwrap();
@@ -851,6 +1001,7 @@ mod tests {
                 site: "www.ebay.com",
                 username: "sam@example.com",
                 password: "hunter2-but-longer",
+                totp: None,
             })
             .unwrap();
         assert_eq!(e.label, "ebay.com");
@@ -865,10 +1016,13 @@ mod tests {
             site: "ebay.com",
             username: "sam2@example.com",
             password: "",
+            totp: None,
         })
         .unwrap();
         match &v.wallet_secret(&e.id).unwrap().unwrap() {
-            WalletSecret::Login { username, password } => {
+            WalletSecret::Login {
+                username, password, ..
+            } => {
                 assert_eq!(username, "sam2@example.com");
                 assert_eq!(password, "hunter2-but-longer");
             }
@@ -941,6 +1095,7 @@ mod tests {
                 site: &format!("site{i}.example.com"),
                 username: "someone@example.com",
                 password: "correct horse battery",
+                totp: None,
             })
             .unwrap();
         }
