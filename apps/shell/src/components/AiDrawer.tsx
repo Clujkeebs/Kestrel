@@ -84,6 +84,8 @@ export function plainStep(summary: string): string {
       // "Build desktop widget To Ship Widget": the kind is already said once.
       .replace(/^(Build (?:desktop )?widget .+?) Widget$/i, "$1")
       .replace(/^(Build app .+?) App$/i, "$1")
+      // "Change the look: Card Shipper: dark look" (live check): the space's name, once.
+      .replace(/^(Change the look: )[^:]{1,40}: (?=\S)/i, "$1")
       // Names built from code identifiers lose their apostrophes ("TodaysBookings").
       .replace(/\b(Today|Tomorrow|Client|Customer|Owner|Week|Month)s\b(?= [A-Z])/g, "$1's")
       // The agent's notes call the person "the operator"; nobody should read that.

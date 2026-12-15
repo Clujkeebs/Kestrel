@@ -28,6 +28,7 @@ import { plainStep } from "../components/AiDrawer";
 describe("plainStep", () => {
   it("reads like words, not code", () => {
     expect(plainStep("Open https://www.pricecharting.com/search/products?q=x")).toBe("Open pricecharting.com");
+    expect(plainStep("Change the look: Card Shipper: dark look, green accent")).toBe("Change the look: dark look, green accent");
     expect(plainStep("Build desktop widget ReadyToShip")).toBe("Build desktop widget Ready To Ship");
     expect(plainStep("Build desktop widget TodaysBookings")).toBe("Build desktop widget Today's Bookings");
     expect(plainStep("Build desktop widget To Ship Widget")).toBe("Build desktop widget To Ship");

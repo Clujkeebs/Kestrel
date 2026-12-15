@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Syntax refusals show the line before the error"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A refused rebuild never reads as \"app not built\""
    },
    {
