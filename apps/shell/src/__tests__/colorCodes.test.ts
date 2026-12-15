@@ -23,3 +23,21 @@ describe("setup plan never says a step is already done before Build it", () => {
     expect(planForDisplay("Ship-day routine — runs on Mon, Wed, Fri")).toBe("Ship-day routine — runs on Mon, Wed, Fri");
   });
 });
+
+describe('a plan written twice shows once (live check: two lists, two "Build it?")', () => {
+  it("keeps the intro, the last plan and one Build it?", async () => {
+    const { planForDisplay } = await import("../lib/plainText");
+    const twice =
+      "Here's your setup:\n\n1. App – Card Inventory\n2. Widget – To ship\n\nBuild it?\n\n1. App – Card Inventory (eBay)\n2. Widget – To ship\n\nBuild it?";
+    const out = planForDisplay(twice);
+    expect(out.match(/Build it\?/g)).toHaveLength(1);
+    expect(out.startsWith("Here's your setup:")).toBe(true);
+    expect(out).toContain("(eBay)");
+    expect(out.match(/Card Inventory/g)).toHaveLength(1);
+  });
+  it("leaves a single plan alone", async () => {
+    const { planForDisplay } = await import("../lib/plainText");
+    const once = "Here's your setup:\n\n1. App – Shoots\n\nBuild it?";
+    expect(planForDisplay(once)).toBe(once);
+  });
+});

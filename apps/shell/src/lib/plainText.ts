@@ -84,10 +84,23 @@ export function withoutColorCodes(text: string): string {
   return text.replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "");
 }
 
+/** A plan written twice in one reply, each ending "Build it?" (live check), shows once: the
+ * intro, the last plan, one "Build it?". */
+export function lastPlanOnly(text: string): string {
+  const parts = text.split(/^[ \t]*\**Build it\?\**[ \t]*$/m);
+  if (parts.length < 3) return text;
+  const first = parts[0] ?? "";
+  const list = first.search(/^[ \t]*\d+[.)][ \t]/m);
+  const intro = list > 0 ? first.slice(0, list) : "";
+  const after = (parts[parts.length - 1] ?? "").trim();
+  const last = (parts[parts.length - 2] ?? "").trim();
+  return `${intro.trimEnd()}${intro.trim() ? "\n\n" : ""}${last}\n\nBuild it?${after ? `\n\n${after}` : ""}`;
+}
+
 /** The setup screen's plan text: no color codes, and no "already set" on a step, since
  * nothing is built until they press Build it (live check: "green accent, already set"). */
 export function planForDisplay(text: string): string {
-  return withoutColorCodes(text).replace(
+  return withoutColorCodes(lastPlanOnly(text)).replace(
     /[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi,
     "",
   );
