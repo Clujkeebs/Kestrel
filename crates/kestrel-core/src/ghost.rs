@@ -638,6 +638,154 @@ pub struct RemoteFrame {
     pub height: u32,
 }
 
+/// One step the agent takes in the Browser window they're watching (see `live_act`).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum LiveAct {
+    Go {
+        url: String,
+    },
+    Click {
+        n: u32,
+    },
+    Type {
+        n: u32,
+        text: String,
+        #[serde(default)]
+        submit: bool,
+    },
+    Key {
+        key: String,
+    },
+    Scroll {
+        #[serde(default = "yes")]
+        down: bool,
+    },
+    Back,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Numbers every control on screen (data-k-n) and returns what's there. Runs in the page.
+const LIVE_LOOK_JS: &str = r#"(() => {
+  const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[role=combobox],[role=searchbox],[contenteditable=true],[onclick]';
+  document.querySelectorAll('[data-k-n]').forEach(e => e.removeAttribute('data-k-n'));
+  const items = []; let n = 0;
+  for (const e of document.querySelectorAll(sel)) {
+    if (items.length >= 90) break;
+    const r = e.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3 || r.bottom < 0 || r.top > innerHeight * 1.5 || r.right < 0 || r.left > innerWidth) continue;
+    const st = getComputedStyle(e);
+    if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
+    if (e.type === 'hidden') continue;
+    const t = (s) => (s || '').replace(/\s+/g, ' ').trim();
+    let label = t(e.getAttribute('aria-label')) || t(e.innerText) || t(e.placeholder) || t(e.title) || t(e.getAttribute('alt')) || (e.tagName === 'INPUT' && e.type !== 'password' ? t(e.value) : '');
+    if (!label && e.id) { const l = document.querySelector('label[for="' + CSS.escape(e.id) + '"]'); if (l) label = t(l.innerText); }
+    if (!label) { const img = e.querySelector('img[alt],svg[aria-label]'); if (img) label = t(img.getAttribute('alt') || img.getAttribute('aria-label')); }
+    n += 1; e.setAttribute('data-k-n', String(n));
+    const tag = e.tagName.toLowerCase();
+    const kind = e.getAttribute('role') || (tag === 'input' ? 'input:' + (e.type || 'text') : tag === 'a' ? 'link' : tag);
+    const it = { n, kind, label: label.slice(0, 80) };
+    if ((tag === 'input' || tag === 'textarea') && e.type !== 'password' && e.value) it.value = String(e.value).slice(0, 60);
+    if (tag === 'a') { try { it.to = new URL(e.href).host; } catch (_) {} }
+    if (r.top > innerHeight) it.below = true;
+    items.push(it);
+  }
+  const text = (document.body ? document.body.innerText : '').replace(/\n{2,}/g, '\n').slice(0, 1500);
+  return { url: location.href, title: document.title, text, items };
+})()"#;
+
+/// Scrolls control `n` into view, outlines it on their screen for a moment, and returns
+/// where to press. Refuses password and card fields (saved logins and cards fill those).
+async fn live_target(page: &Page, n: u32, typing: bool) -> Result<(f64, f64), String> {
+    let js = format!(
+        r#"(async () => {{
+  const e = document.querySelector('[data-k-n="{n}"]');
+  if (!e) return {{ gone: true }};
+  const ac = (e.getAttribute('autocomplete') || '').toLowerCase();
+  if (e.type === 'password' || ac.startsWith('cc-') || /card.?number|cvc|cvv/i.test(e.name || '')) return {{ secret: true }};
+  e.scrollIntoView({{ block: 'center', inline: 'center' }});
+  await new Promise(r => setTimeout(r, 120));
+  const r = e.getBoundingClientRect();
+  const o = document.createElement('div');
+  o.setAttribute('data-k-mark', '');
+  Object.assign(o.style, {{ position: 'fixed', left: (r.left - 4) + 'px', top: (r.top - 4) + 'px', width: (r.width + 8) + 'px', height: (r.height + 8) + 'px', border: '3px solid #ff5500', borderRadius: '8px', boxShadow: '0 0 0 4px rgba(255,85,0,.25)', pointerEvents: 'none', zIndex: 2147483647, transition: 'opacity .3s' }});
+  document.documentElement.appendChild(o);
+  setTimeout(() => {{ o.style.opacity = '0'; setTimeout(() => o.remove(), 350); }}, 650);
+  await new Promise(r => setTimeout(r, 220));
+  return {{ x: r.left + r.width / 2, y: r.top + r.height / 2, editable: e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) }};
+}})()"#
+    );
+    let v = page.eval(&js).await?;
+    if v.get("gone").is_some() {
+        return Err(format!("Control {n} isn't on the page any more. Look again (browser_look) and use the new numbers."));
+    }
+    if v.get("secret").is_some() {
+        return Err("That's a password or card field. Kestrel never types those: use fill_saved_login or fill_saved_card, which fill them without you seeing them.".into());
+    }
+    if typing && v.get("editable").and_then(Value::as_bool) == Some(false) {
+        return Err(format!(
+            "Control {n} isn't a text field. Look again and pick the box to type in."
+        ));
+    }
+    let x = v
+        .get("x")
+        .and_then(Value::as_f64)
+        .ok_or("Couldn't find it on screen.")?;
+    let y = v
+        .get("y")
+        .and_then(Value::as_f64)
+        .ok_or("Couldn't find it on screen.")?;
+    Ok((x, y))
+}
+
+/// A click or submit on a control named like this sends, pays, buys or deletes something:
+/// it always asks first, whatever the dial says.
+pub fn live_label_is_risky(label: &str) -> bool {
+    let l = label.to_lowercase();
+    const WORDS: [&str; 30] = [
+        "send",
+        "pay",
+        "buy",
+        "purchase",
+        "order",
+        "checkout",
+        "check out",
+        "subscribe",
+        "delete",
+        "remove",
+        "post",
+        "publish",
+        "tweet",
+        "reply",
+        "submit",
+        "transfer",
+        "confirm",
+        "donate",
+        "book now",
+        "reserve",
+        "sign up",
+        "register",
+        "unsubscribe",
+        "cancel subscription",
+        "cancel order",
+        "share",
+        "invite",
+        "withdraw",
+        "deposit",
+        "place",
+    ];
+    WORDS.iter().any(|w| {
+        l.match_indices(w).any(|(at, _)| {
+            let before = l[..at].chars().last();
+            let after = l[at + w.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    })
+}
+
 /// One operator input for a remote browser window.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -656,6 +804,7 @@ pub enum RemoteInput {
         dy: f64,
     },
     Back,
+    Forward,
     Navigate {
         url: String,
     },
@@ -698,6 +847,9 @@ pub struct GhostManager {
     /// when idle.
     shared: bool,
     last_used: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+    /// What the agent last saw in each realm's Browser window (number → label), so a click
+    /// on "Place order" is judged by its label before it runs.
+    live_labels: std::sync::Mutex<HashMap<String, HashMap<u32, String>>>,
 }
 
 impl GhostManager {
@@ -711,6 +863,7 @@ impl GhostManager {
             recordings: Default::default(),
             shared: false,
             last_used: Default::default(),
+            live_labels: Default::default(),
         }
     }
 
@@ -993,7 +1146,7 @@ impl GhostManager {
         let mut events = page.subscribe();
         page.cmd(
             "Page.startScreencast",
-            json!({ "format": "jpeg", "quality": 72, "maxWidth": 2560, "maxHeight": 2560, "everyNthFrame": 1 }),
+            json!({ "format": "jpeg", "quality": 80, "maxWidth": 2560, "maxHeight": 2560, "everyNthFrame": 1 }),
         )
         .await?;
         let mut url = page
@@ -1008,12 +1161,37 @@ impl GhostManager {
             let mut last = tokio::time::Instant::now() - gap;
             let mut title = String::new();
             let mut title_at = tokio::time::Instant::now() - Duration::from_secs(10);
+            // Chrome's screencast is always 1 pixel per CSS pixel, so on a sharp screen (an
+            // iPad, a Retina Mac) text came out soft. Once the page stops changing, send one
+            // full-density picture; the last frame of a burst (skipped by the rate limit) is
+            // never lost either. `(css width, css height)` of the newest frame.
+            let mut settle: Option<(tokio::time::Instant, u32, u32)> = None;
             loop {
-                let ev = match tokio::time::timeout(Duration::from_secs(20), events.recv()).await {
+                let wait = settle
+                    .map(|(at, _, _)| at.saturating_duration_since(tokio::time::Instant::now()))
+                    .unwrap_or(Duration::from_secs(20));
+                let ev = match tokio::time::timeout(wait, events.recv()).await {
                     Ok(Ok(ev)) => ev,
                     Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
                     Ok(Err(_)) => break, // browser gone
                     Err(_) => {
+                        if let Some((_, width, height)) = settle.take() {
+                            if let Ok(frame) = page.screenshot_sharp().await {
+                                let f = LiveFrame {
+                                    frame,
+                                    url: url.clone(),
+                                    width,
+                                    height,
+                                    title: title.clone(),
+                                };
+                                if let Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) =
+                                    tx.try_send(f)
+                                {
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                         // Nothing changed for a while: is anyone still watching?
                         if tx.is_closed() {
                             break;
@@ -1043,6 +1221,21 @@ impl GhostManager {
                         .cmd("Page.screencastFrameAck", json!({ "sessionId": id }))
                         .await;
                 }
+                let meta = p.get("metadata");
+                let num = |k: &str| {
+                    meta.and_then(|m| m.get(k))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                };
+                let (width, height) = (
+                    num("deviceWidth").round() as u32,
+                    num("deviceHeight").round() as u32,
+                );
+                settle = Some((
+                    tokio::time::Instant::now() + Duration::from_millis(160),
+                    width,
+                    height,
+                ));
                 if last.elapsed() < gap {
                     continue;
                 }
@@ -1064,12 +1257,6 @@ impl GhostManager {
                             .collect();
                     }
                 }
-                let meta = p.get("metadata");
-                let num = |k: &str| {
-                    meta.and_then(|m| m.get(k))
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.0)
-                };
                 let frame = LiveFrame {
                     frame: p
                         .get("data")
@@ -1077,8 +1264,8 @@ impl GhostManager {
                         .unwrap_or("")
                         .to_string(),
                     url: url.clone(),
-                    width: num("deviceWidth").round() as u32,
-                    height: num("deviceHeight").round() as u32,
+                    width,
+                    height,
                     title: title.clone(),
                 };
                 match tx.try_send(frame) {
@@ -1257,6 +1444,26 @@ impl GhostManager {
                 page.insert_text(&text).await
             }
             RemoteInput::Key { key } => {
+                // Ctrl/⌘ shortcuts: the editing command itself, as the page's own keys would.
+                let shortcut = match key.as_str() {
+                    "SelectAll" => Some(("a", "KeyA", 65, "selectAll", 2)),
+                    "Undo" => Some(("z", "KeyZ", 90, "undo", 2)),
+                    "Redo" => Some(("z", "KeyZ", 90, "redo", 10)),
+                    _ => None,
+                };
+                if let Some((k, code, kc, command, modifiers)) = shortcut {
+                    page.cmd(
+                        "Input.dispatchKeyEvent",
+                        json!({ "type": "rawKeyDown", "key": k, "code": code, "windowsVirtualKeyCode": kc, "modifiers": modifiers, "commands": [command] }),
+                    )
+                    .await?;
+                    page.cmd(
+                        "Input.dispatchKeyEvent",
+                        json!({ "type": "keyUp", "key": k, "code": code, "windowsVirtualKeyCode": kc, "modifiers": modifiers }),
+                    )
+                    .await?;
+                    return Ok(());
+                }
                 if key == "Backspace" {
                     for t in ["keyDown", "keyUp"] {
                         page.cmd(
@@ -1315,6 +1522,7 @@ impl GhostManager {
                 .map(|_| ())
             }
             RemoteInput::Back => page.eval("history.back()").await.map(|_| ()),
+            RemoteInput::Forward => page.eval("history.forward()").await.map(|_| ()),
             RemoteInput::Navigate { url } => {
                 // Back as soon as the new page starts: the live view shows it loading. Waiting
                 // for "complete" held every later tap and address behind ad-heavy pages.
@@ -1328,6 +1536,137 @@ impl GhostManager {
                 }
             }
         }
+    }
+
+    /// What the agent sees in the Browser window they're watching: the address, the title, a
+    /// short piece of the visible text and every control on screen, numbered. Untrusted.
+    pub async fn live_look(&self, realm_id: &str) -> Result<Value, String> {
+        let page = self.live_page(realm_id).await?;
+        let _ = page.wait_ready(std::time::Duration::from_secs(4)).await;
+        let v = page.eval(LIVE_LOOK_JS).await?;
+        let labels: HashMap<u32, String> = v
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|i| {
+                        Some((
+                            u32::try_from(i.get("n")?.as_u64()?).ok()?,
+                            i.get("label")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.live_labels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(realm_id.to_string(), labels);
+        Ok(v)
+    }
+
+    /// The label of control `n` from the last look in this realm, if any.
+    pub fn live_label(&self, realm_id: &str, n: u32) -> Option<String> {
+        self.live_labels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(realm_id)?
+            .get(&n)
+            .cloned()
+    }
+
+    /// Waits a moment for the Browser window (open_in_browser opens it on their screen).
+    async fn live_page(&self, realm_id: &str) -> Result<Page, String> {
+        self.touch(realm_id);
+        for _ in 0..40 {
+            if let Some(r) = self.recordings.lock().await.get(realm_id) {
+                return Ok(r.page.clone());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        Err("Their Browser isn't open. Open it first with open_in_browser (the page to start on), then look again.".into())
+    }
+
+    /// One step in the Browser they're watching, then a fresh look so the next step needs no
+    /// extra round trip. The control is outlined on their screen just before it's used.
+    pub async fn live_act(&self, realm_id: &str, act: &LiveAct) -> Result<Value, String> {
+        let page = self.live_page(realm_id).await?;
+        match act {
+            LiveAct::Go { url } => {
+                let full = if url.contains("://") {
+                    url.clone()
+                } else {
+                    format!("https://{}", url.trim())
+                };
+                let u = check_url(&full)?;
+                let r = page
+                    .cmd("Page.navigate", json!({ "url": u.as_str() }))
+                    .await?;
+                if let Some(err) = r.get("errorText").and_then(Value::as_str) {
+                    return Err(format!("Couldn't open {u}: {err}"));
+                }
+            }
+            LiveAct::Back => {
+                page.eval("history.back()").await?;
+            }
+            LiveAct::Scroll { down } => {
+                let dy = if *down { 600 } else { -600 };
+                page.eval(&format!(
+                    "(() => {{ let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); while (e && e !== document.body && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; if (e && e !== document.body) e.scrollBy({{top: {dy}, behavior: 'smooth'}}); else window.scrollBy({{top: {dy}, behavior: 'smooth'}}); return true; }})()"
+                ))
+                .await?;
+            }
+            LiveAct::Key { key } => {
+                const KEYS: [&str; 10] = [
+                    "Enter",
+                    "Tab",
+                    "Escape",
+                    "ArrowDown",
+                    "ArrowUp",
+                    "ArrowLeft",
+                    "ArrowRight",
+                    "Backspace",
+                    "PageDown",
+                    "PageUp",
+                ];
+                if !KEYS.contains(&key.as_str()) {
+                    return Err(format!("Only these keys: {}.", KEYS.join(", ")));
+                }
+                page.press(key).await?;
+            }
+            LiveAct::Click { n } => {
+                let (x, y) = live_target(&page, *n, false).await?;
+                for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
+                    page.cmd(
+                        "Input.dispatchMouseEvent",
+                        json!({ "type": t, "x": x, "y": y, "button": "left", "clickCount": 1 }),
+                    )
+                    .await?;
+                }
+            }
+            LiveAct::Type { n, text, submit } => {
+                if text.chars().count() > 2000 {
+                    return Err("That's too much text to type at once.".into());
+                }
+                let (x, y) = live_target(&page, *n, true).await?;
+                for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
+                    page.cmd(
+                        "Input.dispatchMouseEvent",
+                        json!({ "type": t, "x": x, "y": y, "button": "left", "clickCount": 1 }),
+                    )
+                    .await?;
+                }
+                // Replace what's there: select it all first.
+                page.eval("(() => { const e = document.activeElement; if (e && 'select' in e) e.select(); else document.execCommand('selectAll'); return true; })()").await?;
+                page.insert_text(text).await?;
+                if *submit {
+                    page.press("Enter").await?;
+                }
+            }
+        }
+        // Let the page react (a new page, a menu opening) before looking again.
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        self.live_look(realm_id).await
     }
 
     /// True when this realm has a sign-in or recording window open.
@@ -1630,6 +1969,147 @@ const FILL_CARD_JS: &str = r#"function (c) {
   const frames = [...document.querySelectorAll('iframe')].filter((f) => { try { return !f.contentDocument; } catch { return true; } }).length;
   return { filled, frames };
 }"#;
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn risky_controls_are_known_by_their_label() {
+        for l in [
+            "Place order",
+            "Send",
+            "Pay $42.00",
+            "Delete account",
+            "Post",
+            "Buy now",
+            "Check out",
+            "Confirm purchase",
+        ] {
+            assert!(live_label_is_risky(l), "{l}");
+        }
+        for l in [
+            "Search",
+            "Sender settings",
+            "Payments help",
+            "Next",
+            "Show more",
+            "Add filter",
+            "Repost guide",
+        ] {
+            assert!(!live_label_is_risky(l), "{l}");
+        }
+    }
+
+    /// Needs Chrome: `cargo test -p kestrel-core live_control_in_a_real_browser -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_control_in_a_real_browser() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let q = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = if let Some(term) = q.strip_prefix("/search?q=") {
+                    format!("<title>Results</title><h1>You searched: {term}</h1><button onclick=\"document.body.dataset.bought=1\">Place order</button>")
+                } else {
+                    "<title>Shop</title><form action=/search><input name=q placeholder='Search products'><button>Search</button></form><input type=password name=pw placeholder=Password><a href=/search?q=help>Help</a>".to_string()
+                };
+                let _ = sock
+                    .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes())
+                    .await;
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("kestrel-live-{port}"));
+        let g = GhostManager::new(dir.clone(), Arc::new(|_| {}));
+        g.open_window_unchecked("r1", &format!("http://127.0.0.1:{port}/"), false, true)
+            .await
+            .unwrap();
+        let t0 = std::time::Instant::now();
+        let look = g.live_look("r1").await.unwrap();
+        let look_ms = t0.elapsed().as_millis();
+        let items = look["items"].as_array().unwrap();
+        let find = |v: &Value, label: &str| {
+            v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["label"].as_str().unwrap_or("").contains(label))
+                .and_then(|i| i["n"].as_u64())
+                .unwrap() as u32
+        };
+        assert!(items.len() >= 3, "{look}");
+        let search = find(&look, "Search products");
+        let pw = find(&look, "Password");
+        // Password boxes are never typed into.
+        let err = g
+            .live_act(
+                "r1",
+                &LiveAct::Type {
+                    n: pw,
+                    text: "x".into(),
+                    submit: false,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.contains("fill_saved_login"), "{err}");
+        let t1 = std::time::Instant::now();
+        let after = g
+            .live_act(
+                "r1",
+                &LiveAct::Type {
+                    n: search,
+                    text: "tauri".into(),
+                    submit: true,
+                },
+            )
+            .await
+            .unwrap();
+        let step_ms = t1.elapsed().as_millis();
+        assert!(
+            after["url"].as_str().unwrap().contains("q=tauri"),
+            "{after}"
+        );
+        assert!(
+            after["text"]
+                .as_str()
+                .unwrap()
+                .contains("You searched: tauri"),
+            "{after}"
+        );
+        let order = find(&after, "Place order");
+        assert!(live_label_is_risky(&g.live_label("r1", order).unwrap()));
+        eprintln!("look {look_ms} ms, type+submit+look {step_ms} ms");
+        g.close_window("r1").await.ok();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn steps_read_from_the_model() {
+        let a: LiveAct =
+            serde_json::from_value(json!({"action":"type","n":3,"text":"tauri","submit":true}))
+                .unwrap();
+        assert_eq!(
+            a,
+            LiveAct::Type {
+                n: 3,
+                text: "tauri".into(),
+                submit: true
+            }
+        );
+        let b: LiveAct = serde_json::from_value(json!({"action":"scroll"})).unwrap();
+        assert_eq!(b, LiveAct::Scroll { down: true });
+        assert!(serde_json::from_value::<LiveAct>(json!({"action":"click"})).is_err());
+    }
+}
 
 #[cfg(test)]
 mod tests {

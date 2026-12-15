@@ -80,8 +80,29 @@ export function listen(onText: (text: string) => void, onEnd: (error?: string) =
 }
 
 /** Read text aloud with the device's voice (Markdown symbols and code are skipped). */
-export function speak(text: string) {
-  if (!canSpeak()) return;
+/** The first sentence or two of a reply, for Talk mode: the rest is on screen. */
+export function spokenGist(text: string): string {
+  const plain = text
+    .replace(/```[\s\S]*?```/g, " ")
+    .split("\n")
+    .filter((l) => l.trim() && !/^\s*(_|\||#|-{3})/.test(l))
+    .join(" ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_#>|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentences = plain.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [plain];
+  let out = "";
+  for (const s of sentences) {
+    if (out && (out + s).length > 220) break;
+    out += s;
+  }
+  return out.trim() || plain.slice(0, 220);
+}
+
+export function speak(text: string, onEnd?: () => void) {
+  if (!canSpeak()) return onEnd?.();
   const plain = text
     .replace(/```[\s\S]*?```/g, " (code) ")
     .replace(/`([^`]+)`/g, "$1")
@@ -89,10 +110,21 @@ export function speak(text: string) {
     .replace(/[*_#>|]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!plain) return;
+  if (!plain) return onEnd?.();
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(plain.slice(0, 4000));
   u.lang = navigator.language || "en-US";
+  if (onEnd) {
+    let done = false;
+    const end = () => {
+      if (!done) {
+        done = true;
+        onEnd();
+      }
+    };
+    u.onend = end;
+    u.onerror = end;
+  }
   window.speechSynthesis.speak(u);
 }
 

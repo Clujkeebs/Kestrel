@@ -77,6 +77,9 @@ pub struct Request {
     /// The web client adds `X-Kestrel: 1` to every API call: a cross-site page can't
     /// send a custom header without a CORS preflight we never answer (CSRF guard).
     pub csrf_header: bool,
+    /// A web page's fetch (browsers send `Sec-Fetch-Mode`; apps don't). Sign-in answers a
+    /// browser with the cookie only, so no script on the page ever holds the session.
+    pub from_browser: bool,
     /// Cookies get `Secure` unless this is plain http on loopback/LAN.
     pub secure_context: bool,
     /// `Host` header and whether the client reached us over https (for the widget sandbox CSP).
@@ -170,6 +173,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
     let mut auth = None;
     let mut session = None;
     let mut csrf_header = false;
+    let mut from_browser = false;
     let mut stripe_signature = None;
     let (mut host, mut forwarded_https) = (String::new(), false);
     for l in lines {
@@ -192,6 +196,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
                     .next()
             }
             "x-kestrel" => csrf_header = v.trim() == "1",
+            "sec-fetch-mode" => from_browser = true,
             "host" => host = v.trim().to_ascii_lowercase(),
             "x-forwarded-proto" => forwarded_https = v.trim().eq_ignore_ascii_case("https"),
             "stripe-signature" => stripe_signature = Some(v.trim().to_string()),
@@ -242,6 +247,7 @@ pub async fn read_request(sock: &mut TcpStream) -> Result<Request, (u16, &'stati
         session,
         stripe_signature,
         csrf_header,
+        from_browser,
         secure_context,
         https: forwarded_https,
         host,
@@ -277,13 +283,72 @@ async fn respond(sock: &mut TcpStream, r: Reply) {
     };
     let csp = r.csp.as_deref().unwrap_or("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; form-action 'none'");
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: {cache}\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\n{xfo}content-security-policy: {csp}\r\n{cookie}connection: close\r\n\r\n",
+        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: {cache}\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\nstrict-transport-security: max-age=31536000; includeSubDomains\r\n{xfo}content-security-policy: {csp}\r\n{cookie}connection: close\r\n\r\n",
         r.status,
         r.content_type,
         r.body.len()
     );
     let _ = sock.write_all(head.as_bytes()).await;
     let _ = sock.write_all(&r.body).await;
+}
+
+/// Wrong passwords per username: after 5 in a row, each next try waits longer (30 s, 1 min,
+/// 2 min … up to 15 min). Guessing a password from outside stops being practical.
+static LOGIN_FAILS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>,
+> = std::sync::OnceLock::new();
+
+fn login_fails(
+) -> std::sync::MutexGuard<'static, std::collections::HashMap<String, (u32, std::time::Instant)>> {
+    LOGIN_FAILS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn lockout(fails: u32) -> Duration {
+    if fails < 5 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs((30u64 << (fails - 5).min(5)).min(900))
+}
+
+/// How long until this username may try again, if it's locked.
+fn login_locked(user: &str) -> Option<Duration> {
+    let m = login_fails();
+    let (n, at) = *m.get(user)?;
+    lockout(n)
+        .checked_sub(at.elapsed())
+        .filter(|d| !d.is_zero())
+}
+
+fn login_result(user: &str, ok: bool) {
+    let mut m = login_fails();
+    if ok {
+        m.remove(user);
+        return;
+    }
+    if m.len() > 50_000 {
+        m.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(3600));
+    }
+    let e = m
+        .entry(user.to_string())
+        .or_insert((0, std::time::Instant::now()));
+    // A quiet hour forgives earlier mistakes.
+    if e.1.elapsed() > Duration::from_secs(3600) {
+        e.0 = 0;
+    }
+    *e = (e.0 + 1, std::time::Instant::now());
+}
+
+fn plain_wait(d: Duration) -> String {
+    let s = d.as_secs().max(1);
+    if s < 60 {
+        format!("{s} seconds")
+    } else {
+        let m = s.div_ceil(60);
+        format!("{m} minute{}", if m == 1 { "" } else { "s" })
+    }
 }
 
 fn pct_decode(s: &str) -> String {
@@ -543,7 +608,7 @@ impl Bridge {
     }
 
     /// The Browser's live view as Server-Sent Events: `event: frame` with
-    /// `{frame, width, height}` whenever the page changes (Chrome's screencast, ≤12 a
+    /// `{frame, width, height}` whenever the page changes (Chrome's screencast, ≤30 a
     /// second). For any account that has a Browser. `GET /v1/browser/live?realm=<id>`.
     pub async fn browser_live(&self, sock: &mut TcpStream, req: Request) {
         let acct = req
@@ -581,7 +646,7 @@ impl Bridge {
             )
             .await;
         };
-        let mut rx = match ghost.screencast(&realm, 12).await {
+        let mut rx = match ghost.screencast(&realm, 30).await {
             Ok(rx) => rx,
             Err(e) => return respond(sock, Reply::json(404, json!({ "error": e }))).await,
         };
@@ -633,10 +698,13 @@ impl Bridge {
         let exp = kestrel_core::realms::now_ms() + SESSION_DAYS * 86_400_000;
         self.accounts.session_put(&sid, &acct.id, exp);
         let secure = if req.secure_context { "; Secure" } else { "" };
-        let mut r = Reply::json(
-            200,
-            json!({ "ok": true, "username": acct.username, "session": sid }),
-        );
+        // Apps keep the session as a bearer token; a browser gets only the HttpOnly cookie.
+        let body = if req.from_browser {
+            json!({ "ok": true, "username": acct.username })
+        } else {
+            json!({ "ok": true, "username": acct.username, "session": sid })
+        };
+        let mut r = Reply::json(200, body);
         r.set_cookie = Some(format!(
             "kestrel_session={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
             SESSION_DAYS * 86_400
@@ -958,14 +1026,25 @@ impl Bridge {
                         .await
                         .unwrap_or_else(|e| Err(e.to_string()))
                 } else {
+                    let key = user.trim().to_ascii_lowercase();
+                    if let Some(wait) = login_locked(&key) {
+                        return Reply::json(
+                            429,
+                            json!({ "error": format!("Too many wrong passwords. Try again in {}.", plain_wait(wait)) }),
+                        );
+                    }
                     let a = self.accounts.clone();
                     let r = tokio::task::spawn_blocking(move || a.sign_in(&user, &pass))
                         .await
                         .ok()
                         .flatten();
                     match r {
-                        Some(acct) => Ok(acct),
+                        Some(acct) => {
+                            login_result(&key, true);
+                            Ok(acct)
+                        }
                         None => {
+                            login_result(&key, false);
                             tokio::time::sleep(Duration::from_millis(400)).await;
                             Err("Wrong username or password.".into())
                         }
@@ -2003,4 +2082,27 @@ fn seed_welcome(
         }
     }
     let _ = std::fs::write(&done_path, done.join("\n"));
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+
+    #[test]
+    fn wrong_passwords_lock_the_name_for_longer_each_time() {
+        assert_eq!(lockout(4), Duration::ZERO);
+        assert_eq!(lockout(5), Duration::from_secs(30));
+        assert_eq!(lockout(6), Duration::from_secs(60));
+        assert_eq!(lockout(40), Duration::from_secs(900));
+        let who = "lockout-test-user";
+        for _ in 0..4 {
+            login_result(who, false);
+        }
+        assert!(login_locked(who).is_none(), "four mistakes are allowed");
+        login_result(who, false);
+        assert!(login_locked(who).is_some(), "the fifth locks it");
+        login_result(who, true);
+        assert!(login_locked(who).is_none(), "signing in clears it");
+        assert_eq!(plain_wait(Duration::from_secs(90)), "2 minutes");
+    }
 }

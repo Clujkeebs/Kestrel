@@ -10,6 +10,7 @@ import {
   CircleAlert,
   Copy,
   Hand,
+  Headphones,
   LoaderCircle,
   Pin,
   PinOff,
@@ -25,7 +26,7 @@ import { openApp } from "../lib/actions";
 import { AUTONOMY } from "../lib/autonomy";
 import { files, hasHost, inServer, MOD } from "../lib/host";
 import { Markdown, plainKeys } from "../lib/markdown";
-import { canSpeak, speak, stopSpeaking } from "../lib/voice";
+import { canListen, canSpeak, listen, speak, spokenGist, stopSpeaking } from "../lib/voice";
 import { MicButton } from "./MicButton";
 import { activeRequestFor, useChat, type ChatMessage } from "../stores/chatStore";
 import { useActiveRealm, useRealms } from "../stores/realmStore";
@@ -732,6 +733,55 @@ export function AiDrawer() {
   const sendRef = useRef(send);
   sendRef.current = send;
 
+  // Talk mode: say it, it sends when you pause, Kestrel does it (the Browser comes up when it
+  // works on a site), reads the short answer back, then listens again. Tap to end.
+  const [talk, setTalk] = useState(false);
+  const [hearing, setHearing] = useState(false);
+  const talkStop = useRef<(() => void) | null>(null);
+  const talkSpoken = useRef<string | null>(null);
+  const talkOn = useRef(false);
+  talkOn.current = talk;
+  const hear = () => {
+    if (!talkOn.current) return;
+    let heard = "";
+    setHearing(true);
+    talkStop.current = listen(
+      (t) => {
+        heard = t;
+        setDraft(t);
+      },
+      (err) => {
+        setHearing(false);
+        talkStop.current = null;
+        if (!talkOn.current) return;
+        if (heard.trim()) sendRef.current(heard);
+        else if (err && !/Didn't hear/.test(err)) {
+          setTalk(false);
+          useShell.getState().toast({ tone: "danger", title: "Talk", body: err });
+        } else window.setTimeout(hear, 250);
+      },
+    );
+  };
+  const toggleTalk = () => {
+    if (talk) {
+      setTalk(false);
+      talkStop.current?.();
+      stopSpeaking();
+      return;
+    }
+    talkSpoken.current = lastMsg?.id ?? null;
+    talkOn.current = true;
+    setTalk(true);
+    hear();
+  };
+  useEffect(() => {
+    if (!talk || !lastMsg || lastMsg.role !== "assistant" || lastMsg.status !== "done") return;
+    if (talkSpoken.current === lastMsg.id) return;
+    talkSpoken.current = lastMsg.id;
+    speak(spokenGist(withoutDoneNote(lastMsg.content)), () => window.setTimeout(hear, 200));
+  }, [talk, lastMsg?.id, lastMsg?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => talkStop.current?.(), []);
+
   const stop = () => {
     const id = activeRequestFor(realm.slug);
     if (id) useChat.getState().stop(id);
@@ -1082,6 +1132,23 @@ export function AiDrawer() {
               </div>
             )}
             <div className="ml-auto flex items-center gap-1.5">
+              {canListen() && canSpeak() && (
+                <button
+                  aria-label={talk ? "End Talk mode" : "Talk mode"}
+                  aria-pressed={talk}
+                  title={
+                    talk
+                      ? hearing
+                        ? "Listening — tap to end"
+                        : "Talk mode is on — tap to end"
+                      : "Talk mode: speak, Kestrel does it and answers out loud"
+                  }
+                  onClick={toggleTalk}
+                  className={`grid size-[26px] place-items-center rounded-[8px] [@media(pointer:coarse)]:size-11 transition-colors ${talk ? (hearing ? "animate-k-pulse bg-accent text-accent-ink" : "bg-accent/20 text-accent") : "bg-white/[0.08] text-mute hover:text-ink"}`}
+                >
+                  <Headphones className="size-3.5" />
+                </button>
+              )}
               {canSpeak() && (
                 <button
                   aria-label={speakReplies ? "Stop reading replies aloud" : "Read replies aloud"}
@@ -1096,7 +1163,7 @@ export function AiDrawer() {
                   {speakReplies ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
                 </button>
               )}
-              {!streaming && (
+              {!streaming && !talk && (
                 <MicButton
                   onText={(t) => setDraft(t)}
                   onDone={(t) => send(t)}

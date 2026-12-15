@@ -211,7 +211,7 @@ test("talk instead of typing: the mic fills the box, sends when you stop, and re
   });
   await openDrawer(page);
   await drawer(page).getByRole("button", { name: "Read replies aloud" }).click();
-  await drawer(page).getByRole("button", { name: "Talk" }).click();
+  await drawer(page).getByRole("button", { name: "Talk", exact: true }).click();
   await drawer(page).getByText("You have Documents and notes.txt.").waitFor({ timeout: 5000 });
   await page.waitForTimeout(200);
   const spoken = await page.evaluate(() => window.__spoken);

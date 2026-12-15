@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { ArrowLeft, Keyboard, LoaderCircle, RotateCw, ExternalLink } from "lucide-react";
+import { ArrowLeft, ArrowRight, Keyboard, LoaderCircle, RotateCw, ExternalLink } from "lucide-react";
 import type { GhostRemoteInput } from "@kestrel/protocols";
 import { ghost } from "../lib/host";
 
@@ -150,14 +150,34 @@ export function RemoteBrowser({
     };
   }, [realmId]);
 
-  // Inputs go out one at a time, in order (typing fast must not reorder letters).
+  // Inputs go out one at a time, in order (typing fast must not reorder letters). While one is
+  // on its way, the next letters and wheel turns gather into one request: typing at speed sent a
+  // request per key and fell seconds behind (audit: "kestrel os r" of "kestrel os review").
+  const waiting = useRef<GhostRemoteInput[]>([]);
+  const pumping = useRef(false);
   const send = (input: GhostRemoteInput) => {
-    queue.current = queue.current.then(() =>
-      ghost.remoteInput(realmId, input).then(
-        () => setError(null),
-        (e: unknown) => setError(msg(e)),
-      ),
-    );
+    const w = waiting.current;
+    const last = w[w.length - 1];
+    if (last?.kind === "type" && input.kind === "type" && last.text.length < 1500) {
+      w[w.length - 1] = { kind: "type", text: last.text + input.text };
+    } else if (last?.kind === "scroll" && input.kind === "scroll") {
+      w[w.length - 1] = { kind: "scroll", dy: Math.max(-4000, Math.min(4000, last.dy + input.dy)) };
+    } else {
+      w.push(input);
+    }
+    if (pumping.current) return;
+    pumping.current = true;
+    queue.current = (async () => {
+      for (let next = w.shift(); next; next = w.shift()) {
+        try {
+          await ghost.remoteInput(realmId, next);
+          setError(null);
+        } catch (e) {
+          setError(msg(e));
+        }
+      }
+      pumping.current = false;
+    })();
   };
 
   // Once scrolling stops (inputs sent, the page's own smooth scroll done), take a new picture.
@@ -217,9 +237,12 @@ export function RemoteBrowser({
     let t = 0;
     let sent = { width: 0, height: 0 };
     const fit = () => {
-      // Layout size, not the on-screen box: the window's opening animation scales it.
-      const width = el.offsetWidth;
-      const height = el.offsetHeight;
+      // Layout size, not the on-screen box: the window's opening animation scales it. Times
+      // the windows' content zoom (Settings → text size, 1.14 on touch), or the picture was
+      // drawn small and stretched — soft text (audit).
+      const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--k-content-zoom")) || 1;
+      const width = Math.round(el.offsetWidth * zoom);
+      const height = Math.round(el.offsetHeight * zoom);
       if (width < 200 || height < 150) return;
       if (Math.abs(width - sent.width) < 8 && Math.abs(height - sent.height) < 8) return;
       sent = { width, height };
@@ -239,7 +262,21 @@ export function RemoteBrowser({
 
   // A hardware keyboard (or the iPad's, via the hidden field) types straight into the page.
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.altKey) return;
+    if (e.metaKey || e.ctrlKey) {
+      // Shortcuts in the page's field. Paste arrives as a paste event (below); everything else
+      // stays with Kestrel.
+      const c = e.key.toLowerCase();
+      const k: Key | null = c === "a" ? "SelectAll" : c === "z" ? (e.shiftKey ? "Redo" : "Undo") : c === "y" ? "Redo" : null;
+      if (k) {
+        e.preventDefault();
+        send({ kind: "key", key: k });
+      } else if (c === "v" && e.target === wrap.current) {
+        // Safari sends paste only to a text field: let the hidden one take it.
+        keys.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     const k = KEYS[e.key];
     if (k) {
       e.preventDefault();
@@ -255,6 +292,9 @@ export function RemoteBrowser({
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-white/[0.06] px-2 text-[11.5px]">
         <button className={TOOL} aria-label="Back" title="Back" onClick={() => send({ kind: "back" })}>
           <ArrowLeft className="size-4" />
+        </button>
+        <button className={TOOL} aria-label="Forward" title="Forward" onClick={() => send({ kind: "forward" })}>
+          <ArrowRight className="size-4" />
         </button>
         <button className={TOOL} aria-label="Reload" title="Reload" onClick={() => url && send({ kind: "navigate", url })} disabled={!url}>
           <RotateCw className="size-4" />
@@ -300,6 +340,15 @@ export function RemoteBrowser({
         ref={wrap}
         tabIndex={0}
         onKeyDown={onKey}
+        onPaste={(e) => {
+          // The hidden field's own paste arrives through its change event.
+          if (e.target === keys.current) return;
+          const t = e.clipboardData.getData("text/plain");
+          if (t) {
+            e.preventDefault();
+            send({ kind: "type", text: t.slice(0, 2000) });
+          }
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}

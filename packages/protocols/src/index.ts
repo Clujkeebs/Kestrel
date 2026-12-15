@@ -494,10 +494,15 @@ export type GhostRemoteInput =
         | "Home"
         | "End"
         | "PageUp"
-        | "PageDown";
+        | "PageDown"
+        /** Ctrl/⌘ shortcuts in the page's field: select all, undo, redo. */
+        | "SelectAll"
+        | "Undo"
+        | "Redo";
     }
   | { kind: "scroll"; dy: number }
   | { kind: "back" }
+  | { kind: "forward" }
   | { kind: "navigate"; url: string }
   /** Fit the page to the viewer's window (CSS pixels) so it fills it. */
   | { kind: "resize"; width: number; height: number; scale?: number };

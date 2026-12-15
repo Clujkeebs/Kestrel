@@ -755,6 +755,21 @@ impl Page {
             .ok_or_else(|| "no screenshot".into())
     }
 
+    /// The page at the screen's full pixel density (the screencast is always 1×): what the
+    /// live view shows once the page stops changing.
+    pub async fn screenshot_sharp(&self) -> Result<String, String> {
+        let r = self
+            .cmd(
+                "Page.captureScreenshot",
+                json!({ "format": "jpeg", "quality": 82, "optimizeForSpeed": true }),
+            )
+            .await?;
+        r.get("data")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "no screenshot".into())
+    }
+
     pub async fn insert_text(&self, text: &str) -> Result<(), String> {
         self.cmd("Input.insertText", json!({ "text": text }))
             .await
