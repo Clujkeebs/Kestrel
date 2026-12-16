@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A new space is one they named"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The setup guide can look at routines"
    },
    {

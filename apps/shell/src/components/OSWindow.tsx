@@ -45,6 +45,10 @@ function OSWindowImpl({ id, focused, exposeRect }: { id: string; focused: boolea
     const fromChrome = !active || active === document.body || !!active.closest('nav[aria-label="Dock"], header, [role="menu"]');
     if (!fromChrome) return;
     const t = window.setTimeout(() => {
+      // They already clicked into a field in the meantime: leave focus there (e2e: a key typed
+      // into OpenAI's field landed in Kilo's when this fired mid-typing).
+      const now = document.activeElement as HTMLElement | null;
+      if (now && now !== active && now !== document.body) return;
       const target = root.querySelector<HTMLElement>(
         'textarea:not([disabled]), input:not([type=hidden]):not([disabled]), .xterm-helper-textarea, iframe, [tabindex="0"]',
       );

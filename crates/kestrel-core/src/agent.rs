@@ -9425,6 +9425,17 @@ fn live_look_text(v: &Value) -> String {
             out.push('\n');
         }
         out.push_str("Controls:\n");
+    } else if let Some(t) = v["title"].as_str().filter(|t| !t.trim().is_empty()) {
+        // No heading on the page (example.com today): its title is what it's called, and the
+        // model asked "what page do you want me to read?" instead (live check).
+        out = out.replacen(
+            "Controls:\n",
+            &format!(
+                "Headings: none on the page; its main heading is its title, \"{}\".\nControls:\n",
+                t.trim()
+            ),
+            1,
+        );
     }
     for it in v["items"].as_array().into_iter().flatten() {
         let mut line = format!(
@@ -17887,6 +17898,17 @@ mod tests {
     }
 
     #[test]
+    fn a_page_with_no_headings_is_named_by_its_title() {
+        let v = json!({"url": "https://example.com/", "title": "Example Domain", "headings": [], "items": [], "text": "This domain is for use in documentation examples."});
+        let out = live_look_text(&v);
+        assert!(
+            out.contains("its main heading is its title, \"Example Domain\""),
+            "{out}"
+        );
+        assert!(out.find("Headings:").unwrap() < out.find("Controls:").unwrap());
+    }
+
+    #[test]
     fn the_browser_look_names_the_page_headings() {
         let v = json!({
             "url": "https://example.com/", "title": "Example Domain",
@@ -17902,9 +17924,9 @@ mod tests {
             "headings come before controls"
         );
         assert_eq!(out.matches("Controls:").count(), 1);
-        // Without headings it reads as before.
+        // Without headings or a title it reads as before.
         assert!(
-            !live_look_text(&json!({"url": "a", "title": "b", "text": "", "items": []}))
+            !live_look_text(&json!({"url": "a", "title": "", "text": "", "items": []}))
                 .contains("Headings")
         );
     }
