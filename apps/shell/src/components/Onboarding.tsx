@@ -5,6 +5,7 @@ import { Markdown } from "../lib/markdown";
 import {
   planForDisplay,
   withoutAskSuggestions,
+  withoutContextNote,
   withoutCutNote,
   withoutDoneNote,
   withoutFalseNotBuilt,
@@ -313,7 +314,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             m.role === "user" ? (
               <div key={m.id} className="flex justify-end">
                 <div className="max-w-[85%] rounded-[14px] bg-white/[0.07] px-3.5 py-2.5 text-[13.5px] whitespace-pre-wrap text-ink">
-                  {m.content}
+                  {withoutContextNote(m.content ?? "")}
                 </div>
               </div>
             ) : m.role === "assistant" ? (

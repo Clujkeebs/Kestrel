@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Home clock ticks on the minute, matching the menu bar"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No red empty \"Schedule routine ()\" after it worked; unquote quoted paragraphs"
    },
    {

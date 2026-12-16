@@ -353,3 +353,8 @@ export function asYou(text: string): string {
       .replace(/^([ \t]*)\**Ask\**:\**[ \t]+(\w)/gm, (_m, sp: string, c: string) => sp + c.toUpperCase())
   );
 }
+
+/** The "(A file about me in Context: …)" note is for Kestrel; the file chip already shows it. */
+export function withoutContextNote(text: string): string {
+  return text.replace(/\s*\((?:A file|Files) about me in Context: [^()\n]*\)\s*$/, "");
+}

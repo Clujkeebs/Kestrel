@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asYou, planForDisplay, withoutColorCodes } from "../lib/plainText";
+import { asYou, planForDisplay, withoutColorCodes, withoutContextNote } from "../lib/plainText";
 
 describe("finished setup summary", () => {
   it("drops a leftover next-step line and talks to the person", () => {
@@ -302,5 +302,12 @@ describe("a quoted paragraph", () => {
   });
   it("keeps quotes inside a sentence", () => {
     expect(planForDisplay('Say "ship it" when ready.')).toBe('Say "ship it" when ready.');
+  });
+});
+
+describe("context note", () => {
+  it("is hidden from their own message", () => {
+    expect(withoutContextNote("I sell cards.\n\n(A file about me in Context: prices.txt)")).toBe("I sell cards.");
+    expect(withoutContextNote("I sell cards (eBay).")).toBe("I sell cards (eBay).");
   });
 });
