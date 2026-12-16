@@ -145,6 +145,34 @@ await step("side chat works after setup", async () => {
   await d.getByText("kestrel-ok").first().waitFor({ timeout: 120000 });
   await p.keyboard.press("Control+Shift+j");
 });
+await step("browser: a real page loads on the server", async () => {
+  await p.keyboard.press("Control+k");
+  await p.keyboard.type("browser");
+  await p.keyboard.press("Enter");
+  const win = p.locator('[role=dialog][aria-label="Browser"]');
+  await win.getByLabel("Address").fill("example.com");
+  await win.getByLabel("Address").press("Enter");
+  const img = win.locator('img[alt^="Live page: https://example.com"]');
+  await img.waitFor({ state: "visible", timeout: 60000 });
+  await p.waitForFunction((el) => el && el.naturalWidth > 0, await img.elementHandle(), { timeout: 30000 });
+  await shot(p, "6-browser");
+});
+await step("live control: the agent reads the open page", async () => {
+  await p.keyboard.press("Control+Shift+j");
+  await p.waitForTimeout(600);
+  const d = p.locator("aside[aria-label='AI Drawer']");
+  await d.getByLabel("Message").fill("Look at the page open in my Browser and tell me its main heading, word for word.");
+  await p.keyboard.press("Enter");
+  // innerText: only what's on screen (a hidden copy of the page text matched first before).
+  await p.waitForFunction(
+    () => /Example Domain/.test(document.querySelector("aside[aria-label='AI Drawer']")?.innerText ?? ""),
+    null,
+    { timeout: 240000 },
+  );
+  await shot(p, "7-live-control");
+  await p.keyboard.press("Control+Shift+j");
+  await p.keyboard.press("Escape");
+});
 await step("passwords & cards", async () => {
   await p.keyboard.press("Control+k");
   await p.keyboard.type("vault");
