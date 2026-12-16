@@ -182,18 +182,21 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   // Sent while a reply is still coming: it waits and goes out when that reply ends.
   const [queued, setQueued] = useState<string | null>(null);
+  // A file still uploading when they press Send (live check: the note about it went out with the
+  // next message, so the guide asked what the file already said): the message waits for it.
+  const uploading = uploads.some((u) => u.status === "uploading");
   useEffect(() => {
-    if (!streaming && queued) {
+    if (!streaming && !uploading && queued) {
       const q = queued;
       setQueued(null);
       send(q);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streaming, queued]);
+  }, [streaming, uploading, queued]);
   const send = (text?: string) => {
     const t = (text ?? draft).trim();
     if (!t || !model) return;
-    if (streaming) {
+    if (streaming || uploading) {
       setQueued((q) => (q ? `${q}\n${t}` : t));
       setDraft("");
       return;

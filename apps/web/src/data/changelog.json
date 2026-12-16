@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A build starts with what it builds; setup card stops once all is built"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup plan keeps one item per line, no tool arguments"
    },
    {
