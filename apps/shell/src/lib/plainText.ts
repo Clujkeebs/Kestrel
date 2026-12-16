@@ -195,7 +195,7 @@ export function withoutFalseNotBuilt(text: string, tools: { name: string; summar
 
 export function planForDisplay(text: string): string {
   return asYou(
-    withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text))))
+    askList(withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text)))))
       // A heading said twice in a row (live check: "Your setup plan:" over "Your setup plan:").
       .replace(/^([^\n]{3,80})\n+(?=\1$)/gm, "")
       // …but "works with what's already set up" is a sentence, not a status (live check: "works
@@ -238,6 +238,21 @@ export function planForDisplay(text: string): string {
       // A widget's reading left after the summary (live check: "To ship — $0.00" as the last line).
       .replace(/\n+[ \t]*[\w"' ]{1,40} [\u2014\u2013-] \$\d[\d,]*(?:\.\d\d)?[ \t]*$/, ""),
   );
+}
+
+/**
+ * The "things to ask for next" list, said once and in their words (live check: "Three things to ask
+ * for next:" then "You can ask:", then "To add a card…", "To change a card's status…").
+ */
+export function askList(text: string): string {
+  return text
+    .replace(/^([^\n]*\bask(?: for)? next\b[^\n]*:\**[ \t]*)\n+[ \t]*\**you can ask:?\**[ \t]*(?=\n)/gim, "$1")
+    .replace(
+      /^([^\n]*\b(?:ask(?: for)? next|you can ask)\b[^\n]*:\**[ \t]*\n)((?:[ \t]*\n|[ \t]*(?:[-*]|\d+[.)])[ \t]+[^\n]*\n?)+)/gim,
+      (_m, head: string, items: string) =>
+        head +
+        items.replace(/^([ \t]*(?:[-*]|\d+[.)])[ \t]+["\u201c]?)To ([a-z])/gm, (_i, lead: string, c: string) => lead + c.toUpperCase()),
+    );
 }
 
 /** It talks to the owner, not about them: the setup guide's summary also shows in the side chat. */

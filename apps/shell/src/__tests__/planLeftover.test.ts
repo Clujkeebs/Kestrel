@@ -244,3 +244,18 @@ describe("already, in a sentence", () => {
     expect(planForDisplay("1. Look — Dark, already set\n2. Card Inventory app")).not.toContain("already");
   });
 });
+
+describe("ask list", () => {
+  it("says 'You can ask' once and words each item as a request", () => {
+    const out = planForDisplay(
+      "On your Home: Card Inventory.\n\nThree things to ask for next:\nYou can ask:\n\n1. To add a card to the Card Inventory\n2. To change a card's status\n3. To see the To Ship widget update",
+    );
+    expect(out).not.toContain("You can ask:");
+    expect(out).toContain("1. Add a card to the Card Inventory");
+    expect(out).toContain("3. See the To Ship widget update");
+  });
+  it("leaves other lists that start with To alone", () => {
+    const out = planForDisplay("Your plan:\n\n1. To ship widget on Home");
+    expect(out).toContain("1. To ship widget on Home");
+  });
+});

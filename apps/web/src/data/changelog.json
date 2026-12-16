@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "\"4 of 4 done\" means ready, not \"Build the rest\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A row count named total is not money"
    },
    {
