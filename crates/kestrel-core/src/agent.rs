@@ -8282,6 +8282,8 @@ fn plan_first(
         "theme",
         "wallpaper",
         "tracker",
+        "rule",
+        "rules",
     ];
     // Only a short, single request: a business description that mentions a reminder still
     // gets its plan first.
@@ -18843,6 +18845,14 @@ mod tests {
         );
         assert!(plan_first(&rule, long, false, false, &c).is_some());
         assert!(plan_first(&rule, "Build it.", true, true, &c).is_none());
+        assert!(plan_first(
+            &rule,
+            "Add a rule: never send email as me",
+            false,
+            false,
+            &c
+        )
+        .is_none());
         // Review 116: a space made while answering a change closed setup with nothing built.
         let space = call("create_realm", json!({ "name": "Dog Walking" }));
         let more = "Looks good, but also show me which dogs I haven't walked this week.";

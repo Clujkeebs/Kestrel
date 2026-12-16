@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Drop a lead-in left hanging over the plan"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No rule card drafted before they've seen the plan"
    },
    {
