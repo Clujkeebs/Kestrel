@@ -84,11 +84,38 @@ export function withoutDoneNote(text: string): string {
   );
 }
 
+/** A plain name for a color code: "059669" → "green". */
+function colorName(hex: string): string {
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max - min < 0.08) return l > 0.8 ? "white" : l < 0.2 ? "black" : "gray";
+  const d = max - min;
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const deg = h * 60;
+  const names: [number, string][] = [
+    [15, "red"],
+    [40, "orange"],
+    [65, "yellow"],
+    [165, "green"],
+    [195, "teal"],
+    [255, "blue"],
+    [290, "purple"],
+    [335, "pink"],
+    [360, "red"],
+  ];
+  return names.find(([end]) => deg < end)![1];
+}
+
 /** "a green accent (#008000)" → "a green accent": a color code in brackets says nothing
  * to someone setting up (live check), so the setup screen leaves it out. */
 export function withoutColorCodes(text: string): string {
   return (
     text
+      // A code standing in for the color's name: "#059669 accent" becomes "green accent", not
+      // "accent" (live check: "Forest look, accent").
+      .replace(/`?#([0-9a-f]{6})`?(?=[ \t]+(?:accent|wallpaper|color|colour)\b)/gi, (_, hex: string) => colorName(hex))
       .replace(/[ \t]*\((?:#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8})\)/gi, "")
       // A bare one too: "green accent #008000" (live check).
       // In code marks too: "accent `#008000`" (live check).
@@ -200,7 +227,9 @@ export function planForDisplay(text: string): string {
       // A recap of the recap (live check: "**In their words:** \"On your Home: …\"").
       .replace(/^[ \t]*\**in (?:their|your) (?:own )?words:?\**:?[^\n]*\n?/gim, "")
       // A list item run onto the end of the line before it (live check: "(count from the app). - **Dark look**").
-      .replace(/([.)]) - (\*\*)/g, "$1\n- $2"),
+      .replace(/([.)]) - (\*\*)/g, "$1\n- $2")
+      // A widget's reading left after the summary (live check: "To ship — $0.00" as the last line).
+      .replace(/\n+[ \t]*[\w"' ]{1,40} [\u2014\u2013-] \$\d[\d,]*(?:\.\d\d)?[ \t]*$/, ""),
   );
 }
 

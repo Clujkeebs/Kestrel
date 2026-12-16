@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asYou, planForDisplay } from "../lib/plainText";
+import { asYou, planForDisplay, withoutColorCodes } from "../lib/plainText";
 
 describe("finished setup summary", () => {
   it("drops a leftover next-step line and talks to the person", () => {
@@ -41,6 +41,18 @@ describe("finished setup summary", () => {
         "Not built yet: the Taken in total (kept being refused — it adds up price, not paid; need a paid money field first). The app is live.",
       ),
     ).toBe("Not built yet: the Taken in total. The app is live.");
+  });
+
+  it("names a color it only gave as a code", () => {
+    expect(withoutColorCodes("forest look, #059669 accent")).toBe("forest look, green accent");
+    expect(withoutColorCodes("a `#FF5500` accent")).toBe("a orange accent");
+    expect(withoutColorCodes("green accent (#008000)")).toBe("green accent");
+  });
+
+  it("drops a widget reading left after the summary", () => {
+    const out = planForDisplay('You can ask: "Run ship day reminder".\n\nTo ship — $0.00');
+    expect(out).toBe('You can ask: "Run ship day reminder".');
+    expect(planForDisplay("Taken in this week:\n\n- Etsy — $40.00")).toContain("Etsy — $40.00");
   });
 
   it("leaves out setting names in the look line", () => {
