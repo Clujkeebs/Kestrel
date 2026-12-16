@@ -149,8 +149,15 @@ pub fn check_syntax(source: &str) -> Result<(), RealmError> {
             }
         }
     };
+    // Live check: three tries at `<FigureRow … value={count: n} />` with the same reply. A
+    // prop holds one value; say so instead of repeating the bracket advice.
+    let hint = if e.message.contains("found `:`") && text.contains('<') && text.contains("={") {
+        " A prop holds one value: write value={toShip.length} count, never value={count: …} or {label: …} inside a tag."
+    } else {
+        ""
+    };
     Err(RealmError::Invalid(format!(
-        "This code won't run: {} (line {line}: `{text}`{before}). Check that every ( {{ [ opened on those lines is closed, and that a list is {{rows.map((r) => (<ItemRow … />))}}. Fix it and try again.",
+        "This code won't run: {} (line {line}: `{text}`{before}).{hint} Check that every ( {{ [ opened on those lines is closed, and that a list is {{rows.map((r) => (<ItemRow … />))}}. Fix it and try again.",
         e.message
     )))
 }
@@ -909,6 +916,14 @@ mod tests {
             .contains("won't run"));
         let ts = "import { useState } from \"react\";\ntype Row = { id: string };\nexport default function A() {\n  const [rows] = useState<Row[]>([]);\n  return <ul>{rows.map((r) => <li key={r.id}>{r.id}</li>)}</ul>;\n}\n";
         check_syntax(ts).unwrap();
+        // A prop written as an object (live check: same error three times).
+        let obj = "export default function A() {\n  const n = 0;\n  return <FigureRow label=\"To ship\" value={count: n} />;\n}\n";
+        let e = check_syntax(obj).unwrap_err().to_string();
+        assert!(e.contains("A prop holds one value"), "{e}");
+        assert!(!check_syntax(broken)
+            .unwrap_err()
+            .to_string()
+            .contains("A prop holds"));
     }
 
     #[test]

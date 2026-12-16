@@ -158,4 +158,13 @@ describe("finished setup summary", () => {
   it("names one look, not two (live check Dec 16)", () => {
     expect(asYou("- **Appearance**: dark look, forest palette, green accent")).toBe("- **Appearance**: dark look, green accent");
   });
+  it("talks to you about sign-in and what is left (live check Dec 16)", () => {
+    const out = asYou(
+      "Sign-in link ready — they tap it to connect eBay.\n\nCouldn't build it yet — the code keeps being rejected.\n\nAsk me or anything else they want to change.",
+    );
+    expect(out).toContain("you tap it to connect");
+    expect(out).toContain("it keeps failing Kestrel's checks");
+    expect(out).toContain("anything else you want to change");
+    expect(out).not.toMatch(/\bthey\b/);
+  });
 });

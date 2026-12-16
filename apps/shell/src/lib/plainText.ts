@@ -233,6 +233,11 @@ export function asYou(text: string): string {
       .replace(/\b(after|until|once|before|when) they (sign in|connect|log in)\b/gi, "$1 you $2")
       // "Each card they enter", "as they list cards" (live check, setup summary).
       .replace(/\b(cards?|entries|items?|orders?|as) they (enter|add|list|sell|ship|log)\b/gi, "$1 you $2")
+      // "they tap it to connect eBay", "anything else they want to change" (live check).
+      .replace(/\bthey (tap|click|press) (it|the|this)\b/gi, "you $1 $2")
+      .replace(/\b(anything|something|whatever)( else)? they (want|need|'d like)\b/gi, "$1$2 you $3")
+      // "the code keeps being rejected" (live check): what that means for them.
+      .replace(/\bthe code keeps (?:being|getting) rejected\b/gi, "it keeps failing Kestrel's checks")
       // "ready for them to start adding cards" (live check, side chat).
       .replace(/\bfor them to (start|add|use|try|open)\b/g, "for you to $1")
       // Setting names (side chat too: "Dark look with green accent — palette obsidian, accent #008000").
