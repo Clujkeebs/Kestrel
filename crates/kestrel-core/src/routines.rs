@@ -454,7 +454,20 @@ impl RealmStore {
         }
         let now = now_ms();
         let db = self.db();
-        let id = match &d.id {
+        // Saving a routine with the name of one already in this realm changes that one (live
+        // check: "Ship day reminder" scheduled Mon, Fri then Mon, Wed, Fri left two reminders).
+        let same_name: Option<String> = if d.id.is_none() {
+            db.query_row(
+                "SELECT id FROM routines WHERE realm_id=?1 AND lower(name)=lower(?2) LIMIT 1",
+                params![d.realm_id, name],
+                |r| r.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
+        let replaces = d.id.is_some() || same_name.is_some();
+        let id = match d.id.as_ref().or(same_name.as_ref()) {
             Some(id) => {
                 if db
                     .query_row("SELECT 1 FROM routines WHERE id=?1", [id], |_| Ok(()))
@@ -475,7 +488,7 @@ impl RealmStore {
                 format!("rt_{}", crate::realms::random_hex(8))
             }
         };
-        let conflict = if d.id.is_some() {
+        let conflict = if replaces {
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, target=excluded.target, inputs_json=excluded.inputs_json,
                schedule=excluded.schedule, runner=excluded.runner, enabled=excluded.enabled, provider=excluded.provider, model=excluded.model,
                next_run_at=excluded.next_run_at, updated_at=excluded.updated_at"
@@ -1348,6 +1361,21 @@ mod tests {
     }
 
     #[test]
+    fn saving_the_same_name_again_changes_that_routine() {
+        let s = RealmStore::in_memory().unwrap();
+        let mut d = event_draft("days:mon,fri@09:00", &[]);
+        d.name = "Ship day reminder".into();
+        let first = s.save_routine(&d).unwrap();
+        d.name = "ship day reminder".into();
+        d.schedule = "days:mon,wed,fri@09:00".into();
+        let second = s.save_routine(&d).unwrap();
+        assert_eq!(first.id, second.id);
+        let all = s.routines(Some("realm_ebay")).unwrap();
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert_eq!(all[0].schedule, "days:mon,wed,fri@09:00");
+    }
+
+    #[test]
     fn schedules_follow_the_persons_time_zone() {
         let s = RealmStore::in_memory().unwrap();
         let mut d = event_draft("daily:09:00", &[]);
@@ -1563,6 +1591,7 @@ mod tests {
         assert!(s.save_routine(&bad).is_err());
         let mut metal = draft("prompt", "Summarize new eBay messages", "daily:07:00");
         metal.runner = "metal".into();
+        metal.name = "Message summary".into(); // the same name would change the first one
         s.save_routine(&metal).unwrap();
 
         // Nothing due yet; "run now" makes it due exactly once.

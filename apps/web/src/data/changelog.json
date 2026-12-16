@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Name the widget mistake, and talk to you about what's left"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "One look name in the setup summary"
    },
    {
