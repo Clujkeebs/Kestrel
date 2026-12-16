@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The side chat leaves out setting names and color codes"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No \"Not built\" note for a widget that is on Home"
    },
    {

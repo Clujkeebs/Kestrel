@@ -95,6 +95,8 @@ export function withoutColorCodes(text: string): string {
       .replace(/[ \t]*`#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})`/gi, "")
       .replace(/[ \t]+#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi, "")
       .replace(/[ \t]+\)/g, ")")
+      // "green accent (`#008000`)" leaves "()" (live check).
+      .replace(/[ \t]*\(\s*\)/g, "")
   );
 }
 
@@ -185,6 +187,8 @@ export function planForDisplay(text: string): string {
         /^([ \t]*\**here'?s your (?:setup|plan)[^\n]*:\**[ \t]*)\n+[ \t]*\**(?:your |the )?(?:setup|plan)(?: plan)?:?\**[ \t]*(?=\n)/gim,
         "$1",
       )
+      // "Here's your setup plan for X:" then "Here's your complete setup plan for X:" (live check): the second.
+      .replace(/^[ \t]*\**here'?s your [^\n]*(?:setup|plan)[^\n]*:\**[ \t]*\n+(?=[ \t]*\**here'?s your [^\n]*(?:setup|plan)[^\n]*:)/gim, "")
       // A step it was about to take, left above the finished summary (live check: "Now create the
       // ship-day widget:" right before "All built."): a line ending in ":" with no list under it.
       .replace(

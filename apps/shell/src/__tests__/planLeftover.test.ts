@@ -118,6 +118,14 @@ describe("finished setup summary", () => {
     expect(out).toContain("Each card you enter");
     expect(out).toContain("as you list cards");
   });
+  it("shows one plan heading and no empty brackets", () => {
+    const out = planForDisplay(
+      "**Here's your setup plan for TCG Shipper:**\n\n**Here's your complete setup plan for TCG Shipper:**\n\n1. **Appearance**: Dark look with green accent (`#008000`).\n\nBuild it?",
+    );
+    expect(out.match(/Here's your/g)).toHaveLength(1);
+    expect(out).toContain("complete setup plan");
+    expect(out).toContain("Dark look with green accent.");
+  });
   it("talks to the owner in the side chat too", () => {
     const out = asYou("The app is ready for them to start adding cards. They can ask to add the total. If they want it, they can say so.");
     expect(out).toContain("ready for you to start");
