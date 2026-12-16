@@ -1290,6 +1290,11 @@ impl GhostManager {
         let me = viewers.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let mut events = page.subscribe();
         let _ = page.cmd("Page.stopScreencast", json!({})).await;
+        // The live view scrolls by wheel and swipe, so the page's own grey scrollbar is only
+        // noise in the frame (an OS has no default scrollbars). Best effort: older Chrome lacks it.
+        let _ = page
+            .cmd("Emulation.setScrollbarsHidden", json!({ "hidden": true }))
+            .await;
         page.cmd(
             "Page.startScreencast",
             json!({ "format": "jpeg", "quality": 80, "maxWidth": 2560, "maxHeight": 2560, "everyNthFrame": 1 }),

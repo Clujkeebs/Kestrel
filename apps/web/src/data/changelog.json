@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A color given only as a code keeps its name; no stray widget reading at the end"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "\"4 of 4 done\" no longer offers \"Build the rest\"; routines counted across replies"
    },
    {
