@@ -22,4 +22,8 @@ describe('a widget with only its title says so (live check: an empty "To ship" c
     expect(onlyTitle(card(title + "<svg></svg>"))).toBe(false);
     expect(onlyTitle(card("<div>Clock 1:08</div>"))).toBe(false);
   });
+  it("doesn't repeat a title that already says it's empty", () => {
+    expect(onlyTitle(card("<div data-k-title><div>No cards to ship</div><div>Dec 14–20</div></div>"))).toBe(false);
+    expect(onlyTitle(card("<div data-k-title>All caught up</div>"))).toBe(false);
+  });
 });
