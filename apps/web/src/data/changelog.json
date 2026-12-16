@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Widgets can list rows in FigureRows; setup notes say less code"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A message sent mid-upload waits for the file"
    },
    {

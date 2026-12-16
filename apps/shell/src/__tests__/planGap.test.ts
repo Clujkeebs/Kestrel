@@ -130,4 +130,13 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     };
     expect(setupProgress([plan, did(["schedule_routine", "remember"])])).toMatchObject({ total: 2, done: 2, left: [] });
   });
+  it("leaves out a space Kestrel refused to make (live check)", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content: '1. Create realm "TCG Seller" \u2014 a separate space\n2. Card Inventory app \u2014 cards',
+    };
+    const refused = { role: "assistant", content: "", tools: [{ name: "create_realm", status: "error" }] };
+    expect(setupProgress([plan, refused, did(["create_app"])])).toMatchObject({ total: 1, done: 1, left: [] });
+  });
 });

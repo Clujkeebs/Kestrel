@@ -137,6 +137,8 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   const signIn = pendingSignIn(messages);
   const built = new Map<string, number>();
   for (const m of messages) for (const t of m.tools ?? []) if (t.status === "done") built.set(t.name, (built.get(t.name) ?? 0) + 1);
+  const refused = new Set<string>();
+  for (const m of messages) for (const t of m.tools ?? []) if (t.status === "error") refused.add(t.name);
   let total = 0;
   let done = 0;
   const left: string[] = [];
@@ -160,6 +162,9 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
     // "Appearance: dark theme — already applied" needs nothing built, and neither does the
     // same step repeated elsewhere in the plan.
     if (ready.has(key)) continue;
+    // A space Kestrel refused to make (a name they never gave) can't be built by "Build the
+    // rest" either (live check: "4 of 5 done" for good, the made-up space left unchecked).
+    if (kind === "create_realm" && !built.get(kind) && refused.has(kind)) continue;
     // "Optional: connect Zapier later" isn't part of this setup (live check: it sat in
     // "still to do" next to everything that was built).
     // Also "Zapier connector — optional; …" and "Zapier (optional)" (live check: "2 of 3 done"
