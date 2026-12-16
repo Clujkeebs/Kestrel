@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "\"things to ask for next\" says it once, as requests"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "\"4 of 4 done\" means ready, not \"Build the rest\""
    },
    {

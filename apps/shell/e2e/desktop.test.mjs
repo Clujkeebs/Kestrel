@@ -221,6 +221,15 @@ test("First run: the setup guide talks, reads your files, builds your setup, the
   await ob.getByLabel("Message").fill("Mon and Fri. Build it.");
   await page.keyboard.press("Enter");
   await ob.getByText("Build desktop widget Ship Days").waitFor();
+  // The ready card ends up in view on its own (live check: cut off under the attachment chip).
+  await ob.getByTestId("onboarding-home").waitFor();
+  await page.waitForTimeout(800);
+  const inView = await ob.getByTestId("onboarding-home").evaluate((b) => {
+    const s = b.closest(".overflow-y-auto").getBoundingClientRect();
+    const r = b.getBoundingClientRect();
+    return r.bottom <= s.bottom + 1 && r.top >= s.top - 1;
+  });
+  assert.ok(inView, "Go to Home is in view without scrolling");
   // One way out once it's ready: the card's button, not a second one in the header.
   await ob.getByTestId("onboarding-home").click();
   await page.waitForTimeout(300);

@@ -147,6 +147,24 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [mine.length, mine[mine.length - 1]?.content, mine[mine.length - 1]?.tools?.length, approvals.length, built]);
 
+  // Content that grows after a render (the "Your setup is ready" card, a reply reflowing) keeps the
+  // bottom in view when they were already at it (live check: the ready card cut off under the chip).
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = el?.firstElementChild;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    let lastHeight = inner.getBoundingClientRect().height;
+    const ro = new ResizeObserver(() => {
+      const h = inner.getBoundingClientRect().height;
+      const grew = h > lastHeight;
+      const wasAtBottom = el.scrollHeight - (h - lastHeight) - el.scrollTop - el.clientHeight < 140;
+      lastHeight = h;
+      if (grew && wasAtBottom) el.scrollTo({ top: el.scrollHeight });
+    });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     const el = input.current;
     if (!el) return;
