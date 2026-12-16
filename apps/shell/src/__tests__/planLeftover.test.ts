@@ -268,6 +268,13 @@ describe("sign-in link line", () => {
     expect(out).not.toContain("mcp.zapier.com/x");
     expect(out).not.toContain("Zapier sign-in");
     expect(out).toContain("Once you sign in, switch on the actions you want.");
+    const aside = planForDisplay(
+      "Zapier sign-in: [Sign in at mcp.zapier.com](https://mcp.zapier.com/a)?\u2026 (opens Zapier's page; they tap Sign in and come back here). After signing in, at mcp.zapier.com they choose which actions to switch on.\n\nOn your Home: Card Inventory app.",
+    );
+    expect(aside).not.toContain("Zapier sign-in");
+    expect(aside).not.toContain("opens Zapier's page");
+    expect(aside).toContain("After signing in, at mcp.zapier.com you choose which actions to switch on.");
+    expect(aside).toContain("On your Home: Card Inventory app.");
   });
   it("keeps a sentence that has a link in it", () => {
     const out = planForDisplay("Connect eBay later from [Connectors](https://example.com/c) if you want order lookups.");

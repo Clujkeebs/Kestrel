@@ -236,7 +236,7 @@ export function planForDisplay(text: string): string {
       // A sign-in link on its own line (live check: "**Zapier sign-in**: [Sign in at mcp.zapier.com](…)"):
       // the step and the card under the reply already have the Sign in button.
       .replace(
-        /^[ \t]*(?:[-*][ \t]+)?\**[^\n*:.!?]{0,40}\b(?:sign[- ]?in|log[- ]?in|connect)\b[^\n*:.!?]{0,20}\**:?\**[ \t]*(?:\[[^\]\n]*\]\(https?:\/\/[^)\s]+\)|<?https?:\/\/\S+?>?)[ \t.]*(?:\n|$)/gim,
+        /^[ \t]*(?:[-*][ \t]+)?\**[^\n*:.!?]{0,40}\b(?:sign[- ]?in|log[- ]?in|connect)\b[^\n*:.!?]{0,20}\**:?\**[ \t]*(?:\[[^\]\n]*\]\(https?:\/\/[^)\s]+\)|<?https?:\/\/\S+?>?)[ \t]*\??(?:\.{3}|\u2026)?[ \t]*(?:\([^()\n]*\))?[ \t.]*(?:\n|$)?/gim,
         "",
       )
       // A list item run onto the end of the line before it (live check: "(count from the app). - **Dark look**").
@@ -311,6 +311,8 @@ export function asYou(text: string): string {
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
       // "after they sign in, connect eBay", "waits until they sign in" (live check, side chat).
       .replace(/\b(after|until|once|before|when) they (sign in|connect|log in)\b/gi, "$1 you $2")
+      // "After signing in, at mcp.zapier.com they choose which actions to switch on" (live check).
+      .replace(/\bthey (choose|pick|switch on|turn on|tap|come back|decide)\b/g, "you $1")
       // "Each card they enter", "as they list cards" (live check, setup summary).
       .replace(/\b(cards?|entries|items?|orders?|as) they (enter|add|list|sell|ship|log)\b/gi, "$1 you $2")
       // "they tap it to connect eBay", "anything else they want to change" (live check).
