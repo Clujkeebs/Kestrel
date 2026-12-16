@@ -242,6 +242,8 @@ export function asYou(text: string): string {
       .replace(/[ \t]*\((?:\w+ )?(?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
       // "Appearance: Dark forest palette with green accent" (live check): a setting word, so "look".
       .replace(/\b(\w+) palette\b/gi, "$1 look")
+      // "Here's what's on your Home:" then "On your Home:" (live check): one heading.
+      .replace(/^([ \t]*\**[^\n]*what'?s on your (Home|Today|desktop)[^\n]*:\**[ \t]*\n+)[ \t]*\**On your \2:?\**:?[ \t]*\n+/gim, "$1")
       // A bare "Ask: anything else for your setup?" (live check) reads as an order: just the question.
       .replace(/^([ \t]*)\**Ask\**:\**[ \t]+(\w)/gm, (_m, sp: string, c: string) => sp + c.toUpperCase())
   );

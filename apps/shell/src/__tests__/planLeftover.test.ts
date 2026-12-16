@@ -150,4 +150,9 @@ describe("finished setup summary", () => {
     expect(out).toContain("\n\nAnything else for your card selling setup?");
     expect(asYou("You can ask: add a card")).toBe("You can ask: add a card");
   });
+  it("says On your Home once (live check Dec 16)", () => {
+    const out = asYou("**All done. Here's what's on your Home:**\n\n**On your Home:**\n\n- **Card Inventory app**");
+    expect(out).toBe("**All done. Here's what's on your Home:**\n\n- **Card Inventory app**");
+    expect(asYou("Done.\n\n**On your Home:**\n- app")).toContain("On your Home:");
+  });
 });

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Plain look name and a plain closing question"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "One plan heading, no empty brackets"
    },
    {
