@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Saving a routine with the same name changes that one"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Name the widget mistake, and talk to you about what's left"
    },
    {

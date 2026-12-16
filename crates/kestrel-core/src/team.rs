@@ -62,7 +62,9 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
             "import_into_app",
         ],
     ),
-    ("routines", &["schedule_routine"]),
+    // list_routines: a read the setup guide reaches for before scheduling (live check:
+    // "Look at your routines" showed as blocked on the build).
+    ("routines", &["schedule_routine", "list_routines"]),
     ("rules", &["propose_rule", "list_rules"]),
     ("look", &["set_appearance"]),
     ("team", &["create_agent", "list_agents", "create_realm"]),
@@ -344,6 +346,11 @@ mod tests {
             .unwrap();
         assert!(tool_allowed(&a.allowed_tools(), "browse"));
         assert!(!tool_allowed(&a.allowed_tools(), "run_command"));
+        let r = TeamAgent {
+            tools: vec!["routines".into()],
+            ..a.clone()
+        };
+        assert!(tool_allowed(&r.allowed_tools(), "list_routines"));
         let c = s
             .save_team_agent("Connector", "Uses MCP.", &["connectors".into()], "", "")
             .unwrap();
@@ -402,5 +409,6 @@ mod tests {
         assert!(tools.contains(&"web_search".to_string()));
         assert!(!tools.contains(&"save_ghost_tab".to_string()));
         assert!(tools.contains(&"create_widget".to_string()));
+        assert!(tools.contains(&"list_routines".to_string()));
     }
 }
