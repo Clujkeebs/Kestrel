@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No rule card drafted before they've seen the plan"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Their message no longer repeats the \"(A file about me in Context …)\" note"
    },
    {

@@ -311,3 +311,13 @@ describe("context note", () => {
     expect(withoutContextNote("I sell cards (eBay).")).toBe("I sell cards (eBay).");
   });
 });
+
+describe("a lead-in over the plan", () => {
+  it("is dropped", () => {
+    expect(
+      planForDisplay(
+        "I'll set up Kestrel for your card business.\nFirst, I'll set your dark look:\n\n**Here's your setup plan:**\n\n1. App",
+      ),
+    ).toBe("I'll set up Kestrel for your card business.\n\n**Here's your setup plan:**\n\n1. App");
+  });
+});

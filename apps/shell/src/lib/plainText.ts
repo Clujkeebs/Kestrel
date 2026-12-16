@@ -207,6 +207,9 @@ export function withoutFalseNotBuilt(text: string, tools: { name: string; summar
 export function planForDisplay(text: string): string {
   return asYou(
     askList(withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text)))))
+      // A lead-in left hanging over the plan (live check: "First, I'll set your dark look with a
+      // green accent:" right above "Here's your setup plan:").
+      .replace(/^(?:First|Now|Next|Then),? I'?ll [^\n]*:[ \t]*\n+(?=[ \t]*\**(?:here'?s )?your setup plan)/gim, "\n")
       // A whole paragraph in quote marks reads as someone else talking (live check:
       // "\"You can ask: Who owes me? … in the app).\""): drop the marks.
       .replace(/^["\u201c]([^"\u201c\u201d\n]{20,})["\u201d]$/gm, "$1")
