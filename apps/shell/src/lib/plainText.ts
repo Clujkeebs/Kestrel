@@ -225,6 +225,8 @@ export function asYou(text: string): string {
       .replace(/\b(prompts|reminds|asks|tells|pings|nudges) them to\b/g, "$1 you to")
       // Only verbs that mean the owner, not their buyers ("when they pay" stays).
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
+      // "after they sign in, connect eBay", "waits until they sign in" (live check, side chat).
+      .replace(/\b(after|until|once|before|when) they (sign in|connect|log in)\b/gi, "$1 you $2")
       // "ready for them to start adding cards" (live check, side chat).
       .replace(/\bfor them to (start|add|use|try|open)\b/g, "for you to $1")
   );

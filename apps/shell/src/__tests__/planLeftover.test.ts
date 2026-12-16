@@ -114,6 +114,7 @@ describe("finished setup summary", () => {
     expect(out).toContain("You can ask to add");
     expect(out).toContain("If you want it, you can say so");
     expect(asYou("Buyers pay when they get the card.")).toContain("when they get");
+    expect(asYou("Zapier import waits until they sign in.")).toContain("until you sign in");
   });
   it("talks to the owner about their screen", () => {
     const out = planForDisplay("All built.\n\n**On their screen now**: Dark look.\n\nWhat to ask for next: add some cards.");
