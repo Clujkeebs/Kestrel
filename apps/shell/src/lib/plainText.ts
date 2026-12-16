@@ -192,10 +192,6 @@ export function planForDisplay(text: string): string {
         /^[ \t]*\**(?:now|next),? (?:(?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b|(?:for )?(?:the|a|an|your) )[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
         "",
       )
-      // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
-      .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
-      // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
-      .replace(/[ \t]*\((?:\w+ )?(?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
       // A recap of the recap (live check: "**In their words:** \"On your Home: …\"").
       .replace(/^[ \t]*\**in (?:their|your) (?:own )?words:?\**:?[^\n]*\n?/gim, "")
       // A list item run onto the end of the line before it (live check: "(count from the app). - **Dark look**").
@@ -235,5 +231,10 @@ export function asYou(text: string): string {
       .replace(/\b(cards?|entries|items?|orders?|as) they (enter|add|list|sell|ship|log)\b/gi, "$1 you $2")
       // "ready for them to start adding cards" (live check, side chat).
       .replace(/\bfor them to (start|add|use|try|open)\b/g, "for you to $1")
+      // Setting names (side chat too: "Dark look with green accent — palette obsidian, accent #008000").
+      // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
+      .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
+      // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
+      .replace(/[ \t]*\((?:\w+ )?(?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
   );
 }

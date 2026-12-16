@@ -3,6 +3,11 @@
   "date": "2026-12-16",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "No \"Not built\" note for a widget that is on Home"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "The Browser look lists the page's headings"
