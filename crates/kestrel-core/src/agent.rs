@@ -3948,11 +3948,11 @@ fn self_report(call: &ToolCall, output: &str, today: chrono::NaiveDate) -> Optio
         ),
         "create_widget" if output.contains("(updated)") => format!(
             "Changed the {} widget as you asked. Widget history in Settings undoes it.",
-            spaced(&s("name"))
+            widget_title(&s("name"))
         ),
         "create_widget" => format!(
             "The {} widget is on your desktop. One click reverts it if you don't want it.",
-            spaced(&s("name"))
+            widget_title(&s("name"))
         ),
         _ => return None,
     })
@@ -12739,6 +12739,16 @@ pub(crate) fn same_list(old: &str, new: &str) -> bool {
 }
 
 /// "DueThisWeek" → "Due This Week": a widget's code name, read aloud.
+/// A widget's name as a title next to the word "widget": "ToShipWidget" is "To Ship", never
+/// "the To Ship Widget widget" (live check).
+fn widget_title(name: &str) -> String {
+    let t = spaced(name);
+    match t.len().checked_sub(" widget".len()) {
+        Some(cut) if cut > 0 && t[cut..].eq_ignore_ascii_case(" widget") => t[..cut].to_string(),
+        _ => t,
+    }
+}
+
 pub(crate) fn spaced(name: &str) -> String {
     let mut out = String::new();
     let mut prev: Option<char> = None;
@@ -18423,6 +18433,10 @@ mod tests {
             "Their accent color preference is cream"
         );
         assert_eq!(spaced("DueThisWeek"), "Due This Week");
+        assert_eq!(widget_title("ToShipWidget"), "To Ship");
+        assert_eq!(widget_title("to_ship_widget"), "to ship");
+        assert_eq!(widget_title("Widget"), "Widget");
+        assert_eq!(widget_title("Owed"), "Owed");
         assert!(plain_question(
             "There's a line in Supplies called 'Monthly total — November 2026'. Did I buy that?"
         ));

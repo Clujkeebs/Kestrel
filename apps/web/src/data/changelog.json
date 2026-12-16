@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "One Sign in button per connector, not three"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The setup chat keeps the ready card in view"
    },
    {
