@@ -11109,11 +11109,25 @@ async fn execute(
             ))
         }
         "create_realm" => {
-            let (store, _) = ctx
+            let (store, here) = ctx
                 .memory
                 .clone()
                 .ok_or_else(|| "Realms aren't available here.".to_string())?;
             let name = s(i, "name").trim().to_string();
+            // A space is a part of their life they named (live check: the setup guide made a
+            // "TCG Shipper" space for someone who only said they sell Pokemon cards).
+            let said: Vec<String> = store
+                .messages(&here, 60)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .filter(|m| m.role == "user")
+                .map(|m| m.content)
+                .collect();
+            if !said.is_empty() && !named_by_them(&name, &said) {
+                return Err(format!(
+                    "Not made: they never mentioned \"{name}\". Build in the space they're in; add a space only for a separate part of their life they named, called what they called it."
+                ));
+            }
             if let Some(r) = store
                 .list()
                 .map_err(|e| e.to_string())?
@@ -12904,6 +12918,24 @@ fn total_named(why: &str) -> Option<String> {
     rest[end..]
         .starts_with("\" total")
         .then(|| rest[..end].to_string())
+}
+
+/// Whether a new space's name is theirs: some word of it (3+ letters, not filler) is in
+/// what they wrote. "Work", "Etsy shop" and "Band" pass; a made-up "TCG Shipper" doesn't.
+fn named_by_them(name: &str, said: &[String]) -> bool {
+    const FILLER: &[&str] = &["the", "and", "for", "my", "our", "your", "space", "life"];
+    let theirs = said.join(" ").to_lowercase();
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|w| w.chars().count() >= 3 && !FILLER.contains(&w.as_str()))
+        .collect();
+    words.is_empty()
+        || words.iter().any(|w| {
+            theirs
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|t| t == w || (w.len() >= 4 && t.starts_with(w.trim_end_matches('s'))))
+        })
 }
 
 async fn handle_call(
@@ -17839,6 +17871,19 @@ mod tests {
             widgets_claimed_missing("Unpaid Clients widget — who owes", &have),
             vec!["Unpaid Clients".to_string()]
         );
+    }
+
+    #[test]
+    fn a_new_space_is_named_by_them() {
+        let said = vec![
+            "I sell Pokemon cards on eBay and Whatnot. I also run a band on weekends.".to_string(),
+            "Build it.".to_string(),
+        ];
+        assert!(!super::named_by_them("TCG Shipper", &said));
+        assert!(super::named_by_them("Band", &said));
+        assert!(super::named_by_them("Pokemon Cards", &said));
+        assert!(super::named_by_them("Whatnot shop", &said));
+        assert!(super::named_by_them("My space", &said), "nothing to check");
     }
 
     #[test]

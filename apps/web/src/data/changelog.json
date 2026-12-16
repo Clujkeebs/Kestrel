@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The setup guide can look at routines"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Saving a routine with the same name changes that one"
    },
    {
