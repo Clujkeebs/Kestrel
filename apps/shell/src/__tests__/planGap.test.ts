@@ -139,4 +139,14 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     const refused = { role: "assistant", content: "", tools: [{ name: "create_realm", status: "error" }] };
     expect(setupProgress([plan, refused, did(["create_app"])])).toMatchObject({ total: 1, done: 1, left: [] });
   });
+
+  it("counts one app named with and without the word app", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content:
+        "1. **Card Inventory** — tracker for your cards\n2. To Ship widget — what ships next\n3. **Card Inventory app**: Tracker with fields: Card name, Price",
+    };
+    expect(setupProgress([plan, did(["create_app", "create_widget"])])).toMatchObject({ total: 2, done: 2, left: [] });
+  });
 });

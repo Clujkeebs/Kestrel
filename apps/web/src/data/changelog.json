@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup proposes no made-up spaces, and doesn't wait on one it refused"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Widgets can list rows in FigureRows; setup notes say less code"
    },
    {

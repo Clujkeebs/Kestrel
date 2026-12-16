@@ -192,8 +192,9 @@ export function planForDisplay(text: string): string {
       // A step it was about to take, left above the finished summary (live check: "Now create the
       // ship-day widget:" right before "All built."): a line ending in ":" with no list under it.
       .replace(
-        // Also "Now creating the Card Inventory app:" twice in a row with nothing under either.
-        /^[ \t]*\**(?:now|next),? (?:(?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b|(?:for )?(?:the|a|an|your) )[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
+        // Also "Now creating the Card Inventory app:" twice in a row with nothing under either,
+        // and "Now offer to connect Stripe or import orders from an export:" above "Build it?".
+        /^[ \t]*\**(?:now|next),? (?:(?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul|offer|ask|suggest|connect|import)\w*\b|(?:for )?(?:the|a|an|your) )[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
         "",
       )
       // A recap of the recap (live check: "**In their words:** \"On your Home: …\"").

@@ -87,7 +87,10 @@ function stepKey(kind: string, text: string): string {
     .filter(Boolean);
   const label = /^(?:connectors?|routines?|widgets?|apps?|appearance|look|theme|spaces?|realms?|specialists?|agents?|rules?)$/;
   const name = parts[0] && label.test(parts[0]) && parts[1] ? parts[1] : (parts[0] ?? text.toLowerCase());
-  return `${kind}:${name}`;
+  // "Card Inventory — tracker" and "Card Inventory app: Tracker with fields" are one app (live
+  // check: "4 of 6 done" with the one app built, its second wording left unchecked).
+  const bare = name.replace(/\s+(?:app|tracker|widget|routine|space|realm|specialist|agent)$/, "").trim() || name;
+  return `${kind}:${bare}`;
 }
 
 /** "mcp.zapier.com" → "Zapier". */

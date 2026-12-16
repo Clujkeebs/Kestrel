@@ -19,6 +19,12 @@ describe("finished setup summary", () => {
     expect(out).toContain("Changed the look.");
   });
 
+  it("drops a step it meant to take, left above the question", () => {
+    const out = planForDisplay("Built Card Inventory.\n\n**Now offer to connect Stripe or import orders from an export:**\n\nBuild it?");
+    expect(out).not.toContain("Now offer");
+    expect(out).toContain("Build it?");
+  });
+
   it("leaves out setting names in the look line", () => {
     const out = planForDisplay("- **Appearance** — forest palette (dark look) with green accent, kestrel font, chat drawer.");
     expect(out).toContain("with green accent.");
