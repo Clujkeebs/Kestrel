@@ -13709,6 +13709,7 @@ pub async fn run(
         };
         let (mut turn, used) = turn;
         model = used;
+        group_names_to_tools(&mut turn.calls, &specs);
         if let Some((store, _)) = &ctx.memory {
             name_the_app(&mut turn.calls, store);
         }
@@ -16495,6 +16496,28 @@ fn all_app_totals(store: &crate::realms::RealmStore) -> Vec<(String, String)> {
 /// A step on an app that names no app (`{"item":{…}}`, or `"appName"`): sixteen "Add to"
 /// steps failed in a row and the order was lost (review 111). The name under another key is
 /// used; with none, the only app they have. Deleting an app is never guessed.
+/// A tool group's name called as a tool ("look", "rules") is the tool that group is for (live
+/// check: "Tried a step that isn't available here (look)" in the setup, then the same step
+/// again by its real name).
+fn group_names_to_tools(calls: &mut [ToolCall], specs: &[ToolSpec]) {
+    for call in calls.iter_mut() {
+        if specs.iter().any(|t| t.name == call.name.as_str()) {
+            continue;
+        }
+        let real = match call.name.as_str() {
+            "look" | "appearance" | "theme" | "set_look" => "set_appearance",
+            "rules" | "rule" | "add_rule" => "propose_rule",
+            "routines" | "routine" | "add_routine" => "schedule_routine",
+            "widgets" | "widget" => "create_widget",
+            "apps" | "app" => "create_app",
+            _ => continue,
+        };
+        if specs.iter().any(|t| t.name == real) {
+            call.name = real.to_string();
+        }
+    }
+}
+
 fn name_the_app(calls: &mut [ToolCall], store: &crate::realms::RealmStore) {
     for c in calls.iter_mut() {
         if !matches!(
@@ -18938,6 +18961,28 @@ mod tests {
         );
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
+    }
+
+    #[test]
+    fn a_group_name_called_as_a_tool_runs_the_real_tool() {
+        let specs = tool_specs();
+        let call = |name: &str| ToolCall {
+            id: "1".into(),
+            name: name.into(),
+            input: serde_json::json!({}),
+        };
+        let mut calls = vec![
+            call("look"),
+            call("rules"),
+            call("set_appearance"),
+            call("wobble"),
+        ];
+        group_names_to_tools(&mut calls, &specs);
+        let names: Vec<&str> = calls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["set_appearance", "propose_rule", "set_appearance", "wobble"]
+        );
     }
 
     #[test]

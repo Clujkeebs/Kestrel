@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A look they asked for is applied even when the plan calls it \"already\" there"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup applies the look it promised"
    },
    {
