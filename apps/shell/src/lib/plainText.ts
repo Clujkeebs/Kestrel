@@ -207,6 +207,9 @@ export function withoutFalseNotBuilt(text: string, tools: { name: string; summar
 export function planForDisplay(text: string): string {
   return asYou(
     askList(withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text)))))
+      // A whole paragraph in quote marks reads as someone else talking (live check:
+      // "\"You can ask: Who owes me? … in the app).\""): drop the marks.
+      .replace(/^["\u201c]([^"\u201c\u201d\n]{20,})["\u201d]$/gm, "$1")
       // A heading said twice in a row (live check: "Your setup plan:" over "Your setup plan:").
       .replace(/^([^\n]{3,80})\n+(?=\1$)/gm, "")
       // …but "works with what's already set up" is a sentence, not a status (live check: "works

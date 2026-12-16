@@ -122,6 +122,12 @@ export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
     )
       return false;
     if (t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")) return false;
+    // A stray empty call after it already worked ("Schedule routine ()" in red under the done
+    // "Schedule routine Ship day review (…)", live check) adds nothing: drop it.
+    if (t.status === "error") {
+      const head = t.summary.replace(/\s*\(\s*\)\s*$/, "").trim();
+      if (tools.some((n) => n !== t && n.name === t.name && n.status === "done" && n.summary.startsWith(head))) return false;
+    }
     // The same finished step twice ("Remember: ships Mon and Thu" after a retry) shows once.
     if (t.status !== "done") return true;
     // A step done again with new details ("Schedule routine Ship day check (Mon, Fri …)" then

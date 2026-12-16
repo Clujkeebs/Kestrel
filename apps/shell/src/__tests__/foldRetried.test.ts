@@ -43,4 +43,18 @@ describe("foldRetried", () => {
     ]);
     expect(out.map((t) => t.name)).toEqual(["create_app"]);
   });
+  it("drops an empty failed call after the same step already worked", () => {
+    const step = (summary: string, status: ToolEvent["status"]): ToolEvent => ({ ...ev("schedule_routine", status), summary });
+    const out = foldRetried([
+      step("Schedule routine Ship day review (Mon, Wed, Fri at 9:00 AM)", "done"),
+      step("Schedule routine ()", "error"),
+    ]);
+    expect(out.map((t) => t.summary)).toEqual(["Schedule routine Ship day review (Mon, Wed, Fri at 9:00 AM)"]);
+  });
+  it("keeps a failed step that differs from the one that worked", () => {
+    const step = (summary: string, status: ToolEvent["status"]): ToolEvent => ({ ...ev("schedule_routine", status), summary });
+    expect(
+      foldRetried([step("Schedule routine Ship day review (Mon)", "done"), step("Schedule routine Restock (Tue)", "error")]),
+    ).toHaveLength(2);
+  });
 });

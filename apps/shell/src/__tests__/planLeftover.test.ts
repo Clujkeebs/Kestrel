@@ -293,3 +293,14 @@ describe("suggestions aren't questions", () => {
     expect(withoutAskSuggestions("Built it. What should I call you?")).toContain("?");
   });
 });
+
+describe("a quoted paragraph", () => {
+  it("loses its quote marks", () => {
+    expect(planForDisplay('Done.\n\n"You can ask: Who owes me? or Show me my profit."')).toBe(
+      "Done.\n\nYou can ask: Who owes me? or Show me my profit.",
+    );
+  });
+  it("keeps quotes inside a sentence", () => {
+    expect(planForDisplay('Say "ship it" when ready.')).toBe('Say "ship it" when ready.');
+  });
+});

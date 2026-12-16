@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "\"You can ask: Who owes me?\" doesn't hold back \"ready\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A step still to do doesn't say \"already applied\""
    },
    {
