@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A tool group's name called as a tool runs the real tool"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A look they asked for is applied even when the plan calls it \"already\" there"
    },
    {

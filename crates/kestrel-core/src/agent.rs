@@ -7325,6 +7325,58 @@ fn plan_asks_look(history: &[ChatMessage]) -> bool {
     })
 }
 
+/// How many routines the newest numbered plan has ("Ship-day routine — Mon, Wed & Fri").
+fn plan_routine_count(history: &[ChatMessage]) -> usize {
+    let numbered = |l: &str| {
+        let t = l.trim_start();
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && matches!(t[digits..].chars().next(), Some('.' | ')'))
+    };
+    history
+        .iter()
+        .rev()
+        .find(|m| {
+            m.role == Role::Assistant && m.content.lines().filter(|l| numbered(l)).count() >= 2
+        })
+        .map_or(0, |plan| {
+            plan.content
+                .lines()
+                .filter(|l| numbered(l))
+                .filter(|l| {
+                    l.to_lowercase()
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|w| matches!(w, "routine" | "routines" | "reminder" | "reminders"))
+                })
+                .count()
+        })
+}
+
+/// While building the first setup, a routine beyond the ones in the plan they approved is one
+/// they never asked for (live check: "Inventory update (every 12 h)" next to the ship-day check).
+fn routine_not_in_plan(
+    call: &ToolCall,
+    planned: usize,
+    scheduled: &[String],
+    ctx: &AgentCtx,
+) -> Option<String> {
+    if call.name != "schedule_routine" || ctx.unattended || planned == 0 {
+        return None;
+    }
+    let (store, _) = ctx.memory.as_ref()?;
+    if store.setup_summary().is_some() {
+        return None;
+    }
+    let name = s(&call.input, "name").to_lowercase();
+    if scheduled.contains(&name) || scheduled.len() < planned {
+        return None;
+    }
+    Some(format!(
+        "Not scheduled: the plan they approved has {planned} routine{}, and {} already scheduled. Don't add one they didn't ask for; carry on with the rest of the plan.",
+        if planned == 1 { "" } else { "s" },
+        if planned == 1 { "it's" } else { "they're" }
+    ))
+}
+
 /// The reply before their newest message didn't finish (it couldn't save something), or two of
 /// their messages came in a row with no reply between.
 fn earlier_left_unfinished(history: &[ChatMessage]) -> bool {
@@ -13517,6 +13569,9 @@ pub async fn run(
     let mut done: Vec<String> = Vec::new();
     // Tools that succeeded this turn, by name (the plan's look step checks for set_appearance).
     let mut ran: Vec<String> = Vec::new();
+    // Routines scheduled this turn, by lowercased name (a fix to one isn't a new one).
+    let mut routines_named: Vec<String> = Vec::new();
+    let planned_routines = plan_routine_count(&history);
     let mut look_nudged = false;
     // Entries sent to add_to_app this turn, to hold a reply that saved fewer than they listed.
     let mut entries_sent = 0usize;
@@ -14707,6 +14762,10 @@ pub async fn run(
             } else {
                 call
             };
+            if let Some(why) = routine_not_in_plan(call, planned_routines, &routines_named, ctx) {
+                results.push((call.id.clone(), why, true));
+                continue;
+            }
             if let Some(why) = plan_first(call, &latest_ask, plan_shown, awaiting_yes, ctx) {
                 results.push((call.id.clone(), why, true));
                 continue;
@@ -15187,6 +15246,12 @@ pub async fn run(
             }
             if !err {
                 ran.push(call.name.clone());
+                if call.name == "schedule_routine" {
+                    let n = s(&call.input, "name").to_lowercase();
+                    if !routines_named.contains(&n) {
+                        routines_named.push(n);
+                    }
+                }
                 done.push(
                     self_report(call, &out, ctx.today())
                         .unwrap_or_else(|| format!("Done: {}", summary(call))),
@@ -18983,6 +19048,20 @@ mod tests {
             names,
             ["set_appearance", "propose_rule", "set_appearance", "wobble"]
         );
+    }
+
+    #[test]
+    fn a_plan_counts_its_routines() {
+        let m = |role, c: &str| ChatMessage {
+            role,
+            content: c.into(),
+        };
+        let h = vec![
+            m(Role::Assistant, "1. **Card Inventory app** — cards\n2. **Ship-day routine** — Mon, Wed & Fri\n3. To ship widget\n\nBuild it?"),
+            m(Role::User, "Build it."),
+        ];
+        assert_eq!(plan_routine_count(&h), 1);
+        assert_eq!(plan_routine_count(&h[1..]), 0);
     }
 
     #[test]
