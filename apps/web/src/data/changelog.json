@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Tidier setup summary (no recap of the recap, no setting names)"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The setup summary gives the widget's real number"
    },
    {
