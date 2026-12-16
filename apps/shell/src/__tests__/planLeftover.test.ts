@@ -148,6 +148,11 @@ describe("finished setup summary", () => {
       'Here\'s your setup plan, one short item per line:\n\n1. 2. **Inventory app** \u2014 Card Inventory\n2. **To ship widget** \u2014 Shows sold cards (next 7 days). 4. **Ship-day routine** \u2014 Runs Mon, Wed and Fri. Routine name: "Ship day", schedule: "days:mon,wed,fri:10:00".\n\nBuild it?';
     const out = asYou(raw);
     expect(out).toContain("Here's your setup plan:");
+    expect(asYou('Not built yet: The "To ship" widget (the TSX code had import/render issues). Ask again later.')).toBe(
+      'Not built yet: The "To ship" widget. Ask again later.',
+    );
+    expect(asYou("Use the coupon (promo code SAVE10) at checkout.")).toBe("Use the coupon (promo code SAVE10) at checkout.");
+    expect(asYou("**Plan (one short list, specific to you):**\n\n1. Look")).toBe("**Plan:**\n\n1. Look");
     expect(out).toContain("\n2. **Inventory app**");
     expect(out).toContain("(next 7 days).\n4. **Ship-day routine**");
     expect(out).not.toContain("days:mon");

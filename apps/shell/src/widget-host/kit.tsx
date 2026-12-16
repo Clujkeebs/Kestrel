@@ -766,6 +766,13 @@ export function ItemRow({
   );
 }
 
+/** A list of FigureRow or ItemRow lines. Models write <FigureRows>…</FigureRows> after reading
+ * "then FigureRows or ItemRows" (live check: "`FigureRows` isn't defined", four tries). */
+export function FigureRows({ children }: { children?: ReactNode }) {
+  return <div>{children}</div>;
+}
+export const ItemRows = FigureRows;
+
 export function Stats({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap gap-3">{children}</div>;
 }

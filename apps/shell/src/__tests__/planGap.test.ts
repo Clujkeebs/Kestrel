@@ -121,4 +121,13 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     expect(p).toMatchObject({ total: 5, done: 4 });
     expect(p.left).toEqual(["Connector \u2013 eBay/Whatnot order import: connects via Zapier so you can import new orders"]);
   });
+  it("counts a Remember line as a memory step, not a second routine (live check)", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content:
+        "1. Schedule a routine \u2014 ship reminder Mon, Wed, Fri\n2. Remember your ship days \u2014 Mon, Wed, Fri (saved so the routine can reference them)",
+    };
+    expect(setupProgress([plan, did(["schedule_routine", "remember"])])).toMatchObject({ total: 2, done: 2, left: [] });
+  });
 });

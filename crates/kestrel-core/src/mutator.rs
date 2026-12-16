@@ -220,6 +220,8 @@ const SDK_NAMES: &[&str] = &[
     "Figure",
     "FigureRow",
     "ItemRow",
+    "FigureRows",
+    "ItemRows",
     "Stats",
     "Badge",
     "Empty",

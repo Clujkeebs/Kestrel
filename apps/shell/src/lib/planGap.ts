@@ -34,6 +34,9 @@ export function planGap(messages: PlanMessage[]): { widgets: number; routines: n
 
 /** What one line of the plan builds, by the tool that builds it. */
 const KINDS: [RegExp, string][] = [
+  // "Remember your ship days — Mon, Wed, Fri (saved so the routine can …)" is a memory step, not
+  // a second routine (live check: it sat in "still to do" after the routine was built).
+  [/^remember\b/i, "remember"],
   [/\b(connect|sign in|log in|link (?:your|my)|zapier|gmail|google calendar|outlook|slack|notion)\b/i, "connect_service"],
   [/\bwidgets?\b/i, "create_widget"],
   [/\broutines?\b|\bevery (?:day|morning|week|monday|friday)\b/i, "schedule_routine"],
