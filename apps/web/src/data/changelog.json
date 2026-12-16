@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A queued message always sends once the reply ends"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The setup guide writes its summary to you"
    },
    {
