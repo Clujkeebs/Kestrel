@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The setup summary gives the widget's real number"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A queued message always sends once the reply ends"
    },
    {

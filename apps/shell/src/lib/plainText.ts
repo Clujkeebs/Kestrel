@@ -195,7 +195,11 @@ export function planForDisplay(text: string): string {
       // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
       .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
       // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
-      .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, ""),
+      .replace(/[ \t]*\((?:\w+ )?(?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
+      // A recap of the recap (live check: "**In their words:** \"On your Home: …\"").
+      .replace(/^[ \t]*\**in (?:their|your) (?:own )?words:?\**:?[^\n]*\n?/gim, "")
+      // A list item run onto the end of the line before it (live check: "(count from the app). - **Dark look**").
+      .replace(/([.)]) - (\*\*)/g, "$1\n- $2"),
   );
 }
 
@@ -209,7 +213,7 @@ export function asYou(text: string): string {
       .replace(/\b([Oo])n their screen\b/g, "$1n your screen")
       .replace(/^([ \t]*\**)What to ask for next(\**:)/gim, "$1What you can ask for next$2")
       .replace(
-        /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect|import|change|undo)\b/g,
+        /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect|import|change|undo|start)\b/g,
         (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`,
       )
       // "if they take payments", "when they're ready" (live check).
@@ -227,6 +231,8 @@ export function asYou(text: string): string {
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
       // "after they sign in, connect eBay", "waits until they sign in" (live check, side chat).
       .replace(/\b(after|until|once|before|when) they (sign in|connect|log in)\b/gi, "$1 you $2")
+      // "Each card they enter", "as they list cards" (live check, setup summary).
+      .replace(/\b(cards?|entries|items?|orders?|as) they (enter|add|list|sell|ship|log)\b/gi, "$1 you $2")
       // "ready for them to start adding cards" (live check, side chat).
       .replace(/\bfor them to (start|add|use|try|open)\b/g, "for you to $1")
   );

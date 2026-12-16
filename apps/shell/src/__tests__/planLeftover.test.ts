@@ -108,6 +108,16 @@ describe("finished setup summary", () => {
     expect(planForDisplay("After signing in they'll turn on eBay actions.")).toContain("you'll turn on");
     expect(planForDisplay("4. **Dark look with green accent** — obsidian palette, accent")).not.toContain("palette");
   });
+  it("cleans the live-check setup summary of Dec 16", () => {
+    const out = planForDisplay(
+      'All set.\n\n- **"To ship" widget** — shows how many sold cards wait (count from the app). - **Dark look with green accent** (dark palette, accent).\n\n**In their words:** "On your Home: Card Inventory app."\n\nThey can start adding cards right away. Each card they enter shows up; you can add entries as they list cards. Applied dark look (obsidian palette,).',
+    );
+    expect(out).not.toMatch(/palette|In their words|they/i);
+    expect(out).toContain("\n- **Dark look with green accent**");
+    expect(out).toContain("You can start adding cards");
+    expect(out).toContain("Each card you enter");
+    expect(out).toContain("as you list cards");
+  });
   it("talks to the owner in the side chat too", () => {
     const out = asYou("The app is ready for them to start adding cards. They can ask to add the total. If they want it, they can say so.");
     expect(out).toContain("ready for you to start");
