@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtSteps, planGap, setupProgress } from "../lib/planGap";
+import { builtSteps, planGap, setupFinished, setupProgress } from "../lib/planGap";
 
 const plan = {
   role: "assistant",
@@ -185,5 +185,13 @@ describe("setupProgress reworded steps", () => {
       },
     ]);
     expect(p).toMatchObject({ total: 3, done: 3, left: [] });
+  });
+});
+
+describe("setupFinished", () => {
+  it("is finished when every plan step matched a build", () => {
+    expect(setupFinished({ total: 4, done: 4, left: [], signIn: null })).toBe(true);
+    expect(setupFinished({ total: 4, done: 3, left: ["To ship widget"], signIn: null })).toBe(false);
+    expect(setupFinished({ total: 0, done: 0, left: [], signIn: null })).toBe(false);
   });
 });

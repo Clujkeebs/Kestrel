@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { builtSteps, planGap, setupProgress } from "../lib/planGap";
+import { builtSteps, planGap, setupFinished, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import { planForDisplay, withoutCutNote, withoutDoneNote, withoutFalseNotBuilt, withoutIdleAsk } from "../lib/plainText";
@@ -116,7 +116,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const progress = setupProgress(mine);
   // Every planned step built, then the model's closing words were cut off (live check: "3 of 3
   // done" next to "The free models are busy. Trying again in 52s" and "Build the rest").
-  const allBuilt = progress.total > 0 && progress.done === progress.total && gap.widgets === 0 && gap.routines === 0;
+  // The step-by-step match decides; the rough widget/routine count only counts when there's no
+  // plan to match against (live check: "4 of 4 done", then the busy note and "Build the rest").
+  const allBuilt = setupFinished(progress);
   const cut = !allBuilt && last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
   // Cut off because the shared free models were busy: the card tries again by itself, waiting
   // longer each time, so a new person isn't left to come back and press a button.
@@ -135,8 +137,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const stepsLeft = progress.left.length > signInSteps;
   // Every plan step matched to a build: the rough widget/routine count doesn't overrule it (live
   // check: "4 of 4 done" with "Build the rest" under it).
-  const stepsDone = progress.total > 0 && progress.done === progress.total;
-  const rough = !stepsDone && (gap.widgets > 0 || gap.routines > 0);
+  const rough = !allBuilt && (gap.widgets > 0 || gap.routines > 0);
   const paused = cut || (built && (rough || stepsLeft || progress.signIn !== null));
   // Everything built but a sign-in only they can do: setup still counts as done (a reload goes
   // to the desktop), and the card says what's left.

@@ -208,3 +208,10 @@ export function builtSteps<T extends { name: string; risk?: string; status: stri
   // the plan) isn't a setup step either.
   return tools?.filter((t) => !(t.risk === "read" && t.status !== "running" && !t.name.startsWith("propose_")));
 }
+
+/** Every plan step matched to something built. The rough widget/routine count (planGap) can't
+ * overrule a full step-by-step match: a plan that names one widget twice counts two (live check:
+ * "4 of 4 done", then the busy note and "Build the rest"). */
+export function setupFinished(progress: SetupProgress): boolean {
+  return progress.total > 0 && progress.done === progress.total;
+}

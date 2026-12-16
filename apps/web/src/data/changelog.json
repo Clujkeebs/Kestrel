@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A row count named total is not money"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No red step for anything Kestrel turned down on purpose"
    },
    {
