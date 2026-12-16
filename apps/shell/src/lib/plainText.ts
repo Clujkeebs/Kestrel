@@ -240,5 +240,9 @@ export function asYou(text: string): string {
       .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
       // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
       .replace(/[ \t]*\((?:\w+ )?(?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
+      // "Appearance: Dark forest palette with green accent" (live check): a setting word, so "look".
+      .replace(/\b(\w+) palette\b/gi, "$1 look")
+      // A bare "Ask: anything else for your setup?" (live check) reads as an order: just the question.
+      .replace(/^([ \t]*)\**Ask\**:\**[ \t]+(\w)/gm, (_m, sp: string, c: string) => sp + c.toUpperCase())
   );
 }

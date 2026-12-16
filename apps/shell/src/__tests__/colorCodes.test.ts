@@ -14,10 +14,10 @@ describe('setup plan leaves out color codes (live check: "green accent (#008000)
 describe("setup plan never says a step is already done before Build it", () => {
   it("drops the claim and keeps the step", () => {
     expect(planForDisplay("1. **Appearance** — Dark palette with green accent, already set")).toBe(
-      "1. **Appearance** — Dark palette with green accent",
+      "1. **Appearance** — Dark look with green accent",
     );
     expect(planForDisplay("Look: dark (#111111) (already applied).")).toBe("Look: dark.");
-    expect(planForDisplay("**Look**: Dark palette with green accent — already set.")).toBe("**Look**: Dark palette with green accent.");
+    expect(planForDisplay("**Look**: Dark palette with green accent — already set.")).toBe("**Look**: Dark look with green accent.");
   });
   it("leaves other words alone", () => {
     expect(planForDisplay("Ship-day routine — runs on Mon, Wed, Fri")).toBe("Ship-day routine — runs on Mon, Wed, Fri");
@@ -55,7 +55,7 @@ describe("the plan speaks their words (live check: Realm, #008000, (compute))", 
   });
   it('drops "(applied)": nothing is built yet (live check)', async () => {
     const { planForDisplay } = await import("../lib/plainText");
-    expect(planForDisplay("Appearance — Dark palette, green accent (applied)")).toBe("Appearance — Dark palette, green accent");
+    expect(planForDisplay("Appearance — Dark palette, green accent (applied)")).toBe("Appearance — Dark look, green accent");
   });
   it("drops one in code marks", async () => {
     const { planForDisplay } = await import("../lib/plainText");

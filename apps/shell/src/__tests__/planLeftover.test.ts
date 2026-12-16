@@ -143,4 +143,11 @@ describe("finished setup summary", () => {
   it("drops a setting name after a dash", () => {
     expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");
   });
+  it("names the look plainly and asks a plain question (live check Dec 16)", () => {
+    const out = asYou("- **Appearance**: Dark forest palette with green accent\n\nAsk: anything else for your card selling setup?");
+    expect(out).toContain("Dark forest look with green accent");
+    expect(out).not.toContain("palette");
+    expect(out).toContain("\n\nAnything else for your card selling setup?");
+    expect(asYou("You can ask: add a card")).toBe("You can ask: add a card");
+  });
 });

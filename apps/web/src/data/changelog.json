@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "One plan heading, no empty brackets"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The side chat leaves out setting names and color codes"
    },
    {
