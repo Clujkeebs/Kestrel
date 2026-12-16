@@ -233,6 +233,12 @@ export function planForDisplay(text: string): string {
       )
       // A recap of the recap (live check: "**In their words:** \"On your Home: …\"").
       .replace(/^[ \t]*\**in (?:their|your) (?:own )?words:?\**:?[^\n]*\n?/gim, "")
+      // A sign-in link on its own line (live check: "**Zapier sign-in**: [Sign in at mcp.zapier.com](…)"):
+      // the step and the card under the reply already have the Sign in button.
+      .replace(
+        /^[ \t]*(?:[-*][ \t]+)?\**[^\n*:.!?]{0,40}\b(?:sign[- ]?in|log[- ]?in|connect)\b[^\n*:.!?]{0,20}\**:?\**[ \t]*(?:\[[^\]\n]*\]\(https?:\/\/[^)\s]+\)|<?https?:\/\/\S+?>?)[ \t.]*(?:\n|$)/gim,
+        "",
+      )
       // A list item run onto the end of the line before it (live check: "(count from the app). - **Dark look**").
       .replace(/([.)]) - (\*\*)/g, "$1\n- $2")
       // A widget's reading left after the summary (live check: "To ship — $0.00" as the last line).

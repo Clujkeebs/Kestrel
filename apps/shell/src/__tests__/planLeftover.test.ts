@@ -259,3 +259,20 @@ describe("ask list", () => {
     expect(out).toContain("1. To ship widget on Home");
   });
 });
+
+describe("sign-in link line", () => {
+  it("drops a line that only repeats the Sign in link", () => {
+    const out = planForDisplay(
+      "Set up so far:\n\n- Card Inventory app\n\n**Zapier sign-in**: [Sign in at mcp.zapier.com](https://mcp.zapier.com/x/oauth)\n\nOnce you sign in, switch on the actions you want.",
+    );
+    expect(out).not.toContain("mcp.zapier.com/x");
+    expect(out).not.toContain("Zapier sign-in");
+    expect(out).toContain("Once you sign in, switch on the actions you want.");
+  });
+  it("keeps a sentence that has a link in it", () => {
+    const out = planForDisplay("Connect eBay later from [Connectors](https://example.com/c) if you want order lookups.");
+    expect(out).toContain("if you want order lookups");
+    const built = planForDisplay("Built them. Zapier needs you to sign in: [Connect Zapier](https://mcp.zapier.com/a)");
+    expect(built).toContain("[Connect Zapier](https://mcp.zapier.com/a)");
+  });
+});
