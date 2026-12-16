@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A step still to do doesn't say \"already applied\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Drop the sign-in line with its aside, talk to them"
    },
    {

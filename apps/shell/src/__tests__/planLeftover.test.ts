@@ -283,3 +283,13 @@ describe("sign-in link line", () => {
     expect(built).toContain("[Connect Zapier](https://mcp.zapier.com/a)");
   });
 });
+
+describe("suggestions aren't questions", () => {
+  it("drops the closing You can ask list and quoted questions", async () => {
+    const { withoutAskSuggestions } = await import("../lib/plainText");
+    const done = "On your Home: Card Inventory app.\n\n**You can ask:**\n\n- Who owes me? (shows Owed)\n- What's due today?";
+    expect(withoutAskSuggestions(done)).not.toContain("?");
+    expect(withoutAskSuggestions('All built. You can ask "Who owes me?" any time.')).not.toContain("?");
+    expect(withoutAskSuggestions("Built it. What should I call you?")).toContain("?");
+  });
+});

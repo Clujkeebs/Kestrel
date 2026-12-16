@@ -157,6 +157,17 @@ const DONE_RECAP = /\b(?:all set|all built|all done|setup complete|build complet
 
 /** "What else from the plan would you like built next?" after a recap of everything built: an
  * idle question that also kept the setup from counting as finished (live check). Dropped. */
+/**
+ * Its closing "You can ask: …" list, and anything in quotes, are things they could say, not a
+ * question to them (live check: "Who owes me?" as the last bullet kept the ready card away).
+ */
+export function withoutAskSuggestions(text: string): string {
+  return text
+    .replace(/^[^\n]*\b(?:you can (?:also )?ask|things to ask(?: for)?(?: next)?|ask (?:me )?(?:for )?next)\b[\s\S]*$/im, "")
+    .replace(/["\u201c][^"\u201d\n]*["\u201d]/g, "")
+    .trimEnd();
+}
+
 export function withoutIdleAsk(text: string): string {
   const m =
     /\n+[ \t]*\**(?:what else(?: from the plan)? (?:would you like|do you want|should i)(?: me)?(?: to)? (?:build|built|add|set up|make)(?: next)?|anything else(?: you'd like| to build)?(?: next)?)\??\**[ \t]*$/i.exec(
