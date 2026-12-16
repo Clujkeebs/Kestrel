@@ -176,6 +176,16 @@ export function Desktop() {
     }).then(keep);
     void useMutations.getState().load();
     void useForge.getState().load();
+    // The event stream dropped and came back, or setup just finished: load it all again.
+    const resync = () => {
+      void useMutations.getState().load();
+      void useForge.getState().load();
+      void useAppearance.getState().load();
+      void useTeam.getState().load();
+      void useRealms.getState().syncFromCore();
+    };
+    window.addEventListener("kestrel:resync", resync);
+    offs.push(() => window.removeEventListener("kestrel:resync", resync));
     void onUpdate((u) =>
       useShell
         .getState()

@@ -203,7 +203,7 @@ export function planForDisplay(text: string): string {
       // "Price a card they're listing" (live check): their own stock, so "you're".
       .replace(/\b((?:cards?|items?|products?|things?) )they're (listing|selling|shipping|pricing)\b/gi, "$1you're $2")
       // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
-      .replace(/[ \t]*[\u2014\u2013][ \t]*palette \w+[^\n.;]*/gi, "")
+      .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
       // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
       .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
       // "after signing in they'll turn on eBay actions" (live check): the owner.

@@ -164,6 +164,7 @@ const serverListeners = new Map<string, Set<Handler>>();
 let source: EventSource | null = null;
 /** Resolves once `source` is connected: events sent before that are gone for good. */
 let sourceOpen: Promise<void> = Promise.resolve();
+let everOpened = false;
 
 function attach(es: EventSource, event: string, listeners: Set<Handler>) {
   es.addEventListener(event, (e) => {
@@ -187,6 +188,12 @@ function openSource(): EventSource {
   sourceOpen = new Promise<void>((resolve) => {
     es.addEventListener("open", () => resolve(), { once: true });
     es.addEventListener("open", () => setOffline(false));
+    // Back after a drop: whatever was built meanwhile sent its events into the gap (live check:
+    // the setup built a widget and an app, and Home showed neither). Everyone reloads.
+    es.addEventListener("open", () => {
+      if (everOpened) window.dispatchEvent(new Event("kestrel:resync"));
+      everOpened = true;
+    });
     // Don't hang callers forever on a server that's down; they'll see errors elsewhere.
     window.setTimeout(resolve, 8000);
   });

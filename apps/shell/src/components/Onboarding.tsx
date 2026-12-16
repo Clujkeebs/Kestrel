@@ -208,6 +208,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     markOnboardingDone();
     // Land on Home (Today), not inside whatever app the guide just opened.
     useWindows.getState().showHome();
+    // Home shows everything the guide built, even if an update event went missing.
+    window.dispatchEvent(new Event("kestrel:resync"));
     onDone();
   };
 

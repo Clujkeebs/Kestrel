@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The look step names the space once"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Syntax refusals show the line before the error"
    },
    {
