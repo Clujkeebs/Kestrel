@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup card counts one sign-in and one routine once; \"Dark forest look\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The look step says \"look\", not \"palette\""
    },
    {

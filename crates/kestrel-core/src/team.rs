@@ -62,6 +62,24 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
             "import_into_app",
         ],
     ),
+    // The setup guide builds; it never deletes a whole app (live check: one update failed and
+    // it asked to delete the Card Inventory app it had just built, stalling the setup).
+    (
+        "setup_build",
+        &[
+            "create_widget",
+            "list_widgets",
+            "remove_widget",
+            "create_app",
+            "read_app",
+            "undo_app",
+            "undo_widget",
+            "add_to_app",
+            "update_app_item",
+            "remove_app_item",
+            "import_into_app",
+        ],
+    ),
     // list_routines: a read the setup guide reaches for before scheduling (live check:
     // "Look at your routines" showed as blocked on the build).
     ("routines", &["schedule_routine", "list_routines"]),
@@ -190,7 +208,7 @@ pub fn builtin_agent(id: &str) -> Option<TeamAgent> {
             "read_files",
             "memory",
             "add_tasks",
-            "build",
+            "setup_build",
             "routines",
             "rules",
             "look",
@@ -410,5 +428,7 @@ mod tests {
         assert!(!tools.contains(&"save_ghost_tab".to_string()));
         assert!(tools.contains(&"create_widget".to_string()));
         assert!(tools.contains(&"list_routines".to_string()));
+        assert!(tools.contains(&"create_app".to_string()));
+        assert!(!tools.contains(&"remove_app".to_string()));
     }
 }
