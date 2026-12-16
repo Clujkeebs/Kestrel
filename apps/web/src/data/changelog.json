@@ -3,6 +3,11 @@
   "date": "2026-12-16",
   "changes": [
    {
+    "kind": "new",
+    "area": "Kestrel",
+    "text": "The Browser look lists the page's headings"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "Setup suggestions only name what works now"

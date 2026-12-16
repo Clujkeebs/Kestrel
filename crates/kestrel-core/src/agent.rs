@@ -6784,9 +6784,21 @@ fn widgets_claimed_missing(text: &str, have: &[String]) -> Vec<String> {
         if title.split_whitespace().count() < 2 || n.len() < 8 {
             continue;
         }
-        let there = have
-            .iter()
-            .any(|h| h.contains(&n) || n.contains(h.as_str()));
+        // "Taken In Week" for the "Taken in this week" widget (live check): every word it
+        // names is in one widget's name, filler words aside.
+        let words: Vec<String> = title
+            .split(|c: char| !c.is_alphanumeric())
+            .map(str::to_lowercase)
+            .filter(|w| {
+                !w.is_empty()
+                    && !["the", "this", "a", "an", "my", "your", "of", "for"].contains(&w.as_str())
+            })
+            .collect();
+        let there = have.iter().any(|h| {
+            h.contains(&n)
+                || n.contains(h.as_str())
+                || (!words.is_empty() && words.iter().all(|w| h.contains(w.as_str())))
+        });
         if !there && !out.iter().any(|o| o == title) {
             out.push(title.to_string());
         }
@@ -17815,6 +17827,18 @@ mod tests {
         assert!(title_figure_missing(good).is_none());
         let computed = r#"const profit = takenIn - fees; <WidgetTitle>Profit</WidgetTitle><Figure label="This week" value={profit} />"#;
         assert!(title_figure_missing(computed).is_none());
+    }
+
+    #[test]
+    fn a_widget_named_loosely_still_counts_as_built() {
+        let have = vec!["Taken in this week".to_string()];
+        assert!(
+            widgets_claimed_missing("Taken In Week widget shows: Taken in $0.00", &have).is_empty()
+        );
+        assert_eq!(
+            widgets_claimed_missing("Unpaid Clients widget — who owes", &have),
+            vec!["Unpaid Clients".to_string()]
+        );
     }
 
     #[test]
