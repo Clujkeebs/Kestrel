@@ -208,6 +208,9 @@ export function planForDisplay(text: string): string {
 export function asYou(text: string): string {
   return (
     text
+      // An aside about them, copied from its notes: "?… (they sign in; after signing in they
+      // choose which apps' actions Kestrel may use …)" after the Sign in link (live check).
+      .replace(/[ \t]*\??(?:\.{3}|\u2026)?[ \t]*\((?:they|she|he) (?:sign|log|choose|connect|pick|tap)[^()\n]*\)/gi, "")
       // The prompt's own words echoed back: "Here's your setup plan, one short item per line:".
       .replace(/,?[ \t]+one short item per line(?=:)/gi, "")
       // ...and "Plan (one short list, specific to you):" (live check).

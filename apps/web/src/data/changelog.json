@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup schedules only the routines in the plan they approved"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A tool group's name called as a tool runs the real tool"
    },
    {

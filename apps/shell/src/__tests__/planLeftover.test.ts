@@ -25,6 +25,16 @@ describe("finished setup summary", () => {
     expect(out).toContain("Build it?");
   });
 
+  it("drops an aside about them copied from its notes", () => {
+    const out = asYou(
+      "Zapier: tap to sign in → [Sign in at mcp.zapier.com](https://mcp.zapier.com/x)?... (they sign in; after signing in they choose which apps' actions Kestrel may use at mcp.zapier.com — e.g. Gmail Find Email).",
+    );
+    expect(out).not.toContain("they sign in");
+    expect(out).not.toContain("?...");
+    expect(out).toContain("Zapier: tap to sign in");
+    expect(asYou("Use promo code SAVE10 (they expire Friday)")).toBe("Use promo code SAVE10 (they expire Friday)");
+  });
+
   it("leaves out setting names in the look line", () => {
     const out = planForDisplay("- **Appearance** — forest palette (dark look) with green accent, kestrel font, chat drawer.");
     expect(out).toContain("with green accent.");
