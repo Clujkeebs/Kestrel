@@ -282,7 +282,7 @@ await step("passkey: add one, sign out, sign back in with it", async () => {
     await card.getByLabel("Your Kestrel password").fill(PASS);
     await card.getByRole("button", { name: "Add" }).click();
     await card.getByText("Passkey added").waitFor({ timeout: 15000 });
-    await win.getByTestId("security-checkup").getByText("4 of 4 done").waitFor({ timeout: 15000 });
+    await win.getByTestId("security-checkup").getByText(/^(\d) of \1 done$/).waitFor({ timeout: 15000 });
     await p.evaluate(() => fetch("/v1/logout", { method: "POST", credentials: "same-origin", headers: { "X-Kestrel": "1" } }));
     await p.goto(URL);
     await p.getByRole("button", { name: "Sign in with a passkey" }).click();

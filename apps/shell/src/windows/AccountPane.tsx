@@ -551,22 +551,30 @@ function SecurityCheckup() {
       fix: "Make one",
       act: () => goTo("recovery"),
     },
-    {
-      ok: state.weak === 0,
-      title: "Saved passwords are strong",
-      detail: state.weak
-        ? `${state.weak} saved password${state.weak === 1 ? " is" : "s are"} weak.`
-        : "None of your saved passwords are weak.",
-      fix: "Review",
-      act: passwords,
-    },
-    {
-      ok: state.reused === 0,
-      title: "No password used twice",
-      detail: state.reused ? `${state.reused} saved logins share a password with another site.` : "Every saved login has its own password.",
-      fix: "Review",
-      act: passwords,
-    },
+    // With no saved logins there's nothing to call strong or unique (live check: both were
+    // ticked on an account that had only a card). Those two rows wait for a login.
+    ...(state.logins === 0
+      ? []
+      : [
+          {
+            ok: state.weak === 0,
+            title: "Saved passwords are strong",
+            detail: state.weak
+              ? `${state.weak} saved password${state.weak === 1 ? " is" : "s are"} weak.`
+              : "None of your saved passwords are weak.",
+            fix: "Review",
+            act: passwords,
+          },
+          {
+            ok: state.reused === 0,
+            title: "No password used twice",
+            detail: state.reused
+              ? `${state.reused} saved logins share a password with another site.`
+              : "Every saved login has its own password.",
+            fix: "Review",
+            act: passwords,
+          },
+        ]),
   ];
   const done = rows.filter((r) => r.ok).length;
   return (

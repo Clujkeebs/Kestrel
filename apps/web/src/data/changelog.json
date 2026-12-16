@@ -1,5 +1,15 @@
 [
  {
+  "date": "2026-12-16",
+  "changes": [
+   {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Home reloads what was built after a dropped event stream"
+   }
+  ]
+ },
+ {
   "date": "2026-12-15",
   "changes": [
    {
