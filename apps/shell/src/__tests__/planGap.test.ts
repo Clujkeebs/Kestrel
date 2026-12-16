@@ -100,7 +100,7 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
       content: "1. Inventory app: track cards\n2. Dark look with green accent — Already set.",
     };
     const p = setupProgress([plan, did(["create_app"])]);
-    expect(p).toMatchObject({ total: 2, done: 1, left: ["Dark look with green accent — Already set."] });
+    expect(p).toMatchObject({ total: 2, done: 1, left: ["Dark look with green accent."] });
   });
   it("counts one sign-in and one routine once, however the plan words them (live check)", async () => {
     const { setupProgress } = await import("../lib/planGap");
@@ -193,5 +193,19 @@ describe("setupFinished", () => {
     expect(setupFinished({ total: 4, done: 4, left: [], signIn: null })).toBe(true);
     expect(setupFinished({ total: 4, done: 3, left: ["To ship widget"], signIn: null })).toBe(false);
     expect(setupFinished({ total: 0, done: 0, left: [], signIn: null })).toBe(false);
+  });
+});
+
+describe("a step still to do", () => {
+  it("doesn't say it's already applied", () => {
+    const p = setupProgress([
+      {
+        role: "assistant",
+        content:
+          "1. **Card Inventory** app\n2. **Appearance**: Dark mode with forest palette and green accent — already applied\n\nBuild it?",
+      },
+      { role: "assistant", content: "Built.", tools: [{ name: "create_app", status: "done" }] },
+    ]);
+    expect(p.left).toEqual(["Appearance: Dark mode with forest palette and green accent"]);
   });
 });

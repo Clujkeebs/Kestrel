@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Drop the sign-in line with its aside, talk to them"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "\"the To Ship widget\", not \"the To Ship Widget widget\""
    },
    {

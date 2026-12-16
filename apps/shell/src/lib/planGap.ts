@@ -192,7 +192,11 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
       built.set(kind, n - 1);
       done++;
     } else {
-      left.push(text);
+      // Still to do, so not "already applied" (live check: "Appearance: Dark mode … — already
+      // applied" next to an empty circle, the screen still orange).
+      left.push(
+        text.replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "").trim(),
+      );
     }
   }
   return { total, done, left, signIn };
