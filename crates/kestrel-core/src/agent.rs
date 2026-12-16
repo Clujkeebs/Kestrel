@@ -8250,6 +8250,9 @@ fn plan_first(
                 | "set_appearance"
                 | "create_realm"
                 | "create_agent"
+                // A rule card drafted before they saw the plan (live check: "Draft rule card:
+                // eBay/Whatnot sales allowed" over the first plan, which they never asked for).
+                | "propose_rule"
         )
     {
         return None;
@@ -18834,6 +18837,12 @@ mod tests {
         assert!(plan_first(&app, long, false, false, &c).is_some());
         let task = call("add_task", json!({ "title": "x" }));
         assert!(plan_first(&task, about, false, false, &c).is_none());
+        let rule = call(
+            "propose_rule",
+            json!({ "title": "eBay/Whatnot sales allowed" }),
+        );
+        assert!(plan_first(&rule, long, false, false, &c).is_some());
+        assert!(plan_first(&rule, "Build it.", true, true, &c).is_none());
         // Review 116: a space made while answering a change closed setup with nothing built.
         let space = call("create_realm", json!({ "name": "Dog Walking" }));
         let more = "Looks good, but also show me which dogs I haven't walked this week.";
