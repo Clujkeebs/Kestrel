@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Typing stays in the field you clicked; untitled pages named"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "A new space is one they named"
    },
    {

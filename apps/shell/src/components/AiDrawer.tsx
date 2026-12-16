@@ -102,6 +102,8 @@ export function plainStep(summary: string): string {
       .replace(/ for (?:a |the |your )?[\w' -]{0,30}?(?:seller|business|shop|store)$/i, "")
       // … or the space it's in ("Set dark look with green accent for TCG Shipper").
       .replace(/^(Change the look: .+?) for (?:[A-Z][\w'&-]*\s?){1,4}$/, "$1")
+      // A setting word (live check: "Change the look: Dark forest palette with green accent").
+      .replace(/^(Change the look: .*?\b\w+) palette\b/i, "$1 look")
   );
 }
 
