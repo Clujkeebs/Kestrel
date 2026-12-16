@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "An empty widget title isn't repeated underneath"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "No password ticks without a saved login"
    },
    {

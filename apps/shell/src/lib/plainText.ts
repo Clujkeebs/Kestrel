@@ -194,6 +194,9 @@ export function planForDisplay(text: string): string {
       )
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").
       .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
+      // "On their screen now: …" and "What to ask for next: …" (live check, setup summary).
+      .replace(/\b([Oo])n their screen\b/g, "$1n your screen")
+      .replace(/^([ \t]*\**)What to ask for next(\**:)/gim, "$1What you can ask for next$2")
       .replace(
         /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect)\b/g,
         (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`,

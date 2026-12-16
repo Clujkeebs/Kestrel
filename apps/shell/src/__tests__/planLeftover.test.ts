@@ -108,6 +108,11 @@ describe("finished setup summary", () => {
     expect(planForDisplay("After signing in they'll turn on eBay actions.")).toContain("you'll turn on");
     expect(planForDisplay("4. **Dark look with green accent** — obsidian palette, accent")).not.toContain("palette");
   });
+  it("talks to the owner about their screen", () => {
+    const out = planForDisplay("All built.\n\n**On their screen now**: Dark look.\n\nWhat to ask for next: add some cards.");
+    expect(out).toContain("On your screen now");
+    expect(out).toContain("What you can ask for next:");
+  });
   it("drops a setting name after a dash", () => {
     expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");
   });
