@@ -143,6 +143,17 @@ describe("finished setup summary", () => {
   it("drops a setting name after a dash", () => {
     expect(planForDisplay("All set.\n\n1. **Dark look with green accent** — palette dark, accent (live)")).not.toContain("palette");
   });
+  it("keeps one item per line and drops the prompt's words and tool arguments (live check)", () => {
+    const raw =
+      'Here\'s your setup plan, one short item per line:\n\n1. 2. **Inventory app** \u2014 Card Inventory\n2. **To ship widget** \u2014 Shows sold cards (next 7 days). 4. **Ship-day routine** \u2014 Runs Mon, Wed and Fri. Routine name: "Ship day", schedule: "days:mon,wed,fri:10:00".\n\nBuild it?';
+    const out = asYou(raw);
+    expect(out).toContain("Here's your setup plan:");
+    expect(out).toContain("\n2. **Inventory app**");
+    expect(out).toContain("(next 7 days).\n4. **Ship-day routine**");
+    expect(out).not.toContain("days:mon");
+    expect(out).not.toContain("Routine name");
+    expect(out).toContain("Runs Mon, Wed and Fri.");
+  });
   it("names the look plainly and asks a plain question (live check Dec 16)", () => {
     const out = asYou("- **Appearance**: Dark forest palette with green accent\n\nAsk: anything else for your card selling setup?");
     expect(out).toContain("Dark forest look with green accent");

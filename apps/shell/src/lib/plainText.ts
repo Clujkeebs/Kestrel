@@ -207,6 +207,14 @@ export function planForDisplay(text: string): string {
 export function asYou(text: string): string {
   return (
     text
+      // The prompt's own words echoed back: "Here's your setup plan, one short item per line:".
+      .replace(/,?[ \t]+one short item per line(?=:)/gi, "")
+      // "1. 2. **Inventory app**" (live check): one number per item.
+      .replace(/^([ \t]*)\d+[.)][ \t]+(\d+[.)][ \t]+)/gm, "$1$2")
+      // Two items run together: "…in the next 7 days). 4. **Ship-day routine** — …" (live check).
+      .replace(/([.)!?])[ \t]+(\d+[.)][ \t]+\*\*)/g, "$1\n$2")
+      // Tool arguments read out: 'Routine name: "Ship day", schedule: "days:mon,wed,fri:10:00".'
+      .replace(/[ \t]*(?:Routine name: "[^"\n]*",?[ \t]*)?\bschedule: "[a-z]+:[^"\n]*"\.?/gi, "")
       // "Set up your TCG Shipper space. Here's the plan:" (live check): a space name they never
       // gave, and one Kestrel won't build. A space they asked for is its own plan line.
       .replace(/^([ \t]*\**)Set up your [^\n.*]{1,40} space[.:!]?[ \t]*(?=Here's the plan)/gim, "$1")
