@@ -7367,7 +7367,19 @@ fn routine_not_in_plan(
         return None;
     }
     let name = s(&call.input, "name").to_lowercase();
-    if scheduled.contains(&name) || scheduled.len() < planned {
+    // Counted across replies: "Build the rest" is a new reply after the first one scheduled.
+    let mut all: Vec<String> = store
+        .routines(None)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.name.to_lowercase())
+        .collect();
+    for n in scheduled {
+        if !all.contains(n) {
+            all.push(n.clone());
+        }
+    }
+    if all.contains(&name) || all.len() < planned {
         return None;
     }
     Some(format!(

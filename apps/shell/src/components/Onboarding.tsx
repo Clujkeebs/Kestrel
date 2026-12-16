@@ -133,10 +133,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // setup finished and the "Build the rest" button was gone for good).
   const signInSteps = progress.signIn !== null ? 1 : 0;
   const stepsLeft = progress.left.length > signInSteps;
-  const paused = cut || (built && (gap.widgets > 0 || gap.routines > 0 || stepsLeft || progress.signIn !== null));
+  // Every plan step matched to a build: the rough widget/routine count doesn't overrule it (live
+  // check: "4 of 4 done" with "Build the rest" under it).
+  const stepsDone = progress.total > 0 && progress.done === progress.total;
+  const rough = !stepsDone && (gap.widgets > 0 || gap.routines > 0);
+  const paused = cut || (built && (rough || stepsLeft || progress.signIn !== null));
   // Everything built but a sign-in only they can do: setup still counts as done (a reload goes
   // to the desktop), and the card says what's left.
-  const onlySignIn = paused && !cut && gap.widgets === 0 && gap.routines === 0 && !stepsLeft;
+  const onlySignIn = paused && !cut && !rough && !stepsLeft;
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

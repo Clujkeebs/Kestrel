@@ -211,6 +211,9 @@ export function asYou(text: string): string {
       // An aside about them, copied from its notes: "?… (they sign in; after signing in they
       // choose which apps' actions Kestrel may use …)" after the Sign in link (live check).
       .replace(/[ \t]*\??(?:\.{3}|\u2026)?[ \t]*\((?:they|she|he) (?:sign|log|choose|connect|pick|tap)[^()\n]*\)/gi, "")
+      // Why its own step was turned back, in an aside (live check: "(kept being refused — it adds
+      // up price, not paid; need a paid money field first)").
+      .replace(/[ \t]*\([^()\n]*\b(?:refused|rejected)\b[^()\n]*\)/gi, "")
       // The prompt's own words echoed back: "Here's your setup plan, one short item per line:".
       .replace(/,?[ \t]+one short item per line(?=:)/gi, "")
       // ...and "Plan (one short list, specific to you):" (live check).

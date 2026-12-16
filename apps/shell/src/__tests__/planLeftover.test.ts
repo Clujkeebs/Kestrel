@@ -35,6 +35,14 @@ describe("finished setup summary", () => {
     expect(asYou("Use promo code SAVE10 (they expire Friday)")).toBe("Use promo code SAVE10 (they expire Friday)");
   });
 
+  it("drops why its own step was turned back", () => {
+    expect(
+      asYou(
+        "Not built yet: the Taken in total (kept being refused — it adds up price, not paid; need a paid money field first). The app is live.",
+      ),
+    ).toBe("Not built yet: the Taken in total. The app is live.");
+  });
+
   it("leaves out setting names in the look line", () => {
     const out = planForDisplay("- **Appearance** — forest palette (dark look) with green accent, kestrel font, chat drawer.");
     expect(out).toContain("with green accent.");

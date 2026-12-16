@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No \"(they sign in; …)\" note after the Sign in link"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup schedules only the routines in the plan they approved"
    },
    {
