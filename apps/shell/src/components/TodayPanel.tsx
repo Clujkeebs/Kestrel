@@ -226,12 +226,23 @@ export function TodayPanel() {
     void load();
     let off: (() => void) | undefined;
     void onTasks(() => void load()).then((u) => (off = u));
-    const tick = window.setInterval(() => setNow(new Date()), 30_000);
+    // On the minute, so the time here matches the menu bar's (live check: 8:48 under 8:49).
+    let tick = 0;
+    const next = () => {
+      tick = window.setTimeout(
+        () => {
+          setNow(new Date());
+          next();
+        },
+        60_000 - (Date.now() % 60_000) + 20,
+      );
+    };
+    next();
     const focus = () => void load();
     window.addEventListener("focus", focus);
     return () => {
       off?.();
-      window.clearInterval(tick);
+      window.clearTimeout(tick);
       window.removeEventListener("focus", focus);
     };
   }, [load]);

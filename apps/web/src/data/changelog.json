@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No red empty \"Schedule routine ()\" after it worked; unquote quoted paragraphs"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "\"You can ask: Who owes me?\" doesn't hold back \"ready\""
    },
    {
