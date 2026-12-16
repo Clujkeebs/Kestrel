@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup applies the look it promised"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup card counts one app once, hides a note to itself"
    },
    {

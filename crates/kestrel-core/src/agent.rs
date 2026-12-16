@@ -7294,6 +7294,18 @@ fn plan_asks_look(history: &[ChatMessage]) -> bool {
     }) else {
         return false;
     };
+    // They asked for a look and the plan only mentions it in passing ("the dark look with green
+    // accent you already have", live check: nothing had been set).
+    let look_word = |t: &str| {
+        t.split(|c: char| !c.is_alphanumeric())
+            .any(|w| matches!(w, "accent" | "theme" | "wallpaper" | "look" | "appearance"))
+    };
+    let asked = history
+        .iter()
+        .any(|m| m.role == Role::User && look_word(&m.content.to_lowercase()));
+    if asked && look_word(&plan.content.to_lowercase()) {
+        return true;
+    }
     plan.content.lines().filter(|l| numbered(l)).any(|l| {
         let t = l.to_lowercase();
         let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).collect();
@@ -18947,6 +18959,10 @@ mod tests {
         assert!(plan_asks_look(&plan("**Green accent & dark look**.")));
         assert!(!plan_asks_look(&plan("Appearance — keep the current look")));
         assert!(!plan_asks_look(&plan("Ship-day reminder routine")));
+        let mut said = plan("Ship-day reminder routine\n\nThat covers the dark look with green accent you already have.");
+        assert!(!plan_asks_look(&said));
+        said[0].content = "I sell trading cards. Dark look, green accent.".into();
+        assert!(plan_asks_look(&said));
     }
 
     #[test]
