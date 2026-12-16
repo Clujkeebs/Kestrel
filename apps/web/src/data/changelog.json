@@ -3,6 +3,11 @@
   "date": "2026-12-16",
   "changes": [
    {
+    "kind": "new",
+    "area": "Browser",
+    "text": "Hide the page scrollbar in the live view"
+   },
+   {
     "kind": "fix",
     "area": "Kestrel",
     "text": "A color given only as a code keeps its name; no stray widget reading at the end"

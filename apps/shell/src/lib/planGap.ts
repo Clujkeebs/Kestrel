@@ -190,3 +190,12 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
   }
   return { total, done, left, signIn };
 }
+
+/**
+ * The steps the setup checklist shows: what it built, not what it only looked at (live check:
+ * "Read Card Inventory" ticked between "Build app" and "Build desktop widget" as if it were made).
+ */
+export function builtSteps<T extends { name: string; risk?: string; status: string }>(tools: T[] | undefined): T[] | undefined {
+  // A proposed rule is a card they keep, though it changes nothing until they turn it on.
+  return tools?.filter((t) => !(t.risk === "read" && t.status === "done" && !t.name.startsWith("propose_")));
+}

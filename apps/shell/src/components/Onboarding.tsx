@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { planGap, setupProgress } from "../lib/planGap";
+import { builtSteps, planGap, setupProgress } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import { planForDisplay, withoutCutNote, withoutDoneNote, withoutFalseNotBuilt, withoutIdleAsk } from "../lib/plainText";
@@ -295,6 +295,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 key={m.id}
                 m={{
                   ...m,
+                  tools: builtSteps(m.tools),
                   content: planForDisplay(
                     withoutFalseNotBuilt(
                       // The card below says it stopped and what's left: the note isn't said twice.

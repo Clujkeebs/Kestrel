@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planGap } from "../lib/planGap";
+import { builtSteps, planGap } from "../lib/planGap";
 
 const plan = {
   role: "assistant",
@@ -148,5 +148,17 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
         "1. **Card Inventory** — tracker for your cards\n2. To Ship widget — what ships next\n3. **Card Inventory app**: Tracker with fields: Card name, Price",
     };
     expect(setupProgress([plan, did(["create_app", "create_widget"])])).toMatchObject({ total: 2, done: 2, left: [] });
+  });
+});
+
+describe("builtSteps", () => {
+  it("leaves out a finished look-only step", () => {
+    const steps = builtSteps([
+      { name: "create_app", risk: "create", status: "done" },
+      { name: "read_app", risk: "read", status: "done" },
+      { name: "read_app", risk: "read", status: "error" },
+      { name: "propose_rule", risk: "read", status: "done" },
+    ]);
+    expect(steps?.map((t) => `${t.name}:${t.status}`)).toEqual(["create_app:done", "read_app:error", "propose_rule:done"]);
   });
 });
