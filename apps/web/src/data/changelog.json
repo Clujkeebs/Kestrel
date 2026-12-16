@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup card counts one app once, hides a note to itself"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Setup proposes no made-up spaces, and doesn't wait on one it refused"
    },
    {

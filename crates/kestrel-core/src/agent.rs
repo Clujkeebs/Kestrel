@@ -7280,6 +7280,39 @@ fn due_rule_ignored(call: &ToolCall, recent_asks: &str) -> Option<String> {
     None
 }
 
+/// The newest numbered plan asks for a look to be applied ("Green accent & dark look"), not one
+/// kept as it is (live check: the setup guide built the app, routine and widget, then stopped
+/// with the accent still orange).
+fn plan_asks_look(history: &[ChatMessage]) -> bool {
+    let numbered = |l: &str| {
+        let t = l.trim_start();
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && matches!(t[digits..].chars().next(), Some('.' | ')'))
+    };
+    let Some(plan) = history.iter().rev().find(|m| {
+        m.role == Role::Assistant && m.content.lines().filter(|l| numbered(l)).count() >= 2
+    }) else {
+        return false;
+    };
+    plan.content.lines().filter(|l| numbered(l)).any(|l| {
+        let t = l.to_lowercase();
+        let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).collect();
+        words
+            .iter()
+            .any(|w| matches!(*w, "accent" | "theme" | "wallpaper" | "look" | "appearance"))
+            && ![
+                "keep",
+                "already",
+                "unchanged",
+                "as it is",
+                "stays",
+                "no change",
+            ]
+            .iter()
+            .any(|k| t.contains(k))
+    })
+}
+
 /// The reply before their newest message didn't finish (it couldn't save something), or two of
 /// their messages came in a row with no reply between.
 fn earlier_left_unfinished(history: &[ChatMessage]) -> bool {
@@ -13470,6 +13503,9 @@ pub async fn run(
     let mut calls_at_sendback = 0;
     // One line per action that succeeded this turn (for a reply cut off by the network).
     let mut done: Vec<String> = Vec::new();
+    // Tools that succeeded this turn, by name (the plan's look step checks for set_appearance).
+    let mut ran: Vec<String> = Vec::new();
+    let mut look_nudged = false;
     // Entries sent to add_to_app this turn, to hold a reply that saved fewer than they listed.
     let mut entries_sent = 0usize;
     // What every write this reply sent and got back (names in it count as saved).
@@ -14166,6 +14202,28 @@ pub async fn run(
                     ));
                     continue;
                 }
+            }
+            // The approved plan's look left undone after the rest was built: send it back once.
+            if !did_tools
+                && !look_nudged
+                && !ctx.unattended
+                && step + 1 < max_steps
+                && specs.iter().any(|t| t.name == "set_appearance")
+                && ran.iter().any(|n| {
+                    matches!(
+                        n.as_str(),
+                        "create_app" | "create_widget" | "schedule_routine"
+                    )
+                })
+                && !ran.iter().any(|n| n == "set_appearance")
+                && plan_asks_look(&history)
+            {
+                look_nudged = true;
+                messages.push(text_message(
+                    "user",
+                    "[Kestrel system] The plan they approved includes the look, and it isn't applied yet. Apply it now with set_appearance, then reply with what was built. Don't repeat what you already wrote.",
+                ));
+                continue;
             }
             // "Let me check the Jobs app data." and nothing else: it stopped before looking.
             // Send it back once to do the reading and answer.
@@ -15115,6 +15173,7 @@ pub async fn run(
                     .map_or(1, Vec::len);
             }
             if !err {
+                ran.push(call.name.clone());
                 done.push(
                     self_report(call, &out, ctx.today())
                         .unwrap_or_else(|| format!("Done: {}", summary(call))),
@@ -18867,6 +18926,27 @@ mod tests {
         );
         let halls = "The Halls asked about a wedding next June, just an inquiry for now.";
         assert_eq!(latest_ask_missed(halls, "").as_deref(), Some("Halls"));
+    }
+
+    #[test]
+    fn a_plan_with_a_look_asks_for_it_unless_kept() {
+        let m = |role, c: &str| ChatMessage {
+            role,
+            content: c.into(),
+        };
+        let plan = |look: &str| {
+            vec![
+                m(Role::User, "I sell trading cards."),
+                m(
+                    Role::Assistant,
+                    &format!("1. **Card Inventory app** — cards\n2. **Profit widget** — to ship\n3. {look}\n\nBuild it?"),
+                ),
+                m(Role::User, "Build it."),
+            ]
+        };
+        assert!(plan_asks_look(&plan("**Green accent & dark look**.")));
+        assert!(!plan_asks_look(&plan("Appearance — keep the current look")));
+        assert!(!plan_asks_look(&plan("Ship-day reminder routine")));
     }
 
     #[test]
