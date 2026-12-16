@@ -3,6 +3,11 @@
   "date": "2026-12-16",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Kestrel",
+    "text": "Keep \"what's already set up\" whole"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "A step redone with new details shows once, as it ended up"

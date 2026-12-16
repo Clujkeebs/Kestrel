@@ -114,7 +114,13 @@ export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
     if (t.status === "skipped") return false;
     // Turned down on purpose ("Not added: their list is for their own work"): nothing happened,
     // so no step for it — a red "Add task: …" read as if it had been added.
-    if (t.status === "error" && /^Not (added|done|saved|changed)\b/.test(t.output ?? "")) return false;
+    // Every such check starts "Not <done>:" (live check: a red "Make a space: TCG Seller" for a
+    // space they never named, which Kestrel turned down on purpose).
+    if (
+      t.status === "error" &&
+      /^Not (?:yet |)(?:added|done|saved|changed|built|made|scheduled|written|removed|sent|undone)\b/.test(t.output ?? "")
+    )
+      return false;
     if (t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")) return false;
     // The same finished step twice ("Remember: ships Mon and Thu" after a retry) shows once.
     if (t.status !== "done") return true;

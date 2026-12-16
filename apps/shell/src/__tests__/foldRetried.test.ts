@@ -35,4 +35,12 @@ describe("foldRetried", () => {
       "Schedule routine Restock (Sun at 6:00 PM)",
     ]);
   });
+  it("drops a space Kestrel turned down on purpose", () => {
+    const out = foldRetried([
+      ev("create_realm", "error", 'Not made: they never mentioned "TCG Seller". Build in the space they\'re in.'),
+      ev("schedule_routine", "error", "Not scheduled: their routine already runs then."),
+      ev("create_app", "done"),
+    ]);
+    expect(out.map((t) => t.name)).toEqual(["create_app"]);
+  });
 });
