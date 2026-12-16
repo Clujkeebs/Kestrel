@@ -1,5 +1,5 @@
 import { SETUP_AGENT_ID } from "@kestrel/protocols";
-import { withoutDoneNote } from "../lib/plainText";
+import { asYou, withoutDoneNote } from "../lib/plainText";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRightLeft,
@@ -501,7 +501,7 @@ function AssistantBubbleImpl({ m, quietMemory = false }: { m: ChatMessage; quiet
       )}
       {m.content ? (
         <div className="text-[13px] select-text [&_p]:my-2">
-          <Markdown source={plainKeys(withoutDoneNote(m.content))} />
+          <Markdown source={plainKeys(asYou(withoutDoneNote(m.content)))} />
           {streaming && <span className="ml-0.5 inline-block h-[13px] w-[6px] translate-y-[2px] animate-k-blink bg-accent" />}
         </div>
       ) : null}

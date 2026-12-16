@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planForDisplay } from "../lib/plainText";
+import { asYou, planForDisplay } from "../lib/plainText";
 
 describe("finished setup summary", () => {
   it("drops a leftover next-step line and talks to the person", () => {
@@ -107,6 +107,13 @@ describe("finished setup summary", () => {
     expect(planForDisplay("They can finish sign-in later.")).toContain("You can finish sign-in");
     expect(planForDisplay("After signing in they'll turn on eBay actions.")).toContain("you'll turn on");
     expect(planForDisplay("4. **Dark look with green accent** — obsidian palette, accent")).not.toContain("palette");
+  });
+  it("talks to the owner in the side chat too", () => {
+    const out = asYou("The app is ready for them to start adding cards. They can ask to add the total. If they want it, they can say so.");
+    expect(out).toContain("ready for you to start");
+    expect(out).toContain("You can ask to add");
+    expect(out).toContain("If you want it, you can say so");
+    expect(asYou("Buyers pay when they get the card.")).toContain("when they get");
   });
   it("talks to the owner about their screen", () => {
     const out = planForDisplay("All built.\n\n**On their screen now**: Dark look.\n\nWhat to ask for next: add some cards.");

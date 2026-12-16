@@ -165,7 +165,7 @@ export function withoutFalseNotBuilt(text: string, tools: { name: string; summar
 }
 
 export function planForDisplay(text: string): string {
-  return (
+  return asYou(
     withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text))))
       .replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "")
       // Words from inside Kestrel, not theirs (live check: "Realm — Card Seller", "profit (compute)",
@@ -192,23 +192,30 @@ export function planForDisplay(text: string): string {
         /^[ \t]*\**(?:now|next),? (?:(?:i'?ll |let me )?(?:creat|build|add|mak|set(?:ting)? up|schedul)\w*\b|(?:for )?(?:the|a|an|your) )[^\n]*:\**[ \t]*(?:\n+(?!\n)|(?![\s\S]))(?![ \t]*(?:[-*\u2022]|\d+[.)])[ \t])/gim,
         "",
       )
+      // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
+      .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
+      // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
+      .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, ""),
+  );
+}
+
+/** It talks to the owner, not about them: the setup guide's summary also shows in the side chat. */
+export function asYou(text: string): string {
+  return (
+    text
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").
       .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
       // "On their screen now: …" and "What to ask for next: …" (live check, setup summary).
       .replace(/\b([Oo])n their screen\b/g, "$1n your screen")
       .replace(/^([ \t]*\**)What to ask for next(\**:)/gim, "$1What you can ask for next$2")
       .replace(
-        /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect)\b/g,
+        /\b([Tt])hey can (ask|say|add|try|open|finish|sign|choose|connect|import|change|undo)\b/g,
         (_m, t: string, v: string) => `${t === "T" ? "Y" : "y"}ou can ${v}`,
       )
       // "if they take payments", "when they're ready" (live check).
       .replace(/\b(if|when|once|whenever) they(?:'re| are) (ready|done|set)\b/gi, "$1 you're $2")
       // "Price a card they're listing" (live check): their own stock, so "you're".
       .replace(/\b((?:cards?|items?|products?|things?) )they're (listing|selling|shipping|pricing)\b/gi, "$1you're $2")
-      // ...and after a dash (live check: "Dark look with green accent — palette dark, accent (live)").
-      .replace(/[ \t]*[\u2014\u2013][ \t]*(?:palette \w+[^\n.;]*|\w+ palette(?:,[ \t]*accent)?[ \t]*(?=\n|$))/gim, "")
-      // Setting names in brackets (live check: "dark look with green accent (palette dark, accent)").
-      .replace(/[ \t]*\((?:palette|accent|density|font|radius)\b[^)\n]*\)/gi, "")
       // "after signing in they'll turn on eBay actions" (live check): the owner.
       .replace(
         /\b([Tt])hey'll (turn on|finish|connect|sign in|add|see|choose)\b/g,
@@ -218,5 +225,7 @@ export function planForDisplay(text: string): string {
       .replace(/\b(prompts|reminds|asks|tells|pings|nudges) them to\b/g, "$1 you to")
       // Only verbs that mean the owner, not their buyers ("when they pay" stays).
       .replace(/\b(if|when|once|whenever) they (want|need|take|connect|decide|prefer|choose|like)\b/gi, "$1 you $2")
+      // "ready for them to start adding cards" (live check, side chat).
+      .replace(/\bfor them to (start|add|use|try|open)\b/g, "for you to $1")
   );
 }
