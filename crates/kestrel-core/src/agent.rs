@@ -5036,11 +5036,32 @@ fn widget_shape_problems(source: &str) -> Option<String> {
             && inner.chars().all(|c| c.is_alphanumeric() || c == '_')
             && MONEY.iter().any(|m| inner.to_lowercase().contains(m))
             && !inner.to_lowercase().contains("count")
+            && !counts_rows(source, &inner)
         {
             return Some(format!("Not saved: `${{{inner}}}` puts the amount in the text raw, so it reads \"2800\" instead of \"$2,800.00\". Write `${{money({inner})}}`, or leave the hint out when the Figure already shows that number."));
         }
     }
     None
+}
+
+/// `const total = sold.length` is a number of rows, not money (live check: the "To ship" widget
+/// was turned back four times for `${total}`, a count of cards).
+fn counts_rows(source: &str, name: &str) -> bool {
+    source.match_indices(name).any(|(i, _)| {
+        let before = source[..i].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+            return false;
+        }
+        let rest = source[i + name.len()..].trim_start();
+        let Some(rhs) = rest.strip_prefix('=').filter(|r| !r.starts_with('=')) else {
+            return false;
+        };
+        let rhs: String = rhs
+            .chars()
+            .take_while(|c| *c != ';' && *c != '\n')
+            .collect();
+        rhs.contains(".length") || rhs.contains("count(") || rhs.contains(".size")
+    })
 }
 
 fn nested_cards(source: &str) -> Option<String> {
@@ -5222,6 +5243,15 @@ mod period_tests {
         .is_some());
         assert!(widget_shape_problems(
             r#"<Figure value={takenIn} hint={`${takenIn} taken in this month`} />"#
+        )
+        .is_some());
+        // Live check: a count of cards called `total` isn't money.
+        assert!(widget_shape_problems(
+            "const toShip = rows.filter(r => r.status === 'Sold');\nconst total = toShip.length;\n<Figure value={total} hint={`${total} cards to ship`} />"
+        )
+        .is_none());
+        assert!(widget_shape_problems(
+            "const total = sum(rows, 'price');\n<Figure value={money(total)} hint={`${total} this week`} />"
         )
         .is_some());
         // Review 178: dueWithin used as a list filter.

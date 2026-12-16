@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No red step for anything Kestrel turned down on purpose"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Keep \"what's already set up\" whole"
    },
    {
