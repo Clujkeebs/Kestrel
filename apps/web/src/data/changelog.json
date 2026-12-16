@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "No password ticks without a saved login"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Home reloads what was built after a dropped event stream"
    }
   ]
