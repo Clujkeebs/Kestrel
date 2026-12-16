@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The setup guide writes its summary to you"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "\"until you sign in\", not \"until they sign in\""
    },
    {
