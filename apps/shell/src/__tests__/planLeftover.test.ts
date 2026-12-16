@@ -149,6 +149,7 @@ describe("finished setup summary", () => {
     expect(out).not.toContain("palette");
     expect(out).toContain("\n\nAnything else for your card selling setup?");
     expect(asYou("You can ask: add a card")).toBe("You can ask: add a card");
+    expect(asYou("**Set up your TCG Shipper space. Here's the plan:**\n\n1. Look: dark")).toBe("**Here's the plan:**\n\n1. Look: dark");
     expect(asYou("- **Appearance** \u2013 Dark look with forest palette and green accent.")).toContain(
       "Dark forest look and green accent.",
     );

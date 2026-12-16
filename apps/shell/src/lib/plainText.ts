@@ -207,6 +207,9 @@ export function planForDisplay(text: string): string {
 export function asYou(text: string): string {
   return (
     text
+      // "Set up your TCG Shipper space. Here's the plan:" (live check): a space name they never
+      // gave, and one Kestrel won't build. A space they asked for is its own plan line.
+      .replace(/^([ \t]*\**)Set up your [^\n.*]{1,40} space[.:!]?[ \t]*(?=Here's the plan)/gim, "$1")
       // It talks to them, not about them (live check: "now on their Home", "They can ask next").
       .replace(/\b(on|to) their (Home|Today|desktop)\b/g, "$1 your $2")
       // "On their screen now: …" and "What to ask for next: …" (live check, setup summary).
