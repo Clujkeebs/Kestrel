@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup plan keeps one item per line, no tool arguments"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The setup plan doesn't open with a space name they never gave"
    },
    {

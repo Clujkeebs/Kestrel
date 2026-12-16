@@ -10734,6 +10734,21 @@ async fn execute(
                         .join(", ")
                 ));
             }
+            if let Some((store, here)) = ctx.memory.clone() {
+                let latest = store
+                    .messages(&here, 20)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev()
+                    .find(|m| m.role == "user")
+                    .map(|m| m.content)
+                    .unwrap_or_default();
+                let nothing_built = store.apps().map(|a| a.is_empty()).unwrap_or(false)
+                    && store.widgets().map(|w| w.is_empty()).unwrap_or(false);
+                if let Some(e) = connect_before_build(&latest, &id, nothing_built) {
+                    return Err(e);
+                }
+            }
             if let Some(ind) = crate::catalog::INDIRECT
                 .iter()
                 .find(|x| x.name.eq_ignore_ascii_case(&id))
@@ -13629,6 +13644,9 @@ pub async fn run(
         let turn = match turn {
             Ok(t) => t,
             Err(e) if !done.is_empty() && !matches!(e, GatewayError::Cancelled) => {
+                // Reads ("Done: Look at your widgets") aren't news next to what was built (live
+                // check): list the actions, or the reads when nothing else ran.
+                let done = worth_listing(&done);
                 let note = format!(
                     "{}{}\n\n_The model's reply was cut off. {} Only the steps listed above happened: anything else this reply mentions was not saved, so send that part again._",
                     if text.is_empty() || text.ends_with("\n\n") { "" } else { "\n\n" },
@@ -15825,6 +15843,52 @@ fn stale_failures(text: &str, wrote: &[String]) -> Vec<String> {
 }
 
 /// Tools that change their data.
+/// "Build it." with nothing built yet: a sign-in first stops the whole build until they finish
+/// it (live check: the setup guide's only step was a Zapier sign-in; nothing else was made).
+/// Connecting comes last, unless their message asks for that service by name.
+fn connect_before_build(latest: &str, service: &str, nothing_built: bool) -> Option<String> {
+    let l = latest.to_lowercase();
+    let wants_build = ["build", "go ahead", "do it", "set it up", "yes"]
+        .iter()
+        .any(|w| l.contains(w));
+    (nothing_built && wants_build && !l.contains(&service.to_lowercase())).then(|| {
+        "Not yet: build their setup first (the look, apps, widgets and routines from the plan), then connect services last: a sign-in pauses everything until they finish it.".to_string()
+    })
+}
+
+#[test]
+fn a_build_starts_with_what_it_builds_not_a_sign_in() {
+    assert!(connect_before_build("Build it.", "zapier", true).is_some());
+    assert!(connect_before_build("Build it.", "zapier", false).is_none());
+    assert!(connect_before_build("Connect Zapier and build it", "zapier", true).is_none());
+    assert!(connect_before_build("What's my Stripe balance?", "stripe", true).is_none());
+}
+
+/// What a cut-off reply lists: the actions it took, or its reads when nothing else ran.
+fn worth_listing(done: &[String]) -> Vec<&str> {
+    let acts: Vec<&str> = done
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.starts_with("Done: "))
+        .collect();
+    if acts.is_empty() {
+        done.iter().map(String::as_str).collect()
+    } else {
+        acts
+    }
+}
+
+#[test]
+fn a_cut_off_reply_lists_actions_not_reads() {
+    let done = vec![
+        "Built Card Inventory.".to_string(),
+        "Done: Look at your widgets".to_string(),
+    ];
+    assert_eq!(worth_listing(&done), vec!["Built Card Inventory."]);
+    let reads = vec!["Done: Read a.txt".to_string()];
+    assert_eq!(worth_listing(&reads), vec!["Done: Read a.txt"]);
+}
+
 fn is_write_tool(name: &str) -> bool {
     matches!(
         name,

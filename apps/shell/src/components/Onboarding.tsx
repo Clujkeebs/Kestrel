@@ -111,7 +111,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // "Your setup is ready" with no widgets built): offer to keep going, not "ready".
   // A busy model cutting the build off is just as unfinished (review 145: "reply was cut off",
   // then "Your setup is ready" with 1 of 6 steps built).
-  const cut = last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
+  const gap = planGap(mine);
+  // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
+  const progress = setupProgress(mine);
+  // Every planned step built, then the model's closing words were cut off (live check: "3 of 3
+  // done" next to "The free models are busy. Trying again in 52s" and "Build the rest").
+  const allBuilt = progress.total > 0 && progress.done === progress.total && gap.widgets === 0 && gap.routines === 0;
+  const cut = !allBuilt && last?.role === "assistant" && /Paused after \d+ tool steps|reply was cut off/.test(last.content ?? "");
   // Cut off because the shared free models were busy: the card tries again by itself, waiting
   // longer each time, so a new person isn't left to come back and press a button.
   const freeBusy = cut && /free models are busy/i.test(last?.content ?? "");
@@ -121,10 +127,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const busyFail = last?.role === "assistant" && last.status === "error" && /free models are busy/i.test(last.error ?? last.content ?? "");
   const failedAsk = busyFail ? mine.at(-2) : undefined;
   const busyRetries = useRef(0);
-  // Widgets or routines from the plan not built yet: still partway (review 164).
-  const gap = planGap(mine);
-  // Step by step, for the progress card: "3 of 4 done — Zapier needs you to sign in".
-  const progress = setupProgress(mine);
+  // Widgets or routines from the plan not built yet: still partway (review 164): see gap above.
   // A service still waiting on their sign-in isn't "ready" either: the card says what's left.
   // Any plan step not built yet counts too (review 176: "6 of 8 done", then a reload marked
   // setup finished and the "Build the rest" button was gone for good).
