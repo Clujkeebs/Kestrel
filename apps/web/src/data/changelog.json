@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "\"until you sign in\", not \"until they sign in\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "The side chat talks to you, not about you"
    },
    {
