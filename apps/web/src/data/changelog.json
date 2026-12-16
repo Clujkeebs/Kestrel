@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Say \"On your Home\" once in the setup summary"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Plain look name and a plain closing question"
    },
    {

@@ -155,4 +155,7 @@ describe("finished setup summary", () => {
     expect(out).toBe("**All done. Here's what's on your Home:**\n\n- **Card Inventory app**");
     expect(asYou("Done.\n\n**On your Home:**\n- app")).toContain("On your Home:");
   });
+  it("names one look, not two (live check Dec 16)", () => {
+    expect(asYou("- **Appearance**: dark look, forest palette, green accent")).toBe("- **Appearance**: dark look, green accent");
+  });
 });
