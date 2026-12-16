@@ -198,7 +198,12 @@ export function planForDisplay(text: string): string {
     withoutColorCodes(withoutIdleAsk(withoutSecondRecap(lastPlanOnly(text))))
       // A heading said twice in a row (live check: "Your setup plan:" over "Your setup plan:").
       .replace(/^([^\n]{3,80})\n+(?=\1$)/gm, "")
-      .replace(/[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi, "")
+      // …but "works with what's already set up" is a sentence, not a status (live check: "works
+      // with what's — no new connections needed").
+      .replace(
+        /(?<!\b(?:what's|what is|you've|you have)[ \t]*)[ \t]*(?:[,;:\u2014\u2013-][ \t]*)?\(?\b(?:is )?already (?:set|applied|done|built|in place)\b\)?/gi,
+        "",
+      )
       // Words from inside Kestrel, not theirs (live check: "Realm — Card Seller", "profit (compute)",
       // "9:00 AM (desktop)"): the app calls a realm a space.
       .replace(/\bRealms\b/g, "Spaces")

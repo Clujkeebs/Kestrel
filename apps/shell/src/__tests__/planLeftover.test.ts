@@ -232,3 +232,15 @@ describe("plan heading", () => {
     expect(out).toContain("1. Look");
   });
 });
+
+describe("already, in a sentence", () => {
+  it("keeps what's already set up", () => {
+    expect(planForDisplay("Each of these works with what's already set up — no new connections needed.")).toContain(
+      "what's already set up",
+    );
+    expect(planForDisplay("It uses what's already in place.")).toContain("what's already in place");
+  });
+  it("still drops a status note on a step", () => {
+    expect(planForDisplay("1. Look — Dark, already set\n2. Card Inventory app")).not.toContain("already");
+  });
+});
