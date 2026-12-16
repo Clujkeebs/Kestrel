@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "Setup suggestions only name what works now"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Tidier setup summary (no recap of the recap, no setting names)"
    },
    {

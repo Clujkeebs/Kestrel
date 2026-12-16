@@ -734,7 +734,12 @@ const LIVE_LOOK_JS: &str = r#"(() => {
     items.push(it);
   }
   const text = (document.body ? document.body.innerText : '').replace(/\n{2,}/g, '\n').slice(0, 1500);
-  return { url: location.href, title: document.title, text, items };
+  // The page's headings, even ones drawn as a logo or hidden from view: "what's the heading?"
+  // is answered from these, not guessed from the body text.
+  const headings = [...document.querySelectorAll('h1, h2, [role="heading"]')]
+    .map(h => (h.tagName === 'H1' ? '# ' : '## ') + (h.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120))
+    .filter(h => h.length > 3).slice(0, 12);
+  return { url: location.href, title: document.title, headings, text, items };
 })()"#;
 
 /// Scrolls control `n` into view, outlines it on their screen for a moment, and returns
