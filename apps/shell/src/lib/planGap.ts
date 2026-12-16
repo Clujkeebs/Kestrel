@@ -72,7 +72,19 @@ function kindOf(line: string): string | undefined {
 
 /** One step's identity: what builds it and the name before its description. */
 function stepKey(kind: string, text: string): string {
-  return `${kind}:${(text.split(/[:\u2014(]/)[0] ?? text).trim().toLowerCase()}`;
+  // One sign-in covers every line about that service (live check: "eBay/Whatnot order import
+  // via Zapier" and "eBay/Whatnot import via Zapier" were two steps waiting on one sign-in).
+  const service = kind === "connect_service" ? /\b(zapier|notion|stripe|todoist|github|linear|atlassian|hubspot)\b/i.exec(text) : null;
+  if (service) return `${kind}:${service[1]!.toLowerCase()}`;
+  // "Routine — Ship-day reminder (…)" and "Routine – Ship-day reminder: …" are one step: the
+  // name is what follows a bare label (live check: the routine was built yet still "to do").
+  const parts = text
+    .split(/\s*[:\u2014\u2013(]\s*|\s+-\s+/)
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+  const label = /^(?:connectors?|routines?|widgets?|apps?|appearance|look|theme|spaces?|realms?|specialists?|agents?|rules?)$/;
+  const name = parts[0] && label.test(parts[0]) && parts[1] ? parts[1] : (parts[0] ?? text.toLowerCase());
+  return `${kind}:${name}`;
 }
 
 /** "mcp.zapier.com" → "Zapier". */

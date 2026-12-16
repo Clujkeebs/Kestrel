@@ -102,4 +102,23 @@ describe("setupProgress (the partial-setup card reads as progress, not a failure
     const p = setupProgress([plan, did(["create_app"])]);
     expect(p).toMatchObject({ total: 2, done: 1, left: ["Dark look with green accent — Already set."] });
   });
+  it("counts one sign-in and one routine once, however the plan words them (live check)", async () => {
+    const { setupProgress } = await import("../lib/planGap");
+    const plan = {
+      role: "assistant",
+      content: [
+        "1. Appearance \u2014 Dark forest look with green accent",
+        "2. App \u2014 Card Inventory: card name, platform, status",
+        "3. Widget \u2014 To Ship: count of cards to ship",
+        "4. Connector \u2013 eBay/Whatnot order import: connects via Zapier so you can import new orders",
+        "5. Routine \u2014 Ship-day reminder (Mon, Wed, Fri at 10:00 AM)",
+        "6. Routine \u2013 Ship-day reminder: runs Mon, Wed and Fri at 10:00 AM",
+        "7. Connector \u2013 eBay/Whatnot import: via Zapier so new orders can be added",
+      ].join("\n"),
+    };
+    const zapier = { role: "assistant", content: "Zapier: [Sign in](https://mcp.zapier.com/oauth/authorize?client_id=a&redirect_uri=b)" };
+    const p = setupProgress([plan, did(["set_appearance", "create_app", "create_widget", "schedule_routine"]), zapier]);
+    expect(p).toMatchObject({ total: 5, done: 4 });
+    expect(p.left).toEqual(["Connector \u2013 eBay/Whatnot order import: connects via Zapier so you can import new orders"]);
+  });
 });

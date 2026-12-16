@@ -149,6 +149,9 @@ describe("finished setup summary", () => {
     expect(out).not.toContain("palette");
     expect(out).toContain("\n\nAnything else for your card selling setup?");
     expect(asYou("You can ask: add a card")).toBe("You can ask: add a card");
+    expect(asYou("- **Appearance** \u2013 Dark look with forest palette and green accent.")).toContain(
+      "Dark forest look and green accent.",
+    );
   });
   it("says On your Home once (live check Dec 16)", () => {
     const out = asYou("**All done. Here's what's on your Home:**\n\n**On your Home:**\n\n- **Card Inventory app**");

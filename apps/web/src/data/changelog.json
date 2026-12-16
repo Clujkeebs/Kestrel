@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "The look step says \"look\", not \"palette\""
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Typing stays in the field you clicked; untitled pages named"
    },
    {

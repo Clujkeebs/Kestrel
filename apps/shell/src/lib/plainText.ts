@@ -249,6 +249,8 @@ export function asYou(text: string): string {
       .replace(/\b(\w+) palette\b/gi, "$1 look")
       // ...but "dark look, forest palette" then reads "dark look, forest look" (live check): one look.
       .replace(/\b(\w+ look),[ \t]*\w+ look\b/gi, "$1")
+      // ...and "Dark look with forest palette" reads "Dark look with forest look" (live check): one.
+      .replace(/\b(\w+) look with (?:an? )?(\w+) look\b/gi, "$1 $2 look")
       // "Here's what's on your Home:" then "On your Home:" (live check): one heading.
       .replace(/^([ \t]*\**[^\n]*what'?s on your (Home|Today|desktop)[^\n]*:\**[ \t]*\n+)[ \t]*\**On your \2:?\**:?[ \t]*\n+/gim, "$1")
       // A bare "Ask: anything else for your setup?" (live check) reads as an order: just the question.
