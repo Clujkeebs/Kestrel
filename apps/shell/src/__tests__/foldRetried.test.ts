@@ -23,4 +23,16 @@ describe("foldRetried", () => {
   it("keeps real failures", () => {
     expect(foldRetried([ev("create_app", "error", "disk full")])).toHaveLength(1);
   });
+  it("shows a step done again with new details only as it ended up", () => {
+    const step = (summary: string): ToolEvent => ({ ...ev("schedule_routine", "done"), summary });
+    const out = foldRetried([
+      step("Schedule routine Ship day check (Mon, Fri at 9:00 AM)"),
+      step("Schedule routine Ship day check (Mon, Wed, Fri at 9:00 AM)"),
+      step("Schedule routine Restock (Sun at 6:00 PM)"),
+    ]);
+    expect(out.map((t) => t.summary)).toEqual([
+      "Schedule routine Ship day check (Mon, Wed, Fri at 9:00 AM)",
+      "Schedule routine Restock (Sun at 6:00 PM)",
+    ]);
+  });
 });

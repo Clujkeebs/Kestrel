@@ -118,6 +118,10 @@ export function foldRetried(tools: ToolEvent[]): ToolEvent[] {
     if (t.status === "error" && tools.slice(i + 1).some((n) => n.name === t.name && n.status === "done")) return false;
     // The same finished step twice ("Remember: ships Mon and Thu" after a retry) shows once.
     if (t.status !== "done") return true;
+    // A step done again with new details ("Schedule routine Ship day check (Mon, Fri …)" then
+    // "(Mon, Wed, Fri …)", live check) shows only as it ended up.
+    const bare = (x: ToolEvent) => x.summary.replace(/\s*\([^()]*\)\s*$/, "");
+    if (tools.slice(i + 1).some((n) => n.status === "done" && n.name === t.name && bare(n) === bare(t))) return false;
     const k = `${t.name}\u0000${t.summary}`;
     if (seen.has(k)) return false;
     seen.add(k);

@@ -5,6 +5,11 @@
    {
     "kind": "new",
     "area": "Kestrel",
+    "text": "Reworded plan steps count once, one heading, no failed look-ups"
+   },
+   {
+    "kind": "new",
+    "area": "Kestrel",
     "text": "Checklist shows what was built, not what was read"
    },
    {
