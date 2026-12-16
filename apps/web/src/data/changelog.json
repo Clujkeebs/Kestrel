@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "new",
+    "area": "Kestrel",
+    "text": "Checklist shows what was built, not what was read"
+   },
+   {
+    "kind": "new",
     "area": "Browser",
     "text": "Hide the page scrollbar in the live view"
    },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtSteps, planGap } from "../lib/planGap";
+import { builtSteps, planGap, setupProgress } from "../lib/planGap";
 
 const plan = {
   role: "assistant",
@@ -159,6 +159,31 @@ describe("builtSteps", () => {
       { name: "read_app", risk: "read", status: "error" },
       { name: "propose_rule", risk: "read", status: "done" },
     ]);
-    expect(steps?.map((t) => `${t.name}:${t.status}`)).toEqual(["create_app:done", "read_app:error", "propose_rule:done"]);
+    expect(steps?.map((t) => `${t.name}:${t.status}`)).toEqual(["create_app:done", "propose_rule:done"]);
+  });
+});
+
+describe("setupProgress reworded steps", () => {
+  it("counts a step said again with a verb, a hyphen or other look words once", () => {
+    const content = [
+      "1. Look — Dark look, green accent",
+      "2. Card Inventory app — fields: name, price",
+      "3. Ship-day routine — Mon/Wed/Fri at 9:00",
+      "4. Create Card Inventory app — Track each card",
+      "5. Schedule ship-day routine — Runs every Mon",
+      "6. Look — Dark palette, green accent",
+    ].join("\n");
+    const p = setupProgress([
+      { role: "assistant", content },
+      {
+        role: "assistant",
+        tools: [
+          { name: "set_appearance", status: "done" },
+          { name: "create_app", status: "done" },
+          { name: "schedule_routine", status: "done" },
+        ],
+      },
+    ]);
+    expect(p).toMatchObject({ total: 3, done: 3, left: [] });
   });
 });

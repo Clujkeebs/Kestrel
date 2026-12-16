@@ -77,11 +77,18 @@ function kindOf(line: string): string | undefined {
 function stepKey(kind: string, text: string): string {
   // One sign-in covers every line about that service (live check: "eBay/Whatnot order import
   // via Zapier" and "eBay/Whatnot import via Zapier" were two steps waiting on one sign-in).
+  // One look per setup: "Look — Dark look, green accent" and "Look — Dark palette, green accent"
+  // are the same step (live check: "8 of 12 done" with the look applied).
+  if (kind === "set_appearance") return kind;
   const service = kind === "connect_service" ? /\b(zapier|notion|stripe|todoist|github|linear|atlassian|hubspot)\b/i.exec(text) : null;
   if (service) return `${kind}:${service[1]!.toLowerCase()}`;
   // "Routine — Ship-day reminder (…)" and "Routine – Ship-day reminder: …" are one step: the
   // name is what follows a bare label (live check: the routine was built yet still "to do").
+  // "Create Card Inventory app" and "Card Inventory app", "Schedule ship-day routine" and
+  // "Ship-day routine": the verb and the hyphen don't make a second step.
   const parts = text
+    .replace(/^(?:create|build|make|add|schedule|set up|set|apply)\s+/i, "")
+    .replace(/(\w)-(\w)/g, "$1 $2")
     .split(/\s*[:\u2014\u2013(]\s*|\s+-\s+/)
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean);
@@ -197,5 +204,7 @@ export function setupProgress(messages: PlanMessage[]): SetupProgress {
  */
 export function builtSteps<T extends { name: string; risk?: string; status: string }>(tools: T[] | undefined): T[] | undefined {
   // A proposed rule is a card they keep, though it changes nothing until they turn it on.
-  return tools?.filter((t) => !(t.risk === "read" && t.status === "done" && !t.name.startsWith("propose_")));
+  // A look-up that failed before anything existed (live check: a red "Read Card Inventory" above
+  // the plan) isn't a setup step either.
+  return tools?.filter((t) => !(t.risk === "read" && t.status !== "running" && !t.name.startsWith("propose_")));
 }

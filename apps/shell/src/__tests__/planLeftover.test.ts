@@ -224,3 +224,11 @@ describe("finished setup summary", () => {
     expect(out).not.toMatch(/\bthey\b/);
   });
 });
+
+describe("plan heading", () => {
+  it("shows a heading said twice in a row once", () => {
+    const out = planForDisplay("**Your setup plan:**\n\n**Your setup plan:**\n\n1. Look — Dark\n2. Card Inventory app\n\nBuild it?");
+    expect(out.match(/Your setup plan:/g)).toHaveLength(1);
+    expect(out).toContain("1. Look");
+  });
+});
