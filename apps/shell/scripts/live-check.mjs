@@ -189,7 +189,7 @@ await step("passwords & cards", async () => {
   await pane.getByLabel("Expires").fill("08/29");
   await pane.getByLabel("CVC").fill("123");
   await pane.getByRole("button", { name: "Save" }).click();
-  await pane.getByText(/Visa •••• 4242/).waitFor({ timeout: 15000 });
+  await pane.getByText("Visa 4242", { exact: true }).waitFor({ timeout: 15000 });
   await shot(p, "4-wallet");
   await win.getByRole("button", { name: "Account" }).click();
   await win.getByTestId("plans").waitFor({ timeout: 15000 });

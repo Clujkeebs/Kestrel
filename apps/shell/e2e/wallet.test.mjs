@@ -35,7 +35,8 @@ test("Passwords & cards: save a login and a card; the screen only ever shows mas
   await pane.getByLabel("Expires").fill("08/29");
   await pane.getByLabel("CVC").fill("123");
   await pane.getByRole("button", { name: "Save" }).click();
-  await pane.getByText(/Visa •••• 4242 · 08\/29/).waitFor();
+  await pane.getByText("Visa 4242", { exact: true }).waitFor();
+  await pane.getByText(/^Expires 08\/29 · /).waitFor();
   const text = await pane.innerText();
   assert.ok(!text.includes("hunter2") && !text.includes("4242 4242 4242 4242"), "no secret is ever shown");
 

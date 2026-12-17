@@ -3,6 +3,7 @@ import { Check, Copy, CreditCard, Eye, EyeOff, KeyRound, Search, ShieldAlert, Tr
 import type { WalletEntry } from "@kestrel/protocols";
 import { hasHost, inServer, wallet } from "../lib/host";
 import { relativeTime } from "../lib/time";
+import { cardLine } from "../lib/walletLine";
 import { setBreached, useBreached } from "../lib/breaches";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -458,9 +459,7 @@ function Row({ e, onEdit, onDelete, confirming }: { e: WalletEntry; onEdit: () =
             )}
           </div>
           <div className="truncate font-mono text-[11px] text-faint">
-            {e.kind === "card"
-              ? `${e.brand ?? "Card"} •••• ${e.last4 ?? ""} · ${e.exp ?? ""}`
-              : `${e.username ?? "no username"} · ${(e.site ?? "").replace(/^https:\/\//, "")}`}
+            {e.kind === "card" ? cardLine(e) : `${e.username ?? "no username"} · ${(e.site ?? "").replace(/^https:\/\//, "")}`}
             {" · "}
             {relativeTime(e.updatedAt)}
           </div>

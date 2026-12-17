@@ -3,6 +3,11 @@
   "date": "2026-12-17",
   "changes": [
    {
+    "kind": "fix",
+    "area": "Desktop",
+    "text": "Security checkup to-do never borrows the accent"
+   },
+   {
     "kind": "new",
     "area": "Kestrel",
     "text": "Owner-only /v1/stats with the key numbers"
