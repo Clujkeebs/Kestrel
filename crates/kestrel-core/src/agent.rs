@@ -12754,6 +12754,19 @@ fn widget_title(name: &str) -> String {
     }
 }
 
+/// The last line a widget draws, when it is a label with nothing after it ("Ship by", "Due:"):
+/// a value that came out empty. Returns that line.
+pub(crate) fn dangling_label(text: &str) -> Option<&str> {
+    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
+    let words = last.split_whitespace().count();
+    let lower = last.to_lowercase();
+    let ends = [" by", " due", " on", " at", " until", " next"]
+        .iter()
+        .any(|w| lower.ends_with(w))
+        || last.ends_with(':');
+    (ends && words <= 4 && !lower.contains(char::is_numeric)).then_some(last)
+}
+
 pub(crate) fn spaced(name: &str) -> String {
     let mut out = String::new();
     let mut prev: Option<char> = None;
@@ -14101,6 +14114,23 @@ pub async fn run(
                         })
                         .map(|n| spaced(n))
                         .collect();
+                    let dangling: Vec<String> = widgets_touched
+                        .iter()
+                        .filter(|n| {
+                            store.widget_text(n).is_some_and(|(t, at)| {
+                                at >= reply_started && dangling_label(&t).is_some()
+                            })
+                        })
+                        .map(|n| spaced(n))
+                        .collect();
+                    if blank.is_empty() && !dangling.is_empty() {
+                        blank_checked = true;
+                        messages.push(text_message(
+                            "user",
+                            &format!("[Kestrel system] On their screen {} ends with a label and no value after it (like \"Ship by\" with no date). Fix it now with create_widget: show the value, or say plainly there is none (\"Nothing to ship\"), or leave the label out. Then say in one line what it shows.", dangling.join(" and ")),
+                        ));
+                        continue;
+                    }
                     if !blank.is_empty() {
                         blank_checked = true;
                         messages.push(text_message(
@@ -23507,5 +23537,24 @@ export default function A() { return <Tracker storageKey="cards" fields={FIELDS}
         );
         assert!(drops_fields(&call, "Remove the condition column", &c).is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod dangling_label_tests {
+    use super::dangling_label;
+
+    #[test]
+    fn a_label_with_no_value_is_caught() {
+        assert_eq!(dangling_label("To Ship\n0\nShip by"), Some("Ship by"));
+        assert_eq!(dangling_label("Rent\nDue:\n"), Some("Due:"));
+    }
+
+    #[test]
+    fn a_label_with_its_value_is_fine() {
+        assert_eq!(dangling_label("To Ship\n0\nShip by Dec 20"), None);
+        assert_eq!(dangling_label("To Ship\nNothing to ship"), None);
+        assert_eq!(dangling_label("Next run at 7:05"), None);
+        assert_eq!(dangling_label(""), None);
     }
 }

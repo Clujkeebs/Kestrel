@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Desktop",
+    "text": "Saved card line stops repeating its name"
+   },
+   {
+    "kind": "fix",
+    "area": "Desktop",
     "text": "Security checkup to-do never borrows the accent"
    },
    {
