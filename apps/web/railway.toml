@@ -1,0 +1,9 @@
+# kestrel-site: the website, built from this folder on every push (see Dockerfile).
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "node server.mjs"
+healthcheckPath = "/healthz"
+restartPolicyType = "ALWAYS"

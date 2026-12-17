@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="k_wall">#FF070709</color>
+    <color name="k_accent">#FFFF5500</color>
+
+    <!-- Window theme only: everything visible is drawn by Compose (ui/theme). The wall colour is
+         set here too so there is never a white flash on cold start. -->
+    <style name="Theme.Kestrel" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/k_wall</item>
+        <item name="android:colorBackground">@color/k_wall</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:colorAccent">@color/k_accent</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
+</resources>

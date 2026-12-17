@@ -1,0 +1,4 @@
+dist
+target
+pnpm-lock.yaml
+apps/shell/src-tauri/gen

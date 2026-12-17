@@ -1,0 +1,24 @@
+{
+  "name": "kestrel-os",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm --filter @kestrel/shell dev",
+    "build": "pnpm --filter @kestrel/shell build",
+    "tauri": "pnpm --filter @kestrel/shell tauri",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && pnpm build && cargo check --workspace && pnpm test",
+    "format": "prettier --write \"apps/shell/src/**/*.{ts,tsx,css}\" \"packages/*/src/**/*.ts\"",
+    "test": "pnpm --filter @kestrel/shell test && cargo test --workspace",
+    "e2e": "pnpm --filter @kestrel/shell e2e",
+    "web:dev": "pnpm --filter @kestrel/web dev",
+    "web:build": "pnpm --filter @kestrel/web build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prettier": "3.8.1",
+    "typescript": "^7.0.2"
+  }
+}

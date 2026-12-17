@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "name": "Creator OS",
+  "author": "Kestrel",
+  "description": "Run your content like a studio: a board that moves ideas to drafts to posted for every platform, a writer that drafts hooks and scripts in your voice, and a scout that finds what's working. Nothing is ever posted for you without asking.",
+  "theme": {
+    "accent": "#EC4899",
+    "font": "Kestrel Sans"
+  },
+  "realms": [
+    {
+      "name": "Content",
+      "slug": "content",
+      "system_rules": "You help a creator make and ship content. Keep every idea, draft and post in the Content Board app. Write in the creator's own voice (learn it from what they share and save notes to memory). Lead with a strong hook, keep it specific, no clickbait lies. Never post, message or reply as them without asking.",
+      "default_brain_model": "auto",
+      "default_hands_model": "auto",
+      "accent_color": "#EC4899"
+    }
+  ],
+  "widgets": [],
+  "ghost_tab_recipes": [],
+  "apps": [
+    {
+      "name": "ContentBoard",
+      "title": "Content Board",
+      "blurb": "Ideas, drafts, scheduled and posted, per platform",
+      "source": "import { useState } from \"react\";\nimport { useAppStorage, WidgetLabel } from \"@kestrel/widget-sdk\";\n\ntype Stage = \"idea\" | \"draft\" | \"scheduled\" | \"posted\";\ninterface Post {\n  id: string;\n  hook: string;\n  body: string;\n  platform: string;\n  stage: Stage;\n  date: string;\n  addedAt: number;\n}\n\nconst STAGES: { id: Stage; label: string }[] = [\n  { id: \"idea\", label: \"Ideas\" },\n  { id: \"draft\", label: \"Drafts\" },\n  { id: \"scheduled\", label: \"Scheduled\" },\n  { id: \"posted\", label: \"Posted\" },\n];\nconst PLATFORMS = [\"TikTok\", \"YouTube\", \"Instagram\", \"X\", \"LinkedIn\", \"Newsletter\"];\nconst NEXT: Record<Stage, Stage | null> = { idea: \"draft\", draft: \"scheduled\", scheduled: \"posted\", posted: null };\n\nexport default function ContentBoard() {\n  const [posts, setPosts] = useAppStorage<Post[]>(\"posts\", []);\n  const [hook, setHook] = useState(\"\");\n  const [platform, setPlatform] = useState(\"TikTok\");\n  const [stage, setStage] = useState<Stage>(\"idea\");\n  const [open, setOpen] = useState<string | null>(null);\n\n  const add = () => {\n    if (!hook.trim()) return;\n    setPosts([...posts, { id: Math.random().toString(36).slice(2, 10), hook: hook.trim(), body: \"\", platform, stage: \"idea\", date: \"\", addedAt: Date.now() }]);\n    setHook(\"\");\n    setStage(\"idea\");\n  };\n  const patch = (id: string, p: Partial<Post>) => setPosts(posts.map((x) => (x.id === id ? { ...x, ...p } : x)));\n  const shown = posts.filter((p) => p.stage === stage).sort((a, b) => (a.date || \"9999\").localeCompare(b.date || \"9999\") || b.addedAt - a.addedAt);\n  const weekAgo = Date.now() - 7 * 86400000;\n  const postedWeek = posts.filter((p) => p.stage === \"posted\" && p.addedAt > weekAgo).length;\n\n  const input = \"h-8 rounded-[8px] bg-white/[0.06] px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:bg-white/[0.09]\";\n  return (\n    <div className=\"flex h-full flex-col gap-3 p-4\">\n      <div className=\"grid grid-cols-4 gap-2\">\n        {STAGES.map((s) => (\n          <button\n            key={s.id}\n            onClick={() => setStage(s.id)}\n            className={`rounded-[10px] px-3 py-2 text-left ${stage === s.id ? \"bg-white/[0.09] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]\" : \"bg-white/[0.04]\"}`}\n          >\n            <WidgetLabel>{s.label}</WidgetLabel>\n            <div className=\"font-mono text-[18px] text-ink tabular-nums\">{posts.filter((p) => p.stage === s.id).length}</div>\n          </button>\n        ))}\n      </div>\n      <div className=\"text-[11.5px] text-faint\">{postedWeek} posted in the last 7 days</div>\n\n      <div className=\"flex flex-wrap items-center gap-1.5\" onKeyDown={(e) => e.key === \"Enter\" && add()}>\n        <input className={`${input} min-w-[200px] flex-1`} placeholder=\"New idea: the hook or first line\" value={hook} onChange={(e) => setHook(e.target.value)} aria-label=\"New idea\" />\n        <select className={`${input} w-[120px]`} value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label=\"Platform\">\n          {PLATFORMS.map((p) => (\n            <option key={p}>{p}</option>\n          ))}\n        </select>\n        <button type=\"button\" className=\"k-btn !h-8 bg-accent text-accent-ink\" disabled={!hook.trim()} onClick={add}>\n          Add idea\n        </button>\n      </div>\n\n      <div className=\"min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10\">\n        {shown.length === 0 ? (\n          <div className=\"grid h-full place-items-center p-6 text-center text-[12.5px] text-mute\">\n            {posts.length === 0 ? \"No ideas yet. Add one above, or ask Kestrel's Post Writer for ten hooks about what you make.\" : \"Nothing here.\"}\n          </div>\n        ) : (\n          <ul>\n            {shown.map((p) => (\n              <li key={p.id} className=\"border-t border-white/5 px-3 py-2 first:border-t-0\">\n                <div className=\"flex items-center gap-3\">\n                  <button className=\"min-w-0 flex-1 text-left\" onClick={() => setOpen(open === p.id ? null : p.id)}>\n                    <div className=\"text-[13px] text-ink\">{p.hook}</div>\n                    <div className=\"text-[11px] text-faint\">\n                      {p.platform}\n                      {p.date ? ` · ${p.date}` : \"\"}\n                      {p.body ? ` · ${p.body.split(/\\s+/).filter(Boolean).length} words` : \"\"}\n                    </div>\n                  </button>\n                  {NEXT[p.stage] && (\n                    <button className=\"k-btn !h-7 !text-[11.5px]\" onClick={() => patch(p.id, { stage: NEXT[p.stage] as Stage })}>\n                      → {STAGES.find((s) => s.id === NEXT[p.stage])?.label.replace(/s$/, \"\")}\n                    </button>\n                  )}\n                </div>\n                {open === p.id && (\n                  <div className=\"mt-2 space-y-1.5\">\n                    <textarea\n                      className=\"min-h-[90px] w-full rounded-[8px] bg-white/[0.06] p-2.5 text-[12.5px] text-ink outline-none\"\n                      placeholder=\"Script or caption\"\n                      value={p.body}\n                      onChange={(e) => patch(p.id, { body: e.target.value })}\n                      aria-label=\"Script or caption\"\n                    />\n                    <div className=\"flex items-center gap-1.5\">\n                      <input className={`${input} w-[150px] font-mono`} type=\"date\" value={p.date} onChange={(e) => patch(p.id, { date: e.target.value })} aria-label=\"Post date\" />\n                      <button className=\"ml-auto text-[11px] text-faint hover:text-ink\" onClick={() => setPosts(posts.filter((x) => x.id !== p.id))}>\n                        Delete\n                      </button>\n                    </div>\n                  </div>\n                )}\n              </li>\n            ))}\n          </ul>\n        )}\n      </div>\n    </div>\n  );\n}\n"
+    }
+  ],
+  "team": [
+    {
+      "name": "Post Writer",
+      "role": "You write hooks, scripts and captions in the creator's voice for the platform they name (TikTok, YouTube, Instagram, X, LinkedIn, a newsletter). Give 3 options when asked for a hook. Match length and format to the platform. Never invent facts or numbers.",
+      "tools": [
+        "memory",
+        "files"
+      ]
+    },
+    {
+      "name": "Trend Scout",
+      "role": "You look on the web for what's working in the creator's niche: formats, topics, sounds and posts that are getting traction this week. Report what you found with links and dates, and suggest how they could do their own version.",
+      "tools": [
+        "web",
+        "memory"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "title": "Ask me before sending messages or posting as me",
+      "rule": {
+        "when": [
+          "message.send"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    },
+    {
+      "title": "Ask me before any payment or purchase",
+      "rule": {
+        "when": [
+          "money.pay",
+          "trade.order"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    }
+  ],
+  "secrets_stripped": true
+}

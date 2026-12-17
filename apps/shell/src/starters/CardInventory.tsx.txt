@@ -1,0 +1,211 @@
+import { useMemo, useState } from "react";
+import { useAppStorage, WidgetLabel } from "@kestrel/widget-sdk";
+
+type Status = "stock" | "listed" | "sold";
+interface Card {
+  id: string;
+  name: string;
+  set: string;
+  condition: string;
+  platform: string;
+  cost: number;
+  list: number;
+  sold: number;
+  fees: number;
+  status: Status;
+  addedAt: number;
+}
+
+const money = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toFixed(2);
+const num = (s: string) => {
+  const n = parseFloat(s.replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+const CONDITIONS = ["NM", "LP", "MP", "HP", "DMG", "Graded"];
+const PLATFORMS = ["eBay", "TCGplayer", "Whatnot", "Mercari", "In person"];
+
+export default function CardInventory() {
+  const [cards, setCards] = useAppStorage<Card[]>("cards", []);
+  const [filter, setFilter] = useState<"all" | Status>("all");
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState({ name: "", set: "", condition: "NM", platform: "eBay", cost: "", list: "" });
+  const [selling, setSelling] = useState<string | null>(null);
+  const [soldPrice, setSoldPrice] = useState("");
+  const [fees, setFees] = useState("");
+
+  const totals = useMemo(() => {
+    const stock = cards.filter((c) => c.status !== "sold");
+    const sold = cards.filter((c) => c.status === "sold");
+    return {
+      count: stock.length,
+      invested: stock.reduce((a, c) => a + c.cost, 0),
+      listedValue: cards.filter((c) => c.status === "listed").reduce((a, c) => a + c.list, 0),
+      revenue: sold.reduce((a, c) => a + c.sold, 0),
+      profit: sold.reduce((a, c) => a + c.sold - c.fees - c.cost, 0),
+      soldCount: sold.length,
+    };
+  }, [cards]);
+
+  const shown = cards
+    .filter((c) => filter === "all" || c.status === filter)
+    .filter((c) => !q.trim() || `${c.name} ${c.set} ${c.platform}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => b.addedAt - a.addedAt);
+
+  const add = () => {
+    if (!draft.name.trim()) return;
+    const card: Card = {
+      id: Math.random().toString(36).slice(2, 10),
+      name: draft.name.trim(),
+      set: draft.set.trim(),
+      condition: draft.condition,
+      platform: draft.platform,
+      cost: num(draft.cost),
+      list: num(draft.list),
+      sold: 0,
+      fees: 0,
+      status: num(draft.list) > 0 ? "listed" : "stock",
+      addedAt: Date.now(),
+    };
+    setCards((prev) => [card, ...prev]);
+    setDraft({ ...draft, name: "", set: "", cost: "", list: "" });
+  };
+
+  const update = (id: string, patch: Partial<Card>) => setCards((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const remove = (id: string) => setCards((prev) => prev.filter((c) => c.id !== id));
+
+  const markSold = (c: Card) => {
+    update(c.id, { status: "sold", sold: num(soldPrice) || c.list, fees: num(fees) });
+    setSelling(null);
+    setSoldPrice("");
+    setFees("");
+  };
+
+  const input = "k-input !h-8 text-[12.5px]";
+  return (
+    <div className="flex h-full flex-col gap-3 p-4 text-ink">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ["In stock", String(totals.count)],
+          ["Invested", money(totals.invested)],
+          ["Listed value", money(totals.listedValue)],
+          ["Profit (" + totals.soldCount + " sold)", money(totals.profit)],
+        ].map(([label, value]) => (
+          <div key={label} className="k-glass rounded-[10px] px-3 py-2">
+            <WidgetLabel>{label}</WidgetLabel>
+            <div className={`font-mono text-[18px] tabular-nums ${label.startsWith("Profit") && totals.profit < 0 ? "text-[#ff453a]" : "text-ink"}`}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* No <form>: the app sandbox blocks form submission, so Add and Enter call add() directly. */}
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        onKeyDown={(e) => {
+          if (e.key === "Enter") add();
+        }}
+      >
+        <input className={`${input} min-w-[160px] flex-1`} placeholder="Card (e.g. Charizard ex 199)" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Card name" />
+        <input className={`${input} w-[120px]`} placeholder="Set" value={draft.set} onChange={(e) => setDraft({ ...draft, set: e.target.value })} aria-label="Set" />
+        <select className={`${input} w-[84px]`} value={draft.condition} onChange={(e) => setDraft({ ...draft, condition: e.target.value })} aria-label="Condition">
+          {CONDITIONS.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+        <select className={`${input} w-[110px]`} value={draft.platform} onChange={(e) => setDraft({ ...draft, platform: e.target.value })} aria-label="Platform">
+          {PLATFORMS.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+        <input className={`${input} w-[84px] font-mono`} placeholder="Cost $" value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} aria-label="Cost" inputMode="decimal" />
+        <input className={`${input} w-[84px] font-mono`} placeholder="List $" value={draft.list} onChange={(e) => setDraft({ ...draft, list: e.target.value })} aria-label="List price" inputMode="decimal" />
+        <button type="button" className="k-btn !h-8 bg-accent text-accent-ink" disabled={!draft.name.trim()} onClick={add}>
+          Add card
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        {(["all", "stock", "listed", "sold"] as const).map((f) => (
+          <button
+            key={f}
+            onClick={() => setFilter(f)}
+            className={`h-7 rounded-[7px] px-2.5 text-[12px] capitalize ${filter === f ? "bg-white/10 text-ink" : "text-mute hover:text-ink"}`}
+          >
+            {f === "stock" ? "In stock" : f}
+          </button>
+        ))}
+        <input className={`${input} ml-auto w-[180px]`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search cards" />
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10">
+        {shown.length === 0 ? (
+          <div className="grid h-full place-items-center p-6 text-center text-[12.5px] text-mute">
+            {cards.length === 0 ? "No cards yet. Add your first one above, or ask Kestrel to add a batch for you." : "Nothing matches."}
+          </div>
+        ) : (
+          <table className="w-full text-[12.5px]">
+            <thead className="sticky top-0 bg-surface text-left text-faint">
+              <tr>
+                <th className="px-3 py-2 font-medium">Card</th>
+                <th className="px-2 py-2 font-medium">Where</th>
+                <th className="px-2 py-2 text-right font-medium">Cost</th>
+                <th className="px-2 py-2 text-right font-medium">List</th>
+                <th className="px-2 py-2 text-right font-medium">Profit</th>
+                <th className="px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((c) => {
+                const profit = c.status === "sold" ? c.sold - c.fees - c.cost : c.list - c.cost;
+                return (
+                  <tr key={c.id} className="border-t border-white/5">
+                    <td className="px-3 py-2">
+                      <div className="text-ink">{c.name}</div>
+                      <div className="text-[11px] text-faint">
+                        {[c.set, c.condition].filter(Boolean).join(" · ")}
+                        {c.status === "sold" ? " · sold" : c.status === "listed" ? " · listed" : " · in stock"}
+                      </div>
+                    </td>
+                    <td className="px-2 py-2 text-mute">{c.platform}</td>
+                    <td className="px-2 py-2 text-right font-mono tabular-nums text-mute">{money(c.cost)}</td>
+                    <td className="px-2 py-2 text-right font-mono tabular-nums">{c.status === "sold" ? money(c.sold) : c.list ? money(c.list) : "—"}</td>
+                    <td className={`px-2 py-2 text-right font-mono tabular-nums ${profit < 0 ? "text-[#ff453a]" : c.status === "sold" ? "text-[#3ddc97]" : "text-faint"}`}>
+                      {c.status === "sold" || c.list ? money(profit) : "—"}
+                    </td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      {selling === c.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input className={`${input} w-[70px] font-mono`} placeholder={c.list ? String(c.list) : "Sold $"} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} aria-label="Sold price" inputMode="decimal" />
+                          <input className={`${input} w-[64px] font-mono`} placeholder="Fees $" value={fees} onChange={(e) => setFees(e.target.value)} aria-label="Fees" inputMode="decimal" />
+                          <button className="k-btn !h-7" onClick={() => markSold(c)}>
+                            Save
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="inline-flex gap-1">
+                          {c.status !== "sold" && (
+                            <button className="k-btn !h-7" onClick={() => setSelling(c.id)}>
+                              Sold
+                            </button>
+                          )}
+                          {c.status === "stock" && (
+                            <button className="k-btn !h-7" onClick={() => update(c.id, { status: "listed" })}>
+                              Listed
+                            </button>
+                          )}
+                          <button className="k-btn !h-7 text-faint" aria-label={`Delete ${c.name}`} onClick={() => remove(c.id)}>
+                            ✕
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="text-[11px] text-faint">Profit = sold price − fees − cost. Saved to your account.</div>
+    </div>
+  );
+}

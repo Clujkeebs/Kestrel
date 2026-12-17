@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "name": "Student OS",
+  "author": "Kestrel",
+  "description": "Stay on top of school: an assignment tracker with due dates per class, a study coach that quizzes you, and a planner that turns a syllabus into a schedule. It helps you learn; it won't do your graded work for you.",
+  "theme": {
+    "accent": "#3B82F6",
+    "font": "Kestrel Sans"
+  },
+  "realms": [
+    {
+      "name": "School",
+      "slug": "school",
+      "system_rules": "You help a student stay organized and actually learn. Turn syllabi, handouts and teacher messages into dated tasks in the Assignments app. When studying, explain step by step and quiz them; for graded work, coach and give feedback instead of writing it for them. Keep answers short and friendly.",
+      "default_brain_model": "auto",
+      "default_hands_model": "auto",
+      "accent_color": "#3B82F6"
+    }
+  ],
+  "widgets": [],
+  "ghost_tab_recipes": [],
+  "apps": [
+    {
+      "name": "Assignments",
+      "title": "Assignments",
+      "blurb": "What's due, per class, with late and this-week counts",
+      "source": "import { useMemo, useState } from \"react\";\nimport { useAppStorage, WidgetLabel } from \"@kestrel/widget-sdk\";\n\ninterface Task {\n  id: string;\n  title: string;\n  cls: string;\n  due: string;\n  kind: string;\n  done: boolean;\n  addedAt: number;\n}\n\nconst KINDS = [\"Homework\", \"Test\", \"Quiz\", \"Project\", \"Essay\", \"Reading\"];\nconst today = () => new Date().toISOString().slice(0, 10);\nconst daysUntil = (d: string) => Math.round((new Date(d + \"T12:00:00\").getTime() - new Date(today() + \"T12:00:00\").getTime()) / 86400000);\nconst dueLabel = (d: string) => {\n  if (!d) return \"No date\";\n  const n = daysUntil(d);\n  if (n < 0) return `${-n}d late`;\n  if (n === 0) return \"Today\";\n  if (n === 1) return \"Tomorrow\";\n  return new Date(d + \"T12:00:00\").toLocaleDateString(undefined, { weekday: \"short\", month: \"short\", day: \"numeric\" });\n};\n\nexport default function Assignments() {\n  const [tasks, setTasks] = useAppStorage<Task[]>(\"tasks\", []);\n  const [draft, setDraft] = useState({ title: \"\", cls: \"\", due: \"\", kind: \"Homework\" });\n  const [cls, setCls] = useState(\"all\");\n  const [showDone, setShowDone] = useState(false);\n\n  const classes = useMemo(() => Array.from(new Set(tasks.map((t) => t.cls).filter(Boolean))).sort(), [tasks]);\n  const open = tasks.filter((t) => !t.done);\n  const late = open.filter((t) => t.due && daysUntil(t.due) < 0).length;\n  const week = open.filter((t) => t.due && daysUntil(t.due) >= 0 && daysUntil(t.due) <= 6).length;\n  const shown = tasks\n    .filter((t) => (showDone ? t.done : !t.done))\n    .filter((t) => cls === \"all\" || t.cls === cls)\n    .sort((a, b) => (a.due || \"9999\").localeCompare(b.due || \"9999\") || a.addedAt - b.addedAt);\n\n  const add = () => {\n    if (!draft.title.trim()) return;\n    setTasks([\n      ...tasks,\n      { id: Math.random().toString(36).slice(2, 10), title: draft.title.trim(), cls: draft.cls.trim(), due: draft.due, kind: draft.kind, done: false, addedAt: Date.now() },\n    ]);\n    setDraft({ ...draft, title: \"\", due: \"\" });\n  };\n  const toggle = (id: string) => setTasks(tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));\n  const remove = (id: string) => setTasks(tasks.filter((t) => t.id !== id));\n\n  const input = \"h-8 rounded-[8px] bg-white/[0.06] px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:bg-white/[0.09]\";\n  return (\n    <div className=\"flex h-full flex-col gap-3 p-4\">\n      <div className=\"grid grid-cols-3 gap-2\">\n        {[\n          [\"Open\", String(open.length)],\n          [\"Due this week\", String(week)],\n          [\"Late\", String(late)],\n        ].map(([label, value]) => (\n          <div key={label} className=\"rounded-[10px] bg-white/[0.04] px-3 py-2\">\n            <WidgetLabel>{label}</WidgetLabel>\n            <div className={`font-mono text-[18px] tabular-nums ${label === \"Late\" && late > 0 ? \"text-[#ff453a]\" : \"text-ink\"}`}>{value}</div>\n          </div>\n        ))}\n      </div>\n\n      {/* No <form>: the app sandbox blocks form submission, so Add and Enter call add() directly. */}\n      <div className=\"flex flex-wrap items-center gap-1.5\" onKeyDown={(e) => e.key === \"Enter\" && add()}>\n        <input className={`${input} min-w-[180px] flex-1`} placeholder=\"What's due (e.g. Latin ch. 4 vocab)\" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label=\"Assignment\" />\n        <input className={`${input} w-[110px]`} placeholder=\"Class\" value={draft.cls} onChange={(e) => setDraft({ ...draft, cls: e.target.value })} aria-label=\"Class\" list=\"k-classes\" />\n        <datalist id=\"k-classes\">\n          {classes.map((c) => (\n            <option key={c} value={c} />\n          ))}\n        </datalist>\n        <select className={`${input} w-[104px]`} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} aria-label=\"Type\">\n          {KINDS.map((k) => (\n            <option key={k}>{k}</option>\n          ))}\n        </select>\n        <input className={`${input} w-[140px] font-mono`} type=\"date\" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} aria-label=\"Due date\" />\n        <button type=\"button\" className=\"k-btn !h-8 bg-accent text-accent-ink\" disabled={!draft.title.trim()} onClick={add}>\n          Add\n        </button>\n      </div>\n\n      <div className=\"flex flex-wrap items-center gap-1.5\">\n        {[\"all\", ...classes].map((c) => (\n          <button key={c} onClick={() => setCls(c)} className={`h-7 rounded-[7px] px-2.5 text-[12px] ${cls === c ? \"bg-white/10 text-ink\" : \"text-mute hover:text-ink\"}`}>\n            {c === \"all\" ? \"All classes\" : c}\n          </button>\n        ))}\n        <button onClick={() => setShowDone(!showDone)} className=\"ml-auto h-7 rounded-[7px] px-2.5 text-[12px] text-mute hover:text-ink\">\n          {showDone ? \"Show open\" : \"Show done\"}\n        </button>\n      </div>\n\n      <div className=\"min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10\">\n        {shown.length === 0 ? (\n          <div className=\"grid h-full place-items-center p-6 text-center text-[12.5px] text-mute\">\n            {tasks.length === 0 ? \"Nothing yet. Add what's due above, or ask Kestrel to add everything from your syllabus.\" : showDone ? \"Nothing done yet.\" : \"All caught up.\"}\n          </div>\n        ) : (\n          <ul>\n            {shown.map((t) => {\n              const n = t.due ? daysUntil(t.due) : 99;\n              return (\n                <li key={t.id} className=\"flex items-center gap-3 border-t border-white/5 px-3 py-2 first:border-t-0\">\n                  <button\n                    onClick={() => toggle(t.id)}\n                    aria-label={t.done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}\n                    className={`grid size-5 shrink-0 place-items-center rounded-full border ${t.done ? \"border-[#3ddc97] bg-[#3ddc97] text-black\" : \"border-white/30\"}`}\n                  >\n                    {t.done ? \"✓\" : \"\"}\n                  </button>\n                  <div className=\"min-w-0 flex-1\">\n                    <div className={`text-[13px] ${t.done ? \"text-faint line-through\" : \"text-ink\"}`}>{t.title}</div>\n                    <div className=\"text-[11px] text-faint\">{[t.cls, t.kind].filter(Boolean).join(\" · \")}</div>\n                  </div>\n                  <span className={`font-mono text-[11.5px] ${!t.done && n < 0 ? \"text-[#ff453a]\" : !t.done && n <= 1 ? \"text-accent\" : \"text-mute\"}`}>{dueLabel(t.due)}</span>\n                  <button onClick={() => remove(t.id)} className=\"text-[11px] text-faint hover:text-ink\" aria-label={`Delete ${t.title}`}>\n                    Delete\n                  </button>\n                </li>\n              );\n            })}\n          </ul>\n        )}\n      </div>\n    </div>\n  );\n}\n"
+    }
+  ],
+  "team": [
+    {
+      "name": "Study Coach",
+      "role": "You help the student learn the material: explain simply, check understanding with short quizzes, and make flashcard-style review lists. Use their notes and files when they share them. For graded essays or tests you coach, you don't write the answer.",
+      "tools": [
+        "files",
+        "memory"
+      ]
+    },
+    {
+      "name": "Planner",
+      "role": "You turn syllabi, due dates and schedules into a realistic plan: break big projects into steps with dates, and flag weeks with too much due at once. Save lasting facts (class times, teachers' rules) to memory.",
+      "tools": [
+        "files",
+        "memory",
+        "routines"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "title": "Ask me before any payment or purchase",
+      "rule": {
+        "when": [
+          "money.pay",
+          "trade.order"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    },
+    {
+      "title": "Ask me before signing up for anything",
+      "rule": {
+        "when": [
+          "account.signup"
+        ],
+        "require": [],
+        "onViolation": "ask",
+        "onMatch": "ask"
+      }
+    }
+  ],
+  "secrets_stripped": true
+}

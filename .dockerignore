@@ -1,0 +1,8 @@
+target
+node_modules
+**/node_modules
+apps/shell/dist
+apps/web/dist
+apps/android/app/build
+apps/android/.gradle
+.git

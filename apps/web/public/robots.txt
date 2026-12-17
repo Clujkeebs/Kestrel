@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kestrel-site-production.up.railway.app/sitemap.xml

@@ -1,0 +1,18 @@
+node_modules/
+dist/
+target/
+*.log
+.DS_Store
+.vite/
+apps/shell/src-tauri/gen/
+*.tsbuildinfo
+.env
+.env.*
+.claude/worktrees/
+apps/web/.ssr/
+apps/shell/public/__generated__/
+__pycache__/
+
+# Throwaway scripts run from apps/shell (screenshots, reviews)
+apps/shell/scripts/.*-tmp.mjs
+apps/shell/scripts/.tmp/

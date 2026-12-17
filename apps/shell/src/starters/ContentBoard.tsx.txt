@@ -1,0 +1,119 @@
+import { useState } from "react";
+import { useAppStorage, WidgetLabel } from "@kestrel/widget-sdk";
+
+type Stage = "idea" | "draft" | "scheduled" | "posted";
+interface Post {
+  id: string;
+  hook: string;
+  body: string;
+  platform: string;
+  stage: Stage;
+  date: string;
+  addedAt: number;
+}
+
+const STAGES: { id: Stage; label: string }[] = [
+  { id: "idea", label: "Ideas" },
+  { id: "draft", label: "Drafts" },
+  { id: "scheduled", label: "Scheduled" },
+  { id: "posted", label: "Posted" },
+];
+const PLATFORMS = ["TikTok", "YouTube", "Instagram", "X", "LinkedIn", "Newsletter"];
+const NEXT: Record<Stage, Stage | null> = { idea: "draft", draft: "scheduled", scheduled: "posted", posted: null };
+
+export default function ContentBoard() {
+  const [posts, setPosts] = useAppStorage<Post[]>("posts", []);
+  const [hook, setHook] = useState("");
+  const [platform, setPlatform] = useState("TikTok");
+  const [stage, setStage] = useState<Stage>("idea");
+  const [open, setOpen] = useState<string | null>(null);
+
+  const add = () => {
+    if (!hook.trim()) return;
+    setPosts([...posts, { id: Math.random().toString(36).slice(2, 10), hook: hook.trim(), body: "", platform, stage: "idea", date: "", addedAt: Date.now() }]);
+    setHook("");
+    setStage("idea");
+  };
+  const patch = (id: string, p: Partial<Post>) => setPosts(posts.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const shown = posts.filter((p) => p.stage === stage).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || b.addedAt - a.addedAt);
+  const weekAgo = Date.now() - 7 * 86400000;
+  const postedWeek = posts.filter((p) => p.stage === "posted" && p.addedAt > weekAgo).length;
+
+  const input = "h-8 rounded-[8px] bg-white/[0.06] px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:bg-white/[0.09]";
+  return (
+    <div className="flex h-full flex-col gap-3 p-4">
+      <div className="grid grid-cols-4 gap-2">
+        {STAGES.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setStage(s.id)}
+            className={`rounded-[10px] px-3 py-2 text-left ${stage === s.id ? "bg-white/[0.09] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]" : "bg-white/[0.04]"}`}
+          >
+            <WidgetLabel>{s.label}</WidgetLabel>
+            <div className="font-mono text-[18px] text-ink tabular-nums">{posts.filter((p) => p.stage === s.id).length}</div>
+          </button>
+        ))}
+      </div>
+      <div className="text-[11.5px] text-faint">{postedWeek} posted in the last 7 days</div>
+
+      <div className="flex flex-wrap items-center gap-1.5" onKeyDown={(e) => e.key === "Enter" && add()}>
+        <input className={`${input} min-w-[200px] flex-1`} placeholder="New idea: the hook or first line" value={hook} onChange={(e) => setHook(e.target.value)} aria-label="New idea" />
+        <select className={`${input} w-[120px]`} value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Platform">
+          {PLATFORMS.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+        <button type="button" className="k-btn !h-8 bg-accent text-accent-ink" disabled={!hook.trim()} onClick={add}>
+          Add idea
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10">
+        {shown.length === 0 ? (
+          <div className="grid h-full place-items-center p-6 text-center text-[12.5px] text-mute">
+            {posts.length === 0 ? "No ideas yet. Add one above, or ask Kestrel's Post Writer for ten hooks about what you make." : "Nothing here."}
+          </div>
+        ) : (
+          <ul>
+            {shown.map((p) => (
+              <li key={p.id} className="border-t border-white/5 px-3 py-2 first:border-t-0">
+                <div className="flex items-center gap-3">
+                  <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === p.id ? null : p.id)}>
+                    <div className="text-[13px] text-ink">{p.hook}</div>
+                    <div className="text-[11px] text-faint">
+                      {p.platform}
+                      {p.date ? ` · ${p.date}` : ""}
+                      {p.body ? ` · ${p.body.split(/\s+/).filter(Boolean).length} words` : ""}
+                    </div>
+                  </button>
+                  {NEXT[p.stage] && (
+                    <button className="k-btn !h-7 !text-[11.5px]" onClick={() => patch(p.id, { stage: NEXT[p.stage] as Stage })}>
+                      → {STAGES.find((s) => s.id === NEXT[p.stage])?.label.replace(/s$/, "")}
+                    </button>
+                  )}
+                </div>
+                {open === p.id && (
+                  <div className="mt-2 space-y-1.5">
+                    <textarea
+                      className="min-h-[90px] w-full rounded-[8px] bg-white/[0.06] p-2.5 text-[12.5px] text-ink outline-none"
+                      placeholder="Script or caption"
+                      value={p.body}
+                      onChange={(e) => patch(p.id, { body: e.target.value })}
+                      aria-label="Script or caption"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <input className={`${input} w-[150px] font-mono`} type="date" value={p.date} onChange={(e) => patch(p.id, { date: e.target.value })} aria-label="Post date" />
+                      <button className="ml-auto text-[11px] text-faint hover:text-ink" onClick={() => setPosts(posts.filter((x) => x.id !== p.id))}>
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,133 @@
+import { useMemo, useState } from "react";
+import { useAppStorage, WidgetLabel } from "@kestrel/widget-sdk";
+
+interface Task {
+  id: string;
+  title: string;
+  cls: string;
+  due: string;
+  kind: string;
+  done: boolean;
+  addedAt: number;
+}
+
+const KINDS = ["Homework", "Test", "Quiz", "Project", "Essay", "Reading"];
+const today = () => new Date().toISOString().slice(0, 10);
+const daysUntil = (d: string) => Math.round((new Date(d + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000);
+const dueLabel = (d: string) => {
+  if (!d) return "No date";
+  const n = daysUntil(d);
+  if (n < 0) return `${-n}d late`;
+  if (n === 0) return "Today";
+  if (n === 1) return "Tomorrow";
+  return new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+};
+
+export default function Assignments() {
+  const [tasks, setTasks] = useAppStorage<Task[]>("tasks", []);
+  const [draft, setDraft] = useState({ title: "", cls: "", due: "", kind: "Homework" });
+  const [cls, setCls] = useState("all");
+  const [showDone, setShowDone] = useState(false);
+
+  const classes = useMemo(() => Array.from(new Set(tasks.map((t) => t.cls).filter(Boolean))).sort(), [tasks]);
+  const open = tasks.filter((t) => !t.done);
+  const late = open.filter((t) => t.due && daysUntil(t.due) < 0).length;
+  const week = open.filter((t) => t.due && daysUntil(t.due) >= 0 && daysUntil(t.due) <= 6).length;
+  const shown = tasks
+    .filter((t) => (showDone ? t.done : !t.done))
+    .filter((t) => cls === "all" || t.cls === cls)
+    .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.addedAt - b.addedAt);
+
+  const add = () => {
+    if (!draft.title.trim()) return;
+    setTasks([
+      ...tasks,
+      { id: Math.random().toString(36).slice(2, 10), title: draft.title.trim(), cls: draft.cls.trim(), due: draft.due, kind: draft.kind, done: false, addedAt: Date.now() },
+    ]);
+    setDraft({ ...draft, title: "", due: "" });
+  };
+  const toggle = (id: string) => setTasks(tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  const remove = (id: string) => setTasks(tasks.filter((t) => t.id !== id));
+
+  const input = "h-8 rounded-[8px] bg-white/[0.06] px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:bg-white/[0.09]";
+  return (
+    <div className="flex h-full flex-col gap-3 p-4">
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          ["Open", String(open.length)],
+          ["Due this week", String(week)],
+          ["Late", String(late)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-[10px] bg-white/[0.04] px-3 py-2">
+            <WidgetLabel>{label}</WidgetLabel>
+            <div className={`font-mono text-[18px] tabular-nums ${label === "Late" && late > 0 ? "text-[#ff453a]" : "text-ink"}`}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* No <form>: the app sandbox blocks form submission, so Add and Enter call add() directly. */}
+      <div className="flex flex-wrap items-center gap-1.5" onKeyDown={(e) => e.key === "Enter" && add()}>
+        <input className={`${input} min-w-[180px] flex-1`} placeholder="What's due (e.g. Latin ch. 4 vocab)" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label="Assignment" />
+        <input className={`${input} w-[110px]`} placeholder="Class" value={draft.cls} onChange={(e) => setDraft({ ...draft, cls: e.target.value })} aria-label="Class" list="k-classes" />
+        <datalist id="k-classes">
+          {classes.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        <select className={`${input} w-[104px]`} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} aria-label="Type">
+          {KINDS.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+        <input className={`${input} w-[140px] font-mono`} type="date" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} aria-label="Due date" />
+        <button type="button" className="k-btn !h-8 bg-accent text-accent-ink" disabled={!draft.title.trim()} onClick={add}>
+          Add
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {["all", ...classes].map((c) => (
+          <button key={c} onClick={() => setCls(c)} className={`h-7 rounded-[7px] px-2.5 text-[12px] ${cls === c ? "bg-white/10 text-ink" : "text-mute hover:text-ink"}`}>
+            {c === "all" ? "All classes" : c}
+          </button>
+        ))}
+        <button onClick={() => setShowDone(!showDone)} className="ml-auto h-7 rounded-[7px] px-2.5 text-[12px] text-mute hover:text-ink">
+          {showDone ? "Show open" : "Show done"}
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-white/10">
+        {shown.length === 0 ? (
+          <div className="grid h-full place-items-center p-6 text-center text-[12.5px] text-mute">
+            {tasks.length === 0 ? "Nothing yet. Add what's due above, or ask Kestrel to add everything from your syllabus." : showDone ? "Nothing done yet." : "All caught up."}
+          </div>
+        ) : (
+          <ul>
+            {shown.map((t) => {
+              const n = t.due ? daysUntil(t.due) : 99;
+              return (
+                <li key={t.id} className="flex items-center gap-3 border-t border-white/5 px-3 py-2 first:border-t-0">
+                  <button
+                    onClick={() => toggle(t.id)}
+                    aria-label={t.done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}
+                    className={`grid size-5 shrink-0 place-items-center rounded-full border ${t.done ? "border-[#3ddc97] bg-[#3ddc97] text-black" : "border-white/30"}`}
+                  >
+                    {t.done ? "✓" : ""}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-[13px] ${t.done ? "text-faint line-through" : "text-ink"}`}>{t.title}</div>
+                    <div className="text-[11px] text-faint">{[t.cls, t.kind].filter(Boolean).join(" · ")}</div>
+                  </div>
+                  <span className={`font-mono text-[11.5px] ${!t.done && n < 0 ? "text-[#ff453a]" : !t.done && n <= 1 ? "text-accent" : "text-mute"}`}>{dueLabel(t.due)}</span>
+                  <button onClick={() => remove(t.id)} className="text-[11px] text-faint hover:text-ink" aria-label={`Delete ${t.title}`}>
+                    Delete
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
