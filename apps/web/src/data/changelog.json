@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A title note that only repeats the title is left out"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Widget ending in a label with no value goes back to be fixed"
    },
    {

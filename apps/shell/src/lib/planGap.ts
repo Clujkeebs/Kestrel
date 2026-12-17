@@ -219,3 +219,9 @@ export function builtSteps<T extends { name: string; risk?: string; status: stri
 export function setupFinished(progress: SetupProgress): boolean {
   return progress.total > 0 && progress.done === progress.total;
 }
+
+/** Every step left is a connection to one of their own accounts ("eBay/Whatnot connectors
+ *  (via Zapier)"), so Kestrel can't build it alone: the card must not say "build the rest now". */
+export function waitsOnAccount(left: string[]): boolean {
+  return left.length > 0 && left.every((l) => /\b(connect(?:or|ors|ion|ions)?|zapier|sign[- ]?in|log[- ]?in)\b/i.test(l));
+}

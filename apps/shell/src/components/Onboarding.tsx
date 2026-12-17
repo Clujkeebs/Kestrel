@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { builtSteps, planGap, setupFinished, setupProgress } from "../lib/planGap";
+import { builtSteps, planGap, setupFinished, setupProgress, waitsOnAccount } from "../lib/planGap";
 import { ArrowUp, Check, FileUp, LoaderCircle, Paperclip } from "lucide-react";
 import { Markdown } from "../lib/markdown";
 import {
@@ -528,13 +528,16 @@ export function SetupProgressCard({
       : "Your setup is partly built";
   // Steps other than the sign-in that Kestrel can still build by itself.
   const buildable = p.left.filter((l) => !(p.signIn && new RegExp(`\\b(connect|sign in|${p.signIn.name})\\b`, "i").test(l)));
+  const account = !p.signIn && waitsOnAccount(p.left);
   const sub = p.signIn
     ? buildable.length
       ? "Sign in, then Kestrel builds the rest."
       : "Everything else is built and on your Home screen."
     : retryIn !== null && left !== null && left > 0
       ? `The free models are busy. Trying again in ${left < 60 ? `${left}s` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}.`
-      : "Kestrel can build the rest now.";
+      : account
+        ? "This one needs your own account, so it waits for you. Everything else is built."
+        : "Kestrel can build the rest now.";
   return (
     <div
       className="animate-k-fade rounded-[14px] bg-white/[0.04] p-4 shadow-[inset_0_0_0_1px_rgb(var(--k-hi)/0.08)]"
@@ -595,12 +598,14 @@ export function SetupProgressCard({
             onContinue(
               p.signIn
                 ? `I've signed in to ${p.signIn.name}. Finish connecting it, then build the rest of the plan.`
-                : "Continue building the rest of the plan.",
+                : account
+                  ? `Help me connect this now: ${p.left[0]}. Tell me exactly what to sign in to.`
+                  : "Continue building the rest of the plan.",
             )
           }
           data-testid="onboarding-continue"
         >
-          {p.signIn ? "I've signed in" : "Build the rest"}
+          {p.signIn ? "I've signed in" : account ? "Connect it" : "Build the rest"}
         </button>
       </div>
     </div>
