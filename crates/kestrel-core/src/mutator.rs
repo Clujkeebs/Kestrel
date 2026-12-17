@@ -216,6 +216,7 @@ const SDK_NAMES: &[&str] = &[
     "Stat",
     "words",
     "notRealmOwned",
+    "noteRepeatsTitle",
     "WidgetTitle",
     "Figure",
     "FigureRow",

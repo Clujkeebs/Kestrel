@@ -642,9 +642,18 @@ function useTitleWords(): string {
   );
 }
 
+/** A note beside the title that only says the title again, maybe with the space's name in
+ * front (live check: "Cards to Ship" beside "Home's Cards to Ship"): left out. */
+export function noteRepeatsTitle(note: unknown, title: unknown, realm: string | undefined): boolean {
+  if (typeof note !== "string" || typeof title !== "string") return false;
+  const n = sameWords(notRealmOwned(note.trim(), realm));
+  return n !== "" && n === sameWords(notRealmOwned(title, realm));
+}
+
 /** A widget's one title, with an optional quiet note beside it ("Dec 7–13", "December"). */
 export function WidgetTitle({ children, note }: { children: ReactNode; note?: ReactNode }) {
   const realm = useRealm();
+  if (noteRepeatsTitle(note, children, realm?.name)) note = undefined;
   children = typeof children === "string" ? notRealmOwned(children, realm?.name) : children;
   const words = typeof children === "string" ? sameWords(children) : "";
   useEffect(() => {

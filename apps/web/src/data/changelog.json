@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "fix",
+    "area": "Kestrel",
+    "text": "Widget ending in a label with no value goes back to be fixed"
+   },
+   {
+    "kind": "fix",
     "area": "Desktop",
     "text": "Saved card line stops repeating its name"
    },
