@@ -599,7 +599,7 @@ function SecurityCheckup() {
             {r.ok ? (
               <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" />
             ) : (
-              <CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+              <CircleAlert className="mt-0.5 size-4 shrink-0 text-mute" data-testid="checkup-todo" />
             )}
             <div className="min-w-0 flex-1">
               <div className="text-[13px] text-ink">{r.title}</div>
