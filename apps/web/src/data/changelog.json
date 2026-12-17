@@ -4,6 +4,11 @@
   "changes": [
    {
     "kind": "fix",
+    "area": "Desktop",
+    "text": "Setup card stops promising to build an account connection"
+   },
+   {
+    "kind": "fix",
     "area": "Kestrel",
     "text": "A title note that only repeats the title is left out"
    },

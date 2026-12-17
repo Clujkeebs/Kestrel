@@ -129,9 +129,28 @@ export function withoutColorCodes(text: string): string {
 
 /** A plan written twice in one reply, each ending "Build it?" (live check), shows once: the
  * intro, the last plan, one "Build it?". */
+/** The plan written out twice before one "Build it?", with a line about itself between (live
+ *  check: a 5-step list, "After I build these, I'll end with Build it? — just confirm…", then
+ *  4 of the same steps again): the heading and the last list stay. */
+function samePlanTwice(text: string): string {
+  const starts = [...text.matchAll(/^[ \t]*1[.)][ \t]/gm)].map((m) => m.index ?? 0);
+  if (starts.length < 2) return text;
+  const firstAt = starts[0]!;
+  const lastAt = starts[starts.length - 1]!;
+  const tail = text.slice(lastAt);
+  if (!/^[ \t]*\**Build it\?\**[ \t]*$/m.test(tail)) return text;
+  const names = (block: string) =>
+    new Set([...block.matchAll(/^[ \t]*\d+[.)][ \t]+\**([^*:\n]{3,40})/gm)].map((m) => (m[1] ?? "").trim().toLowerCase()));
+  const a = names(text.slice(firstAt, lastAt));
+  const b = names(tail);
+  const shared = [...b].filter((n) => a.has(n)).length;
+  if (b.size < 2 || shared < Math.ceil(b.size / 2)) return text;
+  return `${text.slice(0, firstAt).trimEnd()}\n\n${tail.trimStart()}`;
+}
+
 export function lastPlanOnly(text: string): string {
   const parts = text.split(/^[ \t]*\**Build it\?\**[ \t]*$/m);
-  if (parts.length < 3) return text;
+  if (parts.length < 3) return samePlanTwice(text);
   const first = parts[0] ?? "";
   const list = first.search(/^[ \t]*\d+[.)][ \t]/m);
   const intro = list > 0 ? first.slice(0, list) : "";
