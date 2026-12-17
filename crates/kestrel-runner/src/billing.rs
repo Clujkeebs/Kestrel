@@ -221,6 +221,17 @@ impl Billing {
             })
     }
 
+    /// Paying accounts: a paid plan that is active, trialing or in Stripe's grace.
+    pub fn paying(&self) -> i64 {
+        self.db()
+            .query_row(
+                "SELECT COUNT(*) FROM billing WHERE plan != 'free' AND status IN ('active','trialing','past_due')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+    }
+
     /// The plan whose limits apply (paid plans count while active or in Stripe's grace).
     pub fn effective_plan(&self, account: &str, owner: bool) -> Option<Plan> {
         if owner || !self.enabled() {

@@ -5,6 +5,11 @@
    {
     "kind": "fix",
     "area": "Kestrel",
+    "text": "A short direct rule ask during first setup is just done"
+   },
+   {
+    "kind": "fix",
+    "area": "Kestrel",
     "text": "Drop a lead-in left hanging over the plan"
    },
    {

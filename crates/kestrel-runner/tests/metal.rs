@@ -435,6 +435,19 @@ async fn accounts_bring_their_own_key_and_stay_isolated() {
         "jo has no key until jo adds one"
     );
 
+    // The owner's key numbers: counts only, and only for the owner.
+    let (code, _, stats) = http_raw(&addr, get("/v1/stats", &sam)).await;
+    assert!(
+        code == 200 && stats.contains("\"accounts\":2") && stats.contains("\"signupsThisWeek\":2"),
+        "{stats}"
+    );
+    assert!(
+        !stats.contains("jo") && !stats.contains("sam"),
+        "no names: {stats}"
+    );
+    let (code, _, _) = http_raw(&addr, get("/v1/stats", &jo)).await;
+    assert_eq!(code, 403, "only the owner sees the numbers");
+
     // Kestrel OS over IPC: each account is its own OS, and only the owner gets a terminal.
     let ipc = |cookie: &str, cmd: &str, args: &str| {
         post(&format!("/v1/ipc/{cmd}"), Some(cookie), true, args)

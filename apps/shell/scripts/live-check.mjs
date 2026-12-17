@@ -27,6 +27,10 @@ const p = await ctx.newPage();
 const errs = [];
 p.on("pageerror", (e) => errs.push("pageerror: " + e.message));
 p.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text().slice(0, 160)));
+// Which request failed, so a "Failed to load resource" line can be traced (path only, no query).
+p.on("response", (r) => {
+  if (r.status() >= 400) errs.push(`http ${r.status()} ${r.request().method()} ${r.url().replace(/^https?:\/\/[^/]+/, "").split("?")[0]}`);
+});
 const results = {};
 let RECOVERY = "";
 const step = async (name, fn) => {
@@ -373,5 +377,5 @@ await step("delete the test account", async () => {
   if (r !== 200) throw new Error("status " + r);
 });
 console.log(JSON.stringify(results, null, 1));
-console.log("browser errors:", errs.slice(0, 10));
+console.log("browser errors:", errs.slice(0, 20));
 await b.close();

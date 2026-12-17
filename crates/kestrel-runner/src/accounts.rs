@@ -502,6 +502,17 @@ impl Accounts {
             .execute("DELETE FROM sessions WHERE account = ?1", [account]);
     }
 
+    /// Accounts made since `since_ms` (the owner's sign-ups number).
+    pub fn count_since(&self, since_ms: i64) -> i64 {
+        self.db()
+            .query_row(
+                "SELECT COUNT(*) FROM accounts WHERE created_at >= ?1",
+                [since_ms],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+    }
+
     pub fn count(&self) -> i64 {
         self.db()
             .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))

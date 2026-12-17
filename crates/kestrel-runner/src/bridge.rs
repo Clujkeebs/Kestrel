@@ -1557,6 +1557,24 @@ impl Bridge {
         if route.starts_with("/v1/telegram") {
             return self.handle_telegram(req, &route, acct).await;
         }
+        // The owner's key numbers: accounts, sign-ups this week, paying accounts. Counts only.
+        if route == "/v1/stats" && req.method == "GET" {
+            if !self.is_owner(&acct.id) {
+                return Reply::json(
+                    403,
+                    json!({ "error": "Only the server's owner can see this." }),
+                );
+            }
+            let week = kestrel_core::realms::now_ms() - 7 * 24 * 3600 * 1000;
+            return Reply::json(
+                200,
+                json!({
+                    "accounts": self.accounts.count(),
+                    "signupsThisWeek": self.accounts.count_since(week),
+                    "paying": self.billing.as_ref().map(|b| b.paying()).unwrap_or(0),
+                }),
+            );
+        }
         if route.starts_with("/v1/billing") {
             return self.handle_billing(req, &route, acct).await;
         }
